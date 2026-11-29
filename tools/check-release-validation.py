@@ -6,6 +6,7 @@ runner = (root / "tools/ci-unit-diagnostics.sh").read_text()
 isolation = (root / "tools/ci-loopback-only.sh").read_text()
 assert "unshare --net" in runner and "--offline --no-daemon" in runner
 assert ":app:prefetchCiTestRuntime" in runner and "-PskipLocalGithubToken=true" in runner
+assert runner.index(":app:prefetchCiTestRuntime") < runner.index("./gradlew --stop") < runner.index("unshare --net")
 assert "ENETUNREACH" in isolation and "{'lo'}" in isolation and "exec setpriv" in isolation
 
 for filename in ("android_build.yml", "android_dev_build.yml"):

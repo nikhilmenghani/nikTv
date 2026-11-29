@@ -5,6 +5,10 @@ chmod +x ./gradlew
 # Only build repositories can be contacted while preparing dependencies. This invokes no tests/app.
 ./gradlew -I tools/ci-unit.init.gradle :app:prefetchCiTestRuntime \
     -PskipLocalGithubToken=true -PskipLocalCricketConfiguration=true
+# Gradle's cache-lock handoff uses local sockets. A daemon in the host network namespace
+# cannot answer an isolated daemon's lock-owner notification, even with a shared filesystem.
+# Release its journal/artifact locks before the namespace boundary instead of relaxing isolation.
+./gradlew --stop
 runner_uid="$(id -u)"
 runner_gid="$(id -g)"
 # A fresh Gradle process cannot delegate work to an existing network-enabled daemon.
