@@ -1305,12 +1305,12 @@ internal fun ModernEpisodeCard(
     else Surface(
         shape = RoundedCornerShape(12.dp),
         color = when {
-            focused || episodeActionsExpanded -> Color(0xFF272B33)
-            else -> Color(0xFF14171D)
+            focused || episodeActionsExpanded -> Color(0xFF303A49)
+            else -> Color.White.copy(alpha = .055f)
         },
         border = when {
             focused || episodeActionsExpanded -> BorderStroke(2.dp, Color(0xFFF1F3F5))
-            else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.06f))
+            else -> BorderStroke(1.dp, Color.White.copy(alpha = .15f))
         },
         shadowElevation = if (focused) 8.dp else 0.dp,
         modifier = Modifier.fillMaxWidth()

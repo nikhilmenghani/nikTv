@@ -46,16 +46,15 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
     val shortWide = configuration.usesShortWideLayout(television)
     val compactTvList = compactList && television
     val compact = configuration.screenWidthDp < 600
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     val glass = LocalSeriesArtworkGlass.current
     Surface(modifier.then(if (compactList) Modifier.fillMaxHeight() else Modifier)
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
         .remoteCombinedClickable(onClick = onClick, onLongClick = onLongClick,
             interactionSource = remember { MutableInteractionSource() }, showIndication = false),
-        shape = shape, color = (if (focused) Color(0xFF303A49) else Color(0xFF161B23))
-            .copy(alpha = if (glass) { if (focused) .78f else .48f } else 1f),
+        shape = shape, color = if (focused) Color(0xFF303A49).copy(alpha = .85f) else Color.White.copy(alpha = .055f),
         border = BorderStroke(if (focused) 2.dp else 1.dp,
-            if (focused) Color.White else Color.White.copy(alpha = .12f))) {
+            Color.White.copy(alpha = if (focused) .95f else .15f))) {
         val image: @Composable (Modifier) -> Unit = { imageModifier ->
             Box(imageModifier.aspectRatio(16f / 9f).clip(shape).background(Color(0xFF222936)), contentAlignment = Alignment.Center) {
                 if (artwork.isNullOrBlank()) Icon(Icons.Default.Movie, null, tint = Color.Gray)
@@ -89,9 +88,9 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
                     color = Color(0xFFE50925), trackColor = Color(0xFF4B4F58), drawStopIndicator = {})
             }
-        } else if (listView) Row(Modifier.padding(if (shortWide || compactList) 5.dp else if (compact) 10.dp else 8.dp), horizontalArrangement = Arrangement.spacedBy(if (shortWide || compactList) 8.dp else if (compact) 10.dp else 12.dp),
+        } else if (listView) Row(Modifier.padding(if (shortWide) 5.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(if (shortWide) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            image(Modifier.width(if (shortWide) 64.dp else if (compactTvList) 88.dp else if (compactList) 104.dp else if (compact) 92.dp else 112.dp))
+            image(Modifier.width(if (shortWide) 64.dp else 104.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (shortWide || compactList) 2.dp else 4.dp)) {
                 Text(title, Modifier.fillMaxWidth(), color = Color.White, style = if (shortWide || compactList) MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 14.sp) else MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, maxLines = if (shortWide || compactTvList) 1 else 2, overflow = TextOverflow.Ellipsis)

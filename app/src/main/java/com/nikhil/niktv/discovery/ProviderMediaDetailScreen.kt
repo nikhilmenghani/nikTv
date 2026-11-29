@@ -526,17 +526,12 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
             artworkHostTop = it.positionInWindow().y
         } else Modifier)) {
     if (tabletSeriesOverlay) {
-        DiscoveryBackdropArtwork(seriesArtwork, reduceMotion,
-            Alignment.TopCenter, viewportShade = true, fillWidth = true)
-        BoxWithConstraints(Modifier.matchParentSize()) {
-            // Match the visible artwork bounds: on a 16:10 tablet the image
-            // ends before the viewport, so its bottom edge must already be black.
-            val imageHeight = minOf(maxHeight, maxWidth * 9f / 16f)
-            val imageHeightPx = with(LocalDensity.current) { imageHeight.toPx() }
-            val fadeStart = episodePanelTop?.let { (it - artworkHostTop) / imageHeightPx.coerceAtLeast(1f) } ?: .60f
-            DiscoveryHeroShade(Modifier.fillMaxWidth().height(imageHeight), softEdges = true,
-                bottomFadeStart = fadeStart)
-        }
+        // Use Torrent's full-viewport backdrop preparation and single overlay.
+        // Stacking the episode-anchored Home fade here blackened the lower rows early.
+        DiscoveryBackdropArtwork(seriesArtwork, reduceMotion)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Color.Transparent, .25f to Color.Transparent, .46f to Color(0x40090B10),
+            .75f to Color(0xB3090B10), 1f to Color(0xFF090B10))))
     }
     CompositionLocalProvider(LocalMobileGlassEnabled provides true,
         LocalSeriesEpisodePanelTop provides if (tabletSeriesOverlay) ({ top: Float -> episodePanelTop = top }) else null,

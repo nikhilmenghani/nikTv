@@ -56,12 +56,10 @@ internal fun SeriesEpisodePanel(
     val television = LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
     Surface(modifier.then(if (reportTop != null) Modifier.onGloballyPositioned {
         reportTop(it.positionInWindow().y)
-    } else Modifier), shape = RoundedCornerShape(14.dp), color = Color(0x44111720),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = .10f))) {
+    } else Modifier), shape = RoundedCornerShape(14.dp), color = Color.Transparent) {
         Column(Modifier.fillMaxSize()) {
             if (toolbar != null) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) { toolbar() }
-                HorizontalDivider(color = Color.White.copy(alpha = .08f))
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp,
                 top = if (television) 4.dp else 8.dp, bottom = 8.dp)) {

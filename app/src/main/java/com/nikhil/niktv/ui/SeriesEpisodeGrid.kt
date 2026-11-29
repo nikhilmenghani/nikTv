@@ -46,7 +46,8 @@ internal fun <T> SeriesEpisodeGrid(
     val gap = if (compactTv) 6.dp else 10.dp
     val verticalInset = if (compactTv) 2.dp else 4.dp
     val rowHeight = visibleRows?.let { ((maxHeight - verticalInset * 2 - gap * (it - 1)) / it)
-        .coerceAtLeast(minimumRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)) }
+        .coerceAtLeast(minimumRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
+        .coerceAtMost(78.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) }
     StableTileFocusViewport {
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset),
         verticalArrangement = Arrangement.spacedBy(gap)) {
