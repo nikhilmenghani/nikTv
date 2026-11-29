@@ -808,7 +808,7 @@ internal fun ModernSettingsScreen(
             if (profile != null) SettingsPickerRow("Initial category load", listOf(14, 28, 42, 56).map { it to "$it items" },
                 state.initialCatalogItems, setInitialCatalogItems, "How many IPTV items load when a category opens.")
         }
-        val knownProfiles = (deviceConnections + preconfiguredProfiles).distinctBy { it.cacheKey() }
+        val knownProfiles = com.nikhil.niktv.data.connectionsWithDefaults(deviceConnections, preconfiguredProfiles)
         SettingsSection("Portals") {
             knownProfiles.forEach { entry ->
                 val saved = deviceConnections.any { it.cacheKey() == entry.cacheKey() }
@@ -823,7 +823,9 @@ internal fun ModernSettingsScreen(
             val managed = knownProfiles.firstOrNull { it.cacheKey() == managedProfileId }
             if (managed != null) {
                 val saved = deviceConnections.firstOrNull { it.cacheKey() == managed.cacheKey() }
-                val builtIn = preconfiguredProfiles.firstOrNull { it.cacheKey() == managed.cacheKey() }
+                val builtIn = preconfiguredProfiles.firstOrNull {
+                    it.cacheKey() == managed.cacheKey() || com.nikhil.niktv.data.sameStalkerCredentials(it, managed)
+                }
                 SettingsControlRow(managed.displayName, managed.portalType.displayName())
                 if (builtIn != null) {
                     SettingsControlRow("Connection on this device", if (saved != null) "Saved" else "Not saved")

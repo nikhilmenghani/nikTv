@@ -756,7 +756,7 @@ class UserSyncStore private constructor(private val context: Context) {
         internal val LOCAL_ONLY_KEYS = setOf("offline_media_downloads", "local_user_preferences", "private_viewing_keys")
         internal val SCOPED_KEYS = LIST_KEYS + MAP_KEYS + LOCAL_ONLY_KEYS + "series_start_season"
         internal val ACCOUNT_KEYS = setOf("saved_profiles", "saved_sessions", "active_profile", "active_session", "active_profile_identity", "playback_urls", "tmdb_iptv_mappings", "paged_search_results", "episode_season_caches")
-        private val SECRET_FIELDS = setOf("password", "token", "macAddress", "serialNumber", "username", "portalUrl", "sourceUrl", "url", "endpointUrl", "streamRequestHeaders", "streamDrm", "alternateTarget")
+        private val SECRET_FIELDS = setOf("password", "token", "macAddress", "serialNumber", "username", "storageIdentity", "usesConfiguredStalkerDefaults", "portalUrl", "sourceUrl", "url", "endpointUrl", "streamRequestHeaders", "streamDrm", "alternateTarget")
         private val URL_FIELDS = setOf("command", "logo", "licenseUri")
         private val MEDIA_METADATA_FIELDS = URL_FIELDS + setOf("description", "externalTmdbId", "streamType",
             "seasonNumber", "episodeNumber", "portalSeasonId", "portalEpisodeId", "portalCategoryId",

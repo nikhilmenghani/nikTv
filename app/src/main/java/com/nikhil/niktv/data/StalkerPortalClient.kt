@@ -119,12 +119,13 @@ class StalkerPortalClient(private val context: Context) {
 
     suspend fun authenticate(profile: PortalProfile): PortalSession = authMutex.withLock { withContext(Dispatchers.IO) {
         if (profile.portalType == PortalType.XTREAM) return@withContext authenticateXtream(profile)
-        val normalized = normalizePortal(profile.portalUrl)
+        val configuredProfile = RemoteCredentials.currentStalkerConnection(context, profile)
+        val normalized = normalizePortal(configuredProfile.portalUrl)
         val generatedIdentity = cast4kLegacyDeviceIdentity(context)
-        val clean = profile.copy(
+        val clean = configuredProfile.copy(
             portalUrl = normalized,
-            macAddress = normalizeMac(profile.macAddress.ifBlank { generatedIdentity.macAddress }),
-            serialNumber = profile.serialNumber.ifBlank { generatedIdentity.serialNumber }
+            macAddress = normalizeMac(configuredProfile.macAddress.ifBlank { generatedIdentity.macAddress }),
+            serialNumber = configuredProfile.serialNumber.ifBlank { generatedIdentity.serialNumber }
         )
         val handshakeParams = mapOf("type" to "stb", "action" to "handshake", "token" to "", "JsHttpRequest" to "1")
         val attempts = mutableListOf<String>()
@@ -488,7 +489,9 @@ class StalkerPortalClient(private val context: Context) {
         if (session.profile.portalType == PortalType.XTREAM) {
             return@withContext PortalPlaybackResolution(xtreamPlaybackUrl(session.profile, item, type))
         }
-        val cmd = item.command ?: error("This item has no playback command")
+        // Synced movies retain their provider ID/category while private commands are stripped.
+        // Their file command comes from the VOD detail response, so title search is unnecessary.
+        val cmd = item.command ?: if (type == CatalogType.MOVIES) "" else error("This item has no playback command")
         var variants = availableVariants.orEmpty()
         val playbackCommands = if (!availableVariants.isNullOrEmpty()) {
             availableVariants.map { it.command }

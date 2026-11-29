@@ -46,9 +46,8 @@ jobs:
           sed -i "s/versionName = \".*\"/versionName = \"${VERSION}\"/" app/build.gradle.kts
           sed -i "s/versionCode = .*/versionCode = ${VERSION_CODE}/" app/build.gradle.kts
       - name: Unit tests
-        run: |
-          chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest -PskipLocalGithubToken=true -PskipLocalCricketConfiguration=true
+        timeout-minutes: 10
+        run: bash tools/ci-unit-diagnostics.sh
       - name: Debug lint
         run: ./gradlew :app:lintDebug -PskipLocalGithubToken=true -PskipLocalCricketConfiguration=true
       - name: Verify release tag ownership

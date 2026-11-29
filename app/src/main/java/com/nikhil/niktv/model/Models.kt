@@ -14,10 +14,13 @@ data class PortalProfile(
     val serialNumber: String = "",
     val portalType: PortalType = PortalType.STALKER,
     val username: String = "",
-    val password: String = ""
+    val password: String = "",
+    // Device-local identity retained when configured credentials rotate; history keeps its keys.
+    val storageIdentity: String = "",
+    val usesConfiguredStalkerDefaults: Boolean = false
 ) {
     val displayName: String get() = if (portalType == PortalType.STALKER) "Stalker" else "Xtream"
-    fun cacheKey(): String = "catalog-v5|$portalType|${portalUrl.trimEnd('/')}|${username.ifBlank { macAddress }}"
+    fun cacheKey(): String = "catalog-v5|$portalType|${portalUrl.trimEnd('/')}|${storageIdentity.ifBlank { username.ifBlank { macAddress } }}"
 }
 
 @Serializable

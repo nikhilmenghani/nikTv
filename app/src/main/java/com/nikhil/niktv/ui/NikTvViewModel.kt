@@ -7115,6 +7115,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             portal.refreshPlaybackItem(session, requestedItem, type, series)
         } else {
             requestedItem.takeIf { offlineUrl != null || !it.command.isNullOrBlank() ||
+                (session.profile.portalType == PortalType.STALKER && type == CatalogType.MOVIES &&
+                    it.id.toLongOrNull()?.let { id -> id > 0 } == true) ||
                 (session.profile.portalType == PortalType.XTREAM && it.id.isNotBlank()) }
                 ?: portal.refreshPlaybackItem(session, requestedItem, type, series)
         }
@@ -7517,9 +7519,20 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (!owns()) throw kotlinx.coroutines.CancellationException("Portal changed")
         // A background coroutine may have captured the previous token before
         // another request refreshed it. Prefer the newest session for the same profile.
-        val activeSession = _state.value.session
+        var activeSession = _state.value.session
             ?.takeIf { it.profile.cacheKey() == initialSession.profile.cacheKey() }
             ?: initialSession
+        val configuredProfile = com.nikhil.niktv.data.RemoteCredentials.currentStalkerConnection(getApplication(), activeSession.profile)
+        if (!owns() || (playbackRequestId != null && !latestPlaybackRequest.isCurrent(playbackRequestId)))
+            throw kotlinx.coroutines.CancellationException("Playback selection changed")
+        if (!com.nikhil.niktv.data.sameStalkerCredentials(activeSession.profile, configuredProfile)) {
+            activeSession = sessionRefreshMutex.withLock {
+                _state.value.session?.takeIf {
+                    it.profile.cacheKey() == activeSession.profile.cacheKey() &&
+                        com.nikhil.niktv.data.sameStalkerCredentials(it.profile, configuredProfile)
+                } ?: refreshSession(configuredProfile)
+            }
+        }
         return try {
             try { operation(activeSession) }
             catch (rotated: SessionRotatedDuringPlayback) {
@@ -8427,12 +8440,14 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private suspend fun localFirstSession(profile: PortalProfile): PortalSession {
         val owns = sessionOwner(profile)
         val ownedStore = store.captureScope()?.let(store::scoped) ?: store
-        val cached = store.sessionFor(profile)
+        val configuredProfile = com.nikhil.niktv.data.RemoteCredentials.currentStalkerConnection(getApplication(), profile)
+        if (!owns()) throw kotlinx.coroutines.CancellationException("Portal changed")
+        val cached = store.sessionFor(configuredProfile)
         if (cached != null) {
             portalRenewalJob?.cancel()
             portalRenewalJob = launchForViewer launch@ {
                 try {
-                    val fresh = authenticateProfileForOpening(profile)
+                    val fresh = authenticateProfileForOpening(configuredProfile)
                     if (owns()) {
                         ownedStore.save(fresh, owns)
                         _state.update { if (owns() && it.session?.profile?.cacheKey() == profile.cacheKey()) it.copy(session = fresh) else it }
@@ -8440,10 +8455,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) { /* Browsing remains available; playback can reauthenticate. */ }
             }
-            return cached.copy(profile = profile)
+            return cached.copy(profile = configuredProfile)
         }
         updateProfileLoad(0.12f, "Connecting to ${profile.displayName}; waiting for provider authentication…")
-        return authenticateProfileForOpening(profile).also { ownedStore.save(it, owns) }
+        return authenticateProfileForOpening(configuredProfile).also { ownedStore.save(it, owns) }
     }
     private var portalSwitchJob: Job? = null
     fun switchProfile(profile: PortalProfile) {
@@ -8490,7 +8505,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (portalActivation.get() != activation) throw kotlinx.coroutines.CancellationException("Portal changed")
         rememberPortalForViewer(profile)
         updateProfileLoad(0.24f, "Authentication complete")
-        _state.update { current -> destination.restore(current).copy(session = session, savedProfile = profile, profileEditorOpen = false,
+        _state.update { current -> destination.restore(current).copy(session = session, savedProfile = session.profile, profileEditorOpen = false,
             categories = emptyList(), rawCategoriesByType = emptyMap(),
             items = emptyList(), catalogPage = 1, catalogHasMore = false, catalogLoadingMore = false,
             browseCache = null, browseCachesByType = emptyMap(), fullSearchItems = null,

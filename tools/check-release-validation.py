@@ -1,8 +1,17 @@
 """Offline guard for the publication prerequisites. Does not invoke GitHub."""
 from pathlib import Path
 
+root = Path(__file__).resolve().parents[1]
+runner = (root / "tools/ci-unit-diagnostics.sh").read_text()
+isolation = (root / "tools/ci-loopback-only.sh").read_text()
+assert "unshare --net" in runner and "--offline --no-daemon" in runner
+assert ":app:prefetchCiTestRuntime" in runner and "-PskipLocalGithubToken=true" in runner
+assert "ENETUNREACH" in isolation and "{'lo'}" in isolation and "exec setpriv" in isolation
+
 for filename in ("android_build.yml", "android_dev_build.yml"):
     text = (Path(__file__).resolve().parents[1] / ".github/workflows" / filename).read_text()
+    assert "bash tools/ci-unit-diagnostics.sh" in text
+    assert "connectedDebugAndroidTest" not in text and "am instrument" not in text
     if filename == "android_build.yml":
         assert "needs: [prepare, validation, apk]" in text
         assert "check: [unit, debug-lint, release-lint]" in text

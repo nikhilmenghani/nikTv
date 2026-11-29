@@ -9,6 +9,7 @@
 - On tablet/TV and mobile-landscape headers, keep the profile button with its clock on the right. Portal choices belong in a compact glass popup below the profile button, alongside a Switch profile action. Do not reserve header space for portal buttons or resize the menu when the popup opens. Preserve the mobile portrait header unless explicitly changing it.
 - Storage belongs in Settings → Library & backup, with files scoped by viewing profile and portal. Label shared app caches separately, measure allocated torrent bytes, and preserve active stream leases during cleanup. My List and Downloads navigation must not expose a separate Storage tab.
 - Network requests, sync merges, and storage decoding must not run on the UI thread or block navigation. Show quiet progress and recovery status using the existing visual language.
+- Release/deployment validation must never contact IPTV or other content providers or run opted-in device playback tests. Prepare test dependencies separately, then run unit tests with the loopback-only CI network guard and Gradle offline mode. Keep GitHub/artifact publication outside that isolated test process. Do not weaken the guard to fix a test failure; use intercepted responses or local fixtures.
 
 - Apply shared tablet/TV UI changes to mobile landscape as well, with compact proportions for short windows. Verify the production navigation entry path in portrait and landscape; testing an isolated component alone does not verify that the app opens it.
 

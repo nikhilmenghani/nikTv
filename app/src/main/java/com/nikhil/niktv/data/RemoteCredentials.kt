@@ -34,7 +34,7 @@ import javax.crypto.spec.GCMParameterSpec
 object RemoteCredentials {
     private const val PREFS = "github_remote_credentials"
     private const val KEY_ALIAS = "niktv_github_remote_credentials_v1"
-    private const val CREDENTIAL_SCHEMA = 4 // Refresh provider identity defaults on upgrade.
+    private const val CREDENTIAL_SCHEMA = 5 // Includes exact previous identities for saved-default migration.
     private const val REFRESH_MILLIS = 24 * 60 * 60 * 1000L
     private val mutex = Mutex()
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
@@ -141,6 +141,20 @@ object RemoteCredentials {
     }
 
     fun get(name: String): String = values[name].orEmpty().trim()
+
+    /** Join the one upgrade refresh before authenticating an obsolete saved default.
+     * GitHub unavailability never blocks the app indefinitely or removes local credentials. */
+    internal suspend fun currentStalkerConnection(context: Context, profile: com.nikhil.niktv.model.PortalProfile): com.nikhil.niktv.model.PortalProfile {
+        if (profile.portalType != com.nikhil.niktv.model.PortalType.STALKER) return profile
+        val capturedAccount = activeAccount(context)
+        if (configured(context) && preferences(context).getInt("credential_schema", 0) < CREDENTIAL_SCHEMA) {
+            try { kotlinx.coroutines.withTimeoutOrNull(8_000L) { refresh(context) } }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Use the last known private configuration when offline. */ }
+        }
+        if (activeAccount(context) != capturedAccount) throw kotlinx.coroutines.CancellationException("Configuration account changed")
+        return configuredStalkerConnection(profile, values)
+    }
 
     /** Explicitly imported API configuration stays device-local and encrypted. */
     fun saveLocalCricketConfiguration(context: Context, raw: String) {
@@ -301,10 +315,10 @@ object RemoteCredentials {
         val capturedAccount = activeAccount(app)
         if (!configured(app)) return@withLock false
         val prefs = preferences(app, capturedAccount)
-        if (!force && prefs.getInt("credential_schema", 0) == CREDENTIAL_SCHEMA && System.currentTimeMillis() - prefs.getLong("attempted_at", 0L) < REFRESH_MILLIS) {
+        if (!force && prefs.getInt("attempted_schema", prefs.getInt("credential_schema", 0)) == CREDENTIAL_SCHEMA && System.currentTimeMillis() - prefs.getLong("attempted_at", 0L) < REFRESH_MILLIS) {
             return@withLock false
         }
-        prefs.edit().putLong("attempted_at", System.currentTimeMillis()).putInt("credential_schema", CREDENTIAL_SCHEMA).apply()
+        prefs.edit().putLong("attempted_at", System.currentTimeMillis()).putInt("attempted_schema", CREDENTIAL_SCHEMA).apply()
         val token = decrypt(prefs.getString("token", null)).ifBlank {
             if (capturedAccount == null) GitHubBackupManager(app).deviceToken() else ""
         }
@@ -319,16 +333,17 @@ object RemoteCredentials {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .build()
         val fetched = withContext(Dispatchers.IO) {
-            http.newCall(request).execute().use { response ->
+            http.newCall(request).readCancellable { response ->
                 if (!response.isSuccessful) throw IOException("GitHub returned HTTP ${response.code}. Check repository access and file path.")
                 response.body?.string() ?: throw IOException("GitHub returned an empty file.")
             }
         }
-        val parsed = parseKnownValues(fetched)
+        val parsed = rememberStalkerDefaults(parseKnownValues(decrypt(prefs.getString("cached_values", null))), parseKnownValues(fetched))
         require(parsed.isNotEmpty()) { "The file does not contain NikTV credential keys." }
         val now = System.currentTimeMillis()
         prefs.edit()
             .putString("cached_values", encrypt(JSONObject(parsed).toString()))
+            .putInt("credential_schema", CREDENTIAL_SCHEMA)
             .putLong("updated_at", now)
             .apply()
         // An account switch during the request can cache its own response, but must never
@@ -405,7 +420,7 @@ object RemoteCredentials {
     private val SPORTS_KEYS = setOf("NIKTV_PLAYFY_AES_KEY", "NIKTV_PLAYFY_AES_IV", "NIKTV_PLAYFY_API_URL")
     private val KNOWN_KEYS = SPORTS_KEYS + setOf(
         "NIKTV_DEFAULT_PROFILE_NAME", "NIKTV_DEFAULT_PORTAL_URL", "NIKTV_DEFAULT_MAC_ADDRESS",
-        "NIKTV_DEFAULT_SERIAL_NUMBER", "NIKTV_XTREAM_PROFILE_NAME", "NIKTV_XTREAM_PORTAL_URL",
+        "NIKTV_DEFAULT_SERIAL_NUMBER", STALKER_PREVIOUS_IDENTITIES, "NIKTV_XTREAM_PROFILE_NAME", "NIKTV_XTREAM_PORTAL_URL",
         "NIKTV_XTREAM_USERNAME", "NIKTV_XTREAM_PASSWORD", "NIKTV_TMDB_API_KEY",
         "NIKTV_TMDB_READ_ACCESS_TOKEN", "OPEN_SUBTITLES_KEY", "G_TOKEN",
         "NIKTV_CRICKET_HIGHLIGHTS_URL", "NIKTV_CRICKET_HIGHLIGHTS_TOKEN",

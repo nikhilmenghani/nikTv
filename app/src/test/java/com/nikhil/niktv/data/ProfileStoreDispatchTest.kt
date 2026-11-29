@@ -59,6 +59,25 @@ class ProfileStoreDispatchTest {
         assertEquals(2, portals.size)
     }
 
+    @Test fun defaultCredentialMigrationInvalidatesCachedSessionAndPreservesHistoryAndProfileOrder() = runBlocking {
+        val old = PortalProfile("Saved", "https://portal.invalid", "02:00:00:11:22:33", "old")
+        val custom = PortalProfile("Custom", "https://portal.invalid", "02:00:00:99:99:99", "custom")
+        val updated = old.copy(macAddress = "02:00:00:44:55:66", serialNumber = "new",
+            storageIdentity = old.macAddress, usesConfiguredStalkerDefaults = true)
+        fun session(p: PortalProfile, token: String) = PortalSession(p, token, p.portalUrl, p.serialNumber, "", "")
+        store.save(session(old, "obsolete")); store.saveConnection(custom)
+        val history = RecentItem(FavoriteKind.MOVIE, movie, profileKey = old.cacheKey())
+        store.saveRecentlyPlayed(listOf(history))
+        assertNull(store.sessionFor(updated))
+        assertNull(store.sessionFor(custom))
+        store.save(session(updated, "fresh"))
+        assertEquals(listOf(updated, custom), store.connections.first())
+        assertEquals(updated, store.activeProfile.first())
+        assertEquals("fresh", store.sessionFor(updated)?.token)
+        assertEquals(listOf(history), store.recentlyPlayed.first())
+        assertEquals(old.cacheKey(), updated.cacheKey())
+    }
+
     @Test fun decoderRunsOffCollectorAndIgnoresUnrelatedPreferenceChanges() = runBlocking {
         val library = stringPreferencesKey("library")
         val scalar = intPreferencesKey("setting")

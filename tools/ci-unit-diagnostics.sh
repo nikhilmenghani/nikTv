@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 mkdir -p build/ci-diagnostics
-cat > build/ci-diagnostics/progress.gradle <<'GRADLE'
-allprojects {
-    tasks.withType(Test).configureEach {
-        beforeSuite { suite ->
-            if (suite.className != null) logger.lifecycle("CI_SUITE_START ${suite.className}")
-        }
-        afterSuite { suite, result ->
-            if (suite.className != null) logger.lifecycle("CI_SUITE_END ${suite.className}: ${result.resultType} (${result.testCount} tests)")
-        }
-    }
-}
-GRADLE
 chmod +x ./gradlew
-timeout --signal=TERM --kill-after=20s 8m ./gradlew -I build/ci-diagnostics/progress.gradle \
+# Only build repositories can be contacted while preparing dependencies. This invokes no tests/app.
+./gradlew -I tools/ci-unit.init.gradle :app:prefetchCiTestRuntime \
+    -PskipLocalGithubToken=true -PskipLocalCricketConfiguration=true
+runner_uid="$(id -u)"
+runner_gid="$(id -g)"
+# A fresh Gradle process cannot delegate work to an existing network-enabled daemon.
+timeout --signal=TERM --kill-after=20s 8m \
+    sudo --preserve-env=HOME,JAVA_HOME,GRADLE_USER_HOME,ANDROID_HOME,ANDROID_SDK_ROOT \
+    unshare --net -- bash tools/ci-loopback-only.sh "$runner_uid" "$runner_gid" \
+    ./gradlew --offline --no-daemon -I tools/ci-unit.init.gradle \
     :app:testDebugUnitTest -PskipLocalGithubToken=true -PskipLocalCricketConfiguration=true \
     > build/ci-diagnostics/unit-tests.log 2>&1 &
 build_pid=$!
@@ -33,7 +30,7 @@ while kill -0 "$build_pid" 2>/dev/null; do
         done < <(jps -l | awk '/GradleWorkerMain/ {print $1}')
     fi
 done
-wait "$build_pid"
-result=$?
+result=0
+wait "$build_pid" || result=$?
 sed -n "$((printed + 1)),\$p" build/ci-diagnostics/unit-tests.log
 exit "$result"

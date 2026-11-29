@@ -17,6 +17,19 @@ import kotlin.concurrent.thread
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class PortalVodHierarchyTest {
+    @Test fun syncedMovieUsesItsProviderIdWithoutACommandOrTitleSearch() {
+        fixture({ request -> if ("action=create_link" in request)
+            """{"js":{"cmd":"ffmpeg https://media.invalid/movie.mp4"}}"""
+            else """{"js":{"data":[{"id":"selected-file","video_id":"423805","is_file":1,"cmd":"/media/file_selected-file.mpg"}]}}"""
+        }) { client, session, requests ->
+            val saved = MediaItem("423805", "Movie title - CATEGORY LABEL", null, null, portalCategoryId = "165")
+            assertEquals("https://media.invalid/movie.mp4", client.playableUrl(session, saved, CatalogType.MOVIES))
+            assertEquals(2, requests.size)
+            assertTrue(requests.first().contains("movie_id=423805"))
+            assertFalse(requests.any { "search=" in it })
+            assertTrue(java.net.URLDecoder.decode(requests.last(), "UTF-8").contains("cmd=/media/file_selected-file.mpg"))
+        }
+    }
     @Test fun episodeLinkUsesTheRequestedFileWhenTheDetailResponseContainsOtherEpisodesFirst() {
         fixture({ request -> if ("action=create_link" in request)
             """{"js":{"cmd":"ffmpeg https://media.invalid/selected.mp4"}}"""

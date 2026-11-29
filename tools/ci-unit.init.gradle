@@ -1,0 +1,23 @@
+allprojects {
+    tasks.withType(Test).configureEach {
+        beforeSuite { suite ->
+            if (suite.className != null) logger.lifecycle("CI_SUITE_START ${suite.className}")
+        }
+        afterSuite { suite, result ->
+            if (suite.className != null) logger.lifecycle("CI_SUITE_END ${suite.className}: ${result.resultType} (${result.testCount} tests)")
+        }
+    }
+}
+
+gradle.projectsEvaluated {
+    def app = rootProject.project(':app')
+    def unit = app.tasks.named('testDebugUnitTest', Test).get()
+    app.tasks.register('prefetchCiTestRuntime', JavaExec) {
+        // Resolve/compile dependencies before entering the network namespace; never run tests here.
+        dependsOn { unit.taskDependencies.getDependencies(unit) }
+        classpath = unit.classpath
+        mainClass = 'com.nikhil.niktv.ci.PrefetchTestSdks'
+        args app.file('src/test').absolutePath
+        systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+    }
+}

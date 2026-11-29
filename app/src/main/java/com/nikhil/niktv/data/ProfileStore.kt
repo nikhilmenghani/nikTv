@@ -312,8 +312,11 @@ class ProfileStore @JvmOverloads constructor(
         if (session != null) prefs[sessionKey] = Json.encodeToString(session) else prefs.remove(sessionKey)
     }
     suspend fun sessionFor(profile: PortalProfile): PortalSession? = withContext(profileMetadataDispatcher) {
+        val effective = configuredStalkerConnection(profile, RemoteCredentials.values)
         this@ProfileStore.preferences.data.first().let { prefs ->
-            decodeSessions(prefs[sessionsKey], prefs[sessionKey]).firstOrNull { it.profile.identity() == profile.identity() }
+            decodeSessions(prefs[sessionsKey], prefs[sessionKey]).firstOrNull {
+                it.profile.identity() == effective.identity() && sameStalkerCredentials(it.profile, effective)
+            }
         }
     }
     suspend fun removeProfile(profile: PortalProfile): Preferences {
@@ -849,7 +852,7 @@ class ProfileStore @JvmOverloads constructor(
             ?: legacy?.let { runCatching { listOf(Json.decodeFromString<PortalSession>(it)) }.getOrNull() }.orEmpty()
     private fun decodeRecentSearches(raw: String?): List<RecentSearch> =
         raw?.let { runCatching { Json.decodeFromString<List<RecentSearch>>(it) }.getOrNull() }.orEmpty()
-    private fun PortalProfile.identity() = "$portalType|${portalUrl.trimEnd('/').lowercase()}|${username.ifBlank { macAddress }.lowercase()}"
+    private fun PortalProfile.identity() = "$portalType|${portalUrl.trimEnd('/').lowercase()}|${storageIdentity.ifBlank { username.ifBlank { macAddress } }.lowercase()}"
 
     companion object {
         private fun normalizeControlsTimeout(value: Int): Int = if (value <= 0) 0 else value.coerceIn(1, 30)

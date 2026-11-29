@@ -101,7 +101,7 @@ internal fun PortalConnectionEditor(saved: PortalProfile?, loading: Boolean,
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NikTvPrimaryActionButton(onClick = {
                         keyboard?.hide()
-                        connect(PortalProfile(
+                        val edited = PortalProfile(
                             name = name.trim().ifBlank { if (xtream) "Xtream" else "Stalker" },
                             portalUrl = url.trim(),
                             macAddress = mac.trim().takeUnless { xtream }.orEmpty(),
@@ -109,7 +109,10 @@ internal fun PortalConnectionEditor(saved: PortalProfile?, loading: Boolean,
                             portalType = portalType,
                             username = username.trim().takeIf { xtream }.orEmpty(),
                             password = password.takeIf { xtream }.orEmpty()
-                        ))
+                        )
+                        connect(if (saved != null && com.nikhil.niktv.data.sameStalkerCredentials(saved, edited))
+                            edited.copy(storageIdentity = saved.storageIdentity, usesConfiguredStalkerDefaults = saved.usesConfiguredStalkerDefaults)
+                        else edited)
                     }, enabled = !loading && url.isNotBlank() && credentialsReady, modifier = Modifier.weight(1f)) {
                         Text(confirmLabel ?: if (saved == null) "Connect portal" else "Save portal")
                     }
