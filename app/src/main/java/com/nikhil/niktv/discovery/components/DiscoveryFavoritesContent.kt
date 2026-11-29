@@ -139,6 +139,9 @@ internal fun DiscoveryFavoritesContent(
     val heroFocusRequester = remember(profileKey) { FocusRequester() }
     val gridState = rememberLazyGridState()
     val phoneLibrary = com.nikhil.niktv.discovery.usesDiscoveryPhoneLayout(configuration, isTv)
+    val hasHero = com.nikhil.niktv.discovery.hasLibraryFavoriteHero(state.favorites, profileKey)
+    val navigationInset = com.nikhil.niktv.discovery.LocalHeroNavigationInset.current
+    com.nikhil.niktv.discovery.RegisterLibraryBodyEntry(if (hasHero) heroFocusRequester else entryFocusRequester)
     val groups = FavoriteKind.entries.mapNotNull { kind ->
         state.favorites.filter { it.kind == kind && (kind != FavoriteKind.CHANNEL ||
             availability.filter.includes(availability.flags[it.media.id])) }.takeIf { it.isNotEmpty() }?.let { kind to it }
@@ -160,16 +163,17 @@ internal fun DiscoveryFavoritesContent(
             else GridCells.FixedSize(com.nikhil.niktv.discovery.discoveryPosterWidth(configuration.screenWidthDp.toFloat(), configuration.screenHeightDp.toFloat()).dp),
         state = gridState,
         modifier = Modifier.fillMaxSize().background(Color(0xFF090909)),
-        contentPadding = PaddingValues(start = if (phoneLibrary) 16.dp else 18.dp, end = if (phoneLibrary) 16.dp else 18.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = if (hasHero || phoneLibrary) 0.dp else navigationInset,
+            start = if (phoneLibrary) 16.dp else 18.dp, end = if (phoneLibrary) 16.dp else 18.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(if (phoneLibrary) 10.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(if (phoneLibrary) 10.dp else 12.dp)
     ) {
-        if (phoneLibrary) item("favorites-hero", span = { GridItemSpan(maxLineSpan) }) {
+        if (hasHero) item("favorites-hero", span = { GridItemSpan(maxLineSpan) }) {
             com.nikhil.niktv.discovery.DiscoveryFavoritesHero(state, gridState.isScrollInProgress || gridState.firstVisibleItemIndex > 0,
                 openFavorite, toggleFavorite, heroPresentation, playRequester = heroFocusRequester,
                 onDown = { if (groups.isNotEmpty()) enterSavedItems() })
         }
-        if (!phoneLibrary) item("favorites-top", span = { GridItemSpan(maxLineSpan) }) {
+        if (!phoneLibrary && !hasHero) item("favorites-top", span = { GridItemSpan(maxLineSpan) }) {
             ModernSectionHeader("My List", "Saved for this profile")
         }
         if (state.favorites.any { it.kind == FavoriteKind.CHANNEL }) item("channel-availability", span = { GridItemSpan(maxLineSpan) }) {
@@ -206,7 +210,7 @@ internal fun DiscoveryFavoritesContent(
                         remove = { toggleFavorite(favorite) },
                         modifier = if (favorite.key == firstFavoriteKey) Modifier.focusRequester(entryFocusRequester)
                             .onPreviewKeyEvent { event ->
-                                if (phoneLibrary && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp &&
+                                if (hasHero && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp &&
                                     com.nikhil.niktv.discovery.libraryFavoriteHeroes(state.favorites, profileKey).isNotEmpty()) {
                                     returnToHero(); true
                                 } else false

@@ -136,6 +136,7 @@ internal fun DiscoveryLibraryFeed(state: NikTvState, destination: DiscoveryLibra
     val rowRequesters = remember(profile, destination) { mutableMapOf<String, suspend () -> Boolean>() }
     val play = remember { FocusRequester() }
     val info = remember { FocusRequester() }
+    RegisterLibraryBodyEntry(play)
     val tab = LocalLibraryTab.current
     var remove by remember { mutableStateOf<FavoriteItem?>(null) }
     var guide by remember { mutableStateOf<MediaItem?>(null) }

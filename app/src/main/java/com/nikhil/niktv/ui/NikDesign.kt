@@ -1,0 +1,32 @@
+package com.nikhil.niktv.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/** Shared visual roles; layout and focus ownership stay with the calling screen. */
+internal object NikDesign {
+    val fieldShape = RoundedCornerShape(12.dp)
+    val popupShape = RoundedCornerShape(12.dp)
+    val popupColor = Color(0xFF24252B)
+    val popupBorder = BorderStroke(1.dp, Color.White.copy(alpha = .08f))
+    val popupPadding = 16.dp
+    val settingsContentWidth = 760.dp
+    val settingsTabletRailWidth = 208.dp
+    val settingsTvRailWidth = 188.dp
+    val episodeShape = RoundedCornerShape(12.dp)
+    val episodeSurface = Color.White.copy(alpha = .055f)
+    val episodeFocusedSurface = Color(0xFF303A49).copy(alpha = .85f)
+    val episodeStatusHeight = 20.dp
+}
+
+/** A passive surface: callers retain their existing focus, dismissal and scroll behavior. */
+@Composable
+internal fun NikPopupSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(modifier, shape = NikDesign.popupShape, color = NikDesign.popupColor,
+        border = NikDesign.popupBorder, shadowElevation = 6.dp, content = content)
+}

@@ -1401,7 +1401,10 @@ internal fun ModernEpisodeCard(
                     badge?.let { Text(it, color = Color(0xFFB9BDC7), style = MaterialTheme.typography.labelSmall) }
                     episode.displayAirDate()?.let { Text(it, color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall) }
                 }
-                com.nikhil.niktv.ui.EpisodeViewingStatus(episodeRemainingLabel(progress), isCurrentResume)
+                // Reserve the same quiet status slot for watched and unwatched cards.
+                Box(Modifier.heightIn(min = com.nikhil.niktv.ui.NikDesign.episodeStatusHeight)) {
+                    com.nikhil.niktv.ui.EpisodeViewingStatus(episodeRemainingLabel(progress), isCurrentResume, singleLine = true)
+                }
                 if (!mobileLayout) episode.episodeAddedAtMillis?.let { added ->
                     Text("Added ${formatEpisodeAddedTime(added)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFA8ADB7))
                 }

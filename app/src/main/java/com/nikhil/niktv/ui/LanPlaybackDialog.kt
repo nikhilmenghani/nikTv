@@ -239,16 +239,16 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
     @Composable fun pairingFields(modifier: Modifier) {
         LanPlaybackSection("Pair with receiver", Icons.Default.Link, modifier) {
             if (manual) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(host, { host = it.trim() }, label = { Text("IP address") }, singleLine = true,
+                OutlinedTextField(host, { host = it.trim() }, label = { Text("IP address") }, singleLine = true, shape = NikDesign.fieldShape,
                     modifier = Modifier.weight(1f).focusRequester(hostFocus).then(fieldNavigation(manualFocus, pinFocus, right = portFocus)),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { portFocus.requestFocus() }))
-                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
+                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true, shape = NikDesign.fieldShape,
                     modifier = Modifier.width(88.dp).focusRequester(portFocus).then(fieldNavigation(manualFocus, pinFocus, left = hostFocus)),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { pinFocus.requestFocus() }))
             }
             if (currentDevice != null || manual) {
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit pairing code") }, singleLine = true,
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("6-digit pairing code") }, singleLine = true, shape = NikDesign.fieldShape,
                     modifier = Modifier.fillMaxWidth().focusRequester(pinFocus).then(fieldNavigation(if (manual) hostFocus else manualFocus, if (canConnect) connectFocus else doneFocus)),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }))
@@ -299,7 +299,7 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                         } else {
                             Text("On your TV or tablet, choose Receive.", style = MaterialTheme.typography.bodySmall, color = muted)
                             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                devicePicker(Modifier.weight(1f)); pairingFields(Modifier.weight(1f))
+                                devicePicker(Modifier.weight(.8f)); pairingFields(Modifier.weight(1.2f))
                             } else { devicePicker(Modifier.fillMaxWidth()); pairingFields(Modifier.fillMaxWidth()) }
                         }
                         if (state.message.isNotBlank()) Text(state.message, style = MaterialTheme.typography.bodySmall, color = muted)

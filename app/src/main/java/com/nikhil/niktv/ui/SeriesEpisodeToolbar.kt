@@ -209,8 +209,7 @@ internal fun SeriesEpisodeToolbar(
 
 @Composable
 internal fun EpisodeSortMenuGroup(scrollable: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Color(0xFF24252B),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = .08f)), shadowElevation = 6.dp) {
+    NikPopupSurface(Modifier.fillMaxWidth()) {
         ProvideTextStyle(MaterialTheme.typography.bodySmall) {
             Column(Modifier.padding(vertical = 2.dp)
                 .then(if (scrollable) Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()) else Modifier), content = content)

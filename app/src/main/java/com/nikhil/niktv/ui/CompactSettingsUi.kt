@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.discovery.DiscoveryAction
-import com.nikhil.niktv.discovery.DiscoveryGlassPanel
 
 internal val LocalSettingsPage = staticCompositionLocalOf { SettingsPage.PLAYBACK }
 internal val LocalSettingsTv = staticCompositionLocalOf { false }
@@ -82,14 +81,12 @@ internal fun Modifier.settingsFocusEntry(enabled: Boolean = true): Modifier {
 internal fun CompactSettingsTopBar(profile: String?, back: () -> Unit, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(horizontal = if (compact) 12.dp else 24.dp, vertical = if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        DiscoveryGlassPanel(Modifier, null, androidx.compose.ui.geometry.Rect.Zero) {
             Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, onClick = back)
                 Text("Settings", Modifier.padding(end = 16.dp), color = Color.White,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
-        }
         Spacer(Modifier.weight(1f))
         profile?.let { Text(it, Modifier.widthIn(max = 240.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = SettingsMuted, style = MaterialTheme.typography.bodyMedium) }
@@ -128,14 +125,14 @@ internal fun SettingsControlRow(
     val rail = LocalSettingsRailFocus.current
     val interaction = if (checked != null && onToggle != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
         else if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier
-    Surface(modifier = modifier.fillMaxWidth()
+    Surface(modifier = modifier.widthIn(max = NikDesign.settingsContentWidth).fillMaxWidth()
         .settingsFocusEntry(enabled && (onClick != null || onToggle != null))
         .focusProperties { if (rail != null) left = rail }
         .remoteFocusFrame(shape).clip(shape).then(interaction), shape = shape, color = SettingsSurface) {
         BoxWithConstraints {
         val narrow = maxWidth < 440.dp
         Row(Modifier.heightIn(min = if (LocalSettingsTv.current) 68.dp else 60.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, color = if (danger) MaterialTheme.colorScheme.error else Color(0xFFF3F5F8),
@@ -150,7 +147,7 @@ internal fun SettingsControlRow(
                 modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {})
             else {
                 if (!narrow && value.isNotBlank()) Text(value, color = SettingsMuted,
-                    modifier = Modifier.widthIn(max = 200.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (LocalSettingsTv.current) 15.sp else 14.sp)
+                    modifier = Modifier.widthIn(min = 160.dp, max = 220.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = if (LocalSettingsTv.current) 15.sp else 14.sp)
                 if (onClick != null) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = SettingsMuted)
             }
         }
@@ -198,12 +195,11 @@ internal fun <T> SettingsPickerRow(
     SettingsControlRow(title, options.firstOrNull { it.first == selected }?.second.orEmpty(),
         modifier = modifier.focusRequester(rowFocus), onClick = { open = true })
     if (open) Dialog(onDismissRequest = ::dismiss) {
-        Surface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight), shape = RoundedCornerShape(12.dp),
-            color = SettingsSurface, border = BorderStroke(1.dp, SettingsOutline)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NikPopupSurface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight)) {
+            Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.heightIn(max = dialogHeight * .3f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
                     if (description.isNotBlank()) Text(description, color = SettingsMuted, style = MaterialTheme.typography.bodyMedium)
                 }
                 val initial = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)

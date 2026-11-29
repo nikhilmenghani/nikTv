@@ -46,13 +46,13 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
     val shortWide = configuration.usesShortWideLayout(television)
     val compactTvList = compactList && television
     val compact = configuration.screenWidthDp < 600
-    val shape = RoundedCornerShape(12.dp)
+    val shape = com.nikhil.niktv.ui.NikDesign.episodeShape
     val glass = LocalSeriesArtworkGlass.current
     Surface(modifier.then(if (compactList) Modifier.fillMaxHeight() else Modifier)
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
         .remoteCombinedClickable(onClick = onClick, onLongClick = onLongClick,
             interactionSource = remember { MutableInteractionSource() }, showIndication = false),
-        shape = shape, color = if (focused) Color(0xFF303A49).copy(alpha = .85f) else Color.White.copy(alpha = .055f),
+        shape = shape, color = if (focused) com.nikhil.niktv.ui.NikDesign.episodeFocusedSurface else com.nikhil.niktv.ui.NikDesign.episodeSurface,
         border = BorderStroke(if (focused) 2.dp else 1.dp,
             Color.White.copy(alpha = if (focused) .95f else .15f))) {
         val image: @Composable (Modifier) -> Unit = { imageModifier ->

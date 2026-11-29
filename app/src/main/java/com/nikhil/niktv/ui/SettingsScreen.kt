@@ -1816,9 +1816,9 @@ internal fun ModernSettingsScreen(
                     modifier = Modifier
                         .width(
                             when {
-                                settingsIsTv -> 164.dp
+                                settingsIsTv -> NikDesign.settingsTvRailWidth
                                 shortWideSettings -> 148.dp
-                                tabletSettingsLayout -> 176.dp
+                                tabletSettingsLayout -> NikDesign.settingsTabletRailWidth
                                 else -> 176.dp
                             }
                         )
@@ -3358,6 +3358,7 @@ internal fun SettingsSection(
 
     Column(
         modifier = Modifier
+            .widthIn(max = NikDesign.settingsContentWidth)
             .fillMaxWidth()
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp)

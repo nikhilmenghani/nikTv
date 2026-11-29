@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -19,6 +20,19 @@ import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.*
 
 internal enum class DiscoveryLibraryDestination { LIVE_TV, MY_LIST, PROVIDERS }
+
+internal class LibraryBodyEntry { var requester: FocusRequester? = null }
+internal val LocalLibraryBodyEntry = staticCompositionLocalOf<LibraryBodyEntry?> { null }
+
+/** Register an explicit content entry instead of relying on geometric focus search under the header. */
+@Composable
+internal fun RegisterLibraryBodyEntry(requester: FocusRequester) {
+    val owner = LocalLibraryBodyEntry.current
+    DisposableEffect(owner, requester) {
+        owner?.requester = requester
+        onDispose { if (owner?.requester === requester) owner?.requester = null }
+    }
+}
 
 internal class DiscoveryLibraryOptions(val live: Boolean)
 internal val LocalDiscoveryLibraryOptions = staticCompositionLocalOf<DiscoveryLibraryOptions?> { null }
@@ -42,6 +56,7 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     val publishGlass: (MobileGlassSource?) -> Unit = remember(destination, state.savedProfile?.cacheKey()) { { glassSource = it } }
     val tab = remember(destination) { FocusRequester() }
     val body = remember(destination) { FocusRequester() }
+    val bodyEntry = remember(destination) { LibraryBodyEntry() }
     val phoneTab = LocalDiscoveryPhoneTabFocus.current[when (destination) {
         DiscoveryLibraryDestination.LIVE_TV -> DiscoveryPhoneDestination.LIVE
         DiscoveryLibraryDestination.MY_LIST -> DiscoveryPhoneDestination.LIBRARY
@@ -69,7 +84,7 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     Box(Modifier.fillMaxSize().background(Color(0xFF090B10))) {
     if (destination == DiscoveryLibraryDestination.LIVE_TV) DiscoveryBackdrop(presentation, android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
     CompositionLocalProvider(LocalDiscoveryExperiment provides (LocalDiscoveryExperiment.current || trialCollection),
-        LocalLibraryArtworkCache provides artworkCache,
+        LocalLibraryArtworkCache provides artworkCache, LocalLibraryBodyEntry provides bodyEntry,
         LocalLibraryTab provides tab, LocalDiscoveryLibraryOptions provides options, LocalMobileGlassArtwork provides glassSource?.artwork,
         LocalMobileGlassBounds provides (glassSource?.bounds ?: androidx.compose.ui.geometry.Rect.Zero),
         LocalMobileGlassFit provides (glassSource?.fit ?: false), LocalMobileGlassTopAligned provides (glassSource?.topAligned ?: false),
@@ -84,7 +99,7 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
             back, select, navigateFromLibrary, {}, menu, { menu = it }, null, library = navigationLibrary,
             shareAcrossTabs = !trialCollection && destination != DiscoveryLibraryDestination.PROVIDERS)
     }, content = {
-        Box(Modifier.fillMaxSize().focusRequester(body).focusGroup()) { content() }
+        Box(Modifier.fillMaxSize().focusRequester(body).focusProperties { onEnter = { bodyEntry.requester?.requestFocus() } }.focusGroup()) { content() }
     })
     }
     }
