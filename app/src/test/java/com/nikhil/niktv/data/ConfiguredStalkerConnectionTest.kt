@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConfiguredStalkerConnectionTest {
+    @Test fun oldAndNewSavedEntriesCollapseInEitherOrderWithoutCollapsingAnotherSubscription() {
+        val migrated = configuredStalkerConnection(old, config())
+        val current = migrated.copy(storageIdentity = "", usesConfiguredStalkerDefaults = false)
+        val custom = old.copy(macAddress = "02:00:00:99:99:99")
+        for (entries in listOf(listOf(old, current, custom), listOf(current, old, custom))) {
+            val result = canonicalStalkerConnections(entries, config())
+            assertEquals(2, result.size)
+            assertEquals(old.cacheKey(), result.first().cacheKey())
+            assertEquals(migrated, result.first())
+            assertEquals(custom, result.last())
+        }
+        assertEquals(listOf(current), canonicalStalkerConnections(listOf(current), config()))
+        assertEquals(2, canonicalStalkerConnections(listOf(old, current), emptyMap()).size)
+    }
     private val old = PortalProfile("Saved portal", "https://portal.invalid", "02:00:00:11:22:33", "old-serial")
     private fun config(mac: String = "02:00:00:44:55:66", serial: String = "new-serial") = mapOf(
         "NIKTV_DEFAULT_PORTAL_URL" to old.portalUrl, "NIKTV_DEFAULT_MAC_ADDRESS" to mac,

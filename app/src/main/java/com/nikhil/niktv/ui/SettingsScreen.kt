@@ -803,6 +803,11 @@ internal fun ModernSettingsScreen(
                 checked = audioFallbackEnabled, onToggle = { audioFallbackEnabled = it; AudioFailurePreferences.setEnabled(context, it) })
         }
         SettingsSection("Storage & refresh") {
+            if (com.nikhil.niktv.data.NewEpisodeNotifications.supported(context)) {
+                var backgroundEpisodes by remember { mutableStateOf(com.nikhil.niktv.data.NewEpisodeNotificationScheduler.enabled(context)) }
+                SettingsControlRow("Background episode notifications", description = "Check followed series while this device's app is closed. Off by default; Home checks when opened.",
+                    checked = backgroundEpisodes, onToggle = { backgroundEpisodes = it; com.nikhil.niktv.data.NewEpisodeNotificationScheduler.setEnabled(context, it) })
+            }
             SettingsPickerRow("Refresh cached lists after", listOf(30 to "30 minutes", 60 to "1 hour", 360 to "6 hours", 1440 to "24 hours"),
                 state.cacheIntervalMinutes, setCacheIntervalMinutes, "How long category and media lists stay cached on this device.")
             if (profile != null) SettingsPickerRow("Initial category load", listOf(14, 28, 42, 56).map { it to "$it items" },

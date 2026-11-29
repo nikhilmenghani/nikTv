@@ -469,9 +469,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         viewModelScope.launch { collectForViewer({ it.recentSearches }) { searches -> _state.update { it.copy(recentSearches = searches) } } }
         viewModelScope.launch { store.profiles.collect { profiles -> _state.update { it.copy(profiles = profiles) } } }
         viewModelScope.launch {
-            while (isActive) {
-                delay(60_000L)
-                runCatching { refreshWatchedSeriesIfDue() }
+            combine(dashboardVisible, userSyncStore.selectedScope, _state.map { Triple(it.session?.profile?.cacheKey(),
+                it.homeOpen && it.discoverySurface == DashboardSurface.HOME, it.nowPlaying != null) }.distinctUntilChanged()) { visible, owner, route ->
+                (owner to route).takeIf { visible && route.first != null && !route.third }
+            }.distinctUntilChanged().collectLatest { route ->
+                if (route != null) runCatching { refreshWatchedSeriesIfDue() }
             }
         }
         viewModelScope.launch {
@@ -619,7 +621,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             // These are optional enrichments, never a prerequisite for opening Home.
             // Opening a profile must reconcile subscribed series before the
             // viewer has to visit each series. Later checks remain interval-bound.
-            step { refreshWatchedSeriesIfDue(force = true) }
+            step { refreshWatchedSeriesIfDue() }
             loadDashboardDiscovery()
             step { enrichHomeArtwork(profileKey) }
         }
@@ -8707,6 +8709,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             discoveryNavigationId = it.discoveryNavigationId + 1, homeOpen = true, favoritesOpen = false,
             settingsOpen = false, searchOpen = false, offlineDownloadsOpen = false,
             selectedSeries = null, modernTmdbSection = null, modernIptvCategory = null) }
+        if (surface == DashboardSurface.HOME) launchForViewer { refreshWatchedSeriesIfDue() }
     }
     fun openWatchProviders() {
         openDiscovery(DashboardSurface.HOME)
@@ -9065,7 +9068,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         store.saveWatchedSeries(allWatchedSeries, userScope)
     }
 
-    private suspend fun refreshWatchedSeriesIfDue(force: Boolean = false) {
+    private suspend fun refreshWatchedSeriesIfDue() {
+        if (!dashboardVisible.value || _state.value.nowPlaying != null || com.nikhil.niktv.data.CatalogPlaybackActivity.playing) return
         val userScope = store.captureScope()
         val ownedStore = userScope?.let(store::scoped) ?: store
         if (!watchRefreshMutex.tryLock()) return
@@ -9080,9 +9084,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             WATCHED_SERIES_REFRESH_MILLIS
         )
         val now = System.currentTimeMillis()
-        val scoped = allWatchedSeries.filter { it.profileKey == profileKey }
+        val scoped = ownedStore.watchedSeries.first().filter { it.profileKey == profileKey }
         scoped.forEachIndexed { index, watched ->
-            if (!force && now - watched.checkedAtMillis < interval) return@forEachIndexed
+            if (!com.nikhil.niktv.data.episodeCheckDue(watched.checkedAtMillis, now, interval)) return@forEachIndexed
             val latest = runCatching {
                 withAutomaticSessionRetry(session) { activeSession ->
                     portal.episodeSeason(activeSession, watched.series, SeriesStartSeason.LAST)
@@ -9102,7 +9106,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             val discovered = discovery.added
             Log.i(
                 "NikTvWatchedSeries",
-                "Checked ${watched.series.id}: latest=${latest.episodes.size} new=${discovered.size} forced=$force"
+                "Checked ${watched.series.id}: latest=${latest.episodes.size} new=${discovered.size}"
             )
             com.nikhil.niktv.data.NewEpisodeNotifications.post(getApplication(), session.profile.displayName, discovery)
             if (index < scoped.lastIndex) delay(1_200L)

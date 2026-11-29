@@ -14,6 +14,9 @@ import androidx.core.app.NotificationManagerCompat
 import com.nikhil.niktv.MainActivity
 import kotlinx.coroutines.sync.Mutex
 
+internal fun episodeCheckDue(checkedAt: Long, now: Long, interval: Long = 15 * 60_000L): Boolean =
+    now < checkedAt || now - checkedAt >= interval.coerceAtLeast(15 * 60_000L)
+
 internal object NewEpisodeNotifications {
     val refreshMutex = Mutex()
     const val INTERVAL_MILLIS = 15 * 60_000L

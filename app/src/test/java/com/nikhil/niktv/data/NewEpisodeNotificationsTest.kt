@@ -17,6 +17,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = android.app.Application::class, manifest = Config.NONE)
 class NewEpisodeNotificationsTest {
+    @Test fun backgroundPollingIsOptInAndRepeatedHomeChecksRespectFreshness() {
+        assertFalse(NewEpisodeNotificationScheduler.enabled(context))
+        assertFalse(episodeCheckDue(1_000L, 1_001L))
+        assertFalse(episodeCheckDue(1_000L, 900_999L))
+        assertTrue(episodeCheckDue(1_000L, 901_000L))
+        assertFalse(episodeCheckDue(1_000L, 61_000L, 0L))
+        assertTrue(episodeCheckDue(1_000L, 999L))
+    }
     private lateinit var context: Context
     private val series = MediaItem("show", "Daily Show", null, null)
     private val episode = MediaItem("ep", "Episode 2", null, null)

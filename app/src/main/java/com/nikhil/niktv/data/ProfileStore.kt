@@ -129,7 +129,7 @@ class ProfileStore @JvmOverloads constructor(
     )
     val profiles: Flow<List<PortalProfile>> = connections.combine(users.selectedScope) { portals, selected -> portals to (fixedUserScope ?: selected) }
     .combine(portalRecordChanges) { (portals, owner), _ ->
-        if (owner == null) portals else portals.filter { users.hasPortalAssociation(owner, it) }
+        canonicalStalkerConnections(if (owner == null) portals else portals.filter { users.hasPortalAssociation(owner, it) })
     }
     val favorites: Flow<List<FavoriteItem>> = this@ProfileStore.preferences.data.decodedProfilePreference(select = { it[favoritesKey] }, decode = { raw ->
         raw?.let { runCatching { Json.decodeFromString<List<FavoriteItem>>(it) }.getOrNull() }.orEmpty()

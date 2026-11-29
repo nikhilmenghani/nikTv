@@ -13,9 +13,15 @@ import java.util.concurrent.TimeUnit
 
 internal object NewEpisodeNotificationScheduler {
     private const val WORK = "niktv-new-episodes"
+    fun enabled(context: Context): Boolean = context.getSharedPreferences("episode_notifications", Context.MODE_PRIVATE)
+        .getBoolean("background_enabled", false)
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("episode_notifications", Context.MODE_PRIVATE).edit().putBoolean("background_enabled", enabled).apply()
+        initialize(context)
+    }
     fun initialize(context: Context) {
         val manager = WorkManager.getInstance(context)
-        if (!NewEpisodeNotifications.supported(context)) {
+        if (!enabled(context) || !NewEpisodeNotifications.supported(context)) {
             manager.cancelUniqueWork(WORK)
             return
         }
@@ -30,7 +36,7 @@ internal object NewEpisodeNotificationScheduler {
 class NewEpisodeNotificationWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         awaitSetupRecovery(applicationContext)
-        if (!NewEpisodeNotifications.supported(applicationContext) || CatalogPlaybackActivity.playing) return Result.success()
+        if (!NewEpisodeNotificationScheduler.enabled(applicationContext) || !NewEpisodeNotifications.supported(applicationContext) || CatalogPlaybackActivity.playing) return Result.success()
         val users = UserSyncStore.get(applicationContext)
         val accountId = users.selectedAccount.value ?: return Result.success()
         val userProfiles = users.profiles.first()
@@ -45,7 +51,7 @@ class NewEpisodeNotificationWorker(context: Context, params: WorkerParameters) :
                 if (users.selectedAccount.value != accountId) return Result.success()
                 val due = store.watchedSeries.first().filter {
                     it.profileKey == profile.cacheKey() &&
-                        System.currentTimeMillis() - it.checkedAtMillis >= NewEpisodeNotifications.INTERVAL_MILLIS
+                        episodeCheckDue(it.checkedAtMillis, System.currentTimeMillis())
                 }
                 if (due.isEmpty()) continue
                 try {

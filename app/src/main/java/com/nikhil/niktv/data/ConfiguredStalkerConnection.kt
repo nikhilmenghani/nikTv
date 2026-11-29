@@ -28,8 +28,18 @@ internal fun sameStalkerCredentials(a: PortalProfile, b: PortalProfile): Boolean
 
 /** A migrated saved connection and its configured default are one editable connection. */
 internal fun connectionsWithDefaults(saved: List<PortalProfile>, defaults: List<PortalProfile>): List<PortalProfile> =
-    (saved + defaults.filterNot { configured -> saved.any { sameStalkerCredentials(it, configured) } })
-        .distinctBy { it.cacheKey() }
+    canonicalStalkerConnections(saved + defaults)
+
+/** Collapse only proven migrations, keeping the legacy storage key and all stored records. */
+internal fun canonicalStalkerConnections(profiles: List<PortalProfile>,
+    values: Map<String, String> = RemoteCredentials.values): List<PortalProfile> {
+    val normalized = profiles.map { configuredStalkerConnection(it, values) }
+    val retained = mutableListOf<PortalProfile>()
+    normalized.sortedByDescending { it.usesConfiguredStalkerDefaults && it.storageIdentity.isNotBlank() }.forEach { candidate ->
+        if (retained.none { it.cacheKey() == candidate.cacheKey() || sameStalkerCredentials(it, candidate) }) retained += candidate
+    }
+    return retained.sortedBy { kept -> normalized.indexOfFirst { it.cacheKey() == kept.cacheKey() || sameStalkerCredentials(it, kept) } }
+}
 
 private fun sameStalkerUrl(a: String, b: String) = a.trim().trimEnd('/') == b.trim().trimEnd('/')
 
