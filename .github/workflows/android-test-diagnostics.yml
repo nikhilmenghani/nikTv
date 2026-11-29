@@ -3,7 +3,7 @@ name: Android unit diagnostics
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/android-test-diagnostics.yml, tools/ci-unit-diagnostics.sh]
+    paths: [.github/workflows/android-test-diagnostics.yml, tools/ci-unit-diagnostics.sh, tools/ci-unit.init.gradle, tools/ci-loopback-only.sh, app/src/test/java/com/nikhil/niktv/ci/**]
   workflow_dispatch:
 
 permissions:
