@@ -110,7 +110,9 @@ data class SearchResultCache(
     @EncodeDefault val cachedAtMillis: Long = System.currentTimeMillis(),
     val allCategoriesComplete: Boolean = false,
     /** Media routing is transient on MediaItem; global search persists its own row types. */
-    val resultTypes: List<SearchContentType?> = emptyList()
+    val resultTypes: List<SearchContentType?> = emptyList(),
+    val coverageScope: String? = null,
+    val globalCheckpoint: GlobalSearchCheckpoint? = null
 ) { val key: String get() = "${profileKey}|${type.name}|$categoryId|${query.trim().lowercase()}" }
 
 data class PortalSearchPage(

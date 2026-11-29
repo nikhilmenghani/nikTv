@@ -3,6 +3,21 @@ package com.nikhil.niktv.data
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.net.URI
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/** Foreground clients and metadata workers share one rolling budget per upstream. */
+internal class PortalRequestGatePool(private val create: () -> PortalRequestGate = { PortalRequestGate() }) {
+    private val gates = ConcurrentHashMap<String, PortalRequestGate>()
+    fun forEndpoint(endpoint: String): PortalRequestGate {
+        val uri = URI(endpoint)
+        val scheme = uri.scheme.orEmpty().lowercase(Locale.ROOT)
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        val port = uri.port.takeIf { it >= 0 } ?: if (scheme == "https") 443 else 80
+        return gates.getOrPut("$scheme://$host:$port", create)
+    }
+}
 
 /** Keep provider traffic bounded while reserving capacity for user actions. */
 internal class PortalRequestGate(
@@ -18,9 +33,11 @@ internal class PortalRequestGate(
         minimumSpacingMillis: Long,
         checkAllowed: () -> Unit = {},
         onWait: (Long) -> Unit = {},
+        requestMutex: Mutex? = null,
         block: suspend () -> T
     ): T {
         while (true) {
+            var waitingForClient = false
             val wait = mutex.withLock {
                 checkAllowed()
                 val timestamp = now()
@@ -40,12 +57,24 @@ internal class PortalRequestGate(
                 } ?: 0L
                 val waitMillis = maxOf(budgetWait, spacingWait)
                 if (waitMillis == 0L) {
+                    if (requestMutex != null && !requestMutex.tryLock()) {
+                        waitingForClient = true
+                        return@withLock 0L
+                    }
                     requests.addLast(timestamp)
                     lastRequestAt = timestamp
-                    return block()
                 }
                 waitMillis
             }
+            if (waitingForClient) {
+                // Do not reserve a request before this client's previous I/O finishes:
+                // queued reservations could otherwise bunch up into a later burst.
+                requestMutex!!.withLock { }
+                continue
+            }
+            // Reserve a start under the shared lock; a slow metadata response
+            // must not hold every client (including the foreground player) hostage.
+            if (wait == 0L) try { return block() } finally { requestMutex?.unlock() }
             // Never hold the network mutex during a budget/spacing wait: a
             // background guide must not block an eligible playback request.
             onWait(wait)

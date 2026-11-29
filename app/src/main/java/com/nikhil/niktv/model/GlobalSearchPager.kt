@@ -1,19 +1,36 @@
 package com.nikhil.niktv.model
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class SearchCursorCheckpoint(val type: SearchContentType, val category: String, val page: Int,
+    val fingerprints: List<String> = emptyList(), val retry: Boolean = false, val discoveryOnly: Boolean = false)
+
+@Serializable
+data class GlobalSearchCheckpoint(val pending: List<SearchCursorCheckpoint>, val expanded: Set<SearchContentType>)
 
 /** Session-local cursors. Never assume that three providers' media types share a page number. */
-class GlobalSearchPager(private val exhaustiveCategories: Boolean = false) {
+class GlobalSearchPager(private val exhaustiveCategories: Boolean = false, checkpoint: GlobalSearchCheckpoint? = null,
+    initialItems: List<MediaItem> = emptyList()) {
     private data class Cursor(val type: SearchContentType, val category: String, var page: Int = 1,
         val seen: MutableSet<String> = mutableSetOf(), val progress: SearchPageProgress = SearchPageProgress(),
         var retry: Boolean = false, val discoveryOnly: Boolean = false)
     private val pending = ArrayDeque<Cursor>().apply {
-        globalSearchTypes.forEach { add(Cursor(it, "*")) }
+        if (checkpoint == null) globalSearchTypes.forEach { add(Cursor(it, "*")) }
+        else checkpoint.pending.forEach { add(Cursor(it.type, it.category, it.page,
+            progress = SearchPageProgress(it.fingerprints), retry = it.retry, discoveryOnly = it.discoveryOnly)) }
     }
     val hasMore: Boolean get() = pending.isNotEmpty()
     val failedPages: Int get() = pending.count { it.retry }
     val hasInitialPages: Boolean get() = pending.any { it.page == 1 && !it.retry }
-    private val expanded = mutableSetOf<SearchContentType>()
+    private val expanded = checkpoint?.expanded.orEmpty().toMutableSet()
+    private val discoveredItems = initialItems.associateBy { it.searchIdentity(SearchContentType.ALL) }.toMutableMap()
+    val knownItems: List<MediaItem> get() = discoveredItems.values.toList()
+
+    fun snapshot() = GlobalSearchCheckpoint(pending.map {
+        SearchCursorCheckpoint(it.type, it.category, it.page, it.progress.snapshot(), it.retry, it.discoveryOnly)
+    }, expanded.toSet())
 
     data class Batch(val items: List<MediaItem>, val failures: Int)
 
@@ -32,11 +49,22 @@ class GlobalSearchPager(private val exhaustiveCategories: Boolean = false) {
             if (!cursor.discoveryOnly) try {
                 result = search(cursor.type, cursor.category, cursor.page)
             } catch (error: Exception) {
-                if (error is CancellationException) { pending.addFirst(cursor); throw error }
+                if (error is CancellationException || error is SessionRecoveryRejectedException) { pending.addFirst(cursor); throw error }
                 cursor.retry = true
                 pending.addLast(cursor)
                 failures++
             }
+            result?.let { page ->
+                val fresh = page.items.filter { cursor.seen.add(it.id) }
+                discovered = fresh.map { it.copy(searchResultType = cursor.type) }
+                discovered.forEach { discoveredItems.putIfAbsent(it.searchIdentity(SearchContentType.ALL), it) }
+                items += discovered
+                if (cursor.progress.hasNext(page)) {
+                    pending.addLast(cursor.copy(page = cursor.page + 1, retry = false))
+                }
+            }
+            // Commit a successful wildcard before category discovery, which may itself fail.
+            if (discovered.isNotEmpty()) onItems(discovered)
             if (cursor.type !in expanded && cursor.category == "*" && cursor.page == 1 &&
                 (exhaustiveCategories || cursor.discoveryOnly || result?.items?.isEmpty() == true)) {
                 try {
@@ -45,23 +73,14 @@ class GlobalSearchPager(private val exhaustiveCategories: Boolean = false) {
                     }
                     expanded += cursor.type
                 } catch (error: Exception) {
-                    if (error is CancellationException) { pending.addFirst(cursor); throw error }
+                    if (error is CancellationException || error is SessionRecoveryRejectedException) {
+                        pending.addFirst(Cursor(cursor.type, "*", retry = true, discoveryOnly = true))
+                        throw error
+                    }
                     pending.addLast(Cursor(cursor.type, "*", retry = true, discoveryOnly = true))
                     failures++
                 }
             }
-            result?.let { page ->
-                    val fresh = page.items.filter { cursor.seen.add(it.id) }
-                    discovered = fresh.map { it.copy(searchResultType = cursor.type) }
-                    items += discovered
-                    if (cursor.progress.hasNext(page)) {
-                        cursor.page++
-                        cursor.retry = false
-                        pending.addLast(cursor)
-                    }
-            }
-            // Publish each completed page before requesting the next type/category.
-            if (discovered.isNotEmpty()) onItems(discovered)
         }
         return Batch(items, failures)
     }

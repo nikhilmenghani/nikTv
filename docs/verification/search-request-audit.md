@@ -63,7 +63,7 @@ REA evidence references: identity `ev_26d37b9628d427d2d1b0e419a5e61e063acc11faac
 
 The complete evidence bundle is retained in local verification artifacts (`cast4k-search-audit-20261128/evidence.json`), outside the public repository. The older saved search APK is 2.6.5 and was not used to assert current 3.0.3 behaviour. The saved wire trace records startup/live-TV, not VOD searches. Current tablet-build equivalence, runtime submission timing, provider quotas and behaviour outside the inspected chain remain unverified.
 
-## Verification and next implementation order
+## Pre-implementation verification
 
 Three temporary offline probes passed, using injected auth/page callbacks and local preferences only:
 
@@ -73,6 +73,21 @@ Three temporary offline probes passed, using injected auth/page callbacks and lo
 
 These measure production helper behaviour with controlled inputs. They are not live request counts, a benchmark against the subscription, or proof that a particular prior 429 was caused by this path. The probe source, XML results and run log are retained in local `search-auth-audit-20261128` artifacts. They are not committed as regressions that would require retaining the defective behaviour.
 
-Recommended first implementation: protect active cooldowns; unify/coalesce session renewal and bound persistent-auth recovery across each search generation; share exact read-only VOD requests; preserve cursor/coverage state; fix Xtream forced refresh. Then introduce the coverage-aware All planner and its local-index path. Validate request counts with fake endpoints, including hidden-category matches, filtered raw pages, retries, cancellation, query/filter changes, multiple clients, immediate renewed-token rejection and a later genuine expiry after successful recovery. Do not use repeated live provider searches as deployment validation.
+The implementation below addresses the immediate request and coverage problems. A broader Room-based catalogue planner remains separate: a completed query is not proof of a fully indexed catalogue, and partial local matches must never replace searching unfinished categories.
+
+## Implemented optimizations (2026-11-28)
+
+- Stalker Movies/Series share identical raw VOD search/category reads before local media-type filtering. Keys include actual credentials, endpoint, token, metrics and the complete request parameters. Errors are not cached; raw paging metadata is retained. The five-minute cache holds at most 128 responses and two million serialized JSON characters. Explicit catalogue/search invalidation discards matching reads, including obsolete in-flight cache ownership.
+- Cached portal opening reuses the saved session instead of starting a competing background authentication. Request-level renewal remains mutex-coalesced. A renewed-token rejection or failed renewal ends that search activation with unfinished work retained, rather than authenticating once per remaining category. Successful recovery does not prevent a later genuine expiry from being recovered. Outer task handling cannot repeat an already exhausted renewal or replay portal-opening authentication.
+- Generic gateway/Cloudflare 403 and 429 responses do not trigger authentication. HTTP 401 and explicit structured token-rejection responses retain recovery. A late successful response cannot clear or shorten another client's active cooldown.
+- Clients share the upstream request-start budget and spacing. Only actual starts reserve traffic; budget waits do not hold a client's network permit, and slow background I/O does not hold the shared budget lock. Per-client I/O remains serialized, with foreground capacity retained.
+- All still enumerates every enabled Stalker category even when the wildcard returns matches. Every media type/category has its own page cursor; filtered raw pages continue using raw IDs. Failures remain pending. The same ID in different media types remains distinct.
+- All stores one compact cursor/coverage checkpoint alongside its cumulative typed result rows, instead of depending on retaining more than 40 individual category-query caches. It can resume after closing/reopening or process recreation. The live pager also retains results if the bounded query cache evicts individual rows. Successful wildcard results and later-page cursors survive cancellation/failure during category discovery.
+- Coverage and negative results expire after five minutes and are invalidated by account/viewer, actual credentials, category selection and content-policy changes. Token renewal alone does not discard search progress. Partial/local hits cannot claim complete All coverage. Explicit repeats and expired scoped-page work can fetch again.
+- Xtream query page 1 reuses a fresh complete catalogue instead of forcing a full download. Catalogue TTL and explicit refresh remain in effect; the existing title-keyword matcher is preserved. All still searches Movies, Series and Live TV.
+
+Offline regressions use injected authentication/HTTP interceptors and loopback HTTP fixtures only. Coverage fixtures include 23 categories per media type, a match on page 3 of the last category, a failed late category, checkpoint recreation after every batch, repeated raw pages, and cancellation during category discovery. No provider or device playback requests are used for these checks.
+
+Validation: 88 targeted tests across 12 suites passed with Gradle offline, with zero failures/errors. This verifies the request/coverage logic against controlled responses; it is not a live subscription search or a measurement of the provider's quota.
 
 For connection values and link generation, see [Stalker connection comparison](stalker-connection-comparison.md).

@@ -10,6 +10,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CatalogResponseCacheTest {
+    @Test fun weightedResponsesAreBoundedAndPrefixInvalidationCannotRepopulateOldRequests() = runTest {
+        val cache = CatalogResponseCache<String, String>(maxRecords = 6, maxEntries = 2,
+            recordCount = { rows -> rows.sumOf { it.length } })
+        cache.get("a/1") { listOf("1234") }
+        cache.get("b/1") { listOf("5678") }
+        assertEquals(listOf("new"), cache.get("a/1") { listOf("new") })
+        val finish = CompletableDeferred<Unit>()
+        val old = async(start = CoroutineStart.UNDISPATCHED) { cache.get("a/2") { finish.await(); listOf("old") } }
+        cache.invalidateWhere { it.startsWith("a/") }
+        cache.get("a/2") { listOf("fresh") }
+        finish.complete(Unit)
+        old.await()
+        assertEquals(listOf("fresh"), cache.get("a/2") { error("obsolete request must not replace refresh") })
+    }
     @Test fun reusesExpiresAndInvalidates() = runTest {
         var time = 0L
         var calls = 0

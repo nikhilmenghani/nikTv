@@ -69,7 +69,33 @@ class StalkerPortalClient(private val context: Context) {
     suspend fun movieHasEpisodes(session: PortalSession, item: MediaItem): Boolean = withContext(Dispatchers.IO) {
         session.profile.portalType == PortalType.STALKER && portalVodHasEpisodes(vodRoot(session, item))
     }
-    private val requestGate = PortalRequestGate()
+    private data class ReadKey(val profile: PortalProfile, val endpoint: String, val token: String,
+        val metrics: String, val hardware: String, val params: Map<String, String>)
+    // Movies and Series are local projections of the same VOD response. Keep raw rows,
+    // including rows filtered out of either projection, and never cache auth or links.
+    private val searchReads = CatalogResponseCache<ReadKey, JsonElement>(maxEntries = 128,
+        maxRecords = 2 * 1024 * 1024, recordCount = { rows -> rows.sumOf { it.toString().length } })
+    private val networkMutex = Mutex()
+    private suspend fun <T> gatedRequest(endpoint: String, background: Boolean, minimumSpacingMillis: Long,
+        checkAllowed: () -> Unit = {}, onWait: (Long) -> Unit = {}, block: suspend () -> T): T =
+        // Preserve per-client serialization, with a shared upstream start budget.
+        REQUEST_GATES.forEndpoint(endpoint).run(background, minimumSpacingMillis, checkAllowed, onWait,
+            requestMutex = networkMutex, block = block)
+
+    private suspend fun searchRead(session: PortalSession, params: Map<String, String>, background: Boolean): JsonElement {
+        val key = ReadKey(session.profile, session.endpointUrl, session.token, session.metrics, session.hardwareVersion2, params)
+        return searchReads.get(key) {
+            val response = request(session.profile, session.endpointUrl, session, authorizedParams(session, params), background = background)
+            val payload = response.payload()
+            if (portalAuthorizationRejected(response)) error("Authorization failed")
+            check(payload is JsonArray || payload is JsonObject &&
+                payload.values.any { it is JsonArray || it is JsonObject }) {
+                "The provider returned an invalid catalogue response. Search coverage remains incomplete."
+            }
+            // Bound retained JSON to two million characters (roughly 4 MiB of text).
+            listOf(response)
+        }.single()
+    }
     // Xtream search downloads a complete media type in one response. Retain it
     // for the session so subsequent searches filter memory instead of
     // repeatedly downloading thousands of records; explicit catalogue refresh
@@ -79,11 +105,15 @@ class StalkerPortalClient(private val context: Context) {
     )
 
     fun invalidateFullCatalog(profile: PortalProfile, type: CatalogType) {
+        searchReads.invalidateWhere { it.profile == profile }
         synchronized(vodRoots) { vodRoots.clear() }
         xtreamCatalogCache.invalidate(Triple(profile, type, null))
     }
 
+    fun invalidateSearch(profile: PortalProfile) { searchReads.invalidateWhere { it.profile == profile } }
+
     fun invalidateCatalog(profile: PortalProfile, category: Category) {
+        searchReads.invalidateWhere { it.profile == profile }
         synchronized(vodRoots) { vodRoots.clear() }
         xtreamCatalogCache.invalidate(Triple(profile, category.type, category.id))
     }
@@ -219,7 +249,7 @@ class StalkerPortalClient(private val context: Context) {
             CatalogType.LIVE_TV -> "get_genres"; CatalogType.MOVIES, CatalogType.SERIES -> "get_categories"; CatalogType.RADIO -> "get_genres"
         }
         val requestType = if (type == CatalogType.MOVIES || type == CatalogType.SERIES) "vod" else type.apiType
-        val categoryNodes = request(session.profile, session.endpointUrl, session, authorizedParams(session, mapOf("type" to requestType, "action" to action)), background = background)
+        val categoryNodes = searchRead(session, mapOf("type" to requestType, "action" to action), background)
             .payload().array()
         val portalCategories = categoryNodes.mapNotNull { node ->
                 val o = node as? JsonObject ?: return@mapNotNull null
@@ -371,13 +401,13 @@ class StalkerPortalClient(private val context: Context) {
             return@withContext PortalSearchPage(matches, 1, false)
         }
         val live = type == SearchContentType.LIVE_TV
-        val response = request(session.profile, session.endpointUrl, session, authorizedParams(session, mapOf(
+        val response = searchRead(session, mapOf(
             "type" to if (live) "itv" else "vod", "action" to "get_ordered_list",
             (if (live) "genre" else "category") to categoryId,
             "search" to query.trim(), "p" to page.coerceAtLeast(1).toString(), "fav" to "0", "sortby" to "added",
             "hd" to "0", "ended" to "0",
             "movie_id" to "0", "season_id" to "0", "episode_id" to "0"
-        )), background = background)
+        ), background)
         val payload = response.payload()
         val data = payload.arrayFromData()
         val movieReviewCandidates = mutableListOf<MediaItem>()
@@ -716,7 +746,7 @@ class StalkerPortalClient(private val context: Context) {
     ): MediaItem = withContext(Dispatchers.IO) {
         if (item.id.isBlank()) return@withContext item
         if (session.profile.portalType == PortalType.XTREAM) {
-            val response = requestGate.run(
+            val response = gatedRequest(session.profile.portalUrl,
                 background = !userSelected,
                 minimumSpacingMillis = GUIDE_REQUEST_SPACING_MS,
                 onWait = onProviderWait
@@ -1010,7 +1040,7 @@ class StalkerPortalClient(private val context: Context) {
 
     private suspend fun requestSharedGuide(session: PortalSession, background: Boolean,
         onProviderWait: (Long) -> Unit, onRequestStarted: () -> Unit
-    ): Map<String, List<LiveProgramme>> = requestGate.run(background, MIN_REQUEST_SPACING_MS,
+    ): Map<String, List<LiveProgramme>> = gatedRequest(session.endpointUrl, background, MIN_REQUEST_SPACING_MS,
         checkAllowed = ::checkTrafficCooldown, onWait = onProviderWait) {
         onRequestStarted()
         val params = authorizedParams(session, mapOf("type" to "itv", "action" to "get_epg_info", "period" to "1"))
@@ -1028,7 +1058,8 @@ class StalkerPortalClient(private val context: Context) {
                     ?: runCatching { parsePortalResponse(preview).payload().string("retry_after")?.toLongOrNull() }.getOrNull()
                 if (response.code == 429) recordRateLimit(retryAfter)
                 throw PortalHttpException(response.code, retryAfter, buildDiagnostic(session.endpointUrl, params,
-                    response.code, response.header("Content-Type"), preview, session.profile, session))
+                    response.code, response.header("Content-Type"), preview, session.profile, session),
+                    authorizationRejected = portalAuthorizationRejected(preview))
             }
             if (body.contentLength() > maximum) throw PortalResponseTooLargeException("The shared programme guide exceeds the download limit")
             val bounded = object : java.io.FilterInputStream(source.inputStream()) {
@@ -1055,7 +1086,7 @@ class StalkerPortalClient(private val context: Context) {
         onProviderWait: (Long) -> Unit = {},
         onRequestStarted: () -> Unit = {},
         maximumResponseBytes: Long = MAX_PORTAL_JSON_BYTES
-    ): JsonElement = requestGate.run(
+    ): JsonElement = gatedRequest(endpointUrl,
         background = background,
         minimumSpacingMillis = when (params["action"]) {
             "create_link" -> PLAYBACK_LINK_REQUEST_SPACING_MS
@@ -1100,7 +1131,8 @@ class StalkerPortalClient(private val context: Context) {
                 throw PortalHttpException(
                     response.code,
                     retryAfter,
-                    buildDiagnostic(endpointUrl, params, response.code, response.header("Content-Type"), body, profile, session)
+                    buildDiagnostic(endpointUrl, params, response.code, response.header("Content-Type"), body, profile, session),
+                    authorizationRejected = portalAuthorizationRejected(body)
                 )
             }
             if (body.isBlank()) {
@@ -1240,19 +1272,20 @@ class StalkerPortalClient(private val context: Context) {
         }
     }
 
-    private fun recordRateLimit(retryAfter: Long?) {
+    private fun recordRateLimit(retryAfter: Long?) = synchronized(TRAFFIC_LOCK) {
         val strikes = (trafficPrefs.getInt("rate_limit_strikes", 0) + 1).coerceAtMost(5)
         val exponential = 30L * (1L shl (strikes - 1))
         val seconds = providerCooldownSeconds(retryAfter, strikes)
         val source = if (retryAfter != null && retryAfter >= exponential) "provider retry delay" else "NikTV retry backoff"
         Log.w("NikTvPortalTraffic", "HTTP 429: cooldownSeconds=$seconds source=$source providerRetrySeconds=$retryAfter")
         trafficPrefs.edit().putInt("rate_limit_strikes", strikes).putString("cooldown_source", source)
-            .putLong("blocked_until", System.currentTimeMillis() + seconds * 1000L).apply()
+            .putLong("blocked_until", maxOf(trafficPrefs.getLong("blocked_until", 0L), System.currentTimeMillis() + seconds * 1000L)).apply()
     }
 
-    private fun clearRateLimitStrikes() {
+    private fun clearRateLimitStrikes() = synchronized(TRAFFIC_LOCK) {
         // A successful request clears an expired block, but retain a decreasing strike
         // count so repeated bursts do not immediately return to the shortest cooldown.
+        if (trafficPrefs.getLong("blocked_until", 0L) > System.currentTimeMillis()) return@synchronized
         val strikes = trafficPrefs.getInt("rate_limit_strikes", 0)
         trafficPrefs.edit().putLong("blocked_until", 0L).putInt("rate_limit_strikes", (strikes - 1).coerceAtLeast(0)).apply()
     }
@@ -1416,6 +1449,8 @@ class StalkerPortalClient(private val context: Context) {
         return result.mapValues { (_, values) -> values.distinct().sortedBy { it.startTimeMillis } }
     }
     companion object {
+        private val TRAFFIC_LOCK = Any()
+        private val REQUEST_GATES = PortalRequestGatePool()
         private const val MAX_DIAGNOSTIC_BODY_CHARS = 16_384
         private const val MAX_PORTAL_JSON_BYTES = 32L * 1024L * 1024L
         internal fun rankMovieDetailCommands(
@@ -1545,11 +1580,31 @@ private fun String.vodIdentityTokens(): Set<String> = lowercase()
     .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
     .trim().split(Regex("\\s+")).filter(String::isNotBlank).toSet()
 
-private class PortalHttpException(
+internal class PortalHttpException(
     val statusCode: Int,
     val retryAfterSeconds: Long?,
-    message: String
+    message: String,
+    val authorizationRejected: Boolean = false
 ) : IllegalStateException(message)
+
+/** A gateway's generic forbidden HTML is not evidence of an expired portal token. */
+internal fun portalAuthorizationRejected(body: String): Boolean {
+    if (rejectedAuthorizationMessage(body)) return true
+    val root = runCatching { Json.parseToJsonElement(body) }.getOrNull() ?: return false
+    return portalAuthorizationRejected(root)
+}
+
+private fun rejectedAuthorizationMessage(value: String) = value.trim().trimEnd('.', '!').lowercase(java.util.Locale.ROOT) in
+    setOf("authorization failed", "token expired", "invalid token")
+
+private fun portalAuthorizationRejected(root: JsonElement): Boolean {
+    val payload = (root as? JsonObject)?.get("js") ?: root
+    return when (payload) {
+        is JsonPrimitive -> rejectedAuthorizationMessage(payload.contentOrNull.orEmpty())
+        is JsonObject -> listOf("error", "message").any { rejectedAuthorizationMessage((payload[it] as? JsonPrimitive)?.contentOrNull.orEmpty()) }
+        else -> false
+    }
+}
 
 private class PortalRateLimitCooldownException(val remainingSeconds: Long, source: String? = null) :
     IllegalStateException("Portal requests are paused for ${providerSearchWaitLabel(remainingSeconds)}" +

@@ -103,6 +103,8 @@ class AllCategorySearchTest {
         assertFalse(requiresCategorySearch(PortalType.STALKER, SearchContentType.SERIES, "english", false))
         assertFalse(requiresCategorySearch(PortalType.XTREAM, SearchContentType.SERIES, "*", false))
         assertTrue(requiresCategorySearch(PortalType.STALKER, SearchContentType.ALL, "*", false))
+        assertTrue(requiresCategorySearch(PortalType.XTREAM, SearchContentType.ALL, "*", false))
+        assertFalse(requiresCategorySearch(PortalType.XTREAM, SearchContentType.ALL, "*", true))
     }
 
     @Test fun totalProviderFailureIsNotReportedAsAnEmptySuccessfulSearch() = runBlocking {

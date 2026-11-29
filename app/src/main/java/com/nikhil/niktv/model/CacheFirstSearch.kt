@@ -8,11 +8,12 @@ internal suspend fun <T> cacheFirstSearch(
     forceProvider: Boolean,
     cached: suspend () -> List<T>,
     publish: suspend (List<T>) -> Unit,
+    complete: Boolean = false,
     provider: suspend (List<T>) -> Unit
 ) {
     val local = cached()
     currentCoroutineContext().ensureActive()
     publish(local)
     currentCoroutineContext().ensureActive()
-    if (forceProvider || local.isEmpty()) provider(local)
+    if (forceProvider || (local.isEmpty() && !complete)) provider(local)
 }

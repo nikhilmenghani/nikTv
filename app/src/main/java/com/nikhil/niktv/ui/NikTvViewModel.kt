@@ -3028,7 +3028,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private val collectionCatalogMutex = Mutex()
     private var collectionCatalogMemory: SearchCatalogCache? = null
 
-    private suspend fun collectionCatalog(
+    internal suspend fun collectionCatalog(
         session: PortalSession, type: CatalogType, force: Boolean, background: Boolean = false
     ): SearchCatalogCache {
         if (!background) foregroundCatalogueReads.update { it + 1 }
@@ -5724,7 +5724,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     it.profileKey == profileKey &&
                         it.type == type &&
                         it.categoryId == categoryId &&
-                        it.query.equals(normalizedQuery, true)
+                        it.query.equals(normalizedQuery, true) && it.freshCoverage(searchCoverageScope())
                 }
 
             val local =
@@ -5752,7 +5752,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 } else {
                     current.copy(
                         searchResults = local,
-                        searchLocalLoading = local.isEmpty() && normalizedQuery.length >= 2,
+                        searchLocalLoading = local.isEmpty() && normalizedQuery.length >= 2 &&
+                            saved?.completeCoverage(searchCoverageScope()) != true,
                         searchUsedServer = saved != null || (type == SearchContentType.ALL && hasGlobalSearchSession(profileKey, normalizedQuery)),
                         searchPage = saved?.lastPage ?: 0,
                         searchHasMore = if (type == SearchContentType.ALL && hasGlobalSearchSession(profileKey, normalizedQuery))
@@ -5761,8 +5762,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 }
             }
             // Avoid a provider call for each keystroke; query/scope changes cancel this job.
-            if ((local.isEmpty() || requiresCategorySearch(_state.value.session!!.profile.portalType, type, categoryId,
-                    saved?.allCategoriesComplete == true)) && normalizedQuery.length >= 2) {
+            if (((local.isEmpty() && saved?.completeCoverage(searchCoverageScope()) != true) ||
+                    requiresCategorySearch(_state.value.session!!.profile.portalType, type, categoryId,
+                        saved?.completeCoverage(searchCoverageScope()) == true)) && normalizedQuery.length >= 2) {
                 delay(SEARCH_PROVIDER_FALLBACK_DELAY_MS)
                 val current = _state.value
                 if (current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
@@ -5815,12 +5817,13 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     it.profileKey == profileKey &&
                         it.type == snapshot.searchType &&
                         it.categoryId == snapshot.searchCategoryId &&
-                        it.query.equals(query, true)
+                        it.query.equals(query, true) && it.freshCoverage(searchCoverageScope())
                 }
 
             cacheFirstSearch(
+                complete = saved?.completeCoverage(searchCoverageScope()) == true,
                 forceProvider = forceServer || requiresCategorySearch(snapshot.session!!.profile.portalType,
-                    snapshot.searchType, snapshot.searchCategoryId, saved?.allCategoriesComplete == true),
+                    snapshot.searchType, snapshot.searchCategoryId, saved?.completeCoverage(searchCoverageScope()) == true),
                 cached = {
                     (localSearch(
                         type = snapshot.searchType,
@@ -5846,7 +5849,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 },
                 provider = { available ->
                     if (snapshot.searchType == SearchContentType.ALL) {
-                        fetchGlobalSearch(query, profileKey, available)
+                        fetchGlobalSearch(query, profileKey, available, refreshComplete = forceServer)
                     } else {
                         fetchSearchPage(query, snapshot.searchType, snapshot.searchCategoryId, 1, available)
                     }
@@ -5906,9 +5909,22 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     private var globalSearchPager: GlobalSearchPager? = null
     private var globalSearchPagerKey: String? = null
+    private var globalSearchPagerUpdatedAt: Long = 0L
+
+    internal fun searchCoverageScope(): String {
+        val snapshot = _state.value
+        val owner = store.captureScope()
+        val filters = snapshot.categoryFilters.toSortedMap().mapValues { it.value.sorted() }
+        val policy = com.nikhil.niktv.data.XtreamContentPreferences.read(getApplication(), owner)
+        return searchCoverageFingerprint("$owner|${snapshot.session?.profile}|$filters|$policy|${sensitiveIptvHidden(owner)}")
+    }
+
+    private fun globalSearchKey(profileKey: String, query: String) =
+        "$profileKey|${query.trim().lowercase(java.util.Locale.ROOT)}|${searchCoverageScope()}"
 
     private fun hasGlobalSearchSession(profileKey: String, query: String) =
-        globalSearchPager != null && globalSearchPagerKey == "$profileKey|$query"
+        globalSearchPager != null && globalSearchPagerKey == globalSearchKey(profileKey, query) &&
+            System.currentTimeMillis() - globalSearchPagerUpdatedAt in 0 until 5 * 60_000L
 
     private suspend fun <T> recoverSearchRequest(location: String, request: suspend () -> T): T = coroutineScope {
         var countdown: Job? = null
@@ -5938,7 +5954,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         } } finally { countdown?.cancel() }
     }
 
-    private suspend fun searchProviderPage(
+    internal suspend fun searchProviderPage(
         session: PortalSession, type: SearchContentType, query: String, page: Int, categoryId: String
     ): PortalSearchPage {
         if (session.profile.portalType != PortalType.XTREAM || type == SearchContentType.EPISODES) {
@@ -5946,7 +5962,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 portal.search(session, type, query, page, categoryId)
             }
         }
-        val catalog = collectionCatalog(session, catalogTypeForSearch(type), force = page == 1)
+        val catalog = collectionCatalog(session, catalogTypeForSearch(type), force = false)
         return withContext(Dispatchers.Default) {
             val matchesTitle = titleKeywordMatcher(query)
             val matches = catalog.items.filter {
@@ -5957,15 +5973,34 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private suspend fun fetchGlobalSearch(
-        query: String, profileKey: String, existing: List<MediaItem>, append: Boolean = false
+        query: String, profileKey: String, existing: List<MediaItem>, append: Boolean = false,
+        refreshComplete: Boolean = false
     ) {
         val session = _state.value.session ?: return
-        val key = "$profileKey|$query"
-        if (globalSearchPagerKey != key || globalSearchPager == null || (!append && globalSearchPager?.hasMore != true)) {
-            globalSearchPager = GlobalSearchPager(exhaustiveCategories = session.profile.portalType == PortalType.STALKER)
+        val scope = searchCoverageScope()
+        val key = globalSearchKey(profileKey, query)
+        if (!hasGlobalSearchSession(profileKey, query) || (!append && refreshComplete && globalSearchPager?.hasMore != true)) {
+            val saved = store.pagedSearches.first().firstOrNull { it.profileKey == profileKey &&
+                it.type == SearchContentType.ALL && it.query.equals(query, true) && it.freshCoverage(scope) }
+            globalSearchPager = GlobalSearchPager(exhaustiveCategories = session.profile.portalType == PortalType.STALKER,
+                checkpoint = saved?.globalCheckpoint?.takeUnless { refreshComplete && it.pending.isEmpty() },
+                initialItems = saved?.validItems().orEmpty())
+            if (refreshComplete && saved?.hasMore != true) portal.invalidateSearch(session.profile)
             globalSearchPagerKey = key
+            globalSearchPagerUpdatedAt = System.currentTimeMillis()
         }
         val pager = requireNotNull(globalSearchPager)
+        val recovery = SearchAuthenticationRecovery()
+        val owner = store.captureScope()
+        val ownedStore = owner?.let(store::scoped) ?: store
+        var results = (existing.filter { it.searchResultType in globalSearchTypes } + pager.knownItems)
+            .rankSearchResults(query, SearchContentType.ALL)
+        suspend fun saveCheckpoint() {
+            if (globalSearchPager === pager) globalSearchPagerUpdatedAt = System.currentTimeMillis()
+            ownedStore.savePagedSearch(SearchResultCache(profileKey, SearchContentType.ALL, query, "*", 1,
+                pager.hasMore, results, allCategoriesComplete = !pager.hasMore && pager.failedPages == 0,
+                resultTypes = results.map { it.searchResultType }, coverageScope = scope, globalCheckpoint = pager.snapshot()))
+        }
         val categoryNames = mutableMapOf<CatalogType, Map<String, String>>()
         fun searchCategoryName(type: SearchContentType, category: String): String? {
             if (category == "*") return "All categories"
@@ -5979,27 +6014,28 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val searchJob = kotlinx.coroutines.currentCoroutineContext()[Job]
         fun current() = searchJob?.isActive != false && _state.value.let {
             it.searchOpen && it.session?.profile?.cacheKey() == profileKey &&
-                it.searchType == SearchContentType.ALL && it.searchQuery.trim() == query
+                it.searchType == SearchContentType.ALL && it.searchQuery.trim() == query && searchCoverageScope() == scope
         }
         _state.update { it.copy(searchServerLoading = true, searchLocalLoading = false, searchProviderMessage = null,
-            searchResults = existing.filter { it.searchResultType in globalSearchTypes },
+            searchResults = results,
             searchUsedServer = true, searchHasMore = pager.hasMore,
             searchActivityTitle = if (append) "Loading more IPTV results" else "Searching IPTV") }
         try {
-            var failures = 0
             do {
-            val batch = pager.next(
+            pager.next(
                 search = { type, category, page ->
                     val location = listOfNotNull(type.title, searchCategoryName(type, category), "Page $page").joinToString(" · ")
                     if (current()) _state.update { it.copy(searchActivityDetail = location, searchActivityProgress = null) }
                     delay(METADATA_SCAN_REQUEST_DELAY_MS)
-                    val result = withAutomaticSessionRetry(session) { activeSession ->
+                    val result = withAutomaticSessionRetry(session, searchRecovery = recovery) { activeSession ->
                         searchProviderPage(activeSession, type, query, page, category)
                     }
-                    val previous = store.pagedSearches.first().firstOrNull {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (!current()) throw kotlinx.coroutines.CancellationException("Search changed")
+                    val previous = ownedStore.pagedSearches.first().firstOrNull {
                         it.profileKey == profileKey && it.type == type && it.query.equals(query, true) && it.categoryId == category
                     }
-                    store.savePagedSearch(SearchResultCache(profileKey, type, query, category, page, result.hasMore,
+                    ownedStore.savePagedSearch(SearchResultCache(profileKey, type, query, category, page, result.hasMore,
                         ((if (page > 1) previous?.items.orEmpty() else emptyList()) + result.items).distinctBy { it.id }))
                     result
                 },
@@ -6008,7 +6044,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     val catalogType = catalogTypeForSearch(type)
                     val raw = store.browseCatalog(catalogType, profileKey).first()?.categories
                         .orEmpty().ifEmpty {
-                            withAutomaticSessionRetry(session) { activeSession ->
+                            withAutomaticSessionRetry(session, searchRecovery = recovery) { activeSession ->
                                 recoverSearchRequest("${type.title} · Loading categories") { portal.categories(activeSession, catalogType) }
                             }
                         }
@@ -6018,23 +6054,26 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     }
                 },
                 onItems = { items ->
+                    results = (results + items).rankSearchResults(query, SearchContentType.ALL)
                     if (current()) _state.update { latest -> latest.copy(
-                        searchResults = (latest.searchResults + items.rankSearchResults(query, SearchContentType.ALL))
-                            .distinctBy { it.searchIdentity(SearchContentType.ALL) }
+                        searchResults = results
                     ) }
                 }
             )
-            failures += batch.failures
+            if (current()) saveCheckpoint()
             // Stalker's wildcard can omit whole categories even after returning hits.
             // Finish initial category coverage automatically; leave later pages/retries pageable.
             } while (current() && session.profile.portalType == PortalType.STALKER && pager.hasInitialPages)
-            if (current()) store.savePagedSearch(SearchResultCache(profileKey, SearchContentType.ALL, query, "*", 1,
-                pager.hasMore, _state.value.searchResults, allCategoriesComplete = !pager.hasMore && pager.failedPages == 0,
-                resultTypes = _state.value.searchResults.map { it.searchResultType }))
             if (current()) _state.update { it.copy(
                 searchProviderMessage = if (pager.failedPages > 0) "${pager.failedPages} provider pages remain pending. Retry provider to continue from the unfinished pages." else null
             ) }
+        } catch (error: SessionRecoveryRejectedException) {
+            if (current()) _state.update { it.copy(searchProviderMessage = error.message) }
         } finally {
+            // Keep successful work even if a query is closed/edited mid-batch. Never
+            // adopt the next viewer's store or write a checkpoint under changed filters.
+            if (store.captureScope() == owner && _state.value.session?.profile == session.profile && searchCoverageScope() == scope)
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { saveCheckpoint() }
             if (current()) _state.update { it.copy(searchServerLoading = false, searchHasMore = pager.hasMore,
                 searchActivityTitle = null, searchActivityDetail = null, searchActivityProgress = null) }
         }
@@ -6043,6 +6082,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var scopedSearchProgressKey: String? = null
     private var scopedSearchProgress = SearchPageProgress()
     private var scopedCompletedPageKey: String? = null
+    private var scopedCompletedAtMillis: Long = 0L
     private var scopedCompletedCategories = mutableMapOf<String, PortalSearchPage>()
 
     private suspend fun fetchSearchPage(
@@ -6064,39 +6104,42 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
 
         val session = requireNotNull(_state.value.session)
+        val recovery = SearchAuthenticationRecovery()
+        val scope = searchCoverageScope()
         val profileKey = session.profile.cacheKey()
-        val progressKey = "$profileKey|$type|$categoryId|$query"
+        val progressKey = "$profileKey|$type|$categoryId|$query|$scope"
         if (page == 1 || scopedSearchProgressKey != progressKey) {
             scopedSearchProgressKey = progressKey
             scopedSearchProgress = SearchPageProgress()
         }
         val pageProgress = scopedSearchProgress
         val completedKey = "$progressKey|$page"
-        if (scopedCompletedPageKey != completedKey) {
+        val expiredPage = System.currentTimeMillis() - scopedCompletedAtMillis !in 0 until 5 * 60_000L
+        if (scopedCompletedPageKey != completedKey || expiredPage) {
+            if (scopedCompletedPageKey == completedKey && expiredPage) portal.invalidateSearch(session.profile)
             scopedCompletedPageKey = completedKey
+            scopedCompletedAtMillis = System.currentTimeMillis()
             scopedCompletedCategories = mutableMapOf()
         }
         val completedCategories = scopedCompletedCategories
 
         val categorySearch = session.profile.portalType == PortalType.STALKER && categoryId == "*"
         var categoryFailures = 0
-        var searchedCategories = false
         runCatching {
             if (!categorySearch) {
-                withAutomaticSessionRetry(session) { active -> searchProviderPage(active, type, query, page, categoryId) }
+                withAutomaticSessionRetry(session, searchRecovery = recovery) { active -> searchProviderPage(active, type, query, page, categoryId) }
             } else {
                 val catalogType = catalogTypeForSearch(type)
                 val categories = _state.value.searchCategories.ifEmpty {
                     val raw = store.browseCatalog(catalogType, profileKey).first()?.categories.orEmpty().ifEmpty {
                         recoverSearchRequest("${type.title} · Loading categories") {
-                            withAutomaticSessionRetry(session) { portal.categories(it, catalogType) }
+                            withAutomaticSessionRetry(session, searchRecovery = recovery) { portal.categories(it, catalogType) }
                         }
                     }
                     filterCategories(raw, profileKey, catalogType, _state.value.categoryFilters)
                 }.filter { it.id != "*" }
-                searchedCategories = categories.isNotEmpty()
                 val result = searchAllCategoryPage(page, categories.map { it.id },
-                    search = { category -> withAutomaticSessionRetry(session) { active ->
+                    search = { category -> withAutomaticSessionRetry(session, searchRecovery = recovery) { active ->
                         recoverSearchRequest("${type.title} · Checking provider page $page") {
                             portal.search(active, type, query, page, category)
                         }
@@ -6121,6 +6164,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 (existing + result.items).rankSearchResults(query, type)
 
             val hasMore = categoryFailures > 0 || pageProgress.hasNext(result)
+            if (!hasMore) scopedCompletedAtMillis = 0L // An explicit repeat must fetch a fresh completed page.
             val completedPage = if (categoryFailures > 0) (result.page - 1).coerceAtLeast(0) else result.page
 
             val cache =
@@ -6132,7 +6176,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     completedPage,
                     hasMore,
                     combined,
-                    allCategoriesComplete = categorySearch && searchedCategories && page == 1 && !hasMore && categoryFailures == 0
+                    allCategoriesComplete = !hasMore && categoryFailures == 0,
+                    coverageScope = scope
                 )
 
             store.savePagedSearch(cache)
@@ -7513,8 +7558,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     internal suspend fun <T> withAutomaticSessionRetry(
         initialSession: PortalSession,
         playbackRequestId: Long? = null,
+        searchRecovery: SearchAuthenticationRecovery? = null,
         operation: suspend (PortalSession) -> T
     ): T {
+        searchRecovery?.check()
         val owns = sessionOwner(initialSession.profile)
         if (!owns()) throw kotlinx.coroutines.CancellationException("Portal changed")
         // A background coroutine may have captured the previous token before
@@ -7526,11 +7573,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (!owns() || (playbackRequestId != null && !latestPlaybackRequest.isCurrent(playbackRequestId)))
             throw kotlinx.coroutines.CancellationException("Playback selection changed")
         if (!com.nikhil.niktv.data.sameStalkerCredentials(activeSession.profile, configuredProfile)) {
-            activeSession = sessionRefreshMutex.withLock {
-                _state.value.session?.takeIf {
-                    it.profile.cacheKey() == activeSession.profile.cacheKey() &&
-                        com.nikhil.niktv.data.sameStalkerCredentials(it.profile, configuredProfile)
-                } ?: refreshSession(configuredProfile)
+            activeSession = try {
+                sessionRefreshMutex.withLock {
+                    searchRecovery?.check()
+                    _state.value.session?.takeIf {
+                        it.profile.cacheKey() == activeSession.profile.cacheKey() &&
+                            com.nikhil.niktv.data.sameStalkerCredentials(it.profile, configuredProfile)
+                    } ?: refreshSession(configuredProfile)
+                }
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                throw searchRecovery?.reject(error) ?: error
             }
         }
         return try {
@@ -7559,6 +7612,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             val refreshed = try {
                 if (com.nikhil.niktv.BuildConfig.DEBUG && playbackRequestId != null) Log.i("NikTvTransition", "reauthentication_started")
                 sessionRefreshMutex.withLock {
+                    searchRecovery?.check()
                     _state.value.session
                         ?.takeIf {
                             it.profile.cacheKey() == activeSession.profile.cacheKey() &&
@@ -7566,13 +7620,22 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         }
                         ?: refreshSession(activeSession.profile)
                 }
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (searchRecovery != null) throw searchRecovery.reject(error)
+                if (!error.isAuthenticationFailure()) throw error
+                throw SessionRecoveryRejectedException(error)
             } finally {
                 if (com.nikhil.niktv.BuildConfig.DEBUG && playbackRequestId != null) Log.i("NikTvTransition", "reauthentication_finished")
                 if (owns() && (playbackRequestId == null || latestPlaybackRequest.isCurrent(playbackRequestId)))
                     _state.update { it.copy(reauthenticating = false) }
             }
             if (!owns()) throw kotlinx.coroutines.CancellationException("Portal changed")
-            operation(refreshed)
+            try { operation(refreshed) }
+            catch (error: Exception) {
+                if (!error.isAuthenticationFailure()) throw error
+                throw searchRecovery?.reject(error) ?: SessionRecoveryRejectedException(error)
+            }
         }
     }
 
@@ -8437,24 +8500,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         withTimeoutOrNull(20_000L) { authenticatePortal(profile) }
             ?: throw IllegalStateException("${profile.displayName} did not finish authentication within 20 seconds. Check the provider connection and try again.")
 
-    private suspend fun localFirstSession(profile: PortalProfile): PortalSession {
+    internal suspend fun localFirstSession(profile: PortalProfile): PortalSession {
         val owns = sessionOwner(profile)
         val ownedStore = store.captureScope()?.let(store::scoped) ?: store
         val configuredProfile = com.nikhil.niktv.data.RemoteCredentials.currentStalkerConnection(getApplication(), profile)
         if (!owns()) throw kotlinx.coroutines.CancellationException("Portal changed")
         val cached = store.sessionFor(configuredProfile)
         if (cached != null) {
-            portalRenewalJob?.cancel()
-            portalRenewalJob = launchForViewer launch@ {
-                try {
-                    val fresh = authenticateProfileForOpening(configuredProfile)
-                    if (owns()) {
-                        ownedStore.save(fresh, owns)
-                        _state.update { if (owns() && it.session?.profile?.cacheKey() == profile.cacheKey()) it.copy(session = fresh) else it }
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { /* Browsing remains available; playback can reauthenticate. */ }
-            }
+            // Reuse the saved session. Renew on an actual authorization failure rather
+            // than authenticating in parallel with every cached portal opening/search.
             return cached.copy(profile = configuredProfile)
         }
         updateProfileLoad(0.12f, "Connecting to ${profile.displayName}; waiting for provider authentication…")
@@ -9182,7 +9236,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         if (firstError is kotlinx.coroutines.CancellationException) throw firstError
                         val snapshot = _state.value
                         val profile = snapshot.savedProfile
-                        if (firstError is PlaybackRequestException || !snapshot.automaticReauthentication ||
+                        if (trackPortalSwitch || firstError is PlaybackRequestException || !snapshot.automaticReauthentication ||
                             profile?.portalType != PortalType.STALKER ||
                             !firstError.isAuthenticationFailure()
                         ) {
@@ -9194,7 +9248,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         // Session expired dialog rather than creating a retry loop.
                         _state.update { it.copy(reauthenticating = true) }
                         try {
-                            refreshSession(profile)
+                            val rejected = snapshot.session
+                            sessionRefreshMutex.withLock {
+                                _state.value.session?.takeIf { it.profile == profile && it.token != rejected?.token }
+                                    ?: refreshSession(profile)
+                            }
                         } finally {
                             _state.update { it.copy(reauthenticating = false) }
                         }
@@ -9267,9 +9325,13 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         Regex("\\b(\\d+)\\b")
     ).firstNotNullOfOrNull { it.findAll(this).lastOrNull()?.groupValues?.getOrNull(1)?.toIntOrNull() }
 
-    private fun Throwable.isAuthenticationFailure(): Boolean = message.orEmpty().let { text ->
-        text.contains("Authorization failed", ignoreCase = true) ||
-            text.contains("HTTP status: 401") || text.contains("HTTP status: 403")
+    private fun Throwable.isAuthenticationFailure(): Boolean {
+        if (this is SessionRecoveryRejectedException || this is kotlinx.coroutines.CancellationException) return false
+        if (this is com.nikhil.niktv.data.PortalHttpException) return statusCode == 401 ||
+            (statusCode != 429 && statusCode < 500 && authorizationRejected)
+        // A generic HTTP 403 (including gateway/Cloudflare denial) is not evidence
+        // that the Stalker token expired. Only an explicit auth rejection may renew.
+        return message.orEmpty().let { it.contains("Authorization failed", true) || it.contains("HTTP status: 401") }
     }
 
     companion object {

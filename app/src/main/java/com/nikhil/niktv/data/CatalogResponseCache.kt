@@ -9,9 +9,11 @@ import kotlinx.coroutines.ensureActive
 internal class CatalogResponseCache<K, V>(
     private val now: () -> Long = System::currentTimeMillis,
     private val ttlMillis: Long = 5 * 60_000L,
-    private val maxRecords: Int = 20_000
+    private val maxRecords: Int = 20_000,
+    private val maxEntries: Int = 8,
+    private val recordCount: (List<V>) -> Int = { it.size }
 ) {
-    private data class Entry<V>(val time: Long, val items: List<V>)
+    private data class Entry<V>(val time: Long, val items: List<V>, val weight: Int)
     private val lock = Any()
     private val entries = LinkedHashMap<K, Entry<V>>(16, 0.75f, true)
     private val pending = HashMap<K, CompletableDeferred<List<V>>>()
@@ -42,17 +44,18 @@ internal class CatalogResponseCache<K, V>(
         try {
             val items = fetch()
             currentCoroutineContext().ensureActive()
+            val weight = recordCount(items)
             synchronized(lock) {
                 // Invalidation may have started a newer fetch. Never cache the obsolete result.
                 if (pending[key] === result) {
                     pending.remove(key)
                     entries.entries.removeAll { now() - it.value.time >= ttlMillis }
-                    if (items.size <= maxRecords) {
+                    if (weight <= maxRecords) {
                         while (entries.isNotEmpty() &&
-                            (entries.size >= 8 || entries.values.sumOf { it.items.size } + items.size > maxRecords)) {
+                            (entries.size >= maxEntries || entries.values.sumOf { it.weight } + weight > maxRecords)) {
                             entries.remove(entries.keys.first())
                         }
-                        entries[key] = Entry(now(), items)
+                        entries[key] = Entry(now(), items, weight)
                     }
                 }
             }
@@ -70,5 +73,10 @@ internal class CatalogResponseCache<K, V>(
         // Existing consumers may finish, but refresh callers must not join an obsolete fetch.
         pending.remove(key)
         Unit
+    }
+
+    fun invalidateWhere(matches: (K) -> Boolean) = synchronized(lock) {
+        entries.keys.removeAll(matches)
+        pending.keys.removeAll(matches)
     }
 }

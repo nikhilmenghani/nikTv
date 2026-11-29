@@ -5,7 +5,7 @@ import kotlinx.coroutines.*
 internal data class AllCategorySearchResult(val page: PortalSearchPage, val failedCategories: Int)
 
 internal fun requiresCategorySearch(portal: PortalType, type: SearchContentType, category: String,
-    complete: Boolean) = portal == PortalType.STALKER && category == "*" && !complete
+    complete: Boolean) = category == "*" && !complete && (portal == PortalType.STALKER || type == SearchContentType.ALL)
 
 /** A wildcard is only a hint on Stalker: every enabled category must still be searched. */
 internal suspend fun searchAllCategoryPage(page: Int, categoryIds: List<String>,
@@ -15,6 +15,7 @@ internal suspend fun searchAllCategoryPage(page: Int, categoryIds: List<String>,
     completed: MutableMap<String, PortalSearchPage>? = null): AllCategorySearchResult {
     suspend fun request(category: String) = try { Result.success(completed?.get(category) ?: search(category)) }
         catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: SessionRecoveryRejectedException) { throw error }
         catch (error: Exception) { Result.failure(error) }
     val wildcard = request("*")
     wildcard.getOrNull()?.let { completed?.put("*", it) }
