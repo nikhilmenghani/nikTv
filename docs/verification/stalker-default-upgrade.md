@@ -1,5 +1,7 @@
 # Saved Stalker default upgrade
 
+Related: [connection and playback comparison](stalker-connection-comparison.md), [search/authentication request audit](search-request-audit.md).
+
 The 0.6.44 configuration refresh updated private defaults while keeping existing saved connections unchanged. A device could therefore open cached Home content and renew authentication with its obsolete saved MAC/serial.
 
 The follow-up migration matches only exact previous URL/MAC/serial tuples from private configuration. The currently registered identity replaces those credentials; a device-local storage identity retains the old history, favorites, profile assignment, category preferences, offline download and remembered destination keys. Custom connections sharing the same server are not migrated. Migration metadata remains device-local and is excluded from portable sync records.
