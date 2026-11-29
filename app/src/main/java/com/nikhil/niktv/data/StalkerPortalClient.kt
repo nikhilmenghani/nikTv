@@ -42,6 +42,7 @@ class StalkerPortalClient(private val context: Context) {
         .build()
     @Volatile private var authenticationTrace: String = ""
     private val authMutex = Mutex()
+    private val originResolver = StalkerPortalOriginResolver()
     private val vodRoots = LinkedHashMap<String, Pair<Long, JsonElement>>()
     private fun vodRootKey(session: PortalSession, item: MediaItem) =
         sha1("${session.profile}|${session.endpointUrl}|${session.token}|${item.id}|${item.portalCategoryId}")
@@ -128,13 +129,36 @@ class StalkerPortalClient(private val context: Context) {
         val handshakeParams = mapOf("type" to "stb", "action" to "handshake", "token" to "", "JsHttpRequest" to "1")
         val attempts = mutableListOf<String>()
         val preferredEndpoint = trafficPrefs.getString(endpointKey(clean), null)
+        var redirectChecked = false
+        var redirectedOrigin: HttpUrl? = null
         val discovered = endpointCandidates(normalized, preferredEndpoint).firstNotNullOfOrNull { endpoint ->
             runCatching {
-                val response = request(clean, endpoint, null, handshakeParams)
+                var effectiveEndpoint = redirectedOrigin?.let { rebasePortalEndpoint(endpoint, it) } ?: endpoint
+                val response = try {
+                    request(clean, effectiveEndpoint, null, handshakeParams)
+                } catch (failure: PortalHttpException) {
+                    // A moved portal can redirect its public root while its old API path returns
+                    // 403/404. Healthy logins make no extra requests. Never probe after HTTP 429.
+                    if (!redirectChecked && failure.statusCode in setOf(401, 403, 404)) {
+                        redirectChecked = true
+                        checkTrafficCooldown()
+                        redirectedOrigin = try { originResolver.resolve(normalized, ::checkTrafficCooldown) }
+                        catch (limited: PortalOriginRateLimitException) {
+                            val retry = providerRetryAfterSeconds(limited.retryAfter)
+                            recordRateLimit(retry)
+                            throw PortalHttpException(429, retry, "The portal is limiting connection attempts.")
+                        }
+                        val migrated = redirectedOrigin?.let { rebasePortalEndpoint(effectiveEndpoint, it) }
+                        if (migrated != null && migrated != effectiveEndpoint) {
+                            effectiveEndpoint = migrated
+                            request(clean, effectiveEndpoint, null, handshakeParams)
+                        } else throw failure
+                    } else throw failure
+                }
                 if (response.payload().string("token").isNullOrBlank()) {
-                    attempts += "${endpoint.pathForMessage()}: no token"
+                    attempts += "${effectiveEndpoint.pathForMessage()}: no token"
                     null
-                } else endpoint to response
+                } else effectiveEndpoint to response
             }.getOrElse {
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 if (it is java.net.UnknownHostException) {
@@ -147,6 +171,8 @@ class StalkerPortalClient(private val context: Context) {
                 if (it is PortalHttpException && it.statusCode == 429) {
                     error("The portal is temporarily rate-limiting requests. Wait ${providerSearchWaitLabel(it.retryAfterSeconds ?: 30)}, then try again once.")
                 }
+                // Denial applies to the connection, not another candidate PHP spelling.
+                if (it is PortalHttpException && it.statusCode in setOf(401, 403)) throw it
                 attempts += "${endpoint.pathForMessage()}: ${it.message}"
                 null
             }
@@ -995,7 +1021,7 @@ class StalkerPortalClient(private val context: Context) {
             peek.request(256)
             val preview = peek.readUtf8(minOf(256L, peek.buffer.size))
             if (!response.isSuccessful || preview.contains("Authorization failed", ignoreCase = true)) {
-                val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                val retryAfter = providerRetryAfterSeconds(response.header("Retry-After"))
                     ?: runCatching { parsePortalResponse(preview).payload().string("retry_after")?.toLongOrNull() }.getOrNull()
                 if (response.code == 429) recordRateLimit(retryAfter)
                 throw PortalHttpException(response.code, retryAfter, buildDiagnostic(session.endpointUrl, params,
@@ -1065,7 +1091,7 @@ class StalkerPortalClient(private val context: Context) {
                 source.buffer.readUtf8()
             }.orEmpty()
             if (!response.isSuccessful) {
-                val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                val retryAfter = providerRetryAfterSeconds(response.header("Retry-After"))
                     ?: runCatching { parsePortalResponse(body).payload().string("retry_after")?.toLongOrNull() }.getOrNull()
                 if (response.code == 429) recordRateLimit(retryAfter)
                 throw PortalHttpException(

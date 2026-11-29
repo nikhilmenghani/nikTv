@@ -25,12 +25,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.data.cast4kLegacyDeviceIdentity
+import com.nikhil.niktv.data.ProfileCodeResult
 import com.nikhil.niktv.model.*
 
 @Composable
 internal fun PortalConnectionEditor(saved: PortalProfile?, loading: Boolean,
     connect: (PortalProfile) -> Unit, cancelEditor: () -> Unit, importBackup: (android.net.Uri) -> Unit,
-    confirmLabel: String? = null, showImport: Boolean = true, focusFormOnEntry: Boolean = false) {
+    confirmLabel: String? = null, showImport: Boolean = true, focusFormOnEntry: Boolean = false,
+    profileCodeLoader: (suspend (String, String, String) -> ProfileCodeResult)? = null,
+    profileCodeRegistration: (suspend (PortalProfile) -> Unit)? = null) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(importBackup) }
     val context = LocalContext.current
     val generatedIdentity = remember(context) { cast4kLegacyDeviceIdentity(context) }
@@ -50,7 +53,7 @@ internal fun PortalConnectionEditor(saved: PortalProfile?, loading: Boolean,
     BackHandler(onBack = cancelEditor)
     Box(Modifier.fillMaxSize().background(Color(0xFF090909)).statusBarsPadding().imePadding().padding(16.dp)
         .initialFocusEntry(entry, remote), contentAlignment = Alignment.Center) {
-        Card(Modifier.widthIn(max = 520.dp).fillMaxHeight(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF111827))) {
+        Card(Modifier.widthIn(max = 520.dp).fillMaxHeight(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF111827), contentColor = Color.White)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     NikTvSecondaryActionButton(cancelEditor, Modifier.size(48.dp)
@@ -86,6 +89,12 @@ internal fun PortalConnectionEditor(saved: PortalProfile?, loading: Boolean,
                     }
                     NikTvTextActionButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced identity" else "Advanced identity") }
                     if (advanced) SettingsTextEditRow("Portal serial number (optional)", serial, { serial = it }, "Use the serial registered for this MAC, or leave blank to generate one.")
+                    ProfileCodeImport(mac, serial.ifBlank { generatedIdentity.serialNumber }, !loading, onSelect = { portal ->
+                        name = portal.name
+                        url = portal.portalUrl
+                        // Keep the registered identity shown in this form.
+                        serial = portal.serialNumber
+                    }, loadOverride = profileCodeLoader, registerOverride = profileCodeRegistration)
                 }
                 val xtream = portalType == PortalType.XTREAM
                 val credentialsReady = if (xtream) username.isNotBlank() && password.isNotBlank() else mac.isNotBlank()

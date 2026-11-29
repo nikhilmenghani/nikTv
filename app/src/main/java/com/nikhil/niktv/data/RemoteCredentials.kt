@@ -34,7 +34,7 @@ import javax.crypto.spec.GCMParameterSpec
 object RemoteCredentials {
     private const val PREFS = "github_remote_credentials"
     private const val KEY_ALIAS = "niktv_github_remote_credentials_v1"
-    private const val CREDENTIAL_SCHEMA = 3 // Includes provider-specific Sports decoding configuration.
+    private const val CREDENTIAL_SCHEMA = 4 // Refresh provider identity defaults on upgrade.
     private const val REFRESH_MILLIS = 24 * 60 * 60 * 1000L
     private val mutex = Mutex()
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
