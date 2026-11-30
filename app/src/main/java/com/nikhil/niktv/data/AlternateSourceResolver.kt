@@ -7,6 +7,7 @@ import java.io.IOException
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -25,8 +26,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-enum class AlternateSourceProvider { AUTO, MOVY, CINEJOY, CNO, STREAMING_UNITY, RIVE_VANGUARD, RIVE_PRIMEVIDS, RIVE_CITADEL, ATLANTIC_ATHENA, ONLYFLIX, SEVEN_MOVIES, ABIBLI, HDHUB4U }
+enum class AlternateSourceProvider { AUTO, MOVY, FLIXQUEST, CINEJOY, CNO, STREAMING_UNITY, RIVE_VANGUARD, RIVE_PRIMEVIDS, RIVE_CITADEL, ATLANTIC_ATHENA, ONLYFLIX, SEVEN_MOVIES, ABIBLI, HDHUB4U }
 internal val nativeSourceProviders = listOf(AlternateSourceProvider.AUTO, AlternateSourceProvider.MOVY,
+    AlternateSourceProvider.FLIXQUEST,
     AlternateSourceProvider.STREAMING_UNITY, AlternateSourceProvider.ATLANTIC_ATHENA,
     AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL, AlternateSourceProvider.ONLYFLIX,
     AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI, AlternateSourceProvider.HDHUB4U)
@@ -42,6 +44,7 @@ data class AlternateSourceTarget(
     val episode: Int? = null,
     val provider: AlternateSourceProvider = AlternateSourceProvider.AUTO,
     val preferredHeight: Int? = null,
+    val flixQuestProviderId: String? = null,
 )
 
 data class AlternateStream(
@@ -55,11 +58,12 @@ data class AlternateStream(
     val sourceVariant: String? = null,
     val abibli: AbibliPlaybackSpec? = null,
     val vlcCompatible: Boolean = true,
+    val sidecarSubtitles: List<com.nikhil.niktv.model.PlaybackSidecarSubtitle> = emptyList(),
 )
 
 /** Injectable transport keeps source parsing deterministic and never requires a provider profile. */
 data class AlternateSourceHttpRequest(val url: String, val headers: Map<String, String>, val maxBytes: Int,
-    val method: String = "GET", val jsonBody: String? = null)
+    val method: String = "GET", val jsonBody: String? = null, val timeoutMillis: Long? = null)
 data class AlternateSourceHttpResponse(val url: String, val code: Int, val body: String,
     val headers: Map<String, String> = emptyMap())
 enum class AlternateSourceFailure { SOURCE, AUTHORIZATION, CHALLENGE, RATE_LIMIT, PROTECTED_MEDIA, IDENTITY }
@@ -81,14 +85,18 @@ class AlternateSourceResolver(
     private val timeoutMillis: Long = 25_000L,
     private val identityLookup: suspend (AlternateSourceTarget) -> AlternateSourceTarget = { it },
     private val movyLookup: (suspend (AlternateSourceTarget) -> List<AlternateStream>)? = null,
-
+    private val flixQuestApiUrl: String = BuildConfig.FLIXQUEST_API_URL,
+    private val flixQuestTimeoutMillis: Long = 75_000L,
 ) {
     private data class Cached(val expiresAt: Long, val streams: List<AlternateStream>)
     private val cache = object : LinkedHashMap<AlternateSourceTarget, Cached>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AlternateSourceTarget, Cached>?) = size > 32
     }
 
-    suspend fun resolve(target: AlternateSourceTarget): List<AlternateStream> = withContext(Dispatchers.IO) {
+    suspend fun resolve(target: AlternateSourceTarget): List<AlternateStream> = resolveWithProgress(target) { _, _, _ -> }
+
+    internal suspend fun resolveWithProgress(target: AlternateSourceTarget,
+        progress: (AlternateSourceProvider, Boolean?, List<AlternateStream>) -> Unit): List<AlternateStream> = withContext(Dispatchers.IO) {
         if (target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
         if (target.title.isBlank()) throw AlternateSourceException("This title has no searchable name.")
         if (target.series && (target.season == null || target.season < 0 || target.episode == null || target.episode < 1)) {
@@ -97,7 +105,9 @@ class AlternateSourceResolver(
         synchronized(cache) { cache[target]?.takeIf { now() < it.expiresAt } }?.let {
             return@withContext it.streams
         }
-        withTimeoutOrNull(timeoutMillis.coerceIn(1L, 25_000L)) {
+        val lookupTimeout = if (target.provider == AlternateSourceProvider.FLIXQUEST)
+            flixQuestTimeoutMillis.coerceIn(1L, 75_000L) else timeoutMillis.coerceIn(1L, 25_000L)
+        withTimeoutOrNull(lookupTimeout) {
             concurrentLookups.withPermit {
                 val identified = if (target.tmdbId?.let { it > 0 } == true) target else try {
                     identityLookup(target)
@@ -109,12 +119,12 @@ class AlternateSourceResolver(
                 if (identified.series != target.series || identified.season != target.season || identified.episode != target.episode) {
                     throw AlternateSourceException("The alternate source identity did not match the selected episode.", AlternateSourceFailure.IDENTITY)
                 }
-                val streams = lookup(identified)
+                val streams = lookup(identified, progress)
                 if (streams.isNotEmpty()) {
                     val timestamp = now()
                     val signedExpiry = streams.mapNotNull { stream ->
                         val url = stream.url.toHttpUrlOrNull() ?: return@mapNotNull null
-                        listOf("expires", "exp", "expiry").mapNotNull { name -> url.queryParameter(name)?.toLongOrNull() }
+                        listOf("expires", "exp", "expiry", "e").mapNotNull { name -> url.queryParameter(name)?.toLongOrNull() }
                             .filter { it > 1_000_000_000L }.minOrNull()?.let { if (it < 1_000_000_000_000L) it * 1000 else it }
                     }.minOrNull()
                     val expiry = minOf(timestamp + CACHE_MILLIS, signedExpiry?.minus(15_000L) ?: Long.MAX_VALUE)
@@ -128,9 +138,30 @@ class AlternateSourceResolver(
     /** Explicit retry discards an unplayable or revoked signed URL before resolving it again. */
     fun invalidate(target: AlternateSourceTarget) { synchronized(cache) { cache.remove(target) } }
 
-    private suspend fun lookup(target: AlternateSourceTarget): List<AlternateStream> {
+    fun invalidateTitle(target: AlternateSourceTarget) { synchronized(cache) {
+        cache.keys.removeAll { it.series == target.series &&
+            (if (target.tmdbId != null) it.tmdbId == target.tmdbId else it.title.equals(target.title, true)) }
+    } }
+
+    suspend fun flixQuestProviders(): List<FlixQuestProvider> = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(15_000L) {
+            FlixQuestSourceResolver(read = { request, _ ->
+                try { fetch(request) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (safe: AlternateSourceException) { throw safe }
+                catch (_: Exception) { throw AlternateSourceException("Could not load FlixQuest servers. Try again later.") }
+            }, baseUrl = flixQuestApiUrl).providers()
+        } ?: throw AlternateSourceException("FlixQuest servers took too long to load. Try again later.")
+    }
+
+    private suspend fun lookup(target: AlternateSourceTarget,
+        progress: (AlternateSourceProvider, Boolean?, List<AlternateStream>) -> Unit): List<AlternateStream> {
         if (target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
-        if (target.provider != AlternateSourceProvider.AUTO) return resolveNativeGroup(target)
+        if (target.provider != AlternateSourceProvider.AUTO) {
+            progress(target.provider, null, emptyList())
+            return try { resolveNativeGroup(target).also { progress(target.provider, it.isNotEmpty(), it) } }
+                catch (error: Exception) { if (error !is CancellationException) progress(target.provider, false, emptyList()); throw error }
+        }
         // At most two bounded source lookups. A failed source cannot discard another's results.
         return coroutineScope {
             val slots = Semaphore(2)
@@ -147,7 +178,8 @@ class AlternateSourceResolver(
                 async(start = CoroutineStart.UNDISPATCHED) {
                     slots.withPermit {
                     yield()
-                    try {
+                    progress(provider, null, emptyList())
+                    val result = try {
                         // Keep the original six groups' priority and time allowance. A new group
                         // uses the remaining budget rather than making Auto discard ready results
                         // at the outer 25-second deadline after four seven-second waves.
@@ -158,6 +190,8 @@ class AlternateSourceResolver(
                             ?.let { it to null } ?: (emptyList<AlternateStream>() to AlternateSourceException("Source lookup timed out.", stage = "source timeout"))
                     } catch (cancelled: CancellationException) { throw cancelled }
                       catch (failure: AlternateSourceException) { emptyList<AlternateStream>() to failure }
+                    progress(provider, result.first.isNotEmpty(), result.first)
+                    result
                     }
                 }
             }.map { it.await() }
@@ -196,12 +230,12 @@ class AlternateSourceResolver(
     }
 
     internal suspend fun resolveNativeGroup(target: AlternateSourceTarget): List<AlternateStream> {
-        var remainingRequests = 12
-        suspend fun read(url: HttpUrl, headers: Map<String, String> = emptyMap(), maxBytes: Int = MAX_PAGE_BYTES, phase: String = "source", method: String = "GET", jsonBody: String? = null): AlternateSourceHttpResponse {
-            if (--remainingRequests < 0) throw AlternateSourceException("The source required too many requests.")
+        val remainingRequests = AtomicInteger(if (target.provider == AlternateSourceProvider.FLIXQUEST) 193 else 12)
+        suspend fun read(url: HttpUrl, headers: Map<String, String> = emptyMap(), maxBytes: Int = MAX_PAGE_BYTES, phase: String = "source", method: String = "GET", jsonBody: String? = null, requestTimeoutMillis: Long? = null): AlternateSourceHttpResponse {
+            if (remainingRequests.decrementAndGet() < 0) throw AlternateSourceException("The source required too many requests.")
             requirePublicHttps(url.toString())
             val response = try {
-                fetch(AlternateSourceHttpRequest(url.toString(), mapOf("User-Agent" to USER_AGENT) + headers, maxBytes, method, jsonBody))
+                fetch(AlternateSourceHttpRequest(url.toString(), mapOf("User-Agent" to USER_AGENT) + headers, maxBytes, method, jsonBody, requestTimeoutMillis))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (safe: AlternateSourceException) {
@@ -225,6 +259,12 @@ class AlternateSourceResolver(
                 throw AlternateSourceException("The alternate source requires a browser verification and cannot be played here.", AlternateSourceFailure.CHALLENGE, phase, response.code)
             }
             return response
+        }
+        if (target.provider == AlternateSourceProvider.FLIXQUEST) {
+            return FlixQuestSourceResolver(read = { request, phase ->
+                read(requirePublicHttps(request.url), request.headers, request.maxBytes, phase,
+                    request.method, request.jsonBody, request.timeoutMillis)
+            }, baseUrl = flixQuestApiUrl).resolve(target)
         }
         if (target.provider == AlternateSourceProvider.MOVY) {
             movyLookup?.let { return it(target) }
@@ -467,6 +507,8 @@ internal fun rejectDrm(manifest: String) {
 
 private val alternateHttpClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
     .connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
+private val scraperHttpClient = alternateHttpClient.newBuilder()
+    .readTimeout(60, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
 
 internal suspend fun fetchAlternateSource(request: AlternateSourceHttpRequest): AlternateSourceHttpResponse {
     if (request.method !in setOf("GET", "POST") ||
@@ -480,7 +522,11 @@ internal suspend fun fetchAlternateSource(request: AlternateSourceHttpRequest): 
             request.headers.forEach { (name, value) -> header(name, value) }
             if (request.method == "POST") post(request.jsonBody!!.toRequestBody("application/json; charset=utf-8".toMediaType()))
         }.build()
-        val result = alternateHttpClient.newCall(networkRequest).readCancellable { response ->
+        val client = if ((request.timeoutMillis ?: 0L) > 10_000L) scraperHttpClient else alternateHttpClient
+        val call = client.newCall(networkRequest).apply {
+            request.timeoutMillis?.let { timeout().timeout(it.coerceIn(1L, 60_000L), TimeUnit.MILLISECONDS) }
+        }
+        val result = call.readCancellable { response ->
             if (response.code in 300..399) {
                 // Guest-session POSTs are origin-bound. Do not replay their body or convert
                 // them to a GET when an upstream changes its endpoint.
@@ -489,7 +535,8 @@ internal suspend fun fetchAlternateSource(request: AlternateSourceHttpRequest): 
                 val next = url.resolve(location) ?: throw AlternateSourceException("The alternate source returned an invalid redirect.")
                 requirePublicHttps(next.toString())
                 val original = requirePublicHttps(request.url)
-                val originScoped = request.headers.keys.any { it.equals("x-player-key", true) || it.equals("x-embed-parent", true) || it.equals("x-s5v-client", true) } ||
+                val originScoped = request.headers.keys.any { it.equals("x-player-key", true) || it.equals("x-embed-parent", true) || it.equals("x-s5v-client", true) ||
+                    it.equals("authorization", true) || it.equals("cookie", true) } ||
                     (original.host == "api.wecollege.net" && original.queryParameter("seed") != null)
                 if (originScoped && !sameAlternateOrigin(next, original)) {
                     throw AlternateSourceException("The public source redirected its API request to an unsupported host.", AlternateSourceFailure.AUTHORIZATION)

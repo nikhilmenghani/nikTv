@@ -36,6 +36,53 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun flixQuestServerChoiceAndSubtitlesSurviveNativePlaybackAndEpisodeChange() = runTest(scheduler) {
+        val servers = listOf(com.nikhil.niktv.data.FlixQuestProvider("cinejoy", "Abyssinia"),
+            com.nikhil.niktv.data.FlixQuestProvider("movy", "Zeila"))
+        val caption = PlaybackSidecarSubtitle("flixquest:en", "English", "en", "https://captions.example.test/en.vtt",
+            "en.vtt", mapOf("Referer" to "https://player.example.test/"))
+        var catalogLookups = 0
+        vm.alternateFlixQuestProvidersLookup = { catalogLookups++; servers }
+        val calls = mutableListOf<AlternateSourceTarget>()
+        vm.alternateSourceLookup = { target -> calls += target; listOf(stream("flixquest").copy(sidecarSubtitles = listOf(caption))) }
+        vm.openAlternateSources(AlternateSourceRequest(series, CatalogType.SERIES, series))
+        scheduler.runCurrent()
+        val chosen = vm.state.value.alternateSources!!.target.copy(provider = AlternateSourceProvider.FLIXQUEST,
+            flixQuestProviderId = "cinejoy", season = 2, episode = 3)
+        vm.findAlternateSources(chosen); scheduler.runCurrent()
+        assertEquals(servers, vm.state.value.alternateSources!!.flixQuestProviders)
+        assertEquals(1, catalogLookups)
+        vm.chooseAlternateStream("flixquest"); scheduler.runCurrent()
+        val playing = vm.state.value.nowPlaying!!
+        assertEquals(listOf(caption), playing.sidecarSubtitles)
+        assertEquals(stream("flixquest").headers, playing.streamRequestHeaders)
+        assertEquals("cinejoy", playing.alternateSource!!.target.flixQuestProviderId)
+        vm.playNextEpisode(); scheduler.runCurrent()
+        assertEquals(4, calls.last().episode)
+        assertEquals(2, calls.last().season)
+        assertEquals(21, calls.last().tmdbId)
+        assertEquals("cinejoy", calls.last().flixQuestProviderId)
+        assertEquals(AlternateSourceProvider.FLIXQUEST, calls.last().provider)
+        assertEquals(2, catalogLookups)
+        assertTrue(vm.state.value.playbackUrls.isEmpty())
+    }
+
+    @Test fun closingFlixQuestWhileCatalogLoadsCannotReopenThePicker() {
+        val catalog = CompletableDeferred<List<com.nikhil.niktv.data.FlixQuestProvider>>()
+        vm.alternateFlixQuestProvidersLookup = { withContext(NonCancellable) { catalog.await() } }
+        var requests = 0
+        vm.alternateSourceLookup = { requests++; listOf(stream("fixture")) }
+        vm.openAlternateSources(AlternateSourceRequest(series, CatalogType.SERIES, series)); scheduler.runCurrent()
+        vm.findAlternateSources(vm.state.value.alternateSources!!.target.copy(provider = AlternateSourceProvider.FLIXQUEST))
+        scheduler.runCurrent()
+        vm.closeAlternateSources()
+        catalog.complete(listOf(com.nikhil.niktv.data.FlixQuestProvider("movy", "Zeila")))
+        scheduler.runCurrent()
+        assertNull(vm.state.value.alternateSources)
+        assertNull(vm.state.value.nowPlaying)
+        assertEquals(0, requests)
+    }
+
     @Test fun iptvMissDoesNotLookUpExternalSourcesUntilChosenAndCanBeDismissed() {
         mutableState.value = mutableState.value.copy(items = listOf(movie))
         vm.showTmdbIptvLookupMiss(AlternateSourceRequest(movie, CatalogType.MOVIES), profile.cacheKey())
@@ -724,6 +771,21 @@ class AlternateSourceViewModelTest {
         scheduler.runCurrent()
         assertSame(active, vm.state.value.nowPlaying)
         assertNull(vm.state.value.error)
+    }
+
+    @Test fun resetTileClearsOnlyItsMappingsAndRetainsProgressAndFavorites() = runTest(scheduler) {
+        val store = NikTvViewModel::class.java.getDeclaredField("store").apply { isAccessible = true }.get(vm) as ProfileStore
+        val mapping = TmdbIptvMapping(profile.cacheKey(), CatalogType.MOVIES, 12, movie)
+        val other = mapping.copy(tmdbId = 99, media = movie.copy(id = "other"))
+        store.saveTmdbMapping(mapping); store.saveTmdbMapping(other)
+        store.saveFavorites(listOf(FavoriteItem(FavoriteKind.MOVIE, movie, profileKey = profile.cacheKey())))
+        store.savePlaybackProgress(listOf(PlaybackProgress("fixture-progress", 42_000L, 120_000L)))
+        val favorites = store.favorites.first()
+        val progress = store.playbackProgress.first()
+        store.resetTileLookup(profile.cacheKey(), movie.id, 12)
+        assertEquals(listOf(other), store.tmdbMappings.first())
+        assertEquals(favorites, store.favorites.first())
+        assertEquals(progress, store.playbackProgress.first())
     }
 
     private fun startMovie() {

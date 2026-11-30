@@ -34,6 +34,11 @@ internal fun NikDropdownMenuItem(
     enabled: Boolean = true,
     selected: Boolean = false
 ) {
+    val cellWidth = LocalTileActionWidth.current
+    if (cellWidth != null) {
+        TileSheetGridAction(text, onClick, modifier, cellWidth, leadingIcon, trailingIcon, enabled, selected)
+        return
+    }
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(9.dp)
     val background by animateColorAsState(

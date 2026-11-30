@@ -1,0 +1,92 @@
+package com.nikhil.niktv.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+internal fun tileActionSheetWidth() =
+    (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * .92f).dp.coerceAtMost(860.dp)
+
+/** Content-sized rows keep visual and remote/touch bounds inside the sheet. */
+@Composable
+internal fun TileActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    TileOptionsSheet(close, sheetMaxWidth = tileActionSheetWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Tile options", fontSize = 12.sp, color = Color(0xFFADB5C5))
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            HorizontalDivider(color = Color(0xFF343945))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            HorizontalDivider(color = Color(0xFF343945))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TileSheetAction("Close", Icons.Default.Close, Modifier.width(132.dp), onClick = close)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifier = Modifier,
+    enabled: Boolean = true, supportingText: String? = null, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Surface(onClick = onClick, enabled = enabled, shape = shape,
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        color = if (focused) Color(0xFF354052) else Color(0xFF272D39),
+        contentColor = if (enabled) Color.White else Color(0xFF7E8797),
+        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF414B5D))) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (icon != null) Icon(icon, null, Modifier.size(20.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (supportingText != null) Text(supportingText, fontSize = 12.sp,
+                    color = Color(0xFFADB5C5), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (icon != Icons.Default.Close) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = Color(0xFFADB5C5))
+        }
+    }
+}
+
+/** Popup actions keep their callbacks and accessibility labels in the sheet grid. */
+@Composable
+internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Unit,
+    modifier: Modifier, width: androidx.compose.ui.unit.Dp, leadingIcon: (@Composable () -> Unit)?,
+    trailingIcon: (@Composable () -> Unit)?, enabled: Boolean, selected: Boolean) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Surface(onClick = onClick, enabled = enabled, shape = shape,
+        modifier = modifier.width(width).onFocusChanged { focused = it.isFocused }
+            .semantics { this.selected = selected },
+        color = when { focused -> Color(0xFF354052); selected -> Color(0xFF55202D); else -> Color(0xFF272D39) },
+        contentColor = if (enabled) Color.White else Color(0xFF7E8797),
+        border = BorderStroke(if (focused) 2.dp else 1.dp, when { focused -> Color.White; selected -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
+        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            leadingIcon?.let { Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { it() } }
+            Box(Modifier.weight(1f)) {
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)) { text() }
+            }
+            trailingIcon?.invoke()
+        }
+    }
+}

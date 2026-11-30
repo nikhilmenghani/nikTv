@@ -43,6 +43,16 @@ internal class TmdbAvailabilityRepository(private val context: Context) {
         }
     }
 
+    suspend fun reset(profile: String, type: CatalogType, id: Int) = withContext(Dispatchers.IO) {
+        read(profile, type)
+        mutex.withLock {
+            val key = key(profile, type)
+            val cache = memory.getValue(key).copy(entries = memory.getValue(key).entries - id)
+            CatalogDiskCache.write(context, key, cache)
+            memory[key] = cache
+        }
+    }
+
     /** A plausible provider result makes a previously cached absence inconclusive. */
     suspend fun forgetMiss(profile: String, type: CatalogType, id: Int) = withContext(Dispatchers.IO) {
         read(profile, type)

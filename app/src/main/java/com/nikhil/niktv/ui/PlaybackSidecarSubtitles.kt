@@ -5,6 +5,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -13,6 +14,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resumeWithException
 
 private const val MAX_SIDECAR_BYTES = 2L * 1024 * 1024
@@ -20,7 +22,7 @@ private val SIDECAR_EXTENSIONS = setOf("srt", "vtt", "ass", "ssa")
 
 private fun sidecarCachePrefix(subtitle: PlaybackSidecarSubtitle): String {
     val key = MessageDigest.getInstance("SHA-256")
-        .digest("${subtitle.id}\n${subtitle.url}".toByteArray(Charsets.UTF_8))
+        .digest("${subtitle.id}\n${subtitle.url}\n${subtitle.headers.toSortedMap()}".toByteArray(Charsets.UTF_8))
         .take(12).joinToString("") { "%02x".format(it) }
     return "sidecar-$key-"
 }
@@ -37,6 +39,8 @@ internal class PlaybackSidecarSubtitleLoader(
     private val directory: File,
     private val http: OkHttpClient = sharedHttp
 ) {
+    private val redirectsOwnedHttp = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     suspend fun load(subtitle: PlaybackSidecarSubtitle): File {
         val url = subtitle.url.toHttpUrlOrNull()
         require(url != null && url.username.isEmpty() && url.password.isEmpty()) { "This subtitle link is invalid." }
@@ -47,8 +51,15 @@ internal class PlaybackSidecarSubtitleLoader(
         val safeName = basename.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").takeLast(160)
             .takeIf { it.isNotBlank() } ?: "subtitle.$extension"
         return suspendCancellableCoroutine { continuation ->
-            val call = http.newCall(Request.Builder().url(url).build())
-            continuation.invokeOnCancellation { call.cancel() }
+            val pendingCall = AtomicReference<Call?>()
+            continuation.invokeOnCancellation { pendingCall.get()?.cancel() }
+            fun enqueue(target: HttpUrl, headers: Map<String, String>, redirects: Int) {
+            if (!continuation.isActive) return
+            val call = redirectsOwnedHttp.newCall(Request.Builder().url(target).apply {
+                headers.forEach { (name, value) -> header(name, value) }
+            }.build())
+            pendingCall.set(call)
+            if (!continuation.isActive) { call.cancel(); return }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, error: IOException) {
                     if (continuation.isActive) continuation.resumeWithException(error)
@@ -58,6 +69,19 @@ internal class PlaybackSidecarSubtitleLoader(
                     var pending: File? = null
                     try {
                         response.use {
+                            if (it.code in 300..399) {
+                                if (redirects >= 4) throw IOException("This subtitle redirected too many times.")
+                                val next = it.header("Location")?.let(target::resolve)
+                                    ?: throw IOException("This subtitle returned an invalid redirect.")
+                                if (next.username.isNotEmpty() || next.password.isNotEmpty() || (target.isHttps && !next.isHttps))
+                                    throw IOException("This subtitle returned an unsupported redirect.")
+                                val sameOrigin = target.scheme == next.scheme && target.host == next.host && target.port == next.port
+                                val forwarded = if (sameOrigin) headers else headers.filterKeys { name ->
+                                    name.lowercase(Locale.ROOT) !in setOf("authorization", "cookie", "origin", "referer")
+                                }
+                                enqueue(next, forwarded, redirects + 1)
+                                return
+                            }
                             if (!it.isSuccessful) throw IOException("Included subtitle returned HTTP ${it.code}.")
                             val body = it.body
                             if (body.contentLength() > MAX_SIDECAR_BYTES) throw IOException("This subtitle exceeds the 2 MiB limit.")
@@ -89,6 +113,8 @@ internal class PlaybackSidecarSubtitleLoader(
                     }
                 }
             })
+            }
+            enqueue(url, subtitle.headers, 0)
         }
     }
 

@@ -5,6 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AlternateServerRowsTest {
+    @Test fun flixQuestQualityButtonsDoNotRepeatTheVisibleServerTitle() {
+        val streams = listOf(AlternateStream("flixquest:auto", "Auto · FlixQuest · Abyssinia", "https://media.example.test/master.m3u8",
+            sourceVariant = "Abyssinia"), AlternateStream("flixquest:720", "720p · FlixQuest · Abyssinia", "https://media.example.test/720.m3u8",
+            height = 720, sourceVariant = "Abyssinia"))
+        assertEquals(listOf("Auto", "720p"), alternateQualityChoiceLabels(streams))
+    }
     @Test fun distinctMirrorChoicesHaveDistinctLabelsWithoutLosingAnyStream() {
         val auto = AlternateStream("t:auto", "Auto · Rive Primevids", "https://media.example.test/t.m3u8", sourceVariant = "tcloud")
         val streams = listOf(auto, auto.copy(id = "t:720", height = 720),
@@ -31,7 +37,8 @@ class AlternateServerRowsTest {
         val target = AlternateSourceTarget("Movie", false, tmdbId = 603)
         val rows = alternateServerRows(listOfNotNull(cinejoyWebStream(target), cnoWebStream(target), vidyFallbackStream(target)))
         assertTrue(rows.isEmpty())
-        assertEquals(10, nativeSourceProviders.size)
+        assertEquals(11, nativeSourceProviders.size)
+        assertTrue(AlternateSourceProvider.FLIXQUEST in nativeSourceProviders)
         assertTrue(AlternateSourceProvider.HDHUB4U in nativeSourceProviders)
         assertTrue(AlternateSourceProvider.ONLYFLIX in nativeSourceProviders)
         assertTrue(AlternateSourceProvider.SEVEN_MOVIES in nativeSourceProviders)
@@ -42,6 +49,17 @@ class AlternateServerRowsTest {
     @Test fun autoHistoryRetainsSevenMoviesForFastResumeLookup() {
         assertEquals(AlternateSourceProvider.SEVEN_MOVIES,
             alternateHistoryProvider(AlternateSourceProvider.AUTO, "Auto · 7Movies Earth"))
+    }
+
+    @Test fun flixQuestHistoryDoesNotBecomeDirectMovyAndEditsRetainTheServer() {
+        assertEquals(AlternateSourceProvider.FLIXQUEST,
+            alternateHistoryProvider(AlternateSourceProvider.AUTO, "Auto · FlixQuest Movy"))
+        val target = AlternateSourceTarget("Original title", false, tmdbId = 603,
+            provider = AlternateSourceProvider.FLIXQUEST, flixQuestProviderId = "cinejoy")
+        val edited = alternateEditedTarget(target, "New title")
+        assertNull(edited.tmdbId)
+        assertEquals("cinejoy", edited.flixQuestProviderId)
+        assertEquals(AlternateSourceProvider.FLIXQUEST, edited.provider)
     }
     @Test fun autoHistoryRetainsAbibliWithoutPersistingGuestLinks() {
         assertEquals(AlternateSourceProvider.ABIBLI,

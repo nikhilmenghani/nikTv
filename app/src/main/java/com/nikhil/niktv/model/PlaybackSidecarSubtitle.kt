@@ -6,7 +6,8 @@ data class PlaybackSidecarSubtitle(
     val label: String,
     val language: String? = null,
     val url: String,
-    val fileName: String
+    val fileName: String,
+    val headers: Map<String, String> = emptyMap()
 ) {
     override fun toString(): String = "PlaybackSidecarSubtitle(id=$id, label=$label, language=$language)"
 }

@@ -32,10 +32,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.data.AlternateSourceTarget
@@ -57,7 +61,10 @@ data class AlternateSourcePickerState(
     val error: String? = null,
     val resumePositionMillis: Long? = null,
     val playWhenReady: Boolean = true,
-    val selectedId: String? = null
+    val selectedId: String? = null,
+    val flixQuestProviders: List<com.nikhil.niktv.data.FlixQuestProvider> = emptyList(),
+    internal val serverChecks: List<SourceServerStatus> = emptyList(),
+    val preferSeriesServer: Boolean = true
 )
 
 internal fun alternateTargetFor(request: AlternateSourceRequest): AlternateSourceTarget {
@@ -94,7 +101,7 @@ internal fun alternateTargetFor(request: AlternateSourceRequest): AlternateSourc
             ?: source.id.removePrefix(if (series) "tmdb-series:" else "tmdb-movie:")
                 .takeIf { source.id.startsWith(if (series) "tmdb-series:" else "tmdb-movie:") }
                 ?.toIntOrNull()?.takeIf { it > 0 },
-        year = if (series) null else Regex("[\\[(]((?:19|20)\\d{2})[)\\]]").find(source.title)?.groupValues?.get(1)?.toIntOrNull(),
+        year = if (series) null else request.releaseYear ?: Regex("[\\[(]((?:19|20)\\d{2})[)\\]]").find(source.title)?.groupValues?.get(1)?.toIntOrNull(),
         season = if (series) (request.season ?: request.item.seasonNumber ?: 1).coerceAtLeast(0) else null,
         episode = if (series) (request.episode ?: request.item.episodeNumber ?: 1).coerceAtLeast(1) else null)
 }
@@ -104,7 +111,7 @@ internal fun alternateEditedTarget(target: AlternateSourceTarget, enteredTitle: 
     if (enteredTitle.trim() == target.title) return target
     val request = AlternateSourceRequest(com.nikhil.niktv.model.MediaItem("alternate-query", enteredTitle.trim(), null, null),
         if (target.series) CatalogType.SERIES else CatalogType.MOVIES, season = target.season, episode = target.episode)
-    return alternateTargetFor(request).copy(provider = target.provider)
+    return alternateTargetFor(request).copy(provider = target.provider, flixQuestProviderId = target.flixQuestProviderId)
 }
 
 /** Stable across expiring URLs and quality changes, and isolated from provider progress. */
@@ -127,10 +134,11 @@ internal fun alternateRetryStream(source: com.nikhil.niktv.model.AlternatePlayba
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () -> Unit,
-    search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit) {
+    search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit, prefer: (Boolean) -> Unit = {}) {
     val configuration = LocalConfiguration.current
     val television = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val phone = configuration.usesPhoneLayout(television)
+    val sourceColumns = (configuration.screenWidthDp / 130).coerceIn(3, 8)
     var title by remember(state.request) { mutableStateOf(state.target.title) }
     var season by remember(state.request) { mutableStateOf((state.target.season ?: 1).toString()) }
     var episode by remember(state.request) { mutableStateOf((state.target.episode ?: 1).toString()) }
@@ -140,14 +148,43 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
         alternateEditedTarget(state.target, title).copy(provider = provider,
             season = if (state.target.series) season.toIntOrNull() else null,
             episode = if (state.target.series) episode.toIntOrNull() else null)
+    var showSourceOptions by remember(state.request) { mutableStateOf(false) }
+    var showUnavailable by remember(state.request) { mutableStateOf(false) }
+    var showNotChecked by remember(state.request) { mutableStateOf(false) }
+    val optionsEntry = remember { FocusRequester() }
     val entry = remember { FocusRequester() }
-    LaunchedEffect(state.loading, state.streams, state.error) {
-        withFrameNanos { }; runCatching { entry.requestFocus() }
+    val titleEntry = remember { FocusRequester() }
+    val seasonEntry = remember { FocusRequester() }
+    val episodeEntry = remember { FocusRequester() }
+    val footerEntry = remember { FocusRequester() }
+    fun nextAfterFields() = optionsEntry.requestFocus()
+    @Composable
+    fun IdentityEditors(titleModifier: Modifier) {
+                    AlternateSourceInput(title, { title = it }, "Title", !state.loading, titleModifier, prominent = true,
+                        entryFocus = titleEntry, navigate = { key -> if (key == Key.DirectionDown) {
+                            if (state.target.series) seasonEntry.requestFocus() else nextAfterFields()
+                        } else false })
+                    if (state.target.series) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AlternateSourceInput(season, { season = it.filter(Char::isDigit).take(3) }, "Season", !state.loading, Modifier.width(80.dp), KeyboardType.Number,
+                            entryFocus = seasonEntry, navigate = { key -> when (key) {
+                                Key.DirectionUp, Key.DirectionLeft -> titleEntry.requestFocus()
+                                Key.DirectionRight -> episodeEntry.requestFocus()
+                                Key.DirectionDown -> nextAfterFields()
+                                else -> false
+                            } })
+                        AlternateSourceInput(episode, { episode = it.filter(Char::isDigit).take(5) }, "Episode", !state.loading, Modifier.width(86.dp), KeyboardType.Number,
+                            entryFocus = episodeEntry, navigate = { key -> when (key) {
+                                Key.DirectionUp -> titleEntry.requestFocus()
+                                Key.DirectionLeft -> seasonEntry.requestFocus()
+                                Key.DirectionDown -> nextAfterFields()
+                                else -> false
+                            } })
+                    }
     }
-    Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = phone)) {
+    TileOptionsSheet(close, maxHeightFraction = .92f) {
         Surface(color = Color(0xFF151820), contentColor = Color.White,
             border = BorderStroke(1.dp, Color(0xFF343945)), shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.widthIn(max = if (phone) 620.dp else 480.dp).heightIn(max = minOf(if (phone) 680 else 520, configuration.screenHeightDp - 24).dp).padding(if (phone) 16.dp else 12.dp),
+            Column(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,11 +199,23 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
-                nativeSourceProviders.chunked(if (phone) 3 else 4).forEach { providers ->
+                if (phone) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IdentityEditors(Modifier.fillMaxWidth())
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    IdentityEditors(Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Servers", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFADB5C5))
+                    SourcePickerButton("Choose sources", { showSourceOptions = !showSourceOptions },
+                        Modifier.size(40.dp).focusRequester(optionsEntry), chosen = showSourceOptions,
+                        icon = Icons.Default.Tune, iconOnly = true)
+                }
+                if (showSourceOptions) {
+                nativeSourceProviders.chunked(sourceColumns).forEach { providers ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     providers.forEach { provider ->
                         SourcePickerButton(
-                            when (provider) { AlternateSourceProvider.AUTO -> "Auto"; AlternateSourceProvider.MOVY -> "Movy";
+                            when (provider) { AlternateSourceProvider.AUTO -> "Auto"; AlternateSourceProvider.MOVY -> "Movy"; AlternateSourceProvider.FLIXQUEST -> "FlixQuest";
                                 AlternateSourceProvider.STREAMING_UNITY -> "Unity"; AlternateSourceProvider.ATLANTIC_ATHENA -> "Athena";
                                 AlternateSourceProvider.RIVE_PRIMEVIDS -> "Primevids"; AlternateSourceProvider.RIVE_CITADEL -> "Citadel";
                                 AlternateSourceProvider.ONLYFLIX -> "OnlyFlix";
@@ -174,66 +223,84 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                                 AlternateSourceProvider.ABIBLI -> "Abibli";
                                 AlternateSourceProvider.HDHUB4U -> "HDHub4u";
                                 else -> error("Browser sources are not selectable") },
-                            { if (provider != state.target.provider) search(editedTarget(provider)) }, Modifier.weight(1f),
+                            { optionsEntry.requestFocus(); showSourceOptions = false; if (provider != state.target.provider) search(editedTarget(provider)) }, Modifier.weight(1f),
                             enabled = validInput, chosen = provider == state.target.provider)
                     }
-                    repeat((if (phone) 3 else 4) - providers.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(sourceColumns - providers.size) { Spacer(Modifier.weight(1f)) }
                 }
                 }
-                AlternateSourceInput(title, { title = it }, "Title", !state.loading, Modifier.fillMaxWidth())
-                if (state.target.series) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AlternateSourceInput(season, { season = it.filter(Char::isDigit).take(3) }, "Season", !state.loading, Modifier.weight(1f), KeyboardType.Number)
-                    AlternateSourceInput(episode, { episode = it.filter(Char::isDigit).take(5) }, "Episode", !state.loading, Modifier.weight(1f), KeyboardType.Number)
-                }
-                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                state.error?.let { Text(it, color = Color(0xFFFFB9C0), fontSize = 13.sp) }
-                if (state.streams.isNotEmpty()) Text("AVAILABLE SOURCES", fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold, color = Color(0xFFADB5C5), letterSpacing = 1.sp)
-                alternateServerRows(state.streams).forEachIndexed { rowIndex, row ->
-                    Surface(color = Color(0xFF1D222D), contentColor = Color.White, shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFF323A49))) {
-                    val serverTitle = row.title.replace("StreamingUnity", "Streaming Unity")
-                        .replace("OnlyFlix Onetouchtv", "OnlyFlix \u00b7 OneTouchTV")
-                    val qualities: @Composable (Modifier) -> Unit = { modifier ->
-                        BoxWithConstraints(modifier) {
-                            val columns = if (phone || maxWidth < 300.dp) 2 else 3
-                            val labels = alternateQualityChoiceLabels(row.streams)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.streams.withIndex().toList().chunked(columns).forEach { cells ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        cells.forEach { (index, stream) ->
-                                            SourcePickerButton(labels[index], { play(stream.id) },
-                                                Modifier.weight(1f).then(if (rowIndex == 0 && index == 0) Modifier.focusRequester(entry) else Modifier),
-                                                chosen = stream.id == state.selectedId, compact = true)
-                                        }
-                                        repeat(columns - cells.size) { Spacer(Modifier.weight(1f)) }
-                                    }
+                    if (state.target.provider == AlternateSourceProvider.FLIXQUEST) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val choices = listOf(SourceServerStatus("all", "All servers")) + state.flixQuestProviders.map { SourceServerStatus(it.id, it.name) }
+                            choices.forEach { server ->
+                                ServerStatusChip(server, state.target.flixQuestProviderId == server.id || server.id == "all" && state.target.flixQuestProviderId == null, validInput) {
+                                    optionsEntry.requestFocus(); showSourceOptions = false
+                                    search(editedTarget(AlternateSourceProvider.FLIXQUEST).copy(flixQuestProviderId = server.id.takeUnless { it == "all" }))
                                 }
                             }
                         }
                     }
-                    if (phone) {
-                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(serverTitle, Modifier.fillMaxWidth(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            qualities(Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(serverTitle, Modifier.weight(.8f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            qualities(Modifier.weight(1.9f))
-                        }
+                }
+                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.error?.let { Text(it, color = Color(0xFFFFB9C0), fontSize = 13.sp) }
+                val tiles = sourceServerTiles(state.serverChecks, state.streams,
+                    state.flixQuestProviders.takeIf { state.target.provider == AlternateSourceProvider.FLIXQUEST }.orEmpty())
+                val sections = sourceServerSections(tiles, state.loading)
+                val firstQuality = sections.available.firstOrNull()?.streams?.firstOrNull()?.id
+                if (sections.available.isNotEmpty()) Text("Available (${sections.available.size})", fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, color = Color(0xFF93DAB3))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = (maxWidth / 320.dp).toInt().coerceIn(1, 4)
+                    val cardWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+                        ((maxWidth.roundToPx() - 8.dp.roundToPx() * (columns - 1)) / columns).toDp()
                     }
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        sections.available.forEach { server -> key(server.id) {
+                            ServerPlaybackTile(server, state.selectedId, firstQuality, entry, cardWidth, play)
+                        } }
                     }
                 }
+                if (state.loading && sections.pending.isNotEmpty()) {
+                    Text("Checking servers · ${tiles.size - sections.pending.size}/${tiles.size} checked", fontSize = 12.sp,
+                        color = Color(0xFFADB5C5))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (sections.pending + sections.unavailable).forEach { server -> key(server.id) {
+                            ServerStatusChip(server, false, false) {}
+                        } }
+                    }
+                } else if (!state.loading) {
+                    if (sections.unavailable.isNotEmpty()) {
+                        SourcePickerButton("Unavailable (${sections.unavailable.size})", { showUnavailable = !showUnavailable },
+                            Modifier.widthIn(max = 260.dp), icon = if (showUnavailable) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            compact = true)
+                        if (showUnavailable) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sections.unavailable.forEach { server -> ServerStatusChip(server.copy(state = ServerCheck.FAILED), false, false) {} }
+                        }
+                    }
+                    if (sections.pending.isNotEmpty()) {
+                        SourcePickerButton("Not checked (${sections.pending.size})", { showNotChecked = !showNotChecked },
+                            Modifier.widthIn(max = 260.dp), icon = if (showNotChecked) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            compact = true)
+                        if (showNotChecked) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sections.pending.forEach { server -> ServerStatusChip(server, false, false) {} }
+                        }
+                    }
+                }
+                if (state.target.series && state.target.provider in listOf(AlternateSourceProvider.AUTO, AlternateSourceProvider.FLIXQUEST))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(state.preferSeriesServer, prefer)
+                        Text("Prefer chosen server for this series", fontSize = 12.sp)
+                    }
+
                 }
                 HorizontalDivider(color = Color(0xFF303644))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SourcePickerButton("Close", close, Modifier.weight(.8f))
                 SourcePickerButton(if (state.streams.isEmpty()) "Find sources" else "Refresh", {
+                    optionsEntry.requestFocus()
                     search(editedTarget())
-                }, Modifier.weight(1.2f).then(if (state.streams.isEmpty()) Modifier.focusRequester(entry) else Modifier),
+                }, Modifier.weight(1.2f).focusRequester(footerEntry).then(if (state.streams.isEmpty()) Modifier.focusRequester(entry) else Modifier),
                     enabled = !state.loading && validInput, icon = Icons.Default.Refresh)
                 }
             }
@@ -242,8 +309,84 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun ServerPlaybackTile(server: SourceServerStatus, selectedId: String?, firstQuality: String?,
+    entry: FocusRequester, cardWidth: androidx.compose.ui.unit.Dp, play: (String) -> Unit) {
+    var expanded by remember(server.id) { mutableStateOf(false) }
+    val expandEntry = remember { FocusRequester() }
+    val best = server.streams.firstOrNull() ?: return
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val style = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val name = sourceServerDisplayName(server)
+    val labels = alternateQualityChoiceLabels(server.streams)
+    val qualityWidths = labels.map { label ->
+        with(density) { measure.measure(androidx.compose.ui.text.AnnotatedString(label), style).size.width.toDp() + 12.dp }.coerceIn(48.dp, 160.dp)
+    }
+    val bestHeight = sourceStreamHeight(best)
+    androidx.activity.compose.BackHandler(enabled = expanded) {
+        expandEntry.requestFocus()
+        expanded = false
+    }
+    Surface(color = Color(0xFF222936), shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFF3C4657)), modifier = Modifier.width(cardWidth)) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Composable fun Identity(modifier: Modifier) {
+                Row(modifier, verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("\u2713", fontSize = 15.sp, color = Color(0xFF72D5A0))
+                    Text(name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (bestHeight > 0) "${bestHeight}p" else "Auto",
+                        fontSize = 11.sp, color = Color(0xFFADB5C5))
+                }
+            }
+            @Composable fun RowScope.Actions() {
+                SourcePickerButton("Play best", { play(best.id) },
+                    Modifier.weight(1.1f).semantics { contentDescription = "$name: play best, ${labels.first()}" }
+                        .then(if (best.id == firstQuality) Modifier.focusRequester(entry) else Modifier),
+                    chosen = best.id == selectedId, icon = Icons.Default.PlayArrow, compact = true)
+                SourcePickerButton("${server.streams.size} ${if (server.streams.size == 1) "link" else "links"}",
+                    { expanded = !expanded }, Modifier.weight(1f).focusRequester(expandEntry)
+                        .semantics { contentDescription = "$name: ${if (expanded) "hide" else "show"} available links" },
+                    chosen = expanded, icon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, compact = true)
+            }
+            Identity(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Actions() }
+            if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                server.streams.forEachIndexed { index, stream -> key(stream.id) {
+                    SourcePickerButton(labels[index], { play(stream.id) },
+                        Modifier.width(qualityWidths[index]).semantics { contentDescription = "$name: ${labels[index]}" },
+                        chosen = stream.id == selectedId, compact = true)
+                } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerStatusChip(server: SourceServerStatus, chosen: Boolean, enabled: Boolean, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Surface(onClick = click, enabled = enabled, shape = shape,
+        modifier = Modifier.widthIn(max = 190.dp).onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = "${server.name}: ${server.state.name.lowercase()}"; selected = chosen },
+        color = when { focused -> Color(0xFF354052); chosen -> Color(0xFF55202D); else -> Color(0xFF272D39) },
+        border = BorderStroke(2.dp, when { focused -> Color.White; chosen -> Color(0xFFED536A); else -> Color.Transparent })) {
+        Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (server.state == ServerCheck.CHECKING) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Color(0xFFFF8C9E))
+            else Text(when (server.state) { ServerCheck.FOUND -> "\u2713"; ServerCheck.FAILED -> "\u2715"; else -> "\u00b7" },
+                fontSize = 13.sp, color = when (server.state) { ServerCheck.FOUND -> Color(0xFF72D5A0); ServerCheck.FAILED -> Color(0xFFFF8C9E); else -> Color(0xFFADB5C5) })
+            Text(sourceServerDisplayName(server), fontSize = 12.sp, color = Color.White,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true, chosen: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, compact: Boolean = false) {
+    enabled: Boolean = true, chosen: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, compact: Boolean = false, iconOnly: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     val config = LocalConfiguration.current
     val dense = config.smallestScreenWidthDp >= 600 || config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -254,10 +397,10 @@ private fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modif
         color = when { focused -> Color(0xFF354052); chosen -> Color(0xFF55202D); else -> Color(0xFF272D39) },
         border = BorderStroke(if (focused) 2.dp else 1.dp,
             when { focused -> Color.White; chosen -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
-        Row(Modifier.heightIn(min = if (dense) 40.dp else if (compact) 44.dp else 48.dp).padding(horizontal = if (icon == Icons.Default.Close) 0.dp else if (compact) 4.dp else 8.dp),
+        Row(Modifier.heightIn(min = if (dense) 40.dp else if (compact) 44.dp else 48.dp).padding(horizontal = if (iconOnly || icon == Icons.Default.Close) 0.dp else if (compact) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            if (icon != null) Icon(icon, if (icon == Icons.Default.Close) label else null, Modifier.size(18.dp))
-            if (icon != Icons.Default.Close) {
+            if (icon != null) Icon(icon, if (iconOnly || icon == Icons.Default.Close) label else null, Modifier.size(18.dp))
+            if (!iconOnly && icon != Icons.Default.Close) {
                 if (icon != null) Spacer(Modifier.width(6.dp))
                 Text(label, fontSize = if (compact) 12.sp else 13.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1, softWrap = false)
@@ -284,7 +427,7 @@ internal fun alternateQualityLabel(stream: AlternateStream): String = when {
 /** Preserve distinct mirrors, but never present indistinguishable quality choices. */
 internal fun alternateQualityChoiceLabels(streams: List<AlternateStream>): List<String> {
     val bases = streams.map { stream ->
-        alternateQualityLabel(stream) + (stream.sourceVariant?.let { " · ${it.replaceFirstChar(Char::uppercaseChar)}" } ?: "")
+        alternateQualityLabel(stream) + (stream.sourceVariant?.takeUnless { stream.label.substringAfter(" · ").endsWith(it, ignoreCase = true) }?.let { " · ${it.replaceFirstChar(Char::uppercaseChar)}" } ?: "")
     }
     val counts = bases.groupingBy { it }.eachCount()
     val seen = mutableMapOf<String, Int>()
@@ -300,10 +443,13 @@ internal fun alternateQualityChoiceLabels(streams: List<AlternateStream>): List<
 /** Remote focus is navigation; only a completed Select/touch gesture starts editing. */
 @Composable
 private fun AlternateSourceInput(value: String, change: (String) -> Unit, label: String, enabled: Boolean,
-    modifier: Modifier, type: KeyboardType = KeyboardType.Text) {
+    modifier: Modifier, type: KeyboardType = KeyboardType.Text,
+    entryFocus: FocusRequester? = null, navigate: (Key) -> Boolean = { false }, prominent: Boolean = false) {
     var editing by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
+    val localFocus = remember { FocusRequester() }
+    val focus = entryFocus ?: localFocus
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val scope = rememberCoroutineScope()
     fun activate() {
         if (!enabled) return
@@ -311,7 +457,8 @@ private fun AlternateSourceInput(value: String, change: (String) -> Unit, label:
         scope.launch { withFrameNanos { }; focus.requestFocus(); keyboard?.show() }
     }
     OutlinedTextField(value, change, label = { Text(label, fontSize = 12.sp) }, singleLine = true, enabled = enabled,
-        textStyle = MaterialTheme.typography.bodyMedium, shape = RoundedCornerShape(10.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = if (prominent) 18.sp else 14.sp,
+            fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Normal), shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White,
             focusedBorderColor = Color(0xFFED536A), unfocusedBorderColor = Color(0xFF465064),
             focusedLabelColor = Color(0xFFFF8C9E), unfocusedLabelColor = Color(0xFFADB5C5),
@@ -321,7 +468,17 @@ private fun AlternateSourceInput(value: String, change: (String) -> Unit, label:
         modifier = modifier.focusRequester(focus).onFocusChanged {
             if (!it.isFocused) { editing = false; keyboard?.hide() }
         }.onPreviewKeyEvent {
-            if (!editing && it.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
+            val direction = when (it.key) {
+                Key.DirectionDown -> androidx.compose.ui.focus.FocusDirection.Down
+                Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up
+                Key.DirectionLeft -> androidx.compose.ui.focus.FocusDirection.Left
+                Key.DirectionRight -> androidx.compose.ui.focus.FocusDirection.Right
+                else -> null
+            }
+            if (!editing && direction != null) {
+                if (it.type == KeyEventType.KeyDown && !navigate(it.key)) focusManager.moveFocus(direction)
+                true
+            } else if (!editing && it.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
                 if (it.type == KeyEventType.KeyUp) activate()
                 true
             } else false
@@ -340,6 +497,7 @@ internal fun alternateHistoryProvider(selected: AlternateSourceProvider, label: 
         label.contains("Abibli", true) -> AlternateSourceProvider.ABIBLI
         label.contains("7Movies", true) -> AlternateSourceProvider.SEVEN_MOVIES
         label.contains("OnlyFlix", true) -> AlternateSourceProvider.ONLYFLIX
+        label.contains("FlixQuest", true) -> AlternateSourceProvider.FLIXQUEST
         label.contains("Movy", true) -> AlternateSourceProvider.MOVY
         label.contains("Unity", true) -> AlternateSourceProvider.STREAMING_UNITY
         label.contains("Athena", true) -> AlternateSourceProvider.ATLANTIC_ATHENA

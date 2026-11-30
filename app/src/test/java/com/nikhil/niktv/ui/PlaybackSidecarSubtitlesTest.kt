@@ -23,6 +23,51 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
 
 class PlaybackSidecarSubtitlesTest {
+    @Test fun crossOriginCaptionRedirectDropsOriginBoundHeadersAndHttpsCannotDowngrade() = runBlocking {
+        directory { dir ->
+            val seen = mutableListOf<okhttp3.Request>()
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request().also(seen::add)
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                    .code(if (seen.size == 1) 302 else 200).message("Fixture")
+                    .apply { if (seen.size == 1) header("Location", "https://cdn.example.test/en.vtt") }
+                    .body("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCaption\n".toResponseBody()).build()
+            }.build()
+            val included = caption.copy(url = "https://captions.example.test/en.vtt",
+                headers = mapOf("Cookie" to "fixture=session", "Authorization" to "Bearer fixture", "Referer" to "https://captions.example.test/",
+                    "Origin" to "https://captions.example.test", "User-Agent" to "Fixture"))
+            PlaybackSidecarSubtitleLoader(dir, http).load(included)
+            assertEquals(2, seen.size)
+            for (header in listOf("Cookie", "Authorization", "Referer", "Origin")) assertNull(seen.last().header(header))
+            assertEquals("Fixture", seen.last().header("User-Agent"))
+            var requests = 0
+            val downgrade = OkHttpClient.Builder().addInterceptor { chain ->
+                requests++
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(302).message("Fixture")
+                    .header("Location", "http://cdn.example.test/en.vtt").body("".toResponseBody()).build()
+            }.build()
+            assertTrue(runCatching { PlaybackSidecarSubtitleLoader(dir, downgrade).load(included) }.exceptionOrNull() is IOException)
+            assertEquals(1, requests)
+        }
+    }
+
+    @Test fun suppliedCaptionHeadersReachTheRequestAndRemainOutOfDescriptions() = runBlocking {
+        directory { dir ->
+            val headers = mapOf("Referer" to "https://captions.example.test/", "User-Agent" to "Fixture player")
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                assertEquals(headers["Referer"], chain.request().header("Referer"))
+                assertEquals(headers["User-Agent"], chain.request().header("User-Agent"))
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nCaption\n".toResponseBody()).build()
+            }.build()
+            val included = caption.copy(headers = headers)
+            val file = PlaybackSidecarSubtitleLoader(dir, http).load(included)
+            assertTrue(playbackSidecarMatches(file.absolutePath, included))
+            assertFalse(playbackSidecarMatches(file.absolutePath, included.copy(headers = emptyMap())))
+            assertFalse(included.toString().contains("Fixture player"))
+            assertFalse(included.toString().contains("captions.example.test"))
+        }
+    }
     private val caption = PlaybackSidecarSubtitle("included:1", "English", "en",
         "http://127.0.0.1:12345/lease/subtitle/1.srt", "Series/Show.S01E01.en.srt")
     private fun client(body: () -> ResponseBody): OkHttpClient = OkHttpClient.Builder().addInterceptor {

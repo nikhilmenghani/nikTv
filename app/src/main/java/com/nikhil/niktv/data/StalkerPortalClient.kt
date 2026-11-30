@@ -110,6 +110,12 @@ class StalkerPortalClient(private val context: Context) {
         xtreamCatalogCache.invalidate(Triple(profile, type, null))
     }
 
+    fun invalidateTile(session: PortalSession, item: MediaItem) {
+        synchronized(vodRoots) { vodRoots.remove(vodRootKey(session, item)) }
+        searchReads.invalidateWhere { it.profile == session.profile &&
+            (it.params["movie_id"] == item.id || it.params["series_id"] == item.id) }
+    }
+
     fun invalidateSearch(profile: PortalProfile) { searchReads.invalidateWhere { it.profile == profile } }
 
     fun invalidateCatalog(profile: PortalProfile, category: Category) {

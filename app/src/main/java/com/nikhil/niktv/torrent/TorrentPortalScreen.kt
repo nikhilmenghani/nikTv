@@ -93,6 +93,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     var feedFocused by remember { mutableStateOf(false) }
     var sourceOptions by remember { mutableStateOf<TorrentSource?>(null) }
     var libraryOptions by remember { mutableStateOf<Pair<TorrentLibraryEntry, String>?>(null) }
+    var alternateOptions by remember { mutableStateOf<Pair<AlternateSourceRequest, String>?>(null) }
+    val playAlternate = LocalPlayAlternateSource.current
     val portals = LocalDirectPortalActions.current
     val viewer = LocalSelectedUserProfile.current
     val viewerName = viewer?.name ?: profile
@@ -536,7 +538,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         toggleSaved = model::toggleSaved,
                         resumeLibrary = { entry, key -> latestNavigate { model.resumeLibrary(entry, key) } },
                         libraryPage = { page, key -> latestNavigate { model.openLibraryPage(page, key) } },
-                        libraryOptions = { entry, key -> libraryOptions = entry to key }) }
+                        libraryOptions = { entry, key -> libraryOptions = entry to key },
+                        titleOptions = { card, key -> alternateOptions = torrentAlternateRequest(card) to key }) }
                     TorrentHomeContent(state.homeData, state.library, actions,
                         TorrentHomeFocus(::entryModifier, ::requester,
                             placed = { key -> if (entryPending && routeEntry == key) requestRouteEntry() },
@@ -545,7 +548,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         configuration = state.discoveryConfiguration, series = state.surface == DashboardSurface.SERIES,
                         showLibrary = state.surface == DashboardSurface.HOME, displayed = presentedCard,
                         presentation = { presentedCard = it }, contentFocused = feedFocused,
-                        popup = browseMenu || categories || configure || manual || libraryOptions != null || sourceOptions != null,
+                        popup = browseMenu || categories || configure || manual || libraryOptions != null || sourceOptions != null || alternateOptions != null,
                         nativeFocusRestorer = homeFocusRestorer,
                         reduceMotion = reduceMotion)
                     }
@@ -592,10 +595,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             val open = { navigate { model.open(card) } }
                             val focused = { focusedTitle = card.key }
                             val modifier = entryModifier("title:${card.key}")
+                            val options = { alternateOptions = torrentAlternateRequest(card) to "title:${card.key}" }
                             if (phone) DiscoveryPhoneMediaCard(card.title, card.poster, subtitle, maxWidth, wide = false,
-                                modifier = modifier, onClick = open, onLongClick = null, onFocus = focused)
+                                modifier = modifier, onClick = open, onLongClick = options, onFocus = focused)
                             else DiscoveryPosterTile(card.title, card.poster, subtitle, width = maxWidth,
-                                modifier = modifier, reduceMotion = true, onFocus = focused, onClick = open)
+                                modifier = modifier, reduceMotion = true, onFocus = focused, onClick = open, onLongClick = options)
                         }
                     }
                     if (state.homeCollection != null && state.collectionHasMore) item(span = { GridItemSpan(maxLineSpan) }, key = "collection-more") {
@@ -699,9 +703,10 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                         progress = saved?.let { PlaybackProgress(it.key, it.positionMillis, it.durationMillis) },
                                         isCurrentResume = saved != null, onClick = open, offlineDownload = null, offlineRevision = 0,
                                         onDownload = null, onRemoveDownload = null, modifier = entryModifier(key),
-                                        showAlternateSources = false)
+                                        showAlternateSources = true)
                                 } else TorrentListCard("S${episode.seasonNumber}:E${episode.episodeNumber} · ${episode.name.orEmpty()}",
-                                    episode.airDate.orEmpty(), entryModifier(key), artwork = episode.stillUrl, uniform = true, onClick = open)
+                                    episode.airDate.orEmpty(), entryModifier(key), artwork = episode.stillUrl, uniform = true, onClick = open,
+                                    onLongClick = { alternateOptions = torrentAlternateRequest(title, episode) to key })
                             }
                         }
                     }
@@ -793,19 +798,28 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         close = { runCatching { requester("tmdb-categories").requestFocus() }; configure = false },
         save = { value -> runCatching { requester("tmdb-categories").requestFocus() }; configure = false; model.configureDiscovery(value) })
     sourceOptions?.let { source ->
-        val closeFocus = remember { FocusRequester() }
         fun close() { runCatching { requester("source:${source.infoHash}").requestFocus() }; sourceOptions = null }
-        AlertDialog(onDismissRequest = ::close, modifier = Modifier.initialFocusEntry(closeFocus), containerColor = Color(0xF5171B24),
-            title = { Text(source.title, maxLines = 2, fontSize = 17.sp) }, text = {
+        TileActionSheet(source.title, ::close) {
+
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (source.kind.media) TorrentButton("Play", Icons.Default.PlayArrow, Modifier.fillMaxWidth().height(40.dp),
+                    if (source.kind.media) TileSheetAction("Play", Icons.Default.PlayArrow, Modifier,
                         enabled = source.seeders > 0) { close(); model.source(source) }
-                    TorrentButton("Download for later", Icons.Default.Download, Modifier.fillMaxWidth().height(40.dp)) { close(); model.download(source) }
+                    if (source.kind.media && playAlternate != null)
+                        TileSheetAction("Play from another source", Icons.Default.AltRoute, supportingText = "Choose a server and video quality") {
+                            val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
+                            close(); request?.let(playAlternate)
+                        }
+                    com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
+                        TileSheetAction("Reset this tile", Icons.Default.Refresh, supportingText = "Refresh sources. Watch progress and My List stay saved.") {
+                            val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
+                            close(); request?.let(reset)
+                        }
+                    }
+                    TileSheetAction("Download for later", Icons.Default.Download, Modifier) { close(); model.download(source) }
                 }
-            }, confirmButton = { TorrentButton("Close", Icons.Default.Close, Modifier.height(40.dp).focusRequester(closeFocus), onClick = ::close) })
+        }
     }
     libraryOptions?.let { (entry, origin) ->
-        val closeFocus = remember { FocusRequester() }
         val card = entry.card
         val saved = state.library.saved.any { it.key == entry.key }
         fun close() {
@@ -828,22 +842,45 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 else if (homeHero != null) "home:hero" else "search"
             handoff(destination) { libraryOptions = null; action() }
         }
-        AlertDialog(onDismissRequest = ::close, modifier = Modifier.initialFocusEntry(closeFocus),
-            containerColor = Color(0xF5171B24), title = { Text(entry.title, fontSize = 18.sp, maxLines = 2) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (card != null) TorrentButton("Open details", Icons.Default.Info, Modifier.fillMaxWidth().height(40.dp)) {
+        TileActionSheet(entry.title, ::close) {
+             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (card != null) TileSheetAction("Open details", Icons.Default.Info, Modifier) {
                     close(); navigate { model.open(card, origin) }
                 }
-                TorrentButton(if (saved) "Remove from My List" else "Add to My List",
-                    if (saved) Icons.Default.Check else Icons.Default.Add, Modifier.fillMaxWidth().height(40.dp)) {
+                if (playAlternate != null) TileSheetAction("Play from another source", Icons.Default.AltRoute, supportingText = "Choose a server and video quality") {
+                    val request = torrentAlternateRequest(entry)
+                    close(); playAlternate(request)
+                }
+                com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
+                    TileSheetAction("Reset this tile", Icons.Default.Refresh, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(torrentAlternateRequest(entry)) }
+                }
+                TileSheetAction(if (saved) "Remove from My List" else "Add to My List",
+                    if (saved) Icons.Default.Check else Icons.Default.Add, Modifier) {
                     if (saved) remove(true) { model.removeSaved(entry) } else { model.toggleSaved(entry); close() }
                 }
                 if (state.library.continueWatching.any { it.key == entry.key })
-                    TorrentButton("Remove from Continue Watching", Icons.Default.Delete, Modifier.fillMaxWidth().height(40.dp)) {
+                    TileSheetAction("Remove from Continue Watching", Icons.Default.Delete, Modifier) {
                         remove(false) { model.removeContinueWatching(entry) }
                     }
-            } }, confirmButton = { TorrentButton("Close", Icons.Default.Close,
-                Modifier.height(40.dp).focusRequester(closeFocus), onClick = ::close) })
+            }
+        }
+    }
+    alternateOptions?.let { (request, origin) ->
+        fun close() {
+            val target = if (browsingFeeds && origin.startsWith("home:") && origin != "home:hero") "home:native" else origin
+            if (target == "home:native") homeFocusRestorer.restore()
+            else runCatching { requester(target).requestFocus() }
+            alternateOptions = null
+        }
+        TileActionSheet(request.series?.title ?: request.item.title, ::close) {
+             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (playAlternate != null) TileSheetAction("Play from another source", Icons.Default.AltRoute,
+                    supportingText = "Choose a server and video quality") { close(); playAlternate(request) }
+                com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
+                    TileSheetAction("Reset this tile", Icons.Default.Refresh, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(request) }
+                }
+            }
+        }
     }
     if (manual) {
         var source by remember { mutableStateOf("") }

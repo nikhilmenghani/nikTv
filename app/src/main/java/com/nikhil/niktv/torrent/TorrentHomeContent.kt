@@ -34,7 +34,8 @@ internal data class TorrentHomeActions(
     val toggleSaved: (DiscoveryCard) -> Unit,
     val resumeLibrary: (TorrentLibraryEntry, String) -> Unit,
     val libraryPage: (TorrentLibraryPage, String) -> Unit,
-    val libraryOptions: (TorrentLibraryEntry, String) -> Unit
+    val libraryOptions: (TorrentLibraryEntry, String) -> Unit,
+    val titleOptions: (DiscoveryCard, String) -> Unit = { _, _ -> }
 )
 internal data class TorrentHomeFocus(
     val modifier: (String) -> Modifier,
@@ -84,7 +85,8 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     val shelves = remember(state.shelves, actions) { state.shelves.map { shelf ->
         HomeRail(shelf.key, shelf.title, shelf.cards.map { card ->
             val key = "home:${shelf.section.name}:${card.key}"
-            HomeTile(key, card.title, card.poster ?: card.backdrop, card.date?.take(4).orEmpty(), card = card, open = { actions.openTitle(card, key) })
+            HomeTile(key, card.title, card.poster ?: card.backdrop, card.date?.take(4).orEmpty(), card = card,
+                longClick = { actions.titleOptions(card, key) }, open = { actions.openTitle(card, key) })
         }, shelf.loading || (!shelf.loaded && shelf.cards.isEmpty() && shelf.error == null), shelf.error, { actions.shelf(shelf.section) },
             viewAll = if (shelf.hasMore) ({ actions.openCollection(TorrentHomeCollection(shelf.key, shelf.title,
                 shelf.section.series, section = shelf.section), "home:${shelf.key}:all") }) else null)

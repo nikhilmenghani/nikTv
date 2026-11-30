@@ -134,6 +134,8 @@ android {
         buildConfigField("boolean", "PLAYBACK_SYNC_DIAGNOSTICS", "false")
         buildConfigField("boolean", "TORRENT_FOCUS_DIAGNOSTICS", releaseSmokeBuild.toString())
         buildConfigField("boolean", "FIRE_TV_APK", fireTvApk.get().toString())
+        buildConfigField("String", "FLIXQUEST_API_URL", providers.gradleProperty("flixQuestApiUrl")
+            .orElse("https://scraper.flix.quest").get().asBuildConfigString())
         listOf("NIKTV_CRICBUZZ_AUTH_KEY", "NIKTV_CRICBUZZ_AUTH_MODE", "NIKTV_CRICBUZZ_APP_VERSION").forEach {
             buildConfigField("String", it, "\"\"")
         }

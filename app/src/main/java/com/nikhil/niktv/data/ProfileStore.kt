@@ -425,6 +425,15 @@ class ProfileStore @JvmOverloads constructor(
             .joinToString("") { "%02x".format(it) }
         return stringPreferencesKey("browse_catalog_v2_${type.name.lowercase()}_$digest")
     }
+    suspend fun resetTileLookup(profile: String, itemId: String, tmdbId: Int?, scope: UserScope? = captureScope(), type: CatalogType? = null) = scopedPreferences(scope).editProfileMetadata { prefs ->
+        val mappings = prefs[tmdbMappingsKey]?.let { runCatching { Json.decodeFromString<List<TmdbIptvMapping>>(it) }.getOrNull() }.orEmpty()
+        prefs[tmdbMappingsKey] = Json.encodeToString(mappings.filterNot {
+            it.profileKey == profile && (type == null || it.type == type) && (it.media.id == itemId || tmdbId != null && it.tmdbId == tmdbId)
+        })
+        val episodes = prefs[episodeSeasonCachesKey]?.let { runCatching { Json.decodeFromString<List<EpisodeSeasonCache>>(it) }.getOrNull() }.orEmpty()
+        prefs[episodeSeasonCachesKey] = Json.encodeToString(episodes.filterNot { it.profileKey == profile && it.seriesId == itemId })
+    }
+
     suspend fun saveTmdbMapping(mapping: TmdbIptvMapping) = preferences.editProfileMetadata { prefs ->
         val current = prefs[tmdbMappingsKey]
             ?.let { runCatching { Json.decodeFromString<List<TmdbIptvMapping>>(it) }.getOrNull() }

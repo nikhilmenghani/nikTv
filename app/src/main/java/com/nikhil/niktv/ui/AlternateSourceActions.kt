@@ -20,10 +20,13 @@ data class AlternateSourceRequest(
     val type: CatalogType,
     val series: MediaItem? = null,
     val season: Int? = null,
-    val episode: Int? = null
+    val episode: Int? = null,
+    val releaseYear: Int? = null
 )
 
 internal val LocalChooseIptvMovieVersion = staticCompositionLocalOf<((com.nikhil.niktv.data.TmdbMovie) -> Unit)?> { null }
+
+internal val LocalResetTileSources = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
 
 internal val LocalPlayAlternateSource = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
 
@@ -64,21 +67,26 @@ internal fun AlternateSourceMenuItem(
     season: Int? = null,
     episode: Int? = null
 ) {
-    val play = LocalPlayAlternateSource.current ?: return
+    val reset = LocalResetTileSources.current
+    val play = LocalPlayAlternateSource.current
     val inferredType = type ?: LocalRecommendationTypeFor.current?.invoke(item, null)
-    val request = alternateSourceRequest(item, inferredType, series, season, episode) ?: return
-    NikDropdownMenuItem(
+    val request = alternateSourceRequest(item, inferredType, series, season, episode)
+    if (play != null && request != null) NikDropdownMenuItem(
         text = { Text("Play from another source") },
         leadingIcon = { Icon(Icons.Default.AltRoute, contentDescription = null) },
         onClick = { dismiss(); play(request) }
     )
+    reset?.let { action -> NikDropdownMenuItem(text = { Text("Reset this tile") },
+        leadingIcon = { Icon(Icons.Default.AltRoute, null) }, onClick = {
+            dismiss(); action(request ?: AlternateSourceRequest(item, inferredType ?: CatalogType.LIVE_TV, series, season, episode))
+        }) }
+
 }
 
 /** For metadata-only tiles which do not otherwise have a catalogue actions menu. */
 @Composable
 internal fun AlternateSourceOnlyMenu(expanded: Boolean, item: MediaItem, type: CatalogType, dismiss: () -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = dismiss,
-        containerColor = Color(0xFF202020), shape = RoundedCornerShape(12.dp)) {
+    TileActionsDropdown(expanded = expanded, onDismissRequest = dismiss) {
         AlternateSourceMenuItem(item, type, dismiss)
     }
 }

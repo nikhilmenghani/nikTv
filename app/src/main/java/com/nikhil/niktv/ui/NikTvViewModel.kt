@@ -211,7 +211,8 @@ data class NikTvState(
 )
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class NikTvViewModel @JvmOverloads constructor(application: Application, profileStore: ProfileStore? = null) : AndroidViewModel(application) {
+class NikTvViewModel @JvmOverloads constructor(application: Application, profileStore: ProfileStore? = null,
+    private val alternateOnlyProfileKey: String? = null) : AndroidViewModel(application) {
     private val discoveryMetadataRequests = com.nikhil.niktv.discovery.DiscoveryMetadataRequests()
     private val store = profileStore ?: ProfileStore(application)
     private val userSyncStore = UserSyncStore.get(application)
@@ -362,7 +363,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         viewModelScope.launch {
             _state.collect { com.nikhil.niktv.data.CatalogPlaybackActivity.playing = it.nowPlaying != null }
         }
-        preparePortalConnections()
+        if (alternateOnlyProfileKey == null) preparePortalConnections()
+        else _state.update { it.copy(restoring = false) }
         viewModelScope.launch {
             var previous = userSyncStore.selectedScope.value
             userSyncStore.selectedScope.collect { selected ->
@@ -6484,7 +6486,55 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         fetch = { path, query -> tmdb.discoveryJson(path, query) }, configured = { tmdb.configured }) }
     private val alternateResolver by lazy { com.nikhil.niktv.data.AlternateSourceResolver(identityLookup = alternateIdentity::resolve) }
     internal var alternateSourceLookup: suspend (com.nikhil.niktv.data.AlternateSourceTarget) -> List<com.nikhil.niktv.data.AlternateStream> =
-        { target -> alternateResolver.resolve(target) }
+        { target ->
+            val generation = alternateLookupGeneration
+            val profile = alternateProfile()
+            suspend fun nativeLookup() = alternateResolver.resolveWithProgress(target) { provider, found, links ->
+                if (target.provider != com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST &&
+                    generation == alternateLookupGeneration && profile == alternateProfile()) {
+                    val status = SourceServerStatus(provider.name, if (provider == com.nikhil.niktv.data.AlternateSourceProvider.AUTO) "Unity / fallback" else provider.name.lowercase().replace('_', ' '),
+                        when (found) { null -> ServerCheck.CHECKING; true -> ServerCheck.FOUND; false -> ServerCheck.FAILED }, links)
+                    _state.update { current -> current.copy(alternateSources = current.alternateSources?.let { picker ->
+                        picker.copy(serverChecks = if (picker.serverChecks.any { it.id == status.id }) picker.serverChecks.map { if (it.id == status.id) status else it } else picker.serverChecks + status,
+                            streams = (picker.streams + links).distinctBy { it.id })
+                    }) }
+                }
+            }
+            if (target.provider != com.nikhil.niktv.data.AlternateSourceProvider.AUTO) nativeLookup()
+            else automaticSourceResults(::nativeLookup) {
+                val exact = if (target.tmdbId == null) alternateIdentity.resolve(target.copy(provider = com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST)) else target
+                val catalog = alternateFlixQuestProvidersLookup()
+                val servers = catalog.map { SourceServerStatus("flixquest:${it.id}", "FlixQuest · ${it.name}") }
+                fun publish(id: String?, status: ServerCheck?, links: List<com.nikhil.niktv.data.AlternateStream>) {
+                    if (generation != alternateLookupGeneration || profile != alternateProfile()) return
+                    alternateFlixQuestCatalog = catalog
+                    _state.update { current -> current.copy(alternateSources = current.alternateSources?.let { picker ->
+                        val checks = if (id == null) picker.serverChecks.filterNot { it.id.startsWith("flixquest:") } + servers
+                            else picker.serverChecks.map { if (it.id == id) it.copy(state = status!!, streams = links) else it }
+                        picker.copy(flixQuestProviders = catalog, serverChecks = checks,
+                            streams = (picker.streams + links).distinctBy { it.id })
+                    }) }
+                }
+                publish(null, null, emptyList())
+                scanSourceServers(servers, preferredSourceServers(exact).map { "flixquest:$it" }, false,
+                    lookup = { id -> alternateResolver.resolve(exact.copy(provider = com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST,
+                        flixQuestProviderId = id.substringAfter(':'))) },
+                    update = { id, status, links -> publish(id, status, links) })
+            }
+        }
+    internal var alternateFlixQuestProvidersLookup: suspend () -> List<com.nikhil.niktv.data.FlixQuestProvider> =
+        { alternateResolver.flixQuestProviders() }
+    private val seriesServerPrefs by lazy { getApplication<Application>().getSharedPreferences("series_source_preferences", android.content.Context.MODE_PRIVATE) }
+    private fun sourcePreferenceKey(target: com.nikhil.niktv.data.AlternateSourceTarget) =
+        "${store.captureScope()}|${seriesSourceKey(alternateProfile(), target)}"
+    private fun preferredSourceServers(target: com.nikhil.niktv.data.AlternateSourceTarget): List<String> =
+        if (!target.series) emptyList() else seriesServerPrefs.getString(sourcePreferenceKey(target), "").orEmpty().split(',').filter { it.isNotBlank() }
+    private fun rememberSourceServer(target: com.nikhil.niktv.data.AlternateSourceTarget, stream: com.nikhil.niktv.data.AlternateStream) {
+        if (!target.series || target.provider != com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) return
+        val id = stream.id.takeIf { it.startsWith("flixquest:") }?.substringAfter(':')?.substringBefore(':') ?: return
+        seriesServerPrefs.edit().putString(sourcePreferenceKey(target), (listOf(id) + preferredSourceServers(target)).distinct().take(64).joinToString(",")).apply()
+    }
+    private var alternateFlixQuestCatalog = emptyList<com.nikhil.niktv.data.FlixQuestProvider>()
     private var alternateLookupJob: Job? = null
     private var alternateLookupGeneration = 0L
     // Holds a player only while its source picker is open. Never serialize the
@@ -6506,7 +6556,42 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (miss.profileKey == alternateProfile()) openAlternateSources(miss.request)
     }
 
-    private fun alternateProfile() = _state.value.session?.profile?.cacheKey() ?: _state.value.savedProfile?.cacheKey().orEmpty()
+    private fun alternateProfile() = alternateOnlyProfileKey ?: _state.value.session?.profile?.cacheKey()
+        ?: _state.value.savedProfile?.cacheKey().orEmpty()
+
+    fun preferAlternateSeriesServer(prefer: Boolean) {
+        _state.update { it.copy(alternateSources = it.alternateSources?.copy(preferSeriesServer = prefer)) }
+    }
+
+    fun resetTileSources(request: AlternateSourceRequest) {
+        val target = alternateTargetFor(request)
+        val profile = alternateProfile()
+        val owner = store.captureScope()
+        closeAlternateSources()
+        alternateResolver.invalidateTitle(target)
+        seriesServerPrefs.edit().remove(sourcePreferenceKey(target)).apply()
+        val source = request.series ?: request.item
+        episodeSeasonCaches = episodeSeasonCaches.filterNot { it.profileKey == profile && it.seriesId == source.id }
+        _state.value.session?.let { portal.invalidateTile(it, source) }
+        val history = allRecentlyPlayed.map { recent ->
+            if (recent.profileKey == profile && (recent.media.id == source.id ||
+                recent.alternateTarget?.let { it.series == target.series && (if (target.tmdbId != null) it.tmdbId == target.tmdbId else it.title == target.title) } == true))
+                recent.copy(alternateTarget = null) else recent
+        }
+        allRecentlyPlayed = history
+        _state.update { it.copy(recentlyPlayed = it.recentlyPlayed.map { recent ->
+            history.firstOrNull { saved -> saved.key == recent.key } ?: recent
+        }) }
+        launchForViewer {
+            store.updateRecentPresentation(owner) { current -> current.map { recent ->
+                if (recent.profileKey == profile && (recent.media.id == source.id ||
+                    recent.alternateTarget?.let { it.series == target.series && (if (target.tmdbId != null) it.tmdbId == target.tmdbId else it.title == target.title) } == true))
+                    recent.copy(alternateTarget = null) else recent
+            } }
+            store.resetTileLookup(profile, source.id, target.tmdbId, owner, request.type)
+            target.tmdbId?.let { tmdbAvailability.reset(profile, request.type, it) }
+        }
+    }
 
     fun closeAlternateSources() {
         alternatePositionReader = null
@@ -6517,15 +6602,20 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     fun openAlternateSources(request: AlternateSourceRequest) = openAlternateSourcesInternal(request, null)
 
-    private fun openAlternateSourcesInternal(request: AlternateSourceRequest, resumeTarget: com.nikhil.niktv.data.AlternateSourceTarget?) {
+    internal fun openAlternateSources(request: AlternateSourceRequest, provider: com.nikhil.niktv.data.AlternateSourceProvider) =
+        openAlternateSourcesInternal(request, alternateTargetFor(request).copy(provider = provider), resumeAutomatically = false)
+
+    private fun openAlternateSourcesInternal(request: AlternateSourceRequest, resumeTarget: com.nikhil.niktv.data.AlternateSourceTarget?,
+        resumeAutomatically: Boolean = resumeTarget != null) {
         if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
         val protected = alternateProtectedMedia(request)
-        if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget) }) return
+        if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically) }) return
         closeAlternateSources()
         val target = resumeTarget ?: alternateTargetFor(request)
-        _state.update { it.copy(alternateSources = AlternateSourcePickerState(request, target, alternateProfile())) }
+        _state.update { it.copy(alternateSources = AlternateSourcePickerState(request, target, alternateProfile(),
+            flixQuestProviders = alternateFlixQuestCatalog)) }
         // Series tiles ask for the episode first. Exact episode/movie actions resolve immediately.
-        if (!target.series || request.episode != null || request.item.episodeNumber != null) findAlternateSources(target, resumeAutomatically = resumeTarget != null)
+        if (!target.series || request.episode != null || request.item.episodeNumber != null) findAlternateSources(target, resumeAutomatically = resumeAutomatically)
     }
 
     fun openPlayingAlternateSources(position: Long, playing: PlayingMedia, positionReader: (() -> Long)? = null) {
@@ -6538,7 +6628,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             source.target.season, source.target.episode)
         _state.update { it.copy(alternateSources = AlternateSourcePickerState(request, source.target, source.profileKey,
             streams = source.streams, resumePositionMillis = position.coerceAtLeast(0), playWhenReady = playing.playWhenReady,
-            selectedId = source.selectedId)) }
+            selectedId = source.selectedId, flixQuestProviders = alternateFlixQuestCatalog)) }
     }
 
     fun findAlternateSources(target: com.nikhil.niktv.data.AlternateSourceTarget, resumeAutomatically: Boolean = false) {
@@ -6550,13 +6640,32 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val generation = ++alternateLookupGeneration
         _state.update { it.copy(alternateSources = picker.copy(target = target, loading = true, streams = emptyList(), error = null,
             resumePositionMillis = picker.resumePositionMillis.takeIf { alternateProgressKey(picker.profileKey, picker.target) == alternateProgressKey(picker.profileKey, target) },
-            selectedId = picker.selectedId.takeIf { picker.target == target })) }
+            selectedId = picker.selectedId.takeIf { picker.target == target }, serverChecks = emptyList())) }
         alternateLookupJob = launchForViewer launch@ {
             try {
                 alternateResolver.invalidate(target)
                 val identified = if (target.provider != com.nikhil.niktv.data.AlternateSourceProvider.AUTO && target.tmdbId == null)
                     alternateIdentity.resolve(target) else target
-                val streams = alternateSourceLookup(identified)
+                if (identified.provider == com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) {
+                    val servers = alternateFlixQuestProvidersLookup()
+                    if (generation != alternateLookupGeneration || alternateProfile() != picker.profileKey) return@launch
+                    alternateFlixQuestCatalog = servers
+                    _state.update { current -> current.copy(alternateSources = current.alternateSources?.copy(flixQuestProviders = servers)) }
+                }
+                val streams = if (identified.provider == com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) {
+                    val servers = alternateFlixQuestCatalog.filter { identified.flixQuestProviderId == null || it.id == identified.flixQuestProviderId }
+                        .map { SourceServerStatus(it.id, it.name) }
+                    _state.update { current -> current.copy(alternateSources = current.alternateSources?.copy(serverChecks = servers)) }
+                    scanSourceServers(servers, preferredSourceServers(identified), resumeAutomatically,
+                        lookup = { id -> alternateSourceLookup(identified.copy(flixQuestProviderId = id)) },
+                        update = { id, status, links ->
+                            if (generation == alternateLookupGeneration && alternateProfile() == picker.profileKey)
+                                _state.update { current -> current.copy(alternateSources = current.alternateSources?.let { state ->
+                                    state.copy(serverChecks = state.serverChecks.map { if (it.id == id) it.copy(state = status, streams = links) else it },
+                                        streams = (state.streams + links).distinctBy { it.id })
+                                }) }
+                        })
+                } else alternateSourceLookup(identified)
                 if (generation != alternateLookupGeneration || alternateProfile() != picker.profileKey) return@launch
                 _state.update { current -> current.copy(alternateSources = current.alternateSources?.copy(
                     target = identified, loading = false, streams = streams, error = if (streams.isEmpty()) "No playable sources found for this title." else null)) }
@@ -6592,8 +6701,14 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             it.attemptId == active?.playbackAttemptId && it.progressKey == currentKey && sameActiveTitle
         }
         val currentPosition = currentReader?.let { reader -> runCatching { reader.read().coerceAtLeast(0L) }.getOrNull() }
-        val selection = picker.copy(resumePositionMillis = currentPosition ?: picker.resumePositionMillis,
+        val selectedTarget = if (stream.id.startsWith("flixquest:")) picker.target.copy(
+            provider = com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST,
+            flixQuestProviderId = stream.id.substringAfter(':').substringBefore(':')) else picker.target
+        val selection = picker.copy(target = selectedTarget, resumePositionMillis = currentPosition ?: picker.resumePositionMillis,
             playWhenReady = active?.playWhenReady?.takeIf { sameActiveTitle } ?: picker.playWhenReady)
+        if (picker.preferSeriesServer) rememberSourceServer(selectedTarget, stream)
+        alternateLookupGeneration++
+        alternateLookupJob?.cancel(); alternateLookupJob = null
         val requestId = beginPlaybackRequest()
         playbackTask(requestId) { latestPlaybackRequest.run(requestId) {
             val current = _state.value.nowPlaying
@@ -6716,6 +6831,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             nextEpisode = target.episode?.takeIf { target.series }?.let { number -> alternateEpisodeMedia(picker.request, target.copy(episode = number + 1)) },
             resumePositionMillis = position, progressKey = key, directFullscreen = true,
             streamRequestHeaders = if (lease == null) stream.headers else emptyMap(), playbackFormat = stream.format,
+            sidecarSubtitles = stream.sidecarSubtitles,
             playWhenReady = active?.playWhenReady ?: picker.playWhenReady, alternateSource = source, profileKey = picker.profileKey,
             userScope = userScope, logicalPortalId = "alternate:${target.provider.name}"),
             error = null, playbackReturnFocusId = if (it.nowPlaying != null)
@@ -6746,10 +6862,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val requestId = beginPlaybackRequest()
         playbackTask(requestId) { latestPlaybackRequest.run(requestId) {
             alternateResolver.invalidate(requested)
-            val streams = alternateSourceLookup(requested)
+            val streams = if (requested.series && requested.provider == com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) {
+                val servers = alternateFlixQuestProvidersLookup().map { SourceServerStatus(it.id, it.name) }
+                scanSourceServers(servers, preferredSourceServers(requested).ifEmpty { listOfNotNull(requested.flixQuestProviderId) }, true,
+                    lookup = { id -> alternateSourceLookup(requested.copy(flixQuestProviderId = id)) }, update = { _, _, _ -> })
+            } else alternateSourceLookup(requested)
             if (!latestPlaybackRequest.isCurrent(requestId) || source.profileKey != alternateProfile()) return@run
             val selected = alternateRetryStream(source, streams)
                 ?: error("No playable alternate source is currently available.")
+            rememberSourceServer(requested, selected)
             val request = AlternateSourceRequest(playing.media, playing.catalogType, playing.series, requested.season, requested.episode)
             val active = _state.value.nowPlaying?.takeIf { samePlaybackAttempt(it, playing) } ?: return@run
             commitAlternateStream(AlternateSourcePickerState(request, requested, source.profileKey, streams = streams,

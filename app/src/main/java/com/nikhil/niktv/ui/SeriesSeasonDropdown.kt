@@ -87,9 +87,7 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
 }
 
 @Composable
-internal fun SeriesActionsMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(expanded, dismiss, modifier = Modifier.width(220.dp), containerColor = Color.Transparent,
-        tonalElevation = 0.dp, shadowElevation = 0.dp) {
-        EpisodeSortMenuGroup(content = content)
-    }
+internal fun SeriesActionsMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
+    TileActionsDropdown(expanded, dismiss, content)
+
 }

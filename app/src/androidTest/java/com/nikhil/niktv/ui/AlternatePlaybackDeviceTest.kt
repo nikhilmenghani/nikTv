@@ -238,21 +238,23 @@ class AlternatePlaybackDeviceTest {
                             }, alternateSourceChooserOpen = current.alternateSources != null,
                             playbackEngine = engine, controlsTimeoutSeconds = PLAYER_CONTROLS_TIMEOUT_INFINITE)
                         current.alternateSources?.let { picker ->
-                            AlternateSourceDialog(picker, model::closeAlternateSources, model::findAlternateSources, model::chooseAlternateStream)
+                            AlternateSourceDialog(picker, model::closeAlternateSources, model::findAlternateSources, model::chooseAlternateStream, model::preferAlternateSeriesServer)
                         }
                     }
                 }
             }
             vm = requireNotNull(created)
         }
-        fun start(series: Boolean = false, season: Int = 1, episode: Int = 2) {
+        fun start(series: Boolean = false, season: Int = 1, episode: Int = 2,
+            provider: com.nikhil.niktv.data.AlternateSourceProvider? = null) {
             main {
                 val show = if (sourceLookup == null) fixtureItem.copy(id = "alternate-device-series", title = "Generated alternate series") else fixtureItem
                 val item = if (series) show.copy(id = "alternate-device-episode-$episode", title = "Episode $episode", seasonNumber = season, episodeNumber = episode) else fixtureItem
-                vm.openAlternateSources(AlternateSourceRequest(item, if (series) CatalogType.SERIES else CatalogType.MOVIES,
-                    show.takeIf { series }, season.takeIf { series }, episode.takeIf { series }))
+                val request = AlternateSourceRequest(item, if (series) CatalogType.SERIES else CatalogType.MOVIES,
+                    show.takeIf { series }, season.takeIf { series }, episode.takeIf { series })
+                if (provider == null) vm.openAlternateSources(request) else vm.openAlternateSources(request, provider)
             }
-            await("Alternate lookup must return without a portal session") {
+            await("Alternate lookup must return without a portal session", if (provider == com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) 90_000L else 25_000L) {
                 vm.state.value.alternateSources?.streams?.isNotEmpty() == true || vm.state.value.alternateSources?.error != null
             }
             val choices = requireNotNull(vm.state.value.alternateSources)
@@ -311,6 +313,63 @@ class AlternatePlaybackDeviceTest {
 
     /** Explicitly opt in: these checks make public media requests, never private IPTV requests. */
     @Test fun movyMoviePlaysInExo() = movyPlayback(PlaybackEngine.MEDIA3)
+    @Test fun flixQuestMoviePlaysInExo() = flixQuestPlayback(false)
+    @Test fun flixQuestEpisodePlaysInExo() = flixQuestPlayback(true)
+
+    private fun flixQuestPlayback(episode: Boolean) = silently {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("publicAlternateNetwork") == "true")
+        val resolver = com.nikhil.niktv.data.AlternateSourceResolver()
+        LocalHls().use { server ->
+            val item = if (episode) MediaItem("tmdb-series:1396", "Breaking Bad", null, null, externalTmdbId = 1396)
+                else MediaItem("tmdb-movie:603", "The Matrix", null, null, externalTmdbId = 603)
+            Harness(PlaybackEngine.MEDIA3, server, item, resolver::resolve).use { harness ->
+                harness.vm.alternateFlixQuestProvidersLookup = resolver::flixQuestProviders
+                harness.start(series = episode, season = 1, episode = 1,
+                    provider = com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST)
+                assertTrue(harness.lookups.all { it.provider == com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST })
+                assertEquals(if (episode) 1396 else 603, harness.lookups.first().tmdbId)
+                if (episode) { assertEquals(1, harness.lookups.first().season); assertEquals(1, harness.lookups.first().episode) }
+                assertTrue(harness.vm.state.value.nowPlaying!!.alternateSource!!.streams.all { it.id.startsWith("flixquest:") })
+                harness.sources()
+                val before = harness.position()
+                Thread.sleep(3_000L)
+                assertTrue("FlixQuest playback must keep advancing", harness.position() > before + 1_000L)
+                NavigationAuditEvidence.capture(if (episode) "flixquest-episode-playing" else "flixquest-movie-playing")
+                val picker = requireNotNull(harness.vm.state.value.alternateSources)
+                assertEquals(com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST, picker.target.provider)
+                assertTrue("Enabled servers remain available in the source picker", picker.flixQuestProviders.any { it.id == "movy" })
+                harness.verifyIsolation()
+            }
+        }
+    }
+    @Test fun bladeRunnerServerCoverageAndPlayback() = silently {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("publicAlternateNetwork") == "true")
+        // Public TMDB identity is fixed so this isolated fixture needs no account credentials.
+        val identity = 171802
+        val resolver = com.nikhil.niktv.data.AlternateSourceResolver()
+        LocalHls().use { server ->
+            val item = MediaItem("tmdb-series:$identity", "Blade Runner 2099", null, null, externalTmdbId = identity)
+            Harness(PlaybackEngine.MEDIA3, server, item, resolver::resolve).use { harness ->
+                harness.vm.alternateFlixQuestProvidersLookup = resolver::flixQuestProviders
+                main { harness.vm.openAlternateSources(AlternateSourceRequest(item, CatalogType.SERIES, item))
+                    harness.vm.findAlternateSources(AlternateSourceTarget(item.title, true, identity, season = 1, episode = 1,
+                        provider = com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST)) }
+                await("Blade Runner all-server scan", 500_000L) { harness.vm.state.value.alternateSources?.loading == false }
+                val picker = requireNotNull(harness.vm.state.value.alternateSources)
+                val report = "Blade Runner 2099 TMDB $identity S1E1\n" + picker.serverChecks.joinToString("\n") { "${it.id} (${it.name}): ${it.state}" }
+                java.io.File(context.getExternalFilesDir(null), "blade-runner-servers.txt").writeText(report)
+                instrumentation.sendStatus(0, android.os.Bundle().apply { putString("server_coverage", report) })
+                assertEquals(picker.flixQuestProviders.size, picker.serverChecks.size)
+                assertTrue(picker.serverChecks.none { it.state == ServerCheck.CHECKING || it.state == ServerCheck.WAITING })
+                NavigationAuditEvidence.capture("blade-runner-server-results")
+                assertTrue("No Blade Runner episode links returned: ${picker.error}", picker.streams.isNotEmpty())
+                main { harness.vm.chooseAlternateStream(picker.streams.first().id) }
+                await("Blade Runner first video frame", 60_000L) { harness.firstFrames.get() > 0 }
+                await("Blade Runner video advances", 30_000L) { harness.progress.get() > 1_000 }
+                NavigationAuditEvidence.capture("blade-runner-playing")
+            }
+        }
+    }
     @Test fun allNativeSourcesPlayInVlc() = verifyNativeSources(PlaybackEngine.VLC)
     @Test fun allNativeSourcesPlayInMpv() {
         org.junit.Assume.assumeTrue(mpvSupportedSdk(android.os.Build.VERSION.SDK_INT))
@@ -365,8 +424,8 @@ class AlternatePlaybackDeviceTest {
                 Thread.sleep(3_000L)
                 assertTrue("$engine Abibli must continue advancing", harness.position() > before + 1_000L)
                 assertTrue("Abibli plays through its session-owned native route", harness.vm.state.value.nowPlaying!!.url.startsWith("http://127.0.0.1:"))
-                assertEquals(if (episode) 1396 else 1726, harness.lookups.single().tmdbId)
-                if (episode) { assertEquals(1, harness.lookups.single().season); assertEquals(1, harness.lookups.single().episode) }
+                assertEquals(if (episode) 1396 else 1726, harness.lookups.first().tmdbId)
+                if (episode) { assertEquals(1, harness.lookups.first().season); assertEquals(1, harness.lookups.first().episode) }
                 click("Close")
                 click("Forward 10 seconds")
                 await("$engine Abibli must seek and resume advancing") { harness.position() > before + 7_000L }
@@ -388,9 +447,9 @@ class AlternatePlaybackDeviceTest {
                 val before = harness.position()
                 Thread.sleep(3_000L)
                 assertTrue("$engine 7Movies episode must advance", harness.position() > before + 1_000L)
-                assertEquals(1668, harness.lookups.single().tmdbId)
-                assertEquals(1, harness.lookups.single().season)
-                assertEquals(1, harness.lookups.single().episode)
+                assertEquals(1668, harness.lookups.first().tmdbId)
+                assertEquals(1, harness.lookups.first().season)
+                assertEquals(1, harness.lookups.first().episode)
                 harness.verifyIsolation()
             }
         }
@@ -449,7 +508,7 @@ class AlternatePlaybackDeviceTest {
                 val position = harness.position()
                 assertTrue("$engine public movie must continue playing", position > before)
                 click("Close")
-                assertEquals(603, harness.lookups.single().tmdbId)
+                assertEquals(603, harness.lookups.first().tmdbId)
                 harness.verifyIsolation()
                 android.util.Log.i("NikTvAlternateFixture", "publicMovie=603 engine=$engine firstFrames=${harness.firstFrames.get()} positionMs=$position")
             }
@@ -469,9 +528,9 @@ class AlternatePlaybackDeviceTest {
                 val before = harness.position()
                 Thread.sleep(3_000L)
                 assertTrue("OnlyFlix episode must keep advancing", harness.position() > before + 1_000L)
-                assertEquals(1396, harness.lookups.single().tmdbId)
-                assertEquals(5, harness.lookups.single().season)
-                assertEquals(16, harness.lookups.single().episode)
+                assertEquals(1396, harness.lookups.first().tmdbId)
+                assertEquals(5, harness.lookups.first().season)
+                assertEquals(16, harness.lookups.first().episode)
                 harness.verifyIsolation()
             }
         }
@@ -484,9 +543,9 @@ class AlternatePlaybackDeviceTest {
             val series = MediaItem("tmdb-series:1668", "Friends", null, null)
             Harness(PlaybackEngine.MEDIA3, server, series, resolver::resolve).use { harness ->
                 harness.start(series = true, season = 3, episode = 25)
-                assertEquals(1668, harness.lookups.single().tmdbId)
-                assertEquals(3, harness.lookups.single().season)
-                assertEquals(25, harness.lookups.single().episode)
+                assertEquals(1668, harness.lookups.first().tmdbId)
+                assertEquals(3, harness.lookups.first().season)
+                assertEquals(25, harness.lookups.first().episode)
                 harness.verifyIsolation()
                 android.util.Log.i("NikTvAlternateFixture", "publicSeries=1668 season=3 episode=25 firstFrames=${harness.firstFrames.get()} positionMs=${harness.progress.get()}")
             }

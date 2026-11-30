@@ -527,13 +527,7 @@ internal fun ModernPosterCard(
             )
             footer?.invoke()
         }
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            modifier = Modifier.align(Alignment.TopEnd),
-            containerColor = Color(0xFF202020),
-            shape = RoundedCornerShape(12.dp)
-        ) {
+        com.nikhil.niktv.ui.TileActionsDropdown(menuOpen, { menuOpen = false }) {
             AlternateSourceMenuItem(item, dismiss = { menuOpen = false })
             ShowRecommendationsMenuItem(item, dismiss = { menuOpen = false })
             MarkUnwatchedMenuItem(item, recommendationType, dismiss = { menuOpen = false })
@@ -889,12 +883,7 @@ internal fun ModernMediaListCard(
             }
         }
 
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            containerColor = Color(0xFF202020),
-            shape = RoundedCornerShape(12.dp)
-        ) {
+        com.nikhil.niktv.ui.TileActionsDropdown(menuOpen, { menuOpen = false }) {
             AlternateSourceMenuItem(item,
                 if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
                 dismiss = { menuOpen = false })

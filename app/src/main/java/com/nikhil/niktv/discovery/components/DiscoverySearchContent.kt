@@ -2096,12 +2096,7 @@ private fun SearchFavoriteMenu(
     onDismiss: () -> Unit,
     onToggle: () -> Unit
 ) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        containerColor = SearchRaised,
-        shape = RoundedCornerShape(12.dp)
-    ) {
+    com.nikhil.niktv.ui.TileActionsDropdown(expanded, onDismiss) {
         item?.let {
             AlternateSourceMenuItem(it, dismiss = onDismiss)
             ShowRecommendationsMenuItem(it, dismiss = onDismiss)
