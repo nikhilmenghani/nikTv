@@ -711,12 +711,12 @@ private fun DiscoveryPreviewContent(
         DisposableEffect(nativeRestoreJobs) { onDispose { nativeRestoreJobs[0]?.cancel() } }
         val restoreNativePopupFocus: () -> Boolean = {
             val restored = ownsNativePopupRoute() && hostView.hasWindowFocus() &&
-                nativeFocusRestorer.restore()
+                nativeFocusRestorer.restorePreservingViewport()
             if (!restored && nativeRestoreJobs[0]?.isActive != true) nativeRestoreJobs[0] = localScope.launch {
                 repeat(12) {
                     withFrameNanos { }
                     if (!ownsNativePopupRoute()) return@launch
-                    if (hostView.hasWindowFocus() && nativeFocusRestorer.restore()) return@launch
+                    if (hostView.hasWindowFocus() && nativeFocusRestorer.restorePreservingViewport()) return@launch
                 }
             }
             restored

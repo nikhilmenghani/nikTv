@@ -29,17 +29,9 @@ internal fun tileActionSheetWidth() =
 internal fun TileActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     TileOptionsSheet(close, sheetMaxWidth = tileActionSheetWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Tile options", fontSize = 12.sp, color = Color(0xFFADB5C5))
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-            }
+            TileSheetHeader(close, title)
             HorizontalDivider(color = Color(0xFF343945))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
-            HorizontalDivider(color = Color(0xFF343945))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TileSheetAction("Close", Icons.Default.Close, Modifier.width(132.dp), onClick = close)
-            }
         }
     }
 }
@@ -87,6 +79,30 @@ internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Un
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)) { text() }
             }
             trailingIcon?.invoke()
+        }
+    }
+}
+
+@Composable
+internal fun TileSheetHeader(close: () -> Unit, title: String? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Tile options", fontSize = if (title == null) 18.sp else 12.sp,
+                fontWeight = if (title == null) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (title == null) Color.White else Color(0xFFADB5C5))
+            if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        var focused by remember { mutableStateOf(false) }
+        val shape = RoundedCornerShape(10.dp)
+        Surface(onClick = close, shape = shape,
+            modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused },
+            color = if (focused) Color(0xFF354052) else Color(0xFF272D39),
+            border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF414B5D))) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Close, "Close tile options", Modifier.size(22.dp), tint = Color.White)
+            }
         }
     }
 }

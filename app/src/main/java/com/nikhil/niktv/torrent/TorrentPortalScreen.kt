@@ -828,7 +828,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 phone && browsingFeeds && origin.startsWith("home:") && origin != "home:hero" -> "home:native"
                 else -> origin
             }
-            runCatching { requester(target).requestFocus() }
+            if (target == "home:native") homeFocusRestorer.restorePreservingViewport()
+            else runCatching { requester(target).requestFocus() }
             libraryOptions = null
         }
         fun remove(fromSaved: Boolean, action: () -> Unit) {
@@ -868,7 +869,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     alternateOptions?.let { (request, origin) ->
         fun close() {
             val target = if (browsingFeeds && origin.startsWith("home:") && origin != "home:hero") "home:native" else origin
-            if (target == "home:native") homeFocusRestorer.restore()
+            if (target == "home:native") homeFocusRestorer.restorePreservingViewport()
             else runCatching { requester(target).requestFocus() }
             alternateOptions = null
         }

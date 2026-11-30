@@ -97,7 +97,7 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
     } }, modifier = modifier.focusRequester(focusEntry),
         onRelease = { focusRestorer?.detach(it); it.release() }, update = { view ->
             view.allowEntryFocus(allowFocus)
-            focusRestorer?.attach(view) { runCatching { focusEntry.requestFocus() }; view.requestSavedFocus() }
+            focusRestorer?.attach(view, preserveViewport = { view.requestSavedFocus(preserveViewport = true) }) { runCatching { focusEntry.requestFocus() }; view.requestSavedFocus() }
             view.navigationInsetPx = navigationInsetPx
             view.setBackgroundColor(if (transparentBackground) Color.TRANSPARENT else Color.rgb(9, 11, 16))
             view.animateFocus = animateFocus
@@ -552,12 +552,20 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     private fun finishViewportRestore() {
         if (restoringSelectionViewport) postOnAnimation { restoringSelectionViewport = false }
     }
-    fun requestSavedFocus(): Boolean {
+    fun requestSavedFocus(preserveViewport: Boolean = false): Boolean {
         if (!isAttachedToWindow || !hasWindowFocus()) return false
         val row = models[position.row] ?: rowAdapter.currentList.firstOrNull { it.items.isNotEmpty() } ?: return false
         val item = position.item.takeIf { position.row == row.id } ?: row.items.firstOrNull()?.id ?: return false
         val index = rowAdapter.currentList.indexOfFirst { it.id == row.id }
         val holder = findViewHolderForAdapterPosition(index) as? RowHolder
+        if (preserveViewport) {
+            // A popup did not navigate away: its mounted tile needs focus, not reveal.
+            val wasRestoring = restoringSelectionViewport
+            restoringSelectionViewport = true
+            val focused = holder?.focus(item, scroll = false, fromTouch = true, preserveViewport = true) == true
+            if (focused) finishViewportRestore() else restoringSelectionViewport = wasRestoring
+            return focused
+        }
         if (holder?.focus(item, fromTouch = true) == true) { finishViewportRestore(); return true }
         restoreSelection = true
         requestFocusFromTouch()
@@ -676,7 +684,10 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
                 if (reconcileSkeletons) clearSkeletonIfCardsBound()
             }
         }.apply {
-            layoutManager = LinearLayoutManager(context, HORIZONTAL, false).apply {
+            layoutManager = object : LinearLayoutManager(context, HORIZONTAL, false) {
+                override fun onRequestChildFocus(parent: RecyclerView, state: RecyclerView.State, child: View, focused: View?): Boolean =
+                    restoringSelectionViewport || super.onRequestChildFocus(parent, state, child, focused)
+            }.apply {
                 // Nested RV defaults prepare only two cards. Prepare one visible rail
                 // within GapWorker's frame deadline instead of inflating it on Down.
                 initialPrefetchItemCount = 9
@@ -846,7 +857,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
                 setLayerType(View.LAYER_TYPE_NONE, null)
             }
         }
-        fun focus(id: String, scroll: Boolean = true, fromTouch: Boolean = false): Boolean {
+        fun focus(id: String, scroll: Boolean = true, fromTouch: Boolean = false, preserveViewport: Boolean = false): Boolean {
             if (hero) return runCatching { heroFocusEntry(id) }.getOrDefault(false)
             if (restoreHorizontal || horizontalLayoutPending) return false
             if (cards.currentList.isEmpty()) {
@@ -871,7 +882,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
                 card.right > end -> card.right - end
                 else -> 0
             }
-            if (dx != 0 && horizontal.canScrollHorizontally(if (dx > 0) 1 else -1)) horizontal.scrollBy(dx, 0)
+            if (!preserveViewport && dx != 0 && horizontal.canScrollHorizontally(if (dx > 0) 1 else -1)) horizontal.scrollBy(dx, 0)
             val target = (holder as? ControlHolder)?.button ?: holder.itemView
             val releaseParking = parkingLoadingFocus && loadingEntryRow == rowId
             if (releaseParking) { parkingLoadingFocus = false; this@RailRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS }
@@ -883,7 +894,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             // category directly in the vertical owner, including its heading and
             // focus padding. A card's nested rectangle can leave the first rail
             // clipped beneath a tall hero after a vertical reversal.
-            if (focused) itemView.requestRectangleOnScreen(
+            if (focused && !preserveViewport) itemView.requestRectangleOnScreen(
                 Rect(0, 0, itemView.width, itemView.height), false)
             return focused
         }

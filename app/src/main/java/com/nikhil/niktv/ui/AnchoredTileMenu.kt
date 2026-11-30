@@ -45,8 +45,7 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
     if (!expanded) return
     TileOptionsSheet(onDismissRequest, sheetMaxWidth = tileActionSheetWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.material3.Text("Tile options", fontSize = 18.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            TileSheetHeader(onDismissRequest)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = (maxWidth / 240.dp).toInt().coerceIn(1, 3)
                 val cellWidth = with(LocalDensity.current) {
@@ -58,11 +57,6 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
                         content()
                     }
                 }
-            }
-            androidx.compose.material3.HorizontalDivider(color = Color(0xFF343945))
-            Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                TileSheetAction("Close", androidx.compose.material.icons.Icons.Default.Close,
-                    Modifier.width(132.dp), onClick = onDismissRequest)
             }
         }
     }

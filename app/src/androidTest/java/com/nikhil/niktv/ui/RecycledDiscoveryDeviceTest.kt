@@ -24,6 +24,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecycledDiscoveryDeviceTest {
+    @Test fun popupReturnPreservesMountedViewportAcrossFrames() =
+        verify(true, true, withHero = true, reducedFocusMotion = true, exercisePopupReturn = true)
     @Test fun largeFeedRecyclesAndRestoresSelectionAcrossDetails() = verify(false, false)
     @Test fun styledFeedRetainsFocusAndFullyVisibleReturn() = verify(true, true)
     @Test fun heroScrollsWithFeedAndKeepsHeaderAndDetailReturn() = verify(true, true, true)
@@ -240,7 +242,7 @@ class RecycledDiscoveryDeviceTest {
             }
         } finally { i.runOnMainSync { host.finish() } }
     }
-    private fun verify(containedCaptions: Boolean, cardShadows: Boolean, withHero: Boolean = false, fixedHero: Boolean = false, exerciseHold: Boolean = false, exercisePressure: Boolean = false, exerciseRapidEntry: Boolean = false, exerciseViewport: Boolean = false, reducedFocusMotion: Boolean = false, tallHero: Boolean = false, reversalRounds: Int = 1, exerciseHostHandoff: Boolean = false, exerciseTouchReentry: Boolean = false, touchFeedRetained: Boolean = false, exerciseTabRevisit: Boolean = false) {
+    private fun verify(containedCaptions: Boolean, cardShadows: Boolean, withHero: Boolean = false, fixedHero: Boolean = false, exerciseHold: Boolean = false, exercisePressure: Boolean = false, exerciseRapidEntry: Boolean = false, exerciseViewport: Boolean = false, reducedFocusMotion: Boolean = false, tallHero: Boolean = false, reversalRounds: Int = 1, exerciseHostHandoff: Boolean = false, exerciseTouchReentry: Boolean = false, touchFeedRetained: Boolean = false, exerciseTabRevisit: Boolean = false, exercisePopupReturn: Boolean = false) {
         val i = InstrumentationRegistry.getInstrumentation()
         val c = i.targetContext
         check(c.packageName.endsWith(".regression"))
@@ -360,6 +362,34 @@ class RecycledDiscoveryDeviceTest {
                 i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             }
             await("First card") { focus() == "r0:i0" }
+            if (exercisePopupReturn) {
+                val before = Rect()
+                i.runOnMainSync {
+                    val card = host.currentFocus!!
+                    var parent: android.view.ViewParent? = card.parent
+                    var feed: androidx.recyclerview.widget.RecyclerView? = null
+                    while (parent != null) {
+                        if (parent is androidx.recyclerview.widget.RecyclerView) feed = parent
+                        parent = parent.parent
+                    }
+                    requireNotNull(feed).apply { stopScroll(); scrollBy(0, -40) }
+                    card.getGlobalVisibleRect(before)
+                    header.requestFocus()
+                    assertTrue(nativeRestorer.restorePreservingViewport())
+                }
+                repeat(12) {
+                    val frame = java.util.concurrent.CountDownLatch(1)
+                    i.runOnMainSync { host.window.decorView.postOnAnimation { frame.countDown() } }
+                    assertTrue(frame.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                    i.runOnMainSync {
+                        val card = host.currentFocus!!
+                        assertEquals("Popup return keeps the original tile focused", "r0:i0", card.tag)
+                        val after = Rect(); card.getGlobalVisibleRect(after)
+                        assertEquals("Popup return must not reveal or shift the background on frame $it", before, after)
+                    }
+                }
+                return
+            }
             if (exerciseTouchReentry) {
                 i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                 await("Keyboard selects a different movie before touch") { focus() == "r0:i1" }
