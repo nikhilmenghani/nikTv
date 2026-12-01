@@ -105,7 +105,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
         }
         val focusOpenedPortal = intent.getBooleanExtra(EXTRA_PORTAL_FOCUS, false)
         intent.removeExtra(EXTRA_PORTAL_FOCUS)
-        setContent { MaterialTheme(colorScheme = NikColors) {
+        setContent { com.nikhil.niktv.ui.MobileLandscapeTypography { MaterialTheme(colorScheme = NikColors) {
             var controlsTimeout by remember { mutableIntStateOf(3) }
             LaunchedEffect(playerStore) {
                 playerStore.playerControlsTimeoutSeconds.collect { controlsTimeout = it }
@@ -234,7 +234,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 }
                 ParentalPinPrompt(alternateModel)
             }
-        } }
+        } } }
     }
 
     private fun openMain(portal: String, focus: Boolean = false) {

@@ -107,7 +107,7 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
     protected open fun showSportsContent() {
         val focusOpenedPortal = intent.getBooleanExtra(EXTRA_FOCUS_PORTAL, false)
         intent.removeExtra(EXTRA_FOCUS_PORTAL)
-        setContent { MaterialTheme(colorScheme = NikColors) {
+        setContent { com.nikhil.niktv.ui.MobileLandscapeTypography { MaterialTheme(colorScheme = NikColors) {
             val portalFocus = remember { PortalFocusReturn() }
             val portalId = if (isPlayfyPortal) "playfy" else "sports"
             val view = LocalView.current
@@ -173,7 +173,7 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
                 }
             }
             }
-        } }
+        } } }
     }
 }
 

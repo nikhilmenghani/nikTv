@@ -1,5 +1,7 @@
 package com.nikhil.niktv.discovery
 
+import com.nikhil.niktv.ui.mobileLandscapeFontRatio
+import com.nikhil.niktv.ui.isTvLikeDevice
 import android.content.Context
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
@@ -135,6 +137,9 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     private val containedCaptions: Boolean, private val cardShadows: Boolean, private val homeTileProportions: Boolean, private val heroHeightPx: Int?,
     private val parentComposition: CompositionContext, private val cacheTileDrawing: Boolean, private val showSkeletons: Boolean,
     private val restoreTouchSelection: Boolean, private val reconcileSkeletons: Boolean) : RecyclerView(context), ComponentCallbacks2 {
+    private val landscapeTextRatio = context.resources.configuration.run {
+        mobileLandscapeFontRatio(context.isTvLikeDevice(this))
+    }
     private val tileCache = NativeTileCachePolicy(cacheTileDrawing)
     var navigationInsetPx = 0
     var focusHost: View? = null
@@ -673,7 +678,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         private var horizontalLayoutPending = false
         private var awaitingSkeletonCards = false
         private val title = TextView(context).apply {
-            textSize = 17f; setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
+            textSize = 17f * landscapeTextRatio; setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
             setPadding(dp(3), dp(5), 0, dp(6)); ViewCompat.setAccessibilityHeading(this, true)
         }
         private val horizontal = object : RecyclerView(context) {
@@ -938,7 +943,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         fun bind(rowId: String, item: NativeDiscoveryItem) {
             row = rowId; identity = item.id
             val all = identity == ROW_ALL
-            button.text = item.title; button.textSize = if (all) 12f else 20f
+            button.text = item.title; button.textSize = (if (all) 12f else 20f) * landscapeTextRatio
             button.tag = "$row:${if (all) "all" else "action"}"
             button.contentDescription = if (all) "View all ${models[row]?.title.orEmpty()}" else models[row]?.actionLabel
             button.isFocusable = loadingEntryRow != row
@@ -961,17 +966,17 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         private val progress = NativeDiscoveryProgress(context)
         private val title = TextView(context).apply {
-            textSize = if (polishedCaptions) 10f * posterGeometry.textScale else if (homeTileProportions) 8.7f else 12f
+            textSize = (if (polishedCaptions) 10f * posterGeometry.textScale else if (homeTileProportions) 8.7f else 12f) * landscapeTextRatio
             setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
             minLines = if (polishedCaptions) 1 else 2; maxLines = if (polishedCaptions) 6 else 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         private val subtitle = TextView(context).apply {
-            textSize = if (polishedCaptions) 8.5f * posterGeometry.textScale else if (homeTileProportions) 7.4f else 10f
+            textSize = (if (polishedCaptions) 8.5f * posterGeometry.textScale else if (homeTileProportions) 7.4f else 10f) * landscapeTextRatio
             setTextColor(Color.LTGRAY); maxLines = if (polishedCaptions) 4 else 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }
         private val source = TextView(context).apply {
-            textSize = 9f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1
+            textSize = 9f * landscapeTextRatio; typeface = Typeface.DEFAULT_BOLD; maxLines = 1
             setPadding(dp(5), dp(3), dp(5), dp(3)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         init {

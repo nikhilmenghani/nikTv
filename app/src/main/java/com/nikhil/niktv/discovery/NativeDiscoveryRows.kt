@@ -1,6 +1,8 @@
 package com.nikhil.niktv.discovery
 import com.nikhil.niktv.ui.isTvLikeDevice
 
+import com.nikhil.niktv.ui.mobileLandscapeFontRatio
+import com.nikhil.niktv.ui.isTvLikeDevice
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
@@ -54,6 +56,8 @@ internal fun NativeDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Modif
     val position = rememberSaveable(saver = NativeRowsPosition.Saver) { NativeRowsPosition() }
     val composeHost = LocalView.current
     val navigationTrace = LocalDiscoveryNavigationTrace.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    androidx.compose.runtime.key(configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale) {
     AndroidView(factory = { context -> NativeDiscoveryScroll(context).apply {
         restoredFocus = position.focus; restoredTop = position.top
     } }, modifier = modifier.focusRequester(focusEntry), onReset = null,
@@ -64,6 +68,7 @@ internal fun NativeDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Modif
             native.onPosition = { focus, top -> position.focus = focus; position.top = top }
             native.render(rows)
         })
+    }
 }
 
 /** Restoration bookkeeping does not invalidate Compose while the native view scrolls. */
@@ -76,6 +81,10 @@ private class NativeRowsPosition(var focus: String? = null, var top: Int = 0) {
 }
 
 private class NativeDiscoveryScroll(context: Context) : ScrollView(context) {
+    private val landscapeTextRatio = context.resources.configuration.run {
+        mobileLandscapeFontRatio(context.isTvLikeDevice(this))
+    }
+
     var navigationTrace: ((String) -> Unit)? = null
     var onUp: () -> Unit = {}
     var onPosition: (String?, Int) -> Unit = { _, _ -> }
@@ -231,7 +240,7 @@ private class NativeDiscoveryScroll(context: Context) : ScrollView(context) {
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         currentRows.forEachIndexed { rowIndex, row ->
             content.addView(TextView(context).apply {
-                text = row.title; textSize = 17f; setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
+                text = row.title; textSize = 17f * landscapeTextRatio; setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
                 setPadding(dp(2), dp(5), 0, dp(6)); isFocusable = false
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 ViewCompat.setAccessibilityHeading(this, true)
@@ -328,13 +337,13 @@ private class NativeDiscoveryScroll(context: Context) : ScrollView(context) {
                 }
                 card.addView(image, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(147)))
                 card.addView(TextView(context).apply {
-                    text = item.title; textSize = 12f; setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
+                    text = item.title; textSize = 12f * landscapeTextRatio; setTextColor(Color.WHITE); typeface = discoveryCaptionTypeface
                     maxLines = 2; minLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     setPadding(dp(3), dp(5), dp(3), 0); isFocusable = false
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 card.addView(TextView(context).apply {
-                    text = listOfNotNull(item.source?.label, item.subtitle.takeIf(String::isNotBlank)).joinToString(" · "); textSize = 10f; setTextColor(Color.LTGRAY)
+                    text = listOfNotNull(item.source?.label, item.subtitle.takeIf(String::isNotBlank)).joinToString(" · "); textSize = 10f * landscapeTextRatio; setTextColor(Color.LTGRAY)
                     maxLines = 1; minLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                     setPadding(dp(3), dp(2), dp(3), dp(4)); isFocusable = false
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

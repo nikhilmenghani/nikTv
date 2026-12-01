@@ -73,6 +73,7 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
         containerColor = Color(0xF51D222D), contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         sheetMaxWidth = sheetMaxWidth, dragHandle = null) {
+        MobileLandscapeTypography {
         // The native sheet dialog handles Escape before Compose's focused content.
         // Route it through the same dismissal callback as Back and the Close row.
         val view = androidx.compose.ui.platform.LocalView.current
@@ -98,5 +99,6 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
             .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * maxHeightFraction)
             .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+        }
     }
 }

@@ -12,3 +12,11 @@ internal fun Configuration.usesPhoneLayout(television: Boolean = false): Boolean
 /** Wide composition on a short touch window needs compact spacing, not TV input behavior. */
 internal fun Configuration.usesShortWideLayout(television: Boolean = false): Boolean =
     !television && !usesPhoneLayout() && screenHeightDp in 1..479
+
+/** Scale text on a physical phone's wide window without changing touch geometry. */
+internal fun Configuration.mobileLandscapeFontRatio(television: Boolean = false): Float {
+    val smallest = smallestScreenWidthDp.takeIf { it > 0 }
+        ?: minOf(screenWidthDp, screenHeightDp)
+    return if (!television && uiMode and Configuration.UI_MODE_TYPE_MASK != Configuration.UI_MODE_TYPE_TELEVISION &&
+        smallest in 1..599 && screenHeightDp > 0 && screenWidthDp > screenHeightDp) .85f else 1f
+}

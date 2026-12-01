@@ -16,6 +16,18 @@ class WindowLayoutTest {
         orientation = if (width > height) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
     }
 
+    @Test fun landscapeTextScaleTargetsPhonesAndPreservesFontPreference() {
+        assertEquals(.85f, window(800, 360).mobileLandscapeFontRatio(), 0f)
+        assertEquals(.85f, window(592, 360).mobileLandscapeFontRatio(), 0f)
+        assertEquals(1f, window(360, 800).mobileLandscapeFontRatio(), 0f)
+        assertEquals(1f, window(1200, 800).mobileLandscapeFontRatio(), 0f)
+        assertEquals(1f, window(800, 360, smallest = 800).mobileLandscapeFontRatio(), 0f)
+        assertEquals(1f, window(800, 360).mobileLandscapeFontRatio(television = true), 0f)
+        val largeText = window(800, 360).apply { fontScale = 1.5f }
+        assertEquals(1.275f, largeText.fontScale * largeText.mobileLandscapeFontRatio(), .0001f)
+        assertEquals(1.5f, largeText.fontScale, 0f)
+    }
+
     @Test fun portraitPhoneUsesPhonePresentationAndLandscapeUsesWideWithoutChangingDeviceIdentity() {
         val portrait = window(360, 800)
         val landscape = window(800, 360)
