@@ -61,3 +61,26 @@ Paused VLC returns use a bounded, in-memory snapshot of the primary TextureView 
 - Primary progress is recorded before replacement, and returning to single playback retains the replacement media identity.
 - Pane proportions change in 5% steps, bounded to 25–75%, for side-by-side columns and two stacked panes. Sizing never resolves links.
 - Tablet: six fixture device tests passed; a further targeted D-pad test verified actual pane geometry changes, picker cancellation returning to its trigger, and pane removal returning directly to Add. These tests use loopback video and no provider requests.
+
+## Review build: saved combinations and selected-pane controls
+
+Release is on hold until the user explicitly confirms. Runs for v0.6.51 and v0.6.52 were cancelled, not published.
+
+- Focusing/tapping a pane selects its audio and bottom controls. No redundant pane-selector icons. Close belongs to the selected secondary pane; Add is hidden at capacity.
+- Resize adjusts the selected physical pane, including after swapping sides; media lists focus the current item without a visible intermediate focus on Close.
+- Save combination stores pane media references, layout and resume samples as a My List entry under its own saved_playback_combinations sync preference. Older clients ignore that preference and continue decoding ordinary favorites. Resolved URLs and stream headers are not part of the combination schema. The existing favorites sync serializer strips private provider commands recursively.
+- Reopening validates every pane's enabled category before resolving any link, opens movies/episodes from saved/latest progress and current series episode, and opens channels live. Pane link resolution uses the existing session.
+- Saved combinations checkpoint at 30-second intervals and on exit/background. Ordinary playback progress continues through the current media owner rather than the original episode's captured callback.
+
+### Deferred work agreed with the user
+
+- After the next explicit release instruction: trigger that release first, then work on porting the remaining ordinary-player controls/features into Multi-View/Split Screen. Do not start that expansion before the release instruction.
+- TODO: Saved-combination playback must eventually request the usual parental PIN for sensitive panes. For this review build, keep the requested interim behavior without an additional combination PIN prompt.
+- Phone portrait production-entry automation has not passed: the existing More controls fixture did not reveal Split Screen on Poco. Tablet entry and pane navigation are the verified paths; investigate the phone entry without claiming the tablet test covers it.
+
+### Review-build verification
+
+- Targeted checks: 15 policy/serialization/category/resume tests plus one Room/outbox sync compatibility test passed. The compatibility test verifies ordinary favorites have no new schema fields, pane commands are redacted, combination records are separate, and deletion is synchronized.
+- Tablet: current-episode initial focus, selected-pane resizing before/after swap, picker return, local My List persistence and automatic two-pane restoration passed. A final storage-specific test also verified the distinct preference keys.
+- Real tablet: saved two live channels from the player, reopened the My List tile, and observed both streams playing. On the final retest an expired provider session required one explicit re-authentication; the saved combination then reopened correctly. No automatic authentication loop was added.
+- Final Dev APK installed successfully on Samsung and tablet. Fire TV was untouched. Release remains on hold for user confirmation.

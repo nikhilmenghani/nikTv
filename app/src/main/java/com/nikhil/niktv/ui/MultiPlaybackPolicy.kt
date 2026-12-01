@@ -41,3 +41,25 @@ internal fun multiPlaybackMove(index: Int, count: Int, columns: Int, dx: Int, dy
     }
     return target.takeIf { it in 0 until count } ?: index
 }
+
+internal fun selectedPaneResizeDelta(slots: List<Int>, selected: Int, swapped: Boolean): Float {
+    val ordered = if (swapped) slots.reversed() else slots
+    return if (ordered.indexOf(selected).coerceAtLeast(0) % 2 == 0) .05f else -.05f
+}
+
+internal fun combinationCategoryIssue(
+    combination: com.nikhil.niktv.model.SavedPlaybackCombination,
+    enabled: (com.nikhil.niktv.model.CatalogType) -> List<String>?
+): String? = combination.panes.firstOrNull { pane ->
+    val selected = enabled(pane.type)
+    val category = pane.media.portalCategoryId ?: pane.series?.portalCategoryId
+    selected != null && "*" !in selected && (category == null || category !in selected)
+}?.let { "Category for ${it.media.title} is no longer available. Add its category in Settings / IPTV categories before playing this combination." }
+
+internal fun combinationResumePosition(pane: com.nikhil.niktv.model.SavedPlaybackPane,
+    savedAt: Long, currentId: String, sample: com.nikhil.niktv.model.PlaybackProgress?): Long {
+    if (pane.type == com.nikhil.niktv.model.CatalogType.LIVE_TV) return 0
+    val latest = sample?.takeIf { it.updatedAtMillis >= savedAt || pane.media.id != currentId }
+    if (latest?.action in setOf(com.nikhil.niktv.model.ViewingAction.COMPLETED, com.nikhil.niktv.model.ViewingAction.MARK_UNWATCHED)) return 0
+    return (latest?.positionMillis ?: pane.positionMillis.takeIf { pane.media.id == currentId } ?: 0).coerceAtLeast(0)
+}

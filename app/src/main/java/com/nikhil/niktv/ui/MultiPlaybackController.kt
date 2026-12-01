@@ -58,17 +58,13 @@ internal class MultiPlaybackController(private val context: Context, private val
     private val codecLimits = mutableMapOf<String, Int>()
     private val activeCodecs = mutableMapOf<Int, String>()
     private val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    init { context.registerComponentCallbacks(this) }
-
-    private fun deviceCapacity(): Int {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val instances = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .filter { !it.isEncoder && it.supportedTypes.any { type -> type == MimeTypes.VIDEO_H264 } }
-            .filter { android.os.Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated }
-            .map { it.getCapabilitiesForType(MimeTypes.VIDEO_H264).maxSupportedInstances }
-            .maxOrNull() ?: 1 }.getOrDefault(1)
-        return multiPlaybackCapacity(am.isLowRamDevice, instances)
+    init {
+        primary.companionMedia.take((maximum - 1).coerceAtLeast(0)).forEach { tiles += MultiPlaybackTile(nextSlot++, it) }
+        selected = primary.savedCombination?.selectedIndex?.coerceIn(0, tiles.lastIndex) ?: 0
+        context.registerComponentCallbacks(this)
     }
+
+    private fun deviceCapacity(): Int = multiPlaybackDeviceCapacity(context)
     private fun providerWait(): String? = (providerRetryAt - SystemClock.elapsedRealtime()).takeIf { it > 0 }?.let {
         "Provider requests paused for ${com.nikhil.niktv.model.providerSearchWaitLabel((it + 999) / 1000)}. Existing streams are unaffected."
     }
@@ -298,3 +294,13 @@ internal class MultiPlaybackController(private val context: Context, private val
     override fun onConfigurationChanged(configuration: Configuration) = Unit
     fun close() { if (closed) return; closed = true; suspendPlayers(); context.unregisterComponentCallbacks(this) }
 }
+
+internal fun multiPlaybackDeviceCapacity(context: Context): Int {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val instances = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { !it.isEncoder && it.supportedTypes.any { type -> type == MimeTypes.VIDEO_H264 } }
+            .filter { android.os.Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated }
+            .map { it.getCapabilitiesForType(MimeTypes.VIDEO_H264).maxSupportedInstances }
+            .maxOrNull() ?: 1 }.getOrDefault(1)
+        return multiPlaybackCapacity(am.isLowRamDevice, instances)
+    }

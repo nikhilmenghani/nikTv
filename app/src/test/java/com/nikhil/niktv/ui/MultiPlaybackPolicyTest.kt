@@ -60,4 +60,11 @@ class MultiPlaybackPolicyTest {
         assertEquals(4, MultiPlaybackMode.LIVE_GRID.maximum)
         assertEquals(2, MultiPlaybackMode.SPLIT.maximum)
     }
+    @org.junit.Test fun resizeFollowsPhysicalSelectedPaneAfterSwapAndRemoval() {
+        org.junit.Assert.assertEquals(.05f, selectedPaneResizeDelta(listOf(0, 1), 0, false), .0001f)
+        org.junit.Assert.assertEquals(-.05f, selectedPaneResizeDelta(listOf(0, 1), 1, false), .0001f)
+        org.junit.Assert.assertEquals(.05f, selectedPaneResizeDelta(listOf(0, 1), 1, true), .0001f)
+        org.junit.Assert.assertEquals(-.05f, selectedPaneResizeDelta(listOf(0, 1), 0, true), .0001f)
+        org.junit.Assert.assertEquals(-.05f, selectedPaneResizeDelta(listOf(0, 3, 5), 3, false), .0001f)
+    }
 }

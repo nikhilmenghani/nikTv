@@ -357,7 +357,7 @@ fun PlayerScreen(
     val context = LocalContext.current
     if (RemotePlaybackStandby(onBack, media.media.id)) return
     val multiEnvironment = LocalMultiPlaybackEnvironment.current
-    var multiMedia by remember(media.playbackAttemptId) { mutableStateOf<PlayingMedia?>(null) }
+    var multiMedia by remember(media.playbackAttemptId) { mutableStateOf(media.takeIf { it.savedCombination != null }) }
     var returnedPreview by remember(media.playbackAttemptId) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var returnedMedia by remember(media.playbackAttemptId) { mutableStateOf<PlayingMedia?>(null) }
     val media = returnedMedia ?: media
@@ -370,7 +370,7 @@ fun PlayerScreen(
             var exitPrimary = primary
             MultiPlaybackScreen(primary, multiMode, multiEnvironment, onProgress, onPlaybackIntentChanged, onPrimaryChanged = { exitPrimary = it }) { position, play, preview ->
                 returnedPreview = preview
-                returnedMedia = exitPrimary.copy(resumePositionMillis = position, playWhenReady = play,
+                returnedMedia = exitPrimary.copy(resumePositionMillis = position, playWhenReady = play, savedCombination = null, companionMedia = emptyList(),
                     playbackAttemptId = java.util.UUID.randomUUID().toString(), decoderSessionId = java.util.UUID.randomUUID().toString())
                 multiMedia = null
             }

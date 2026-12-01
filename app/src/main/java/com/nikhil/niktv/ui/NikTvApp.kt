@@ -379,7 +379,7 @@ internal fun NikTvAuthenticatedApp(vm: NikTvViewModel, checkingForRequiredUpdate
     var metadataLookup by remember { mutableStateOf<Pair<MediaItem, CatalogType>?>(null) }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalMultiPlaybackEnvironment provides remember(vm) { MultiPlaybackEnvironment(
-            vm::multiPlaybackCategories, vm::multiPlaybackChannels, vm::resolveMultiPlaybackChannel, vm::resolveMultiPlaybackMedia) },
+            vm::multiPlaybackCategories, vm::multiPlaybackChannels, vm::resolveMultiPlaybackChannel, vm::resolveMultiPlaybackMedia, vm::saveMultiPlaybackCombination, { item, position, duration -> vm.savePlaybackProgress(item, item.progressKey, position, duration) }) },
         LocalOpenProviderMetadataLookup provides { item, type -> metadataLookup = item to type },
         LocalPlayAlternateSource provides vm::openAlternateSources,
         LocalResetTileSources provides vm::resetTileSources,
@@ -749,7 +749,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     dismissWatchedEpisode = vm::dismissWatchedEpisode,
                     markEpisodeWatched = vm::markEpisodeWatched,
                     clearRecent = vm::clearRecent,
-                    openFavorite = { favorite -> if (favorite.kind == FavoriteKind.MOVIE && favorite.source != FavoriteSource.TMDB) vm.openProviderMovieDetails(favorite.media) else vm.openFavorite(favorite) },
+                    openFavorite = { favorite -> if (favorite.combination == null && favorite.kind == FavoriteKind.MOVIE && favorite.source != FavoriteSource.TMDB) vm.openProviderMovieDetails(favorite.media) else vm.openFavorite(favorite) },
                     toggleFavorite = vm::toggleFavorite,
                     toggleFavoriteEntry = { vm.toggleFavorite(it) },
                     openSettings = vm::openSettings,

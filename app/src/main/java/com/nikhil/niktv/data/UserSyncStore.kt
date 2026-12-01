@@ -751,7 +751,7 @@ class UserSyncStore private constructor(private val context: Context) {
         const val DEFAULTS_MARKER = "defaults-initialized"
         fun defaultProfileId(accountId: String, type: UserProfileType): String = stableUuid("niktv:$accountId:default:$type")
         private fun stableUuid(value: String): String = UUID.nameUUIDFromBytes(value.toByteArray(Charsets.UTF_8)).toString()
-        internal val LIST_KEYS = setOf("favorites", "recently_played", "playback_progress", "watched_series", "recent_searches", "requested_recommendations_v1", "recommendation_progress_v1")
+        internal val LIST_KEYS = setOf("favorites", "saved_playback_combinations", "recently_played", "playback_progress", "watched_series", "recent_searches", "requested_recommendations_v1", "recommendation_progress_v1")
         internal val MAP_KEYS = setOf("category_filters", "remembered_series_seasons", "browse_layouts", "tmdb_dashboard_sections", "dismissed_recommendations_v1", "portable_preferences")
         internal val LOCAL_ONLY_KEYS = setOf("offline_media_downloads", "local_user_preferences", "private_viewing_keys")
         internal val SCOPED_KEYS = LIST_KEYS + MAP_KEYS + LOCAL_ONLY_KEYS + "series_start_season"

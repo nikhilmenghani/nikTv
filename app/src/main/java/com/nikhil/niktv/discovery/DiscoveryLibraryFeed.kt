@@ -166,7 +166,7 @@ internal fun DiscoveryLibraryFeed(state: NikTvState, destination: DiscoveryLibra
     fun showInfo(entry: LibraryEntry) {
         returnToHero = true; returnToInfo = true
         returning = true; returnEpoch = navigationEpoch
-        if (entry.favorite?.source == FavoriteSource.TMDB) openFavorite(entry.favorite)
+        if (entry.favorite?.source == FavoriteSource.TMDB || entry.favorite?.combination != null) openFavorite(requireNotNull(entry.favorite))
         else details(entry.type, entry.media, rows.firstOrNull { it.key == selectedRow }?.entries?.map { it.media }.orEmpty().ifEmpty { listOf(entry.media) })
     }
     fun closeGuide() { guide = null; scope.launch { withFrameNanos { }; runCatching { info.requestFocus() } } }

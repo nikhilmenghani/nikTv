@@ -86,6 +86,7 @@ class ProfileStore @JvmOverloads constructor(
     private val sessionsKey = stringPreferencesKey("saved_sessions")
     private val activeProfileKey = stringPreferencesKey("active_profile_identity")
     private val favoritesKey = stringPreferencesKey("favorites")
+    private val combinationsKey = stringPreferencesKey("saved_playback_combinations")
     private val recentKey = stringPreferencesKey("recently_played")
     private val progressKey = stringPreferencesKey("playback_progress")
     private val playbackUrlsKey = stringPreferencesKey("playback_urls")
@@ -131,9 +132,13 @@ class ProfileStore @JvmOverloads constructor(
     .combine(portalRecordChanges) { (portals, owner), _ ->
         canonicalStalkerConnections(if (owner == null) portals else portals.filter { users.hasPortalAssociation(owner, it) })
     }
-    val favorites: Flow<List<FavoriteItem>> = this@ProfileStore.preferences.data.decodedProfilePreference(select = { it[favoritesKey] }, decode = { raw ->
-        raw?.let { runCatching { Json.decodeFromString<List<FavoriteItem>>(it) }.getOrNull() }.orEmpty()
-    })
+    val favorites: Flow<List<FavoriteItem>> = this@ProfileStore.preferences.data.decodedProfilePreference(
+        select = { it[favoritesKey] to it[combinationsKey] }, decode = { (favorites, combinations) ->
+            val parser = Json { ignoreUnknownKeys = true }
+            listOfNotNull(favorites, combinations).flatMap { raw ->
+                runCatching { parser.decodeFromString<List<FavoriteItem>>(raw) }.getOrDefault(emptyList())
+            }.distinctBy { it.key }
+        })
     val recentlyPlayed: Flow<List<RecentItem>> = this@ProfileStore.preferences.data.decodedProfilePreference(select = { it[recentKey] }, decode = { raw ->
         val stored = raw?.let { runCatching { Json.decodeFromString<List<RecentItem>>(it) }.getOrNull() }.orEmpty()
         stored.filterNot { it.kind == com.nikhil.niktv.model.FavoriteKind.EPISODE }.map { recent ->
@@ -348,7 +353,8 @@ class ProfileStore @JvmOverloads constructor(
         if (scheduleMetadataSync) SearchMetadataSyncScheduler.request(context)
     }
     suspend fun saveFavorites(items: List<FavoriteItem>, scope: UserScope? = captureScope()) = scopedPreferences(scope).editProfileMetadata {
-        it[favoritesKey] = Json.encodeToString(items)
+        it[favoritesKey] = Json.encodeToString(items.filter { item -> item.combination == null })
+        it[combinationsKey] = Json.encodeToString(items.filter { item -> item.combination != null })
     }
     suspend fun saveRecentlyPlayed(items: List<RecentItem>, scope: UserScope? = captureScope()) = scopedPreferences(scope).editProfileMetadata {
         it[recentKey] = Json.encodeToString(items)
@@ -838,6 +844,7 @@ class ProfileStore @JvmOverloads constructor(
         CatalogType.entries.forEach { type -> it.remove(stringPreferencesKey("search_catalog_${type.name.lowercase()}")) }
         CatalogType.entries.forEach { type -> it.remove(stringPreferencesKey("browse_catalog_${type.name.lowercase()}")) }
         it.remove(favoritesKey)
+        it.remove(combinationsKey)
         it.remove(recentKey)
         it.remove(progressKey)
         it.remove(playbackUrlsKey)
@@ -871,7 +878,7 @@ class ProfileStore @JvmOverloads constructor(
         }
         private val backupImportJson = Json { ignoreUnknownKeys = true }
         private val BACKUP_STRING_KEYS = setOf(
-            "active_profile", "saved_profiles", "active_profile_identity", "favorites",
+            "active_profile", "saved_profiles", "active_profile_identity", "favorites", "saved_playback_combinations",
             "recently_played", "playback_progress", "recent_searches", "category_filters",
             "series_start_season", "watched_series", "remembered_series_seasons", "browse_layouts",
             "tmdb_iptv_mappings", "tmdb_dashboard_sections", "playback_engine",

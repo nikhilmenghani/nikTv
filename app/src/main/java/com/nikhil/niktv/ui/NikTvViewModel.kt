@@ -8930,6 +8930,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun openFavorite(favorite: FavoriteItem) {
+        if (favorite.combination != null) { openPlaybackCombination(favorite); return }
         searchSeriesReturn = null
         val type = when (favorite.kind) {
             FavoriteKind.CHANNEL -> CatalogType.LIVE_TV
@@ -8952,7 +8953,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
         when (favorite.kind) {
             FavoriteKind.CHANNEL, FavoriteKind.MOVIE -> {
-                val queue = _state.value.favorites.filter { it.kind == favorite.kind }.map { it.media }
+                val queue = _state.value.favorites.filter { it.kind == favorite.kind && it.combination == null }.map { it.media }
                 openFavoriteQueue(favorite.media, type, queue)
             }
             FavoriteKind.EPISODE -> {
@@ -9426,6 +9427,77 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         return result.copy(items = result.items.filter { gate.allows(it, CatalogType.LIVE_TV) }.map {
             if (it.portalCategoryId.isNullOrBlank() && category.id != "*") it.copy(portalCategoryId = category.id) else it
         })
+    }
+
+    private val multiCombinationSaveMutex = Mutex()
+
+    internal suspend fun saveMultiPlaybackCombination(combination: SavedPlaybackCombination, owner: PlayingMedia) = multiCombinationSaveMutex.withLock {
+        check(combination.panes.size in 2..4) { "Add a second pane before saving." }
+        val scope = owner.userScope
+        check(scope == store.captureScope()) { "Profile changed. Reopen playback." }
+        val owned = scope?.let(store::scoped) ?: store
+        val first = combination.panes.first()
+        val title = "Split screen · " + combination.panes.joinToString(" + ") { (it.series ?: it.media).title }
+        val favorite = FavoriteItem(FavoriteKind.MOVIE,
+            (first.series ?: first.media).copy(id = "multi:${combination.id}", title = title, command = null, externalTmdbId = null),
+            profileKey = owner.profileKey, combination = combination)
+        val existing = owned.favorites.first()
+        val retained = favorite.copy(addedAtMillis = existing.firstOrNull { it.key == favorite.key }?.addedAtMillis ?: favorite.addedAtMillis)
+        owned.saveFavorites(existing.filterNot { it.key == retained.key } + retained, scope)
+        if (scope == store.captureScope()) {
+            allFavorites = allFavorites.filterNot { it.key == retained.key } + retained
+            _state.update { if (it.session?.profile?.cacheKey() == owner.profileKey) it.copy(favorites = it.favorites.filterNot { entry -> entry.key == retained.key } + retained) else it }
+        }
+    }
+
+    private var combinationOpening = false
+    private fun openPlaybackCombination(favorite: FavoriteItem) {
+        if (combinationOpening) return
+        combinationOpening = true
+        val requestId = beginPlaybackRequest()
+        task {
+            try {
+                val saved = favorite.combination ?: return@task
+                val session = _state.value.session ?: error("Open the saved IPTV portal first.")
+                val scope = store.captureScope()
+                check(session.profile.cacheKey() == favorite.profileKey) { "Open the IPTV portal used by this combination first." }
+                check(saved.panes.size in 2..4) { "This saved combination is incomplete." }
+                val capacity = minOf(if (saved.panes.first().type == CatalogType.LIVE_TV) 4 else 2, multiPlaybackDeviceCapacity(getApplication()))
+                check(saved.panes.size <= capacity) { "This device supports $capacity panes; this combination needs ${saved.panes.size}. Open it on a device with sufficient decoder capacity." }
+                // Validate every category before resolving any stream. Never silently enable a category.
+                combinationCategoryIssue(saved) { type -> _state.value.categoryFilters[filterKey(favorite.profileKey, type)] }
+                    ?.let { error(it) }
+                val progress = (scope?.let(store::scoped) ?: store).playbackProgress.first()
+                val recent = (scope?.let(store::scoped) ?: store).recentlyPlayed.first()
+                val resolved = saved.panes.map { pane ->
+                    if (!latestPlaybackRequest.isCurrent(requestId)) return@task
+                    val latest = if (pane.type == CatalogType.SERIES && pane.series != null)
+                        recent.filter { it.profileKey == favorite.profileKey && (it.series?.id == pane.series.id || it.media.id == pane.series.id) }
+                            .filter { it.playedAtMillis > saved.updatedAtMillis }.maxByOrNull { it.playedAtMillis }?.lastPlayed ?: pane.media else pane.media
+                    val episodes = if (pane.type == CatalogType.SERIES && pane.series != null)
+                        portal.episodeSeason(session, pane.series, _state.value.seriesStartSeason, latest.seasonNumber).episodes
+                            .sortedWith(compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: Int.MAX_VALUE }, { it.title })) else emptyList()
+                    val item = if (latest.command.isNullOrBlank() && session.profile.portalType == PortalType.STALKER)
+                        portal.refreshPlaybackItem(session, latest, pane.type, pane.series) else latest
+                    val link = portal.resolvePlayback(session, item, pane.type, 720)
+                    check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
+                    val key = progressKeyFor(session.profile, item, pane.type, pane.series)
+                    val sample = progress.firstOrNull { it.key == key }
+                    val position = combinationResumePosition(pane, saved.updatedAtMillis, item.id, sample)
+                    val index = episodes.indexOfFirst { it.id == item.id }
+                    PlayingMedia(item, link.url, pane.type, series = pane.series, episodeQueue = episodes,
+                        previousEpisode = episodes.getOrNull(index - 1), nextEpisode = episodes.getOrNull(index + 1),
+                        resumePositionMillis = position, progressKey = key, profileKey = favorite.profileKey, userScope = scope)
+                }
+                // TODO: Ask for the usual parental PIN for sensitive panes in a saved combination.
+                // Requested interim behavior: opening a saved combination does not add another PIN gate.
+                if (!latestPlaybackRequest.isCurrent(requestId)) return@task
+                _state.update { it.copy(favoritesOpen = false, nowPlaying = resolved.first().copy(
+                    savedCombination = saved, companionMedia = resolved.drop(1))) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) { throw PlaybackRequestException(failure) }
+            finally { combinationOpening = false }
+        }
     }
 
     internal suspend fun resolveMultiPlaybackMedia(current: PlayingMedia, item: MediaItem): PlayingMedia {

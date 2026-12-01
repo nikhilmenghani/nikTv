@@ -267,10 +267,31 @@ data class FavoriteItem(
     @EncodeDefault val addedAtMillis: Long = System.currentTimeMillis(),
     val profileKey: String = "",
     val categoryTitle: String? = null,
-    val source: FavoriteSource = FavoriteSource.IPTV
+    val source: FavoriteSource = FavoriteSource.IPTV,
+    val combination: SavedPlaybackCombination? = null
 ) {
     val key: String get() = "$profileKey:${kind.name}:${media.id}"
 }
+
+/** Portable pane references only: no resolved playback URLs, headers or credentials. */
+@Serializable
+data class SavedPlaybackPane(
+    val media: MediaItem,
+    val type: CatalogType,
+    val series: MediaItem? = null,
+    val positionMillis: Long = 0,
+    val durationMillis: Long = 0
+)
+
+@Serializable
+data class SavedPlaybackCombination(
+    val id: String,
+    val panes: List<SavedPlaybackPane>,
+    val ratio: Float = .5f,
+    val swapped: Boolean = false,
+    val selectedIndex: Int = 0,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
 
 @Serializable
 enum class SeriesStartSeason { FIRST, LAST }
@@ -420,7 +441,9 @@ data class PlayingMedia(
     val logicalPortalId: String = "",
     val portalQuality: PortalPlaybackResolution? = null,
     /** Available only for this playback lease; never persisted in history or sync. */
-    val sidecarSubtitles: List<PlaybackSidecarSubtitle> = emptyList()
+    val sidecarSubtitles: List<PlaybackSidecarSubtitle> = emptyList(),
+    val savedCombination: SavedPlaybackCombination? = null,
+    val companionMedia: List<PlayingMedia> = emptyList()
 )
 
 class PlaybackStreamDrm(

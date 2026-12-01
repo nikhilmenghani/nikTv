@@ -21,6 +21,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class UserSyncStoreTest {
+    @Test fun savedCombinationsSyncSeparatelyWithoutBreakingLegacyFavorites(): Unit = runBlocking {
+        users.selectAccount("101"); users.initializeDefaults("101")
+        val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
+        users.selectProfile(owner.profileId)
+        val portal = PortalProfile("Combination fixture", "https://provider.invalid", "")
+        users.associatePortal(owner, portal)
+        val store = ProfileStore(context, memoryPreferences())
+        val movie = MediaItem("movie-1", "Movie", null, "private-command", portalCategoryId = "movies")
+        val normal = FavoriteItem(FavoriteKind.MOVIE, movie, profileKey = portal.cacheKey())
+        val combo = normal.copy(media = movie.copy(id = "multi:fixture"), combination = SavedPlaybackCombination("fixture", listOf(
+            SavedPlaybackPane(movie, CatalogType.MOVIES, positionMillis = 12000),
+            SavedPlaybackPane(movie.copy(id = "live-1", portalCategoryId = "live"), CatalogType.LIVE_TV))))
+        store.saveFavorites(listOf(normal, combo))
+        val records = users.snapshot("101")
+        val ordinary = records.single { it.collection == "favorites" && !it.deleted }
+        assertFalse("Legacy favorites retain their old schema", ordinary.payload.contains("combination"))
+        val separate = records.single { it.recordId.startsWith("saved_playback_combinations:") && !it.deleted }
+        assertFalse(separate.payload.contains("private-command"))
+        assertFalse(separate.payload.contains("https://provider.invalid"))
+        assertTrue(separate.payload.contains("12000"))
+        assertTrue(separate.payload.contains("movies"))
+        assertEquals(2, store.favorites.first().size)
+        store.saveFavorites(listOf(normal))
+        assertTrue(users.snapshot("101").single { it.recordId == separate.recordId }.deleted)
+        assertEquals(listOf(normal.key), store.favorites.first().map { it.key })
+    }
     @Test fun confirmedHistoryArtworkSurvivesSparseSyncAndWorksWithoutTheSendingDeviceCache(): Unit = runBlocking {
         users.selectAccount("101"); users.initializeDefaults("101")
         val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))

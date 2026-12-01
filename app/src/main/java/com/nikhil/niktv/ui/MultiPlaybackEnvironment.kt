@@ -11,7 +11,9 @@ internal class MultiPlaybackEnvironment(
     val categories: suspend () -> List<Category>,
     val channels: suspend (Category, Int) -> PortalCatalogPage,
     val resolveChannel: suspend (MediaItem) -> PlayingMedia,
-    val resolveMedia: suspend (PlayingMedia, MediaItem) -> PlayingMedia = { _, item -> resolveChannel(item) }
+    val resolveMedia: suspend (PlayingMedia, MediaItem) -> PlayingMedia = { _, item -> resolveChannel(item) },
+    val saveCombination: suspend (com.nikhil.niktv.model.SavedPlaybackCombination, PlayingMedia) -> Unit = { _, _ -> error("Saving is unavailable") },
+    val reportProgress: ((PlayingMedia, Long, Long) -> Unit)? = null
 )
 internal val LocalMultiPlaybackEnvironment = staticCompositionLocalOf<MultiPlaybackEnvironment?> { null }
 

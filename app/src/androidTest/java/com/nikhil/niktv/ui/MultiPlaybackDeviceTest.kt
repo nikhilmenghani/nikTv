@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -98,6 +99,70 @@ class MultiPlaybackDeviceTest {
             assertEquals(limit - 1, calls.get())
             android.util.Log.i("NikTvMultiPlaybackTest", "hardwareStreams=$limit resolutions=${calls.get()} memoryRelease=passed")
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
+    @Test fun savedCombinationReopensBothPanesAndSavesCurrentLayout() {
+        val host = host()
+        var captured: SavedPlaybackCombination? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            var saved = SavedPlaybackCombination("fixture-saved", listOf(
+                SavedPlaybackPane(channel(0), CatalogType.MOVIES, positionMillis = 1200),
+                SavedPlaybackPane(channel(1), CatalogType.LIVE_TV)), ratio = .6f, selectedIndex = 1)
+            val localStore = com.nikhil.niktv.data.ProfileStore(context)
+            runBlocking {
+                val before = localStore.favorites.first()
+                val favorite = FavoriteItem(FavoriteKind.MOVIE, channel(0).copy(id = "multi:fixture-saved"), combination = saved)
+                try {
+                    localStore.saveFavorites(before + favorite)
+                    saved = requireNotNull(localStore.favorites.first().first { it.key == favorite.key }.combination)
+                    val field = com.nikhil.niktv.data.ProfileStore::class.java.getDeclaredField("rawPreferences").apply { isAccessible = true }
+                    @Suppress("UNCHECKED_CAST")
+                    val preferences = field.get(localStore) as androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+                    val raw = preferences.data.first()
+                    val ordinary = raw[androidx.datastore.preferences.core.stringPreferencesKey("favorites")].orEmpty()
+                    val combinations = raw[androidx.datastore.preferences.core.stringPreferencesKey("saved_playback_combinations")].orEmpty()
+                    assertFalse("Older clients only receive ordinary favorites", ordinary.contains("fixture-saved"))
+                    assertTrue("Combination has its own portable preference", combinations.contains("fixture-saved"))
+                } finally { localStore.saveFavorites(before) }
+            }
+            val primary = media("${server.base}/movie.mp4", CatalogType.MOVIES).copy(resumePositionMillis = 1200,
+                savedCombination = saved, companionMedia = listOf(PlayingMedia(channel(1), "${server.base}/movie.mp4", CatalogType.LIVE_TV)))
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") },
+                { error("Restored links must not resolve again") }, saveCombination = { value, _ -> captured = value })
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                    PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3)
+                }
+            } } }
+            await("Saved combination opens automatically") { button("Save combination") != null && button("Fixture channel 1") != null }
+            activate("Save combination")
+            await("Save callback receives pane state") { captured != null }
+            val snapshot = requireNotNull(captured)
+            assertEquals(saved.id, snapshot.id); assertEquals(2, snapshot.panes.size)
+            assertEquals(1, snapshot.selectedIndex)
+            assertEquals(.6f, snapshot.ratio, .0001f)
+            assertEquals(0L, snapshot.panes[1].positionMillis)
+            assertTrue(snapshot.panes[0].positionMillis >= 1200)
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back exits saved multi playback") { button("Save combination") == null }
+        } } finally { main { host.finish() } }
+    }
+    @Test fun mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger() {
+        val host = host()
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val queue = (1..30).map(::channel).toMutableList().apply { add(18, channel(0)) }
+            val primary = media("${server.base}/movie.mp4", CatalogType.SERIES).copy(episodeQueue = queue)
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { error("No resolution") })
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
+            } } }
+            await("Split entry mounted") { focused("Single player") }
+            activate("Choose media")
+            await("Current episode focused in long queue") { focused("Fixture channel 0") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Next episode reachable immediately") { focused("Fixture channel 19") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("List returns to originating control") { focused("Choose media") }
+        } } finally { main { host.finish() } }
     }
     @Test fun replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity() {
         val host = host()
@@ -244,13 +309,21 @@ class MultiPlaybackDeviceTest {
             await("Down leaves last tile row for Pause") { focused("Pause") }
             screenshot("split-focused-pause")
             assertEquals(1, resolutions.get())
-            val originalBounds = android.graphics.Rect().also { button("Fixture channel 0")!!.getBoundsInScreen(it) }
-            activate("Smaller primary pane")
+            val originalBounds = android.graphics.Rect().also { button("Fixture channel 1")!!.getBoundsInScreen(it) }
+            activate("Shrink selected pane")
             await("Pane sizing changes geometry") {
-                val bounds = android.graphics.Rect().also { button("Fixture channel 0")!!.getBoundsInScreen(it) }
-                bounds.width() != originalBounds.width() || bounds.height() != originalBounds.height()
+                val bounds = android.graphics.Rect().also { button("Fixture channel 1")!!.getBoundsInScreen(it) }
+                bounds.width() < originalBounds.width() || bounds.height() < originalBounds.height()
             }
-            activate("Larger primary pane")
+            activate("Grow selected pane")
+            activate("Swap sides")
+            val swappedBounds = android.graphics.Rect().also { button("Fixture channel 1")!!.getBoundsInScreen(it) }
+            activate("Grow selected pane")
+            await("Grow follows selected pane after swap") {
+                val bounds = android.graphics.Rect().also { button("Fixture channel 1")!!.getBoundsInScreen(it) }
+                bounds.width() > swappedBounds.width() || bounds.height() > swappedBounds.height()
+            }
+            activate("Shrink selected pane"); activate("Swap sides")
             activate("Choose media")
             await("Change channel picker") { button("Fixture live channels") != null }
             key(KeyEvent.KEYCODE_BACK)

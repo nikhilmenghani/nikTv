@@ -28,18 +28,18 @@ internal class MultiPlaybackBrowseState {
 
 @Composable
 internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, cache: MultiPlaybackBrowseState,
-    usedIds: Set<String>, onDismiss: () -> Unit, onSelect: (MediaItem) -> Unit) {
+    usedIds: Set<String>, initialItem: MediaItem? = null, onDismiss: () -> Unit, onSelect: (MediaItem) -> Unit) {
     val configuration = LocalConfiguration.current
     val close = remember { FocusRequester() }
     var categories by remember { mutableStateOf(cache.categories.orEmpty()) }
-    var category by remember { mutableStateOf<Category?>(null) }
-    var channels by remember { mutableStateOf(emptyList<MediaItem>()) }
+    var category by remember { mutableStateOf(initialItem?.portalCategoryId?.takeIf { it.isNotBlank() }?.let { Category(it, "Current category", com.nikhil.niktv.model.CatalogType.LIVE_TV) }) }
+    var channels by remember { mutableStateOf(listOfNotNull(initialItem)) }
     var page by remember { mutableIntStateOf(1) }
     var hasMore by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { withFrameNanos { }; close.requestFocus() }
+    val current = remember { FocusRequester() }
     LaunchedEffect(category?.id, page, refresh) {
         loading = true; error = null
         try {
@@ -48,7 +48,10 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
                 categories = cache.categories ?: environment.categories().also { cache.categories = it }
             } else {
                 val result = cache.pages[selected.id to page] ?: environment.channels(selected, page).also { cache.pages[selected.id to page] = it }
-                channels = if (page == 1) result.items else (channels + result.items).distinctBy { it.id }
+                channels = if (page == 1) {
+                    if (result.items.any { it.id == initialItem?.id }) result.items
+                    else (listOfNotNull(initialItem?.takeIf { it.portalCategoryId == selected.id }) + result.items).distinctBy { it.id }
+                } else (channels + result.items).distinctBy { it.id }
                 hasMore = result.hasMore
             }
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -56,6 +59,7 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
         finally { loading = false }
     }
     Dialog(onDismissRequest = { if (category != null) { category = null; channels = emptyList(); page = 1 } else onDismiss() }) {
+        LaunchedEffect(Unit) { withFrameNanos { }; if (initialItem != null && category != null) current.requestFocus() else close.requestFocus() }
         NikPopupSurface(Modifier.widthIn(max = 760.dp).fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .85f).dp)) {
             Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -75,7 +79,7 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
                         if (category == null) items(categories, key = { it.id }) { item ->
                             MultiPlaybackPickerRow(item.title, false) { close.requestFocus(); channels = emptyList(); page = 1; category = item }
                         } else items(channels, key = { it.id }) { item ->
-                            MultiPlaybackPickerRow(item.title, item.id in usedIds) { if (item.id !in usedIds) onSelect(item) }
+                            MultiPlaybackPickerRow(item.title, item.id in usedIds, if (item.id == initialItem?.id) Modifier.focusRequester(current) else Modifier) { if (item.id !in usedIds) onSelect(item) }
                         }
                         if (!loading && error == null && category != null && hasMore) item("more") {
                             MultiPlaybackPickerRow("Load more channels", false) { page++ }
@@ -92,10 +96,10 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
 }
 
 @Composable
-private fun MultiPlaybackPickerRow(title: String, alreadyOpen: Boolean, onClick: () -> Unit) {
+private fun MultiPlaybackPickerRow(title: String, alreadyOpen: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = NikDesign.fieldShape
     Surface(onClick = onClick, shape = shape, color = Color.White.copy(alpha = .035f),
-        modifier = Modifier.fillMaxWidth().remoteFocusFrame(shape)) {
+        modifier = modifier.fillMaxWidth().remoteFocusFrame(shape)) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), color = if (alreadyOpen) Color.Gray else Color.White,

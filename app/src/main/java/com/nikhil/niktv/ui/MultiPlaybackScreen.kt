@@ -49,7 +49,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     val controller = remember(primary.playbackAttemptId, mode, environment) {
         MultiPlaybackController(context.applicationContext, scope, mode, primary, environment) { old, position, duration ->
-            if (old.catalogType != CatalogType.LIVE_TV && duration > 0) onProgress(old.progressKey, position, duration)
+            if (old.catalogType != CatalogType.LIVE_TV && duration > 0) {
+                environment.reportProgress?.invoke(old, position, duration) ?: onProgress(old.progressKey, position, duration)
+            }
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -60,13 +62,35 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val browse = remember(controller) { MultiPlaybackBrowseState() }
     var picker by remember { mutableStateOf(false) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
-    var paneRatio by remember { mutableFloatStateOf(.5f) }
+    var paneRatio by remember { mutableFloatStateOf(primary.savedCombination?.ratio?.coerceIn(.25f, .75f) ?: .5f) }
     var replacing by remember { mutableStateOf(false) }
     var queueOpen by remember { mutableStateOf(false) }
     val change = remember { FocusRequester() }
     val queueClose = remember { FocusRequester() }
-    var swapped by remember { mutableStateOf(false) }
+    val currentQueueItem = remember { FocusRequester() }
+    var swapped by remember { mutableStateOf(primary.savedCombination?.swapped ?: false) }
     val videoViews = remember(controller) { mutableMapOf<Int, PlayerView>() }
+    var savedId by remember(controller) { mutableStateOf(primary.savedCombination?.id) }
+    val snapshotTime = remember(controller) { longArrayOf(0L) }
+    fun persistCombination(force: Boolean = false) {
+        val id = savedId ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - snapshotTime[0] < 30_000L) return
+        if (controller.tiles.size < 2) return
+        snapshotTime[0] = now
+        val snapshot = com.nikhil.niktv.model.SavedPlaybackCombination(id, controller.tiles.map { tile ->
+            com.nikhil.niktv.model.SavedPlaybackPane(tile.media.media, tile.media.catalogType, tile.media.series,
+                if (tile.media.catalogType == CatalogType.LIVE_TV) 0 else tile.player?.currentPosition?.coerceAtLeast(0) ?: tile.position,
+                tile.player?.duration?.coerceAtLeast(0) ?: tile.duration)
+        }, paneRatio, swapped, controller.tiles.indexOfFirst { it.slot == controller.selected }.coerceAtLeast(0))
+        val owner = controller.tiles.first().media
+        scope.launch(kotlinx.coroutines.NonCancellable) {
+            try { environment.saveCombination(snapshot, owner); if (force) controller.notice = "Saved to My List." }
+            catch (_: Exception) { controller.notice = "Could not save this combination. Please try again." }
+        }
+    }
+    val latestPersist by rememberUpdatedState<(Boolean) -> Unit> { persistCombination(it) }
+    LaunchedEffect(controller.tiles.map { it.media.media.id }) { latestPersist(true) }
     val reported = remember(controller) { longArrayOf(-1L, -1L) }
     fun report() {
         val position = controller.primaryPosition()
@@ -74,10 +98,12 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         if (primary.catalogType != CatalogType.LIVE_TV && duration > 0 &&
             (position != reported[0] || duration != reported[1])) {
             reported[0] = position; reported[1] = duration
-            onProgress(controller.tiles.first().media.progressKey, position, duration)
+            environment.reportProgress?.invoke(controller.tiles.first().media, position, duration)
+                ?: onProgress(controller.tiles.first().media.progressKey, position, duration)
         }
     }
     fun exit() {
+        persistCombination(force = true)
         report()
         val position = controller.primaryPosition()
         val play = !controller.tiles.first().paused
@@ -93,7 +119,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     DisposableEffect(controller, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> when (event) {
-            Lifecycle.Event.ON_STOP -> { report(); controller.suspendPlayers() }
+            Lifecycle.Event.ON_STOP -> { latestPersist(true); report(); controller.suspendPlayers() }
             Lifecycle.Event.ON_START -> controller.resume()
             else -> Unit
         } }
@@ -106,7 +132,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         close.requestFocus()
         while (true) {
             delay(5_000)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.checkMemory(); report() }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.checkMemory(); report(); latestPersist(false) }
         }
     }
     BackHandler(!picker) {
@@ -235,8 +261,10 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
                 selected.media.nextEpisode?.let { item -> MultiPlaybackAction("Next episode", Icons.Default.SkipNext,
                     Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
-                MultiPlaybackAction("Smaller primary pane", Icons.Default.Remove, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio - .05f).coerceAtLeast(.25f) })
-                MultiPlaybackAction("Larger primary pane", Icons.Default.Add, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio + .05f).coerceAtMost(.75f) })
+                MultiPlaybackAction("Shrink selected pane", Icons.Default.Remove, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio - selectedPaneResizeDelta(controller.tiles.map { it.slot }, selected.slot, swapped)).coerceIn(.25f, .75f) })
+                MultiPlaybackAction("Grow selected pane", Icons.Default.Add, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio + selectedPaneResizeDelta(controller.tiles.map { it.slot }, selected.slot, swapped)).coerceIn(.25f, .75f) })
+                if (controller.tiles.size > 1) MultiPlaybackAction("Save combination", Icons.Default.Bookmark,
+                    Modifier.focusProperties { up = selectedFocus }, { savedId = savedId ?: java.util.UUID.randomUUID().toString(); persistCombination(force = true) })
                 MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
                 if (selected.slot == 0 && primary.catalogType != CatalogType.LIVE_TV) {
                     MultiPlaybackAction("Back 10 seconds", Icons.Default.Replay10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
@@ -251,7 +279,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
             }
         }
     }
-    if (picker) MultiPlaybackChannelPicker(environment, browse, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
+    if (picker) MultiPlaybackChannelPicker(environment, browse, initialItem = selected.media.media.takeIf { replacing }, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
         onDismiss = ::returnFromPicker, onSelect = { item ->
             if (replacing) { returnFromPicker(); controller.replace(selected.slot, item) }
             else {
@@ -259,14 +287,19 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 picker = false; controller.add(item)
             }
         })
-    LaunchedEffect(queueOpen) { if (queueOpen) { withFrameNanos { }; queueClose.requestFocus() } }
     if (queueOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { change.requestFocus(); queueOpen = false }) {
+        val currentIndex = selected.media.episodeQueue.indexOfFirst { it.id == selected.media.media.id }
+        val queueState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex + 1).coerceAtLeast(0))
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            if (currentIndex >= 0) currentQueueItem.requestFocus() else queueClose.requestFocus()
+        }
         NikPopupSurface(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(12.dp), state = queueState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item { MultiPlaybackAction("Close media list", Icons.Default.Close, Modifier.focusRequester(queueClose), onClick = { change.requestFocus(); queueOpen = false }) }
                 items(selected.media.episodeQueue.size) { index ->
                     val item = selected.media.episodeQueue[index]
-                    com.nikhil.niktv.discovery.DiscoveryAction(item.title, Icons.Default.PlayArrow, modifier = Modifier.fillMaxWidth(), onClick = { report(); change.requestFocus(); queueOpen = false; controller.replace(selected.slot, item) })
+                    com.nikhil.niktv.discovery.DiscoveryAction(item.title, Icons.Default.PlayArrow, modifier = Modifier.fillMaxWidth().then(if (index == currentIndex) Modifier.focusRequester(currentQueueItem) else Modifier), onClick = { report(); change.requestFocus(); queueOpen = false; controller.replace(selected.slot, item) })
                 }
             }
         }
