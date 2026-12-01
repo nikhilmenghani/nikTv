@@ -2972,7 +2972,7 @@ fun PlayerScreen(
                                     )
                                 }
 
-                                Spacer(Modifier.weight(1f))
+                                if (!extraControlsOpen) Spacer(Modifier.weight(1f))
                                 PlayerSettingsRibbon(
                                     visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
                                     toggle = extraControlsRequester, left = lastQuickActionRequester,
@@ -4326,7 +4326,8 @@ internal fun Modifier.playerControlFocus(
     val context = LocalContext.current
     val isTv = rememberPlayerTvDevice()
     val directionalInput = playerUsesDirectionalInput()
-    val showFocus = focused && directionalInput && LocalWindowInfo.current.isWindowFocused
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val showFocus = focused && directionalInput && windowFocused
     LaunchedEffect(showFocus) { onFocused(showFocus) }
     val minimumSize = minimumTargetSize ?: when {
         isTv -> 56.dp

@@ -121,7 +121,7 @@ class PlayerOverflowControlsDeviceTest {
                                         .onGloballyPositioned { layoutBounds("Play fixture", it) }
                                         .focusProperties { right = if (open) state.firstOr(toggle) else toggle; up = seek }
                                         .onFocusChanged { if (it.isFocused) history.add("Play") })
-                                    Spacer(Modifier.weight(1f))
+                                    if (!open) Spacer(Modifier.weight(1f))
                                     PlayerSettingsRibbon(open, actions, state, toggle, play, seek, { open = false })
                                 }
                                 PlayerChromeIconButton(Icons.Default.Settings, "Settings fixture", {
@@ -145,13 +145,17 @@ class PlayerOverflowControlsDeviceTest {
             val seekBefore = checkNotNull(dockLayoutBounds["Seek fixture"])
             val openedAt = history.size
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Opening retains Settings") { focused("Settings fixture") && find("Subtitles") != null }
+            await("Opening retains Settings") { focused("Settings fixture") && find("Stream info") != null }
             assertTrue("Opening must not move focus", history.drop(openedAt).isEmpty())
             assertEquals("Opening leaves Play anchored", playBefore, dockLayoutBounds["Play fixture"])
             assertEquals("Opening leaves seek anchored", seekBefore, dockLayoutBounds["Seek fixture"])
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left enters the physically adjacent last setting") { focused("Stream info") }
             assertEquals("Left must not jump across the row", listOf("Stream info"), history.drop(openedAt))
+            if (narrow) await("Nearest setting finishes entering its viewport") { bounds("Stream info").right <= bounds("Settings fixture").left }
+            NavigationAuditEvidence.capture("player-settings-first-left-${if (narrow) "narrow" else "wide"}")
+            assertEquals("Settings-to-Left must not move the transport controls", playBefore, dockLayoutBounds["Play fixture"])
+            assertEquals("Settings-to-Left must not move the seek control", seekBefore, dockLayoutBounds["Seek fixture"])
             repeat(actionsCount - 1) { key(KeyEvent.KEYCODE_DPAD_LEFT) }
             await("Opening enters the first quick control") { focused("Subtitles") }
             val subtitlesBefore = bounds("Subtitles")
@@ -196,7 +200,7 @@ class PlayerOverflowControlsDeviceTest {
             assertEquals("Close transfers directly to the surviving trigger", listOf("Toggle"), history.drop(closedAt))
             assertEquals(listOf("Speed"), activations)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Reopening retains Settings") { focused("Settings fixture") && find("Subtitles") != null }
+            await("Reopening retains Settings") { focused("Settings fixture") && find("Stream info") != null }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Reopening enters the nearest setting") { focused("Stream info") }
             repeat(actionsCount - 1) { key(KeyEvent.KEYCODE_DPAD_LEFT) }
@@ -231,6 +235,13 @@ class PlayerOverflowControlsDeviceTest {
                     assertTrue("Right focus stroke is fully painted inside the scroll viewport", whitePixels(cell.right - stroke, cell.right) >= required)
                 } finally { image.recycle() }
             }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Close from the scrolled start retains Settings") { focused("Settings fixture") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Reopen already shows nearest option") { find("Stream info") != null && focused("Settings fixture") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Reopen enters nearest option without moving transport") { focused("Stream info") }
+            assertEquals(playBefore, dockLayoutBounds["Play fixture"])
             NavigationAuditEvidence.capture("player-bottom-settings-${if (narrow) "narrow" else "wide"}")
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Up reaches the seek row") { focused("Seek fixture") }

@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.*
@@ -100,6 +102,98 @@ class MultiPlaybackDeviceTest {
             android.util.Log.i("NikTvMultiPlaybackTest", "hardwareStreams=$limit resolutions=${calls.get()} memoryRelease=passed")
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
+    @Test fun splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying() {
+        ins.setInTouchMode(false)
+        val host = host(); val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4", CatalogType.MOVIES), env); display(host, controller!!); controller!!.resume() }
+            val c = requireNotNull(controller)
+            await("Primary renders") { ready(c, 1) }; main { c.add(channel(1)) }; await("Both render") { ready(c, 2) }
+            val player = requireNotNull(c.tiles[0].player); val other = c.tiles[1].player
+            main { player.pause(); player.seekTo(2000)
+                host.setContent { MaterialTheme(colorScheme = NikColors) {
+                    val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+                    MultiPlaybackSeekBar(c.tiles[0], androidx.compose.ui.focus.FocusRequester.Default, androidx.compose.ui.focus.FocusRequester.Default, focus)
+                } }
+            }
+            await("Seek bar mounted") { find("Seek selected pane") != null }
+            var node = find("Seek selected pane")
+            while (node != null && !node.isFocusable) node = node.parent
+            assertTrue(node!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Seek bar focused") { focused("Seek selected pane") }
+            SystemClock.sleep(250)
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+            SystemClock.sleep(150)
+            main { assertEquals("Preview does not seek before release", 2000L, player.currentPosition) }
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
+            await("Right release seeks forward") { var at = 0L; main { at = player.currentPosition }; at >= 9000 }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left release seeks backward") { var at = 99999L; main { at = player.currentPosition }; at <= 2000 }
+            main { assertSame(other, c.tiles[1].player); assertTrue(other!!.isPlaying); c.restart(0); assertFalse(c.tiles[0].paused); assertTrue(player.playWhenReady); assertTrue(player.currentPosition <= 100) }
+            screenshot("seek-focused")
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
+    @Test fun tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane() {
+        ins.setInTouchMode(false)
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val folder = File(context.filesDir, "split-caption-fixtures").apply { mkdirs() }
+        java.util.zip.ZipInputStream(ins.context.assets.open("caption-fixtures.zip")).use { zip ->
+            while (true) { val entry = zip.nextEntry ?: break
+                require('/' !in entry.name && '\\' !in entry.name)
+                File(folder, entry.name).outputStream().use { zip.copyTo(it) }
+            }
+        }
+        val cases = org.json.JSONObject(File(folder, "metadata.json").readText()).getJSONArray("cases")
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            for (index in 0 until cases.length()) {
+                val case = cases.getJSONObject(index)
+                val name = case.getString("name"); val token = case.getString("expectedToken")
+                val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No catalogue") }, { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+                main { controller?.close(); controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT,
+                    media(File(folder, name).toURI().toString(), CatalogType.MOVIES), env); display(host, controller!!); controller!!.resume() }
+                val c = requireNotNull(controller)
+                await("$name primary frame") { ready(c, 1) }
+                main { c.add(channel(1)) }
+                await("$name two frames") { ready(c, 2) }
+                val player = requireNotNull(c.tiles[0].player); val other = c.tiles[1].player
+                main { player.pause(); player.seekTo(3000) }
+                var label = ""
+                await("$name embedded tracks") { main { label = player.currentTracks.groups.firstOrNull { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT }
+                    ?.getTrackFormat(0)?.let { it.label ?: it.language ?: "Captions 1" }.orEmpty() }; label.isNotBlank() }
+                main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+                    Row(androidx.compose.ui.Modifier.fillMaxSize()) {
+                        c.tiles.forEach { tile -> androidx.compose.ui.viewinterop.AndroidView(factory = { ctx ->
+                            android.view.LayoutInflater.from(ctx).inflate(com.nikhil.niktv.R.layout.multi_playback_video, null) as androidx.media3.ui.PlayerView
+                        }, update = { it.player = tile.player; it.subtitleView?.applySubtitleAppearance(tile.subtitleAppearance) }, onRelease = { it.player = null },
+                            modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxHeight()) }
+                    }
+                    if (open) MultiPlaybackSettings(c.tiles[0]) { open = false }
+                } } }
+                activate("Captions"); activate(label); key(KeyEvent.KEYCODE_BACK)
+                await("Caption origin focus") { focused("Captions") }
+                activate("Close pane settings")
+                await("Settings closed before caption rendering check") { button("Close pane settings") == null }
+                main { player.seekTo(3000) }
+                fun cueContains(): Boolean { var text = ""; main { text = player.currentCues.cues.joinToString { it.text.toString() } }; return text.contains(token) }
+                await("$name actual caption cue") { cueContains() }
+                screenshot("split-caption-$token")
+                main { player.seekTo(7500) }
+                await("$name caption clears") { !cueContains() }
+                main { player.seekTo(3000) }
+                await("$name caption returns after backward seek") { cueContains() }
+                main {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+                    assertSame("Caption/seek leaves other decoder attached", other, c.tiles[1].player)
+                }
+                await("$name Off clears captions") { !cueContains() }
+            }
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
     @Test fun paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus() {
         ins.setInTouchMode(false)
         val host = host()
@@ -115,7 +209,7 @@ class MultiPlaybackDeviceTest {
             main { c.add(channel(1)) }
             await("Both panes render") { ready(c, 2) }
             val first = c.tiles[0].player
-            main { host.setContent { MaterialTheme(colorScheme = NikColors) { MultiPlaybackSettings(c.tiles[1]) {} } } }
+            main { c.select(1); host.setContent { MaterialTheme(colorScheme = NikColors) { MultiPlaybackSettings(c.tiles[1], onMute = { c.toggleMute(1) }) {} } } }
             await("Pane settings close receives focus") { focused("Close pane settings") }
             activate("Playback speed")
             activate(playbackSpeedLabel(1.5f))
@@ -124,6 +218,10 @@ class MultiPlaybackDeviceTest {
             await("Speed dismissal returns to speed trigger") { focused("Playback speed") }
             activate("Video fit: Fit")
             main { assertEquals(3, c.tiles[1].resizeMode); assertEquals(0, c.tiles[0].resizeMode); assertSame(first, c.tiles[0].player) }
+            activate("Mute selected pane")
+            main { assertEquals(0f, c.tiles[1].player!!.volume, .0001f); c.select(0); c.select(1); assertEquals(0f, c.tiles[1].player!!.volume, .0001f) }
+            activate("Unmute selected pane")
+            main { assertEquals(1f, c.tiles[1].player!!.volume, .0001f); assertEquals(0f, first!!.volume, .0001f) }
             activate("Captions")
             key(KeyEvent.KEYCODE_BACK)
             await("Captions dismissal returns to captions trigger") { focused("Captions") }
@@ -325,7 +423,7 @@ class MultiPlaybackDeviceTest {
             activate("Fixture channel 1")
             await("At capacity focus stays in the selected pane") { focused("Fixture channel 0") }
             await("One link resolution") { resolutions.get() == 1 }
-            ins.uiAutomation.waitForIdle(250, 2000)
+            ins.waitForIdleSync()
             screenshot("split-two-streams")
             activate("Swap sides"); activate("Larger movie"); activate("Equal panes"); activate("Swap sides")
             assertEquals(1, resolutions.get())
@@ -401,7 +499,7 @@ class MultiPlaybackDeviceTest {
             await("Grid bottom left") { focused("Fixture channel 2") }
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Grid back to primary") { focused("Fixture channel 0") }
-            ins.uiAutomation.waitForIdle(250, 2000); screenshot("grid-four-streams")
+            ins.waitForIdleSync(); screenshot("grid-four-streams")
             activate("Enlarge")
             await("Enlarged tile can restore grid") { button("Show all") != null }
             key(KeyEvent.KEYCODE_BACK)

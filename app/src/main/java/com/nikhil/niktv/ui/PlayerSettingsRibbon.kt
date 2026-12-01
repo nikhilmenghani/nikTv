@@ -48,19 +48,22 @@ internal data class PlayerSettingAction(
     }
 }
 
-/** Keep settings beside their trigger; small windows scroll the same bottom row. */
+private val LocalPlayerActionScroll = staticCompositionLocalOf<ScrollState?> { null }
+
+/** Transport stays fixed; only the bounded settings viewport may scroll. */
 @Composable
 internal fun RowScope.PlayerBottomActions(scroll: ScrollState, content: @Composable RowScope.() -> Unit) {
-    BoxWithConstraints(Modifier.weight(1f)) {
-        Row(Modifier.horizontalScroll(scroll).widthIn(min = maxWidth).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
-            content = content)
+    CompositionLocalProvider(LocalPlayerActionScroll provides scroll) {
+        Row(Modifier.weight(1f).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
 
 /** Settings expand inline from the persistent bottom-row trigger. */
 internal class PlayerSettingsRibbonState {
     private var target: FocusRequester? = null
+    private var scroll: ScrollState? = null
+    fun bindScroll(value: ScrollState) { scroll = value }
     private var actions: List<PlayerSettingAction> = emptyList()
     var revealOnOpen = false
         private set
@@ -68,7 +71,8 @@ internal class PlayerSettingsRibbonState {
     fun firstOr(fallback: FocusRequester): FocusRequester = actions.firstOrNull()?.requester ?: fallback
     fun open(actions: List<PlayerSettingAction>, directional: Boolean = true) {
         this.actions = actions
-        revealOnOpen = !directional
+        scroll?.let { it.dispatchRawDelta(-it.value.toFloat()) }
+        revealOnOpen = false
         // Opening only reveals options. The persistent Settings trigger retains
         // focus until the user deliberately enters the row with Left.
         target = null
@@ -86,7 +90,7 @@ internal class PlayerSettingsRibbonState {
 }
 
 @Composable
-internal fun PlayerSettingsRibbon(
+internal fun RowScope.PlayerSettingsRibbon(
     visible: Boolean,
     actions: List<PlayerSettingAction>,
     state: PlayerSettingsRibbonState,
@@ -103,12 +107,15 @@ internal fun PlayerSettingsRibbon(
         runCatching { toggle.requestFocus() }
         onDismiss()
     }
-    val reveal = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; if (state.revealOnOpen) { reveal.bringIntoView(); state.revealed() } }
     BackHandler(onBack = ::dismiss)
-    Row(modifier.onPreviewKeyEvent { event ->
+    val fallbackScroll = androidx.compose.foundation.rememberScrollState()
+    val scroll = LocalPlayerActionScroll.current ?: fallbackScroll
+    SideEffect { state.bindScroll(scroll) }
+    BoxWithConstraints(modifier.weight(1f)) {
+    StableTileFocusViewport {
+    Row(Modifier.horizontalScroll(scroll, reverseScrolling = true).widthIn(min = maxWidth).padding(horizontal = 4.dp).onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) { dismiss(); true } else false
-    }, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+    }, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
         // PlayerChromeIconButton already reserves its explicit 40/44dp target.
         // Material's extra 48dp touch bounds otherwise extend beyond that target
         // and are clipped when a focused edge item is brought into this scroller.
@@ -118,7 +125,6 @@ internal fun PlayerSettingsRibbon(
             val next = actions.getOrNull(index + 1)?.requester ?: toggle
             PlayerChromeIconButton(action.icon, action.contentDescription, action.onClick,
                 modifier = Modifier.then(action.modifier).focusRequester(action.requester)
-                    .then(if (index == 0) Modifier.bringIntoViewRequester(reveal) else Modifier)
                     .onGloballyPositioned { state.attach(action.requester) }
                     .semantics { stateDescription = action.displayValue() }
                     .focusProperties { this.left = previous; right = next; this.up = up }
@@ -129,5 +135,7 @@ internal fun PlayerSettingsRibbon(
                 onFocused = onFocused)
         } }
         }
+    }
+    }
     }
 }

@@ -2273,7 +2273,7 @@ internal fun VlcPlayerScreen(
                                     )
                                 }
 
-                                Spacer(Modifier.weight(1f))
+                                if (!extraControlsOpen) Spacer(Modifier.weight(1f))
                                 PlayerSettingsRibbon(
                                     visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
                                     toggle = extraControlsRequester, left = lastQuickActionRequester,

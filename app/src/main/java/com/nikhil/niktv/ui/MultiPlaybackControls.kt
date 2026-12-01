@@ -51,7 +51,7 @@ internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, d
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onDismiss: () -> Unit) {
+internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onMute: (() -> Unit)? = null, onRestart: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val player = tile.player
     val close = remember { FocusRequester() }
     val speed = remember { FocusRequester() }
@@ -74,6 +74,11 @@ internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onDismiss: () -> Uni
                     Icons.Default.AspectRatio, modifier = Modifier.fillMaxWidth(), onClick = {
                         tile.resizeMode = when (tile.resizeMode) { 0 -> 3; 3 -> 4; else -> 0 }
                     }) }
+                if (onMute != null) item { com.nikhil.niktv.discovery.DiscoveryAction(if (tile.muted) "Unmute selected pane" else "Mute selected pane",
+                    if (tile.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, modifier = Modifier.fillMaxWidth(), onClick = onMute) }
+                if (onRestart != null && tile.media.catalogType != com.nikhil.niktv.model.CatalogType.LIVE_TV) item {
+                    com.nikhil.niktv.discovery.DiscoveryAction("Restart media", Icons.Default.RestartAlt, modifier = Modifier.fillMaxWidth(), onClick = onRestart)
+                }
                 item { Text("Audio tracks", color = Color.White, style = MaterialTheme.typography.labelLarge) }
                 val audio = tracks?.groups.orEmpty().filter { it.type == C.TRACK_TYPE_AUDIO }
                 if (audio.isEmpty()) item { Text("No selectable audio tracks yet.", color = Color.LightGray) }
@@ -87,7 +92,7 @@ internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onDismiss: () -> Uni
                                 .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index))).build()
                         })
                 } }
-                item { Text("${tile.decoder.ifBlank { "Decoder preparing" }} Ã‚Â· ${player?.videoFormat?.width ?: 0} Ãƒâ€” ${player?.videoFormat?.height ?: 0}",
+                item { Text("${tile.decoder.ifBlank { "Decoder preparing" }} | ${player?.videoFormat?.width ?: 0} x ${player?.videoFormat?.height ?: 0}",
                     color = Color.LightGray, style = MaterialTheme.typography.bodySmall) }
             }
         }
@@ -110,7 +115,7 @@ internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onDismiss: () -> Uni
                 }
                 it.trackSelectionParameters = builder.build()
             }
-        }, {}, { captions.requestFocus(); captionsOpen = false }, delaySupported = false, appearanceSupported = false)
+        }, {}, { captions.requestFocus(); captionsOpen = false }, delaySupported = false, appearance = tile.subtitleAppearance, onAppearanceChange = { tile.subtitleAppearance = it }, appearanceSupported = true)
     }
     }
 }

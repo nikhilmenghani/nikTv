@@ -89,4 +89,23 @@ The user approved the review build for v0.6.53, which published successfully wit
 
 First pass adds a selected-pane seek bar with D-pad preview/commit, Go Live, video fit, playback-speed selection, audio-track selection, embedded-caption selection and decoder/format information. Existing speed/caption pickers are reused. These controls operate on retained player instances without provider lookups or new decoders.
 
-The tablet fixture verified secondary-player speed/fit changes leave the primary unchanged and closing nested speed/caption popups restores their triggers. Popup content is hosted by the pane-settings dialog so the speed picker cannot open behind it. Caption rendering with actual embedded tracks and the new seek bar's full interaction matrix remain to be verified. This is a first port, not complete parity: picture controls, subtitle timing/appearance/search, gestures, timers, programme/recording/download actions, alternate-source/quality selection and engine-policy decisions still need evaluation and implementation.
+The tablet fixture verified secondary-player speed/fit changes leave the primary unchanged and closing nested speed/caption popups restores their triggers. Popup content is hosted by the pane-settings dialog so the speed picker cannot open behind it. Caption rendering was subsequently verified across ten local caption-bearing files, including forward/backward seeking and disabling text tracks; the D-pad seek preview/commit path also passed on tablet. This is a first port, not complete parity: picture controls, subtitle timing/appearance/search, gestures, timers, programme/recording/download actions, alternate-source/quality selection and engine-policy decisions still need evaluation and implementation.
+
+### Caption and seek continuation (no release)
+
+- Reused the ordinary player's SparseSubtitleCueRecovery, MkvSubtitleSeekSupport and CaptionSeekRenderersFactory for each pane, retaining the hardware-only decoder selector and memory limits. Caption workers are closed with their pane.
+- Added per-pane subtitle appearance using the shared Media3 styling helper. Embedded timing remains explicitly unsupported rather than presenting a non-working control.
+- Added selected-pane mute/unmute (retained through audio-focus switches) and restart for movies/episodes.
+- Tablet tests passed: ten caption-bearing MP4/MKV files (mov_text, SRT, ASS, multilingual/multiple/non-default tracks), actual cue rendering, post-cue clearing, paused backward-seek recovery and Off. The other pane retained its decoder.
+- D-pad seek test verified preview leaves playback unchanged until KeyUp, forward/backward commits, and the other pane remains playing. Restart and selected-pane mute isolation also passed. Popup return/focus and native subtitle screenshots were checked separately.
+- All tests used isolated regression storage and local/loopback media with tablet volume zero. No provider requests or release were made.
+
+### Regular-player Settings-to-Left shift
+
+The narrow tablet fixture reproduced a 560-pixel movement of Play on the first Left press. The bottom row had one shared horizontal scroller, so revealing an off-screen setting moved transport buttons as well. Transport is now fixed, while settings have their own bounded, right-aligned scroll viewport. Reopening resets that viewport synchronously before exposing its adjacent control. Visible controls use minimal reveal, not a focus pivot.
+
+Media3, VLC/MPV and Sports use the shared row. Wide/narrow D-pad fixture tests passed with geometry assertions for anchored Play and Seek, traversal of every setting, popup return, close/reopen from the far end, and painted edge focus borders. The production player-to-split-screen entry test also passed. Player focus helpers now read window focus unconditionally before calculating focus styling.
+
+### v0.6.54 release gate
+
+User authorized publication after successful verification. All 13 targeted tablet tests passed together (MultiPlaybackDeviceTest and PlayerOverflowControlsDeviceTest), including the ten-caption-file matrix, seek preview/commit, selected-pane mute/restart, VLC paused return, memory cleanup, saved combinations, production entry and fixed transport geometry. Debug lint and source/release-validation checks passed. Release CI continues to isolate unit tests from providers.

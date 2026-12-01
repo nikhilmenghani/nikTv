@@ -208,7 +208,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                                 AndroidView(factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.multi_playback_video, null) as PlayerView).apply {
                                     useController = false; isFocusable = false; isFocusableInTouchMode = false
                                     descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                                } }, update = { videoViews[tile.slot] = it; it.player = tile.player; it.resizeMode = tile.resizeMode }, onRelease = {
+                                } }, update = { videoViews[tile.slot] = it; it.player = tile.player; it.resizeMode = tile.resizeMode; it.subtitleView?.applySubtitleAppearance(tile.subtitleAppearance) }, onRelease = {
                                     if (videoViews[tile.slot] === it) videoViews.remove(tile.slot)
                                     it.player = null
                                 }, modifier = Modifier.fillMaxSize())
@@ -293,7 +293,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
             }
         }
     }
-    if (paneSettings) MultiPlaybackSettings(selected) { settings.requestFocus(); paneSettings = false }
+    if (paneSettings) MultiPlaybackSettings(selected, onMute = { controller.toggleMute(selected.slot) }, onRestart = { controller.restart(selected.slot) }) { settings.requestFocus(); paneSettings = false }
     if (picker) MultiPlaybackChannelPicker(environment, browse, initialItem = selected.media.media.takeIf { replacing }, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
         onDismiss = ::returnFromPicker, onSelect = { item ->
             if (replacing) { returnFromPicker(); controller.replace(selected.slot, item) }

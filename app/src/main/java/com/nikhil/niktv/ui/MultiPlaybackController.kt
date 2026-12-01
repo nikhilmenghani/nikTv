@@ -30,7 +30,10 @@ internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia) {
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var decoder by mutableStateOf("")
+    var muted by mutableStateOf(false)
     var resizeMode by mutableIntStateOf(0)
+    var subtitleAppearance by mutableStateOf(SubtitleAppearancePreset.STANDARD)
+    var captionSupport: MkvSubtitleSeekSupport? = null
     var hasFrame by mutableStateOf(false)
     var refreshOnRetry = true
     var mimeHint: String? = null
@@ -117,9 +120,19 @@ internal class MultiPlaybackController(private val context: Context, private val
     fun select(slot: Int) { if (tiles.any { it.slot == slot }) { selected = slot; updateAudio() } }
     private fun updateAudio() {
         tiles.forEach { tile -> tile.player?.apply {
-            volume = if (tile.slot == selected) 1f else 0f
+            volume = if (tile.slot == selected && !tile.muted) 1f else 0f
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), tile.slot == selected)
         } }
+    }
+    fun toggleMute(slot: Int) {
+        val tile = tiles.firstOrNull { it.slot == slot } ?: return
+        tile.muted = !tile.muted; updateAudio()
+    }
+    fun restart(slot: Int) {
+        val tile = tiles.firstOrNull { it.slot == slot } ?: return
+        if (tile.media.catalogType == CatalogType.LIVE_TV) return
+        tile.position = 0; tile.paused = false
+        tile.player?.apply { seekTo(0); playWhenReady = true }
     }
     fun togglePause(slot: Int) {
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
@@ -144,6 +157,7 @@ internal class MultiPlaybackController(private val context: Context, private val
         if (selected == slot) select(tiles.last().slot)
     }
     private fun release(tile: MultiPlaybackTile) {
+        tile.captionSupport?.close(); tile.captionSupport = null
         val player = tile.player ?: return
         tile.position = player.currentPosition.coerceAtLeast(0)
         tile.duration = player.duration.coerceAtLeast(0)
@@ -175,17 +189,21 @@ internal class MultiPlaybackController(private val context: Context, private val
                 val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.streamRequestHeaders)
                     .setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000)
                 val data = DefaultDataSource.Factory(context, http)
+                val captionRecovery = SparseSubtitleCueRecovery()
+                val captionSeek = MkvSubtitleSeekSupport(captionRecovery)
+                tile.captionSupport = captionSeek
+                captionSeek.configureSource(android.net.Uri.parse(source.url), data)
                 val detectedMime = java.util.concurrent.atomic.AtomicReference<String?>()
                 var correctedMime = false
                 val sources = DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory {
                     ManifestMimeDataSource(data.createDataSource(), android.net.Uri.parse(source.url), detectedMime::set)
-                }).withStreamDrm(source.streamDrm)
+                }, captionSeek.extractorsFactory).withStreamDrm(source.streamDrm)
                     .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(1))
                 val selector = MediaCodecSelector { mime, secure, tunneling ->
                     val infos = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
                     if (mime.startsWith("video/")) infos.filter { it.hardwareAccelerated && !it.softwareOnly } else infos
                 }
-                val renderers = DefaultRenderersFactory(context).setMediaCodecSelector(selector).setEnableDecoderFallback(false)
+                val renderers = CaptionSeekRenderersFactory(context, captionRecovery).setMediaCodecSelector(selector).setEnableDecoderFallback(false)
                 val player = ExoPlayer.Builder(context, renderers)
                     .setMediaSourceFactory(sources)
                     .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 500, 1_000)
