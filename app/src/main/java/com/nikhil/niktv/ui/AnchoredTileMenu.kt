@@ -43,10 +43,11 @@ internal val LocalTileActionWidth = staticCompositionLocalOf<Dp?> { null }
 @Composable
 internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
     if (!expanded) return
-    TileOptionsSheet(onDismissRequest, sheetMaxWidth = tileActionSheetWidth()) {
+    TileOptionsSheet(onDismissRequest, maxHeightFraction = 1f,
+        sheetMaxWidth = tileActionSheetWidth(), scrollContent = false) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TileSheetHeader(onDismissRequest)
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 val columns = (maxWidth / 240.dp).toInt().coerceIn(1, 3)
                 val cellWidth = with(LocalDensity.current) {
                     ((maxWidth.roundToPx() - 8.dp.roundToPx() * (columns - 1)) / columns).toDp()
@@ -64,7 +65,7 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f, sheetMaxWidth: Dp = Dp.Unspecified, content: @Composable ColumnScope.() -> Unit) {
+internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f, sheetMaxWidth: Dp = Dp.Unspecified, scrollContent: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val entry = remember { FocusRequester() }
     val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -95,6 +96,7 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
             }
             .focusRequester(entry).initialFocusEntry(entry)
             .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * maxHeightFraction)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+            .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 8.dp), content = content)
     }
 }

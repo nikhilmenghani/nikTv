@@ -2098,9 +2098,8 @@ private fun SearchFavoriteMenu(
 ) {
     com.nikhil.niktv.ui.TileActionsDropdown(expanded, onDismiss) {
         item?.let {
-            AlternateSourceMenuItem(it, dismiss = onDismiss)
+            AlternateSourceMenuItem(it, dismiss = onDismiss, includeReset = false)
             ShowRecommendationsMenuItem(it, dismiss = onDismiss)
-            ProviderMetadataLookupMenuItem(it, dismiss = onDismiss)
         }
         NikDropdownMenuItem(
             text = {
@@ -2124,6 +2123,10 @@ private fun SearchFavoriteMenu(
             },
             onClick = onToggle
         )
+        item?.let {
+            ProviderMetadataLookupMenuItem(it, dismiss = onDismiss)
+            ResetTileMenuItem(it, dismiss = onDismiss)
+        }
     }
 }
 

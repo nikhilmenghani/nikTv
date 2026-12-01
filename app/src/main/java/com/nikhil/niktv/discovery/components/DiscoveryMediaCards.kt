@@ -528,9 +528,8 @@ internal fun ModernPosterCard(
             footer?.invoke()
         }
         com.nikhil.niktv.ui.TileActionsDropdown(menuOpen, { menuOpen = false }) {
-            AlternateSourceMenuItem(item, dismiss = { menuOpen = false })
+            AlternateSourceMenuItem(item, dismiss = { menuOpen = false }, includeReset = false)
             ShowRecommendationsMenuItem(item, dismiss = { menuOpen = false })
-            MarkUnwatchedMenuItem(item, recommendationType, dismiss = { menuOpen = false })
             toggleFavorite?.let { action ->
                 NikDropdownMenuItem(
                     text = { Text(if (isFavorite) "Remove from My List" else "Add to My List") },
@@ -538,6 +537,8 @@ internal fun ModernPosterCard(
                     onClick = { menuOpen = false; action() }
                 )
             }
+            MarkUnwatchedMenuItem(item, recommendationType, dismiss = { menuOpen = false })
+            ResetTileMenuItem(item, dismiss = { menuOpen = false })
             removeAction?.let { action ->
                 NikDropdownMenuItem(
                     text = { Text("Remove from recent") },
@@ -886,7 +887,7 @@ internal fun ModernMediaListCard(
         com.nikhil.niktv.ui.TileActionsDropdown(menuOpen, { menuOpen = false }) {
             AlternateSourceMenuItem(item,
                 if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
-                dismiss = { menuOpen = false })
+                dismiss = { menuOpen = false }, includeReset = false)
             ShowRecommendationsMenuItem(item,
                 if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
                 dismiss = { menuOpen = false })
@@ -915,6 +916,9 @@ internal fun ModernMediaListCard(
                     toggleFavorite()
                 }
             )
+            ResetTileMenuItem(item,
+                if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
+                dismiss = { menuOpen = false })
         }
     }
 }

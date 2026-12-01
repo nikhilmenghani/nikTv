@@ -809,13 +809,13 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
                             close(); request?.let(playAlternate)
                         }
+                    TileSheetAction("Download for later", Icons.Default.Download, Modifier) { close(); model.download(source) }
                     com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
-                        TileSheetAction("Reset this tile", Icons.Default.Refresh, supportingText = "Refresh sources. Watch progress and My List stay saved.") {
+                        TileSheetAction("Reset this tile", Icons.Default.RestartAlt, supportingText = "Refresh sources. Watch progress and My List stay saved.") {
                             val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
                             close(); request?.let(reset)
                         }
                     }
-                    TileSheetAction("Download for later", Icons.Default.Download, Modifier) { close(); model.download(source) }
                 }
         }
     }
@@ -852,12 +852,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     val request = torrentAlternateRequest(entry)
                     close(); playAlternate(request)
                 }
-                com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
-                    TileSheetAction("Reset this tile", Icons.Default.Refresh, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(torrentAlternateRequest(entry)) }
-                }
                 TileSheetAction(if (saved) "Remove from My List" else "Add to My List",
                     if (saved) Icons.Default.Check else Icons.Default.Add, Modifier) {
                     if (saved) remove(true) { model.removeSaved(entry) } else { model.toggleSaved(entry); close() }
+                }
+                com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
+                    TileSheetAction("Reset this tile", Icons.Default.RestartAlt, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(torrentAlternateRequest(entry)) }
                 }
                 if (state.library.continueWatching.any { it.key == entry.key })
                     TileSheetAction("Remove from Continue Watching", Icons.Default.Delete, Modifier) {
@@ -878,7 +878,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 if (playAlternate != null) TileSheetAction("Play from another source", Icons.Default.AltRoute,
                     supportingText = "Choose a server and video quality") { close(); playAlternate(request) }
                 com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
-                    TileSheetAction("Reset this tile", Icons.Default.Refresh, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(request) }
+                    TileSheetAction("Reset this tile", Icons.Default.RestartAlt, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(request) }
                 }
             }
         }

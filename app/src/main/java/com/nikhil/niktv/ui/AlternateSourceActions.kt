@@ -2,6 +2,7 @@ package com.nikhil.niktv.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
@@ -60,14 +61,10 @@ internal fun alternateSourceRequest(
 
 @Composable
 internal fun AlternateSourceMenuItem(
-    item: MediaItem,
-    type: CatalogType? = null,
-    dismiss: () -> Unit,
-    series: MediaItem? = null,
-    season: Int? = null,
-    episode: Int? = null
+    item: MediaItem, type: CatalogType? = null, dismiss: () -> Unit,
+    series: MediaItem? = null, season: Int? = null, episode: Int? = null,
+    includeReset: Boolean = true
 ) {
-    val reset = LocalResetTileSources.current
     val play = LocalPlayAlternateSource.current
     val inferredType = type ?: LocalRecommendationTypeFor.current?.invoke(item, null)
     val request = alternateSourceRequest(item, inferredType, series, season, episode)
@@ -76,11 +73,19 @@ internal fun AlternateSourceMenuItem(
         leadingIcon = { Icon(Icons.Default.AltRoute, contentDescription = null) },
         onClick = { dismiss(); play(request) }
     )
-    reset?.let { action -> NikDropdownMenuItem(text = { Text("Reset this tile") },
-        leadingIcon = { Icon(Icons.Default.AltRoute, null) }, onClick = {
-            dismiss(); action(request ?: AlternateSourceRequest(item, inferredType ?: CatalogType.LIVE_TV, series, season, episode))
-        }) }
+    if (includeReset) ResetTileMenuItem(item, type, dismiss, series, season, episode)
+}
 
+@Composable
+internal fun ResetTileMenuItem(item: MediaItem, type: CatalogType? = null, dismiss: () -> Unit,
+    series: MediaItem? = null, season: Int? = null, episode: Int? = null) {
+    val reset = LocalResetTileSources.current ?: return
+    val inferredType = type ?: LocalRecommendationTypeFor.current?.invoke(item, null)
+    val request = alternateSourceRequest(item, inferredType, series, season, episode)
+        ?: AlternateSourceRequest(item, inferredType ?: CatalogType.LIVE_TV, series, season, episode)
+    NikDropdownMenuItem(text = { Text("Reset this tile") },
+        leadingIcon = { Icon(Icons.Default.RestartAlt, null) },
+        onClick = { dismiss(); reset(request) })
 }
 
 /** For metadata-only tiles which do not otherwise have a catalogue actions menu. */

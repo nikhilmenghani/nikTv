@@ -2426,21 +2426,11 @@ internal fun ModernTileActionsMenu(
                 .putExtra("video_key", key).putExtra("title", trailerItem.title))
         }, dismiss = { trailerOpen = false })
     TileActionsDropdown(expanded = expanded, onDismissRequest = dismiss) {
+        val alternateItem = alternateSource?.item ?: recommendationItem ?: trailerItem
         playAction?.let { action ->
             NikDropdownMenuItem(text = { Text("Play") },
                 leadingIcon = { Icon(Icons.Default.PlayArrow, null) },
                 onClick = { dismiss(); action() })
-        }
-        val alternateItem = alternateSource?.item ?: recommendationItem ?: trailerItem
-        alternateItem?.let { item ->
-            ProviderMetadataLookupMenuItem(item, alternateSource?.type ?: recommendationType, dismiss)
-            MarkUnwatchedMenuItem(item, alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
-                alternateSource?.series, dismiss)
-        }
-        alternateItem?.let { item ->
-            AlternateSourceMenuItem(item,
-                alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
-                dismiss, alternateSource?.series, alternateSource?.season, alternateSource?.episode)
         }
         openSeries?.let { openAction ->
             NikDropdownMenuItem(
@@ -2452,47 +2442,15 @@ internal fun ModernTileActionsMenu(
                 }
             )
         }
-        downloadAction?.let { action ->
-            NikDropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(Icons.Default.Download, null) },
-                onClick = { dismiss(); action() })
-        }
-        (recommendationItem ?: trailerItem)?.let { item ->
-            ShowRecommendationsMenuItem(item,
-                recommendationType ?: if (trailerSeries) CatalogType.SERIES else null, dismiss)
-        }
-        trailerItem?.takeUnless { it.isAdult }?.let {
-            NikDropdownMenuItem(text = { Text("Watch trailer") },
-                leadingIcon = { Icon(Icons.Default.SmartDisplay, null) },
-                onClick = { dismiss(); trailerOpen = true })
-        }
-        markWatched?.let { action ->
-            NikDropdownMenuItem(
-                text = { Text("Mark as watched") },
-                leadingIcon = { Icon(Icons.Default.Check, null) },
-                onClick = { dismiss(); action() }
-            )
-        }
-        refreshMatches?.let { refresh ->
-            NikDropdownMenuItem(
-                text = { Text("Refresh IPTV matches") },
-                leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                onClick = { dismiss(); refresh() }
-            )
+        alternateItem?.let { item ->
+            AlternateSourceMenuItem(item,
+                alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
+                dismiss, alternateSource?.series, alternateSource?.season, alternateSource?.episode, includeReset = false)
         }
         if (versionMovie != null && chooseVersion != null) {
             NikDropdownMenuItem(text = { Text("Choose IPTV version") },
                 leadingIcon = { Icon(Icons.Default.Tune, null) },
                 onClick = { dismiss(); chooseVersion(versionMovie) })
-        }
-        refreshProgramme?.let { refresh ->
-            NikDropdownMenuItem(
-                text = { Text("Force fetch programme") },
-                leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                onClick = {
-                    dismiss()
-                    refresh()
-                }
-            )
         }
         viewDescription?.let { descriptionAction ->
             NikDropdownMenuItem(
@@ -2505,12 +2463,14 @@ internal fun ModernTileActionsMenu(
             )
         }
 
-        toggleAvailability?.let { action ->
-            availabilityFlag?.let { flag -> Text(iptvFlagDescription(flag), Modifier.widthIn(max = 300.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-                color = Color(0xFFB5BBC7), style = MaterialTheme.typography.bodySmall) }
-            NikDropdownMenuItem(text = { Text(if (availabilityFlag == null) "Flag as unavailable" else "Remove flag") },
-                leadingIcon = { Icon(Icons.Default.Flag, null, tint = IptvAvailabilityAmber) },
-                onClick = { dismiss(); action() })
+        trailerItem?.takeUnless { it.isAdult }?.let {
+            NikDropdownMenuItem(text = { Text("Watch trailer") },
+                leadingIcon = { Icon(Icons.Default.SmartDisplay, null) },
+                onClick = { dismiss(); trailerOpen = true })
+        }
+        (recommendationItem ?: trailerItem)?.let { item ->
+            ShowRecommendationsMenuItem(item,
+                recommendationType ?: if (trailerSeries) CatalogType.SERIES else null, dismiss)
         }
         if (showFavorite) NikDropdownMenuItem(
             text = {
@@ -2537,6 +2497,53 @@ internal fun ModernTileActionsMenu(
                     pinAction()
                 }
             )
+        }
+        downloadAction?.let { action ->
+            NikDropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(Icons.Default.Download, null) },
+                onClick = { dismiss(); action() })
+        }
+        alternateItem?.let { item ->
+            MarkUnwatchedMenuItem(item, alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
+                alternateSource?.series, dismiss)
+        }
+        markWatched?.let { action ->
+            NikDropdownMenuItem(
+                text = { Text("Mark as watched") },
+                leadingIcon = { Icon(Icons.Default.Check, null) },
+                onClick = { dismiss(); action() }
+            )
+        }
+        alternateItem?.let { item ->
+            ProviderMetadataLookupMenuItem(item, alternateSource?.type ?: recommendationType, dismiss)
+        }
+        refreshMatches?.let { refresh ->
+            NikDropdownMenuItem(
+                text = { Text("Refresh IPTV matches") },
+                leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                onClick = { dismiss(); refresh() }
+            )
+        }
+        refreshProgramme?.let { refresh ->
+            NikDropdownMenuItem(
+                text = { Text("Force fetch programme") },
+                leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                onClick = {
+                    dismiss()
+                    refresh()
+                }
+            )
+        }
+        alternateItem?.let { item ->
+            ResetTileMenuItem(item,
+                alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
+                dismiss, alternateSource?.series, alternateSource?.season, alternateSource?.episode)
+        }
+        toggleAvailability?.let { action ->
+            availabilityFlag?.let { flag -> Text(iptvFlagDescription(flag), Modifier.widthIn(max = 300.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                color = Color(0xFFB5BBC7), style = MaterialTheme.typography.bodySmall) }
+            NikDropdownMenuItem(text = { Text(if (availabilityFlag == null) "Flag as unavailable" else "Remove flag") },
+                leadingIcon = { Icon(Icons.Default.Flag, null, tint = IptvAvailabilityAmber) },
+                onClick = { dismiss(); action() })
         }
         clear?.let { clearAction ->
             NikDropdownMenuItem(

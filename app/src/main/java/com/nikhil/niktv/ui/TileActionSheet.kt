@@ -1,5 +1,7 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,11 +29,13 @@ internal fun tileActionSheetWidth() =
 /** Content-sized rows keep visual and remote/touch bounds inside the sheet. */
 @Composable
 internal fun TileActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    TileOptionsSheet(close, sheetMaxWidth = tileActionSheetWidth()) {
+    TileOptionsSheet(close, maxHeightFraction = 1f,
+        sheetMaxWidth = tileActionSheetWidth(), scrollContent = false) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TileSheetHeader(close, title)
             HorizontalDivider(color = Color(0xFF343945))
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         }
     }
 }
