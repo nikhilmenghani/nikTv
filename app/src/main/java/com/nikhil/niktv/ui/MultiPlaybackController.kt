@@ -1,0 +1,267 @@
+package com.nikhil.niktv.ui
+
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.res.Configuration
+import android.media.MediaCodecList
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import androidx.media3.common.*
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.nikhil.niktv.model.CatalogType
+import com.nikhil.niktv.model.PlayingMedia
+import com.nikhil.niktv.model.MediaItem as NikMedia
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal class MultiPlaybackTile(val slot: Int, val media: PlayingMedia) {
+    var player by mutableStateOf<ExoPlayer?>(null)
+    var resolved = media
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var decoder by mutableStateOf("")
+    var hasFrame by mutableStateOf(false)
+    var refreshOnRetry = true
+    var mimeHint: String? = null
+    var paused by mutableStateOf(!media.playWhenReady)
+    var position = media.resumePositionMillis
+    var duration = 0L
+}
+
+/** Main-thread owner. URLs and players never enter preferences, sync, or shared history. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class MultiPlaybackController(private val context: Context, private val scope: CoroutineScope,
+    val mode: MultiPlaybackMode, primary: PlayingMedia, private val environment: MultiPlaybackEnvironment) : ComponentCallbacks2 {
+    val tiles = mutableStateListOf(MultiPlaybackTile(0, primary))
+    var selected by mutableIntStateOf(0)
+    var notice by mutableStateOf<String?>(null)
+    var maximum by mutableIntStateOf(minOf(mode.maximum, deviceCapacity()))
+        private set
+    private val jobs = mutableMapOf<Int, Job>()
+    private val requests = MultiPlaybackRequestGate(SystemClock::elapsedRealtime)
+    private val resolutions = Mutex()
+    private var providerRetryAt = 0L
+    private var nextSlot = 1
+    private var foreground = false
+    private var closed = false
+    private val codecLimits = mutableMapOf<String, Int>()
+    private val activeCodecs = mutableMapOf<Int, String>()
+    private val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    init { context.registerComponentCallbacks(this) }
+
+    private fun deviceCapacity(): Int {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val instances = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { !it.isEncoder && it.supportedTypes.any { type -> type == MimeTypes.VIDEO_H264 } }
+            .filter { android.os.Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated }
+            .map { it.getCapabilitiesForType(MimeTypes.VIDEO_H264).maxSupportedInstances }
+            .maxOrNull() ?: 1 }.getOrDefault(1)
+        return multiPlaybackCapacity(am.isLowRamDevice, instances)
+    }
+    private fun providerWait(): String? = (providerRetryAt - SystemClock.elapsedRealtime()).takeIf { it > 0 }?.let {
+        "Provider requests paused for ${com.nikhil.niktv.model.providerSearchWaitLabel((it + 999) / 1000)}. Existing streams are unaffected."
+    }
+    fun admission(): String? {
+        providerWait()?.let { return it }
+        val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+        val runtime = Runtime.getRuntime()
+        return multiPlaybackAdmission(tiles.size, maximum, memory.availMem, memory.threshold,
+            runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()), memory.lowMemory)
+    }
+    fun add(channel: NikMedia): Int? {
+        tiles.firstOrNull { it.media.catalogType == CatalogType.LIVE_TV && it.media.media.id == channel.id }?.let {
+            select(it.slot); notice = "This channel is already open."; return it.slot
+        }
+        admission()?.let { notice = it; return null }
+        val tile = MultiPlaybackTile(nextSlot++, PlayingMedia(channel, "", CatalogType.LIVE_TV))
+        tiles += tile
+        start(tile, fresh = true)
+        return tile.slot
+    }
+    fun select(slot: Int) { if (tiles.any { it.slot == slot }) { selected = slot; updateAudio() } }
+    private fun updateAudio() {
+        tiles.forEach { tile -> tile.player?.apply {
+            volume = if (tile.slot == selected) 1f else 0f
+            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), tile.slot == selected)
+        } }
+    }
+    fun togglePause(slot: Int) {
+        val tile = tiles.firstOrNull { it.slot == slot } ?: return
+        tile.paused = !tile.paused
+        if (tile.player == null && !tile.paused) start(tile, fresh = false)
+        else tile.player?.playWhenReady = !tile.paused
+    }
+    fun retry(slot: Int) {
+        val tile = tiles.firstOrNull { it.slot == slot } ?: return
+        if (tile.loading) return
+        if (tile.player == null && tiles.count { it.player != null || it.loading } >= maximum) {
+            notice = "Decoder capacity reached. Remove another channel before retrying."; return
+        }
+        val fresh = tile.media.catalogType == CatalogType.LIVE_TV && tile.refreshOnRetry
+        if (fresh) providerWait()?.let { notice = it; return }
+        start(tile, fresh = fresh)
+    }
+    fun remove(slot: Int) {
+        if (slot == 0) return
+        val tile = tiles.firstOrNull { it.slot == slot } ?: return
+        jobs.remove(slot)?.cancel(); requests.forget(slot); release(tile); tiles.remove(tile)
+        if (selected == slot) select(tiles.last().slot)
+    }
+    private fun release(tile: MultiPlaybackTile) {
+        val player = tile.player ?: return
+        tile.position = player.currentPosition.coerceAtLeast(0)
+        tile.duration = player.duration.coerceAtLeast(0)
+        tile.player = null; activeCodecs.remove(tile.slot)
+        player.release()
+    }
+    private fun start(tile: MultiPlaybackTile, fresh: Boolean) {
+        if (!foreground || closed || tile.slot in jobs) return
+        if (tile.slot != 0) {
+            val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+            val runtime = Runtime.getRuntime()
+            val refusal = multiPlaybackAdmission(tiles.count { it !== tile && (it.player != null || it.loading) }, maximum,
+                memory.availMem, memory.threshold, runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()), memory.lowMemory)
+            if (refusal != null) { tile.error = refusal; tile.paused = true; tile.loading = false; notice = refusal; return }
+        }
+        if (fresh && !requests.begin(tile.slot)) return
+        tile.loading = true; tile.error = null; tile.hasFrame = false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                release(tile)
+                val source = if (fresh) resolutions.withLock {
+                    providerWait()?.let { error(it) }
+                    environment.resolveChannel(tile.media.media)
+                } else tile.resolved
+                ensureActive()
+                if (closed || !foreground || tile !in tiles) return@launch
+                check(source.url.isNotBlank()) { "No playback link was returned." }
+                tile.resolved = source
+                val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.streamRequestHeaders)
+                    .setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000)
+                val data = DefaultDataSource.Factory(context, http)
+                val detectedMime = java.util.concurrent.atomic.AtomicReference<String?>()
+                var correctedMime = false
+                val sources = DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory {
+                    ManifestMimeDataSource(data.createDataSource(), android.net.Uri.parse(source.url), detectedMime::set)
+                }).withStreamDrm(source.streamDrm)
+                    .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(1))
+                val selector = MediaCodecSelector { mime, secure, tunneling ->
+                    val infos = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+                    if (mime.startsWith("video/")) infos.filter { it.hardwareAccelerated && !it.softwareOnly } else infos
+                }
+                val renderers = DefaultRenderersFactory(context).setMediaCodecSelector(selector).setEnableDecoderFallback(false)
+                val player = ExoPlayer.Builder(context, renderers)
+                    .setMediaSourceFactory(sources)
+                    .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 500, 1_000)
+                        .setTargetBufferBytes(8 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
+                    .build()
+                tile.player = player
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setMaxVideoSize(1280, 720).setMaxVideoBitrate(2_500_000).build()
+                player.addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() { if (tile.player === player) tile.hasFrame = true }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (tile.player !== player) return
+                        tile.loading = state == Player.STATE_BUFFERING
+                    }
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (tile.player !== player) return
+                        val mime = detectedMime.get()
+                        if (!correctedMime && mime != null && player.currentMediaItem?.localConfiguration?.mimeType != mime) {
+                            // The response already opened identifies an opaque HLS/DASH URL. No HEAD or link refresh.
+                            correctedMime = true; tile.mimeHint = mime; tile.loading = true
+                            player.setMediaItem(MediaItem.Builder().setUri(source.url).setMimeType(mime)
+                                .withStreamDrm(source.streamDrm, source.streamRequestHeaders).build(),
+                                if (source.catalogType == CatalogType.LIVE_TV) 0 else tile.position)
+                            player.prepare(); return
+                        }
+                        val decoderFailure = error.errorCode in 4000..4999
+                        tile.refreshOnRetry = !decoderFailure
+                        tile.error = if (decoderFailure) "Decoder capacity or format is unsupported. Remove a stream or return to single playback."
+                            else "Stream stopped. Retry this tile for a fresh link; other streams will continue."
+                        tile.loading = false
+                        scope.launch {
+                            if (tile.player !== player) return@launch
+                            if (decoderFailure) maximum = minOf(maximum, (tiles.count { it.player != null } - 1).coerceAtLeast(1))
+                            release(tile)
+                        }
+                    }
+                })
+                player.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+                        initializedTimestampMs: Long, initializationDurationMs: Long) {
+                        if (tile.player !== player) return
+                        activeCodecs[tile.slot] = decoderName; tile.decoder = decoderName
+                        val limit = codecLimits.getOrPut(decoderName) {
+                            runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.first { it.name == decoderName }
+                                .getCapabilitiesForType(player.videoFormat?.sampleMimeType ?: MimeTypes.VIDEO_H264).maxSupportedInstances }.getOrDefault(1)
+                        }
+                        if (activeCodecs.values.count { it == decoderName } > limit) {
+                            maximum = minOf(maximum, (activeCodecs.size - 1).coerceAtLeast(1))
+                            tile.refreshOnRetry = false
+                            tile.error = "Hardware decoder limit reached. Remove another stream before retrying."
+                            scope.launch { if (tile.player === player) { release(tile); tile.loading = false } }
+                        }
+                    }
+                })
+                val item = MediaItem.Builder().setUri(source.url)
+                    .setMimeType(tile.mimeHint ?: playbackMimeType(source.playbackFormat, source.url))
+                    .withStreamDrm(source.streamDrm, source.streamRequestHeaders).build()
+                player.setMediaItem(item, if (source.catalogType == CatalogType.LIVE_TV) 0 else tile.position)
+                updateAudio(); player.playWhenReady = !tile.paused; player.prepare()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                // Do not log signed URLs or retry auth/rate-limit/provider rejections automatically.
+                com.nikhil.niktv.data.portalSearchRetryAfterSeconds(failure)?.let {
+                    providerRetryAt = SystemClock.elapsedRealtime() + it * 1000
+                    notice = providerWait()
+                }
+                tile.error = providerWait() ?: "Could not prepare this stream. Check portal diagnostics, then retry this tile."
+                release(tile)
+            } finally {
+                jobs.remove(tile.slot); if (fresh) requests.finish(tile.slot)
+                if (tile.player == null) tile.loading = false
+            }
+        }
+        jobs[tile.slot] = job
+        job.start()
+    }
+    fun resume() {
+        if (foreground || closed) return
+        foreground = true
+        tiles.filter { !it.paused || it.slot == 0 }.take(maximum).forEach {
+            if (it.resolved.url.isBlank()) {
+                it.loading = false; it.error = "Preparation was interrupted. Retry this tile when ready."
+            } else start(it, fresh = false)
+        }
+    }
+    fun suspendPlayers() {
+        foreground = false
+        jobs.values.toList().forEach { it.cancel() }
+        tiles.forEach { release(it); it.loading = false }
+    }
+    fun primaryPosition(): Long = tiles.first().let { it.player?.currentPosition?.coerceAtLeast(0) ?: it.position }
+    fun primaryDuration(): Long = tiles.first().let { it.player?.duration?.coerceAtLeast(0) ?: it.duration }
+    fun checkMemory() {
+        val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+        if (memory.lowMemory && tiles.size > 1) reduceMemory()
+    }
+    private fun reduceMemory() {
+        tiles.drop(1).forEach { jobs.remove(it.slot)?.cancel(); release(it); it.refreshOnRetry = false; it.error = "Paused to protect device memory. Remove another stream before retrying."; it.paused = true }
+        maximum = 1; notice = "Multi-stream playback paused because device memory is low. Primary playback is retained."
+        select(0)
+    }
+    override fun onTrimMemory(level: Int) { if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) reduceMemory() }
+    override fun onLowMemory() { reduceMemory() }
+    override fun onConfigurationChanged(configuration: Configuration) = Unit
+    fun close() { if (closed) return; closed = true; suspendPlayers(); context.unregisterComponentCallbacks(this) }
+}

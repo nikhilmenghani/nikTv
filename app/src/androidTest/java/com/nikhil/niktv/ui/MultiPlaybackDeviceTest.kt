@@ -1,0 +1,315 @@
+package com.nikhil.niktv.ui
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.os.Build
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.model.*
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Only loopback synthetic media; no credentials, provider calls, profile edits or sync. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class MultiPlaybackDeviceTest {
+    private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private val context get() = ins.targetContext
+    private fun main(block: () -> Unit) = ins.runOnMainSync(block)
+    private fun await(label: String, timeout: Long = 20_000, check: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + timeout
+        while (SystemClock.elapsedRealtime() < until) { if (check()) return; SystemClock.sleep(40) }
+        assertTrue(label, check())
+    }
+    private fun host(): PlaybackFixtureHostActivity {
+        check(context.packageName.endsWith(".regression"))
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        return ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+    }
+    private fun channel(id: Int) = MediaItem("multi-$id", "Fixture channel $id", null, null)
+    private fun media(url: String, type: CatalogType = CatalogType.LIVE_TV) = PlayingMedia(channel(0), url, type,
+        progressKey = "isolated-multi", profileKey = "isolated-multi")
+    private fun display(host: PlaybackFixtureHostActivity, c: MultiPlaybackController) {
+        host.setContent {
+            androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
+                c.tiles.forEach { tile -> androidx.compose.runtime.key(tile.slot) {
+                    androidx.compose.ui.viewinterop.AndroidView(factory = { ctx ->
+                        android.view.LayoutInflater.from(ctx).inflate(com.nikhil.niktv.R.layout.multi_playback_video, null) as androidx.media3.ui.PlayerView
+                    }, update = { it.player = tile.player }, onRelease = { it.player = null },
+                        modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxHeight())
+                } }
+            }
+        }
+    }
+    private fun ready(controller: MultiPlaybackController, count: Int): Boolean {
+        var result = false
+        main { result = controller.tiles.count { it.player?.videoDecoderCounters?.renderedOutputBufferCount?.let { frames -> frames > 0 } == true } >= count }
+        return result
+    }
+    @Test fun realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure() {
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val calls = AtomicInteger()
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse expected") }, { item ->
+                calls.incrementAndGet(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
+            })
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, media("${server.base}/live"), env); display(host, controller!!); controller!!.resume() }
+            val c = requireNotNull(controller)
+            await("Primary decoder renders") { ready(c, 1) }
+            var limit = 1
+            main { limit = c.maximum }
+            assertTrue("Tablet admits at least two hardware streams", limit >= 2)
+            for (i in 1 until limit) {
+                main { assertNotNull(c.add(channel(i))) }
+                await("Every admitted hardware stream renders: ${i+1}") { ready(c, i+1) }
+            }
+            assertEquals(limit - 1, calls.get())
+            main {
+                repeat(12) { c.select(it % limit) }
+                c.add(channel(1))
+                c.togglePause(1); c.togglePause(1)
+            }
+            assertEquals("Focus, duplicate add and pause never resolve links", limit - 1, calls.get())
+            main { c.suspendPlayers(); assertTrue(c.tiles.all { it.player == null }); c.resume() }
+            await("Background/foreground restores retained links") { ready(c, limit) }
+            assertEquals("Resume does not reauthenticate or resolve retained links", limit - 1, calls.get())
+            main {
+                c.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+                assertTrue(c.tiles.drop(1).all { it.player == null })
+                assertNotNull(c.tiles.first().player)
+                assertEquals(1, c.maximum)
+                assertNull(c.add(channel(9)))
+                c.togglePause(1)
+                assertNull("Play cannot bypass a reduced decoder/memory cap", c.tiles[1].player)
+                assertTrue(c.tiles[1].paused)
+            }
+            assertEquals(limit - 1, calls.get())
+            android.util.Log.i("NikTvMultiPlaybackTest", "hardwareStreams=$limit resolutions=${calls.get()} memoryRelease=passed")
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
+    @Test fun removingPendingTileCannotStartALateDecoderOrRepeatResolution() {
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val result = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item ->
+                calls.incrementAndGet(); result.await(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
+            })
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, media("${server.base}/movie.mp4"), env); display(host, controller!!); controller!!.resume() }
+            val c = requireNotNull(controller)
+            await("Primary renders") { ready(c, 1) }
+            var slot: Int? = null
+            main { slot = c.add(channel(1)) }
+            await("One pending resolution") { calls.get() == 1 }
+            main { c.retry(requireNotNull(slot)); c.remove(requireNotNull(slot)) }
+            result.complete(Unit); SystemClock.sleep(300)
+            main { assertEquals(1, c.tiles.size); assertEquals(0, c.tiles.first().slot) }
+            assertEquals(1, calls.get())
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
+    private fun find(label: String): AccessibilityNodeInfo? {
+        if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            node ?: return null
+            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
+            for (i in 0 until node.childCount) walk(node.getChild(i))?.let { return it }
+            return null
+        }
+        return walk(ins.uiAutomation.rootInActiveWindow)
+    }
+    private fun button(label: String): AccessibilityNodeInfo? {
+        var node = find(label)
+        repeat(10) { if (node?.isClickable == true) return node; node = node?.parent }
+        return null
+    }
+    private fun focused(label: String): Boolean {
+        var node = find(label)
+        repeat(10) { if (node?.isFocused == true) return true; node = node?.parent }
+        return false
+    }
+    private fun key(code: Int) { ins.sendKeyDownUpSync(code); SystemClock.sleep(100) }
+    private fun activate(label: String) {
+        await("Button $label exists") { button(label) != null }
+        assertTrue(button(label)!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+    private fun fixtureFrameVisible(): Boolean {
+        val image = ins.uiAutomation.takeScreenshot() ?: return false
+        try {
+            val colors = mutableSetOf<String>()
+            for (x in 1..9) for (y in 2..7) {
+                val color = image.getPixel(image.width * x / 10, image.height * y / 10)
+                val r = android.graphics.Color.red(color); val g = android.graphics.Color.green(color); val b = android.graphics.Color.blue(color)
+                if (r > 160 && g < 80 && b < 80) colors += "red"
+                if (g > 160 && r < 80 && b < 80) colors += "green"
+                if (b > 160 && r < 80 && g < 80) colors += "blue"
+            }
+            return colors.size == 3
+        } finally { image.recycle() }
+    }
+    private fun screenshot(label: String) {
+        val image = requireNotNull(ins.uiAutomation.takeScreenshot())
+        try { File(context.getExternalFilesDir(null), "multi-$label.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        finally { image.recycle() }
+    }
+    @Test fun productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges() {
+        val host = host()
+        val resolutions = AtomicInteger(); val categories = AtomicInteger(); val pages = AtomicInteger()
+        val frames = AtomicInteger()
+        ins.setInTouchMode(false)
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val category = Category("fixture-live", "Fixture live channels", CatalogType.LIVE_TV)
+            val env = MultiPlaybackEnvironment({ categories.incrementAndGet(); listOf(category) }, { _, page ->
+                pages.incrementAndGet(); PortalCatalogPage((1..5).map(::channel), page, false)
+            }, { item -> resolutions.incrementAndGet(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                    PlayerScreen(media("${server.base}/movie.mp4", CatalogType.MOVIES), {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                        playbackEngine = PlaybackEngine.MEDIA3, controlsTimeoutSeconds = 0, startFullscreen = true,
+                        onVideoFrameRendered = { frames.incrementAndGet() })
+                }
+            } } }
+            await("Single player renders") { frames.get() > 0 }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            activate("More controls")
+            activate("Split Screen")
+            await("Split Screen receives focus on its exit control") { focused("Single player") }
+            assertEquals(0, resolutions.get())
+            activate("Add channel")
+            await("Picker opens") { button("Fixture live channels") != null }
+            activate("Fixture live channels")
+            await("Channel list starts at its first channel") { button("Fixture channel 1") != null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Picker returns to categories") { button("Fixture live channels") != null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back retains Add channel focus") { focused("Add channel") }
+            activate("Add channel"); activate("Fixture live channels")
+            activate("Fixture channel 1")
+            await("Picker returns directly to Add channel") { focused("Add channel") }
+            await("One link resolution") { resolutions.get() == 1 }
+            ins.uiAutomation.waitForIdle(250, 2000)
+            screenshot("split-two-streams")
+            activate("Swap sides"); activate("Larger movie"); activate("Equal panes"); activate("Swap sides")
+            assertEquals(1, resolutions.get())
+            assertEquals("Cached category picker does not fetch twice", 1, categories.get())
+            assertEquals("Cached channel page does not fetch twice", 1, pages.get())
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters primary tile") { focused("Fixture channel 0") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right enters second tile") { focused("Fixture channel 1") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down leaves last tile row for Pause") { focused("Pause") }
+            screenshot("split-focused-pause")
+            assertEquals(1, resolutions.get())
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to the normal player") { find("Single player") == null }
+        } } finally { main { host.finish() } }
+    }
+    @Test fun liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups() {
+        val host = host()
+        val resolutions = AtomicInteger(); val categories = AtomicInteger(); val pages = AtomicInteger()
+        val frames = AtomicInteger()
+        ins.setInTouchMode(false)
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val category = Category("fixture-grid", "Fixture grid channels", CatalogType.LIVE_TV)
+            val env = MultiPlaybackEnvironment({ categories.incrementAndGet(); listOf(category) }, { _, page ->
+                pages.incrementAndGet(); PortalCatalogPage((1..3).map(::channel), page, false)
+            }, { item -> resolutions.incrementAndGet(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                    PlayerScreen(media("${server.base}/movie.mp4"), {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                        playbackEngine = PlaybackEngine.MEDIA3, controlsTimeoutSeconds = 0, startFullscreen = true,
+                        onVideoFrameRendered = { frames.incrementAndGet() })
+                }
+            } } }
+            await("Live primary renders") { frames.get() > 0 }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            activate("More controls"); activate("Multi-View")
+            await("Grid entry focus") { focused("Single player") }
+            for (i in 1..3) {
+                activate("Add channel"); activate("Fixture grid channels"); activate("Fixture channel $i")
+                await("Grid add returns to trigger") { focused("Add channel") }
+                await("One resolution per added tile") { resolutions.get() == i }
+            }
+            assertEquals(1, categories.get()); assertEquals(1, pages.get())
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Grid top left") { focused("Fixture channel 0") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Grid top right") { focused("Fixture channel 1") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Grid bottom right") { focused("Fixture channel 3") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Grid bottom left") { focused("Fixture channel 2") }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Grid back to primary") { focused("Fixture channel 0") }
+            ins.uiAutomation.waitForIdle(250, 2000); screenshot("grid-four-streams")
+            activate("Enlarge")
+            await("Enlarged tile can restore grid") { button("Show all") != null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores the grid before exiting playback") { button("Enlarge") != null }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Select removable channel") { focused("Fixture channel 1") }
+            activate("Remove channel")
+            await("Removing a selected tile returns directly to primary") { focused("Fixture channel 0") }
+            assertEquals(3, resolutions.get())
+            key(KeyEvent.KEYCODE_BACK)
+            await("Grid exit returns to single player") { find("Single player") == null }
+        } } finally { main { host.finish() } }
+    }
+
+    @Test fun vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent() {
+        val host = host()
+        val frames = AtomicInteger()
+        val intent = java.util.concurrent.atomic.AtomicBoolean(true)
+        ins.setInTouchMode(false)
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse needed") }, { error("No link request expected") })
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                    PlayerScreen(media("${server.base}/movie.mp4", CatalogType.MOVIES), {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                        playbackEngine = PlaybackEngine.VLC, controlsTimeoutSeconds = 0, startFullscreen = true,
+                        onPlaybackIntentChanged = intent::set, onVideoFrameRendered = { frames.incrementAndGet() })
+                }
+            } } }
+            await("VLC renders before entering Split Screen") { frames.get() > 0 }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            activate("More controls"); activate("Split Screen")
+            await("VLC entry reaches Split Screen") { focused("Single player") }
+            await("Multi-stream primary has rendered a frame") {
+                var node = find("Fixture channel 0")
+                var ready = false
+                repeat(10) { if (node?.stateDescription?.toString() == "Playing") ready = true; node = node?.parent }
+                ready
+            }
+            activate("Pause")
+            await("Primary pause intent is reported to the existing owner") { !intent.get() }
+            val oldFrames = frames.get()
+            key(KeyEvent.KEYCODE_BACK)
+            await("Return reopens the VLC player") { find("Single player") == null }
+            await("Paused return visibly retains the synthetic video's frame") { fixtureFrameVisible() }
+            screenshot("vlc-paused-return")
+            assertFalse("Returning from Split Screen does not silently resume", intent.get())
+            key(KeyEvent.KEYCODE_DPAD_DOWN); activate("Play")
+            await("VLC resumes the retained primary position when explicitly played") { frames.get() > oldFrames }
+            assertTrue(intent.get())
+        } } catch (failure: AssertionError) {
+            screenshot("vlc-paused-return-failure")
+            throw failure
+        } finally { main { host.finish() } }
+    }
+
+}

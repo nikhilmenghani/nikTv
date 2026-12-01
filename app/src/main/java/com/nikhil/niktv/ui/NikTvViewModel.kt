@@ -9399,6 +9399,53 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private fun filterKey(profileKey: String, type: CatalogType): String = "$profileKey|${type.name}"
+    /** Multi-stream browsing shares cached metadata and the existing authenticated portal session. */
+    internal suspend fun multiPlaybackCategories(): List<Category> {
+        val session = _state.value.session ?: error("Open an IPTV portal before adding channels.")
+        val scope = store.captureScope()
+        val snapshot = _state.value
+        val raw = snapshot.rawCategoriesByType[CatalogType.LIVE_TV]
+            ?: snapshot.browseCachesByType[CatalogType.LIVE_TV]?.takeIf { it.profileKey == session.profile.cacheKey() }?.categories
+            ?: portal.categories(session, CatalogType.LIVE_TV)
+        check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
+        _state.update { it.copy(rawCategoriesByType = it.rawCategoriesByType + (CatalogType.LIVE_TV to raw)) }
+        return filterCategories(raw, session.profile.cacheKey(), CatalogType.LIVE_TV, _state.value.categoryFilters)
+    }
+
+    internal suspend fun multiPlaybackChannels(category: Category, page: Int): PortalCatalogPage {
+        val session = _state.value.session ?: error("The IPTV session is no longer available.")
+        val scope = store.captureScope()
+        check(multiPlaybackCategories().any { it.id == category.id }) { "Category is hidden by this profile." }
+        val cached = _state.value.browseCachesByType[CatalogType.LIVE_TV]?.takeIf { it.profileKey == session.profile.cacheKey() }
+        val items = cached?.itemsByCategory?.get(category.id)
+        val result = if (page == 1 && items != null && cached.hasMoreByCategory[category.id] != true)
+            PortalCatalogPage(items, 1, false)
+        else portal.catalogPage(session, category, page, includeEpg = false)
+        check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
+        val gate = contentGate()
+        return result.copy(items = result.items.filter { gate.allows(it, CatalogType.LIVE_TV) }.map {
+            if (it.portalCategoryId.isNullOrBlank() && category.id != "*") it.copy(portalCategoryId = category.id) else it
+        })
+    }
+
+    internal suspend fun resolveMultiPlaybackChannel(item: MediaItem): PlayingMedia {
+        val session = _state.value.session ?: error("The IPTV session is no longer available.")
+        val scope = store.captureScope()
+        check(contentGate().allows(item, CatalogType.LIVE_TV) &&
+            (!sensitiveIptvHidden(userSyncStore.selectedScope.value) || !isAdultMedia(item, CatalogType.LIVE_TV))) {
+            "Channel is hidden by this profile."
+        }
+        val enabled = _state.value.categoryFilters[filterKey(session.profile.cacheKey(), CatalogType.LIVE_TV)]
+        check(enabled == null || "*" in enabled || item.portalCategoryId.isNullOrBlank() || item.portalCategoryId in enabled) {
+            "Channel category is hidden by this profile."
+        }
+        // No title search, metadata refresh, handshake or automatic authentication retry here.
+        val resolution = portal.resolvePlayback(session, item, CatalogType.LIVE_TV, 720)
+        check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
+        return PlayingMedia(item, resolution.url, CatalogType.LIVE_TV,
+            profileKey = session.profile.cacheKey(), userScope = scope)
+    }
+
     private fun filterCategories(raw: List<Category>, profileKey: String?, type: CatalogType, filters: Map<String, List<String>>): List<Category> {
         if (profileKey != null) com.nikhil.niktv.data.ParentalControls.rememberCategories(getApplication(), profileKey, type, raw)
         if (profileKey == null) return raw

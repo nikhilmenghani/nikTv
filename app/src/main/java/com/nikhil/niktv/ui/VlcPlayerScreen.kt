@@ -122,7 +122,7 @@ private fun captureVlcSourceStill(view: View?, still: VlcSourceStill, nativeFram
 
 @Composable
 private fun VlcRetainedStill(bitmap: Bitmap, resizeMode: VideoResizeMode) {
-    Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(),
+    Image(bitmap.asImageBitmap(), contentDescription = "Paused video preview", modifier = Modifier.fillMaxSize(),
         contentScale = when (resizeMode) {
             VideoResizeMode.FIT -> ContentScale.Fit
             VideoResizeMode.FILL, VideoResizeMode.ZOOM -> ContentScale.Crop
@@ -189,9 +189,12 @@ internal fun VlcPlayerScreen(
     focusPlayerSwitchOnEnter: Boolean = false,
     onPlayerSwitchFocusRestored: () -> Unit = {},
     playbackSpeed: Float = 1f,
-    onPlaybackSpeedChanged: (Float) -> Unit = {}
+    onPlaybackSpeedChanged: (Float) -> Unit = {},
+    onMultiPlayback: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val multiPausedPreview = LocalPausedMultiPlaybackPreview.current
+    val multiRequester = remember(media.progressKey) { FocusRequester() }
     val currentPlaybackSpeed by rememberUpdatedState(normalizedPlaybackSpeed(playbackSpeed))
     val isFireTv = android.os.Build.MANUFACTURER.equals("Amazon", ignoreCase = true) &&
         context.isTvLikeDevice(LocalConfiguration.current)
@@ -516,6 +519,10 @@ internal fun VlcPlayerScreen(
     var nativeClockSequence by remember(preparedSession) { mutableLongStateOf(0L) }
     var nativeClockPosition by remember(preparedSession) { mutableLongStateOf(0L) }
     var nativeFrameAvailable by remember(preparedSession) { mutableStateOf(false) }
+    LaunchedEffect(multiPausedPreview, playbackRequested, nativeFrameAvailable) {
+        if (com.nikhil.niktv.BuildConfig.DEBUG && multiPausedPreview != null) android.util.Log.i("NikTvMultiPlayback",
+            "vlc pausedPreview=${multiPausedPreview != null} requested=$playbackRequested nativeFrame=$nativeFrameAvailable")
+    }
     var resumeSeekJob by remember(preparedSession) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var downloadedNativeTrackIds by remember(player) { mutableStateOf(emptySet<Int>()) }
     var attachedDownloadedTrackId by remember(player, externalSubtitleFile) { mutableStateOf<Int?>(null) }
@@ -1597,7 +1604,7 @@ internal fun VlcPlayerScreen(
         // seek is settling. Keep them behind the startup shutter; playback and
         // demuxing continue, and controls remain available above this video layer.
         if (restoringInitialPosition && playbackRequested && error == null) Box(Modifier.fillMaxSize().background(Color.Black))
-        else if (!playbackRequested && !nativeFrameAvailable) sourceStill.bitmap?.let { VlcRetainedStill(it, resizeMode) }
+        else if (!playbackRequested && !nativeFrameAvailable) (sourceStill.bitmap ?: multiPausedPreview)?.let { VlcRetainedStill(it, resizeMode) }
         DownloadedSubtitleOverlay(
             file = externalSubtitleFile,
             positionMs = position,
@@ -1915,6 +1922,11 @@ internal fun VlcPlayerScreen(
                                     modeFeedback = playerControlsTimeoutFeedback(seconds)
                                 }
                             ))
+                        if (onMultiPlayback != null) add(PlayerSettingAction(
+                            kind = PlayerSettingKind.MULTI_VIEW, requester = multiRequester,
+                            icon = if (media.catalogType == CatalogType.LIVE_TV) Icons.Default.GridView else Icons.Default.Splitscreen,
+                            contentDescription = if (media.catalogType == CatalogType.LIVE_TV) "Multi-View" else "Split Screen",
+                            onClick = { onMultiPlayback(player.time.coerceAtLeast(0)) }))
                         if (gestureOwner != null) add(PlayerSettingAction(
                             kind = PlayerSettingKind.GESTURES, requester = gesturesRequester,
                             icon = Icons.Default.TouchApp, contentDescription = "Gestures",

@@ -356,6 +356,26 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     if (RemotePlaybackStandby(onBack, media.media.id)) return
+    val multiEnvironment = LocalMultiPlaybackEnvironment.current
+    var multiMedia by remember(media.playbackAttemptId) { mutableStateOf<PlayingMedia?>(null) }
+    var returnedPreview by remember(media.playbackAttemptId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var returnedMedia by remember(media.playbackAttemptId) { mutableStateOf<PlayingMedia?>(null) }
+    val media = returnedMedia ?: media
+    val multiRequester = remember(media.progressKey) { FocusRequester() }
+    val multiMode = if (media.catalogType == CatalogType.LIVE_TV) MultiPlaybackMode.LIVE_GRID else MultiPlaybackMode.SPLIT
+    val multiAction: ((Long) -> Unit)? = if (multiEnvironment != null && media.catalogType != CatalogType.RADIO && media.separateAudioUrl == null)
+        { position -> multiMedia = media.copy(resumePositionMillis = position) } else null
+    multiMedia?.let { primary ->
+        if (multiEnvironment != null) {
+            MultiPlaybackScreen(primary, multiMode, multiEnvironment, onProgress, onPlaybackIntentChanged) { position, play, preview ->
+                returnedPreview = preview
+                returnedMedia = primary.copy(resumePositionMillis = position, playWhenReady = play,
+                    playbackAttemptId = java.util.UUID.randomUUID().toString(), decoderSessionId = java.util.UUID.randomUUID().toString())
+                multiMedia = null
+            }
+            return
+        }
+    }
     val requestLan = LocalRequestLanPlayback.current
     val lanRequester = remember(media.progressKey) { FocusRequester() }
     var playbackSpeed by rememberSaveable(media.progressKey) { mutableFloatStateOf(1f) }
@@ -467,6 +487,7 @@ fun PlayerScreen(
         (requestedEngine == PlaybackEngine.VLC && (vlcHeaderOptions(media.streamRequestHeaders) == null ||
             !alternateSourceSupportsVlc(media.alternateSource)))) PlaybackEngine.MEDIA3 else requestedEngine
     if (effectiveEngine == PlaybackEngine.VLC) {
+        CompositionLocalProvider(LocalPausedMultiPlaybackPreview provides returnedPreview) {
         VlcPlayerScreen(
             media = media.copy(playWhenReady = playbackRequested),
             cricketScores = cricketScores,
@@ -492,7 +513,7 @@ fun PlayerScreen(
             },
             onChooseAlternateSource = onChooseAlternateSource,
             alternateSourceChooserOpen = alternateSourceChooserOpen,
-            onVideoFrameRendered = onVideoFrameRendered,
+            onVideoFrameRendered = { returnedPreview = null; onVideoFrameRendered() },
             onTerminalPlaybackFailure = onTerminalPlaybackFailure,
             onDownload = onDownload,
             offlineDownloadPresent = offlineDownloadPresent,
@@ -544,8 +565,10 @@ fun PlayerScreen(
             playbackSpeed = playbackSpeed,
             onPlaybackSpeedChanged = { playbackSpeed = normalizedPlaybackSpeed(it) },
             focusPlayerSwitchOnEnter = restorePlayerSwitchFocus,
-            onPlayerSwitchFocusRestored = { restorePlayerSwitchFocus = false }
+            onPlayerSwitchFocusRestored = { restorePlayerSwitchFocus = false },
+            onMultiPlayback = multiAction
         )
+        }
         return
     }
     val coroutineScope = rememberCoroutineScope()
@@ -2598,6 +2621,11 @@ fun PlayerScreen(
                                     modeFeedback = playerControlsTimeoutFeedback(seconds)
                                 }
                             ))
+                        if (multiAction != null) add(PlayerSettingAction(
+                            kind = PlayerSettingKind.MULTI_VIEW, requester = multiRequester,
+                            icon = if (multiMode == MultiPlaybackMode.LIVE_GRID) Icons.Default.GridView else Icons.Default.Splitscreen,
+                            contentDescription = multiMode.title,
+                            onClick = { multiAction(player.currentPosition.coerceAtLeast(0)) }))
                         if (gestureOwner != null) add(PlayerSettingAction(
                             kind = PlayerSettingKind.GESTURES, requester = gesturesFocusRequester,
                             icon = Icons.Default.TouchApp, contentDescription = "Gestures",

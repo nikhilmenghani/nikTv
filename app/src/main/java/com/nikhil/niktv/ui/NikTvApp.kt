@@ -378,6 +378,8 @@ internal fun NikTvAuthenticatedApp(vm: NikTvViewModel, checkingForRequiredUpdate
     val openUserProfiles = LocalOpenUserProfiles.current
     var metadataLookup by remember { mutableStateOf<Pair<MediaItem, CatalogType>?>(null) }
     androidx.compose.runtime.CompositionLocalProvider(
+        LocalMultiPlaybackEnvironment provides remember(vm) { MultiPlaybackEnvironment(
+            vm::multiPlaybackCategories, vm::multiPlaybackChannels, vm::resolveMultiPlaybackChannel) },
         LocalOpenProviderMetadataLookup provides { item, type -> metadataLookup = item to type },
         LocalPlayAlternateSource provides vm::openAlternateSources,
         LocalResetTileSources provides vm::resetTileSources,
