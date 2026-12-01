@@ -214,6 +214,7 @@ class MultiPlaybackDeviceTest {
             await("Single player renders") { frames.get() > 0 }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             activate("More controls")
+            screenshot("ribbon-entry")
             activate("Split Screen")
             await("Split Screen receives focus on its exit control") { focused("Single player") }
             assertEquals(0, resolutions.get())
@@ -227,7 +228,7 @@ class MultiPlaybackDeviceTest {
             await("Back retains Add channel focus") { focused("Add channel") }
             activate("Add channel"); activate("Fixture live channels")
             activate("Fixture channel 1")
-            await("Picker returns directly to Add channel") { focused("Add channel") }
+            await("At capacity focus stays in the selected pane") { focused("Fixture channel 0") }
             await("One link resolution") { resolutions.get() == 1 }
             ins.uiAutomation.waitForIdle(250, 2000)
             screenshot("split-two-streams")
@@ -254,8 +255,8 @@ class MultiPlaybackDeviceTest {
             await("Change channel picker") { button("Fixture live channels") != null }
             key(KeyEvent.KEYCODE_BACK)
             await("Change picker returns to its trigger") { focused("Choose media") }
-            activate("Close pane 2")
-            await("Close frees second pane") { button("Close pane 2") == null && focused("Add channel") }
+            activate("Remove channel")
+            await("Close frees second pane") { button("Remove channel") == null && focused("Pause") }
             assertEquals("Sizing, cancel and removal do not resolve links", 1, resolutions.get())
             key(KeyEvent.KEYCODE_BACK)
             await("Back returns to the normal player") { find("Single player") == null }
@@ -284,11 +285,10 @@ class MultiPlaybackDeviceTest {
             await("Grid entry focus") { focused("Single player") }
             for (i in 1..3) {
                 activate("Add channel"); activate("Fixture grid channels"); activate("Fixture channel $i")
-                await("Grid add returns to trigger") { focused("Add channel") }
+                await("Grid add preserves mounted focus") { focused("Add channel") || focused("Fixture channel 0") }
                 await("One resolution per added tile") { resolutions.get() == i }
             }
             assertEquals(1, categories.get()); assertEquals(1, pages.get())
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Grid top left") { focused("Fixture channel 0") }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Grid top right") { focused("Fixture channel 1") }
@@ -306,7 +306,7 @@ class MultiPlaybackDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Select removable channel") { focused("Fixture channel 1") }
             activate("Remove channel")
-            await("Removing a selected tile returns directly to primary") { focused("Fixture channel 0") }
+            await("Removing a selected tile retains the control bar") { focused("Pause") }
             assertEquals(3, resolutions.get())
             key(KeyEvent.KEYCODE_BACK)
             await("Grid exit returns to single player") { find("Single player") == null }

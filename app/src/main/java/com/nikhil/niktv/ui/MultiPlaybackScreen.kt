@@ -120,7 +120,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     val selected = controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first()
     val selectedFocus = tileFocus.getValue(selected.slot)
-    fun returnFromPicker() { if (replacing) change.requestFocus() else add.requestFocus(); picker = false }
+    fun returnFromPicker() { if (replacing) change.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus(); picker = false }
     Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10)) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -130,21 +130,13 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 Text(mode.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("${controller.tiles.size}/${controller.maximum}", color = Color(0xFFB9BDC7), style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))
-                MultiPlaybackAction("Add channel", Icons.Default.Add, Modifier.focusRequester(add)
+                if (controller.tiles.size < controller.maximum) MultiPlaybackAction("Add channel", Icons.Default.Add, Modifier.focusRequester(add)
                     .focusProperties { down = selectedFocus }, {
                     controller.admission()?.let { controller.notice = it } ?: run { replacing = false; picker = true }
                 })
                 if (mode == MultiPlaybackMode.SPLIT) {
                     MultiPlaybackAction(if (paneRatio != .5f) "Equal panes" else "Larger movie", Icons.Default.Splitscreen, Modifier.focusProperties { down = selectedFocus }, onClick = { paneRatio = if (paneRatio == .5f) .65f else .5f })
                     MultiPlaybackAction("Swap sides", Icons.Default.SwapHoriz, Modifier.focusProperties { down = selectedFocus }, onClick = { swapped = !swapped })
-                }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                controller.tiles.forEach { tile ->
-                    MultiPlaybackAction("Select pane ${tile.slot + 1}", Icons.Default.Tv, onClick = { tileFocus[tile.slot]?.requestFocus() })
-                    if (tile.slot != 0) MultiPlaybackAction("Close pane ${tile.slot + 1}", Icons.Default.Close, onClick = {
-                        add.requestFocus(); controller.remove(tile.slot); enlarged = null
-                    })
                 }
             }
             controller.notice?.let { Text(it, color = Color(0xFFFFBE87), style = MaterialTheme.typography.bodySmall, maxLines = 2) }
@@ -170,14 +162,14 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                                 }
                                 if (direction != null) {
                                     val target = multiPlaybackMove(index, ordered.size, columns, direction.first, direction.second)
-                                    when { enlarged != null || target == null -> if (direction.second > 0) pause.requestFocus() else add.requestFocus()
+                                    when { enlarged != null || target == null -> if (direction.second > 0) pause.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus()
                                         target != index -> tileFocus[ordered[target].slot]?.requestFocus()
                                         direction.second > 0 -> pause.requestFocus() }
                                     true
                                 } else false
                             }
                         }.then(Modifier.semantics { stateDescription = if (tile.paused) "Paused" else if (tile.hasFrame) "Playing" else "Preparing" })
-                            .clickable { controller.select(tile.slot); enlarged = if (enlarged == tile.slot) null else tile.slot },
+                            .clickable { controller.select(tile.slot) },
                             shape = shape, color = Color.Black,
                             border = BorderStroke(2.dp, if (focused) Color.White else if (audible) NikColors.primary else Color(0xFF343943))) {
                             Box(Modifier.fillMaxSize().clip(shape)) {
@@ -254,14 +246,18 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     selectedFocus.requestFocus(); enlarged = if (enlarged != null) null else selected.slot
                 })
                 if (selected.slot != 0) MultiPlaybackAction("Remove channel", Icons.Default.Close, Modifier.focusProperties { up = selectedFocus }, onClick = {
-                    tileFocus[0]?.requestFocus(); controller.remove(selected.slot); enlarged = null
+                    pause.requestFocus(); controller.remove(selected.slot); enlarged = null
                 })
             }
         }
     }
     if (picker) MultiPlaybackChannelPicker(environment, browse, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
         onDismiss = ::returnFromPicker, onSelect = { item ->
-            returnFromPicker(); if (replacing) controller.replace(selected.slot, item) else controller.add(item)
+            if (replacing) { returnFromPicker(); controller.replace(selected.slot, item) }
+            else {
+                if (controller.tiles.size + 1 >= controller.maximum) selectedFocus.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus()
+                picker = false; controller.add(item)
+            }
         })
     LaunchedEffect(queueOpen) { if (queueOpen) { withFrameNanos { }; queueClose.requestFocus() } }
     if (queueOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { change.requestFocus(); queueOpen = false }) {

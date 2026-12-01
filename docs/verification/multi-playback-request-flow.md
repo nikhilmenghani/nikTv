@@ -55,7 +55,7 @@ Paused VLC returns use a bounded, in-memory snapshot of the primary TextureView 
 
 ## Pane controls and episode progression (0.6.51)
 
-- Pane selectors and an always reachable secondary-pane Close action free capacity without exiting playback.
+- Focus or tap selects a pane and its audio. The bottom control bar closes the selected secondary pane; Add is hidden at capacity. Focus stays on a mounted tile/control when either action disappears.
 - Choose media replaces the selected live channel, or lists its existing episode/movie queue. Previous/Next and episode completion resolve only the replacement item; other decoders remain attached.
 - Replacement resolves through the current session, serializes with other resolutions, respects provider cooldown, and retains the existing stream on resolution failure. No background category polling or authentication was added.
 - Primary progress is recorded before replacement, and returning to single playback retains the replacement media identity.
