@@ -23,8 +23,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun tileActionSheetWidth() =
-    (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * .92f).dp.coerceAtMost(860.dp)
+internal fun compactTileOptionsLayout(): Boolean {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return configuration.mobileLandscapeFontRatio(context.isTvLikeDevice(configuration)) < 1f
+}
+
+@Composable
+internal fun tileActionSheetWidth(): androidx.compose.ui.unit.Dp {
+    val fraction = if (compactTileOptionsLayout()) .6f else .92f
+    return (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * fraction).dp.coerceAtMost(860.dp)
+}
 
 /** Content-sized rows keep visual and remote/touch bounds inside the sheet. */
 @Composable
@@ -68,6 +77,7 @@ internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifi
 internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Unit,
     modifier: Modifier, width: androidx.compose.ui.unit.Dp, leadingIcon: (@Composable () -> Unit)?,
     trailingIcon: (@Composable () -> Unit)?, enabled: Boolean, selected: Boolean) {
+    val compact = compactTileOptionsLayout()
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Surface(onClick = onClick, enabled = enabled, shape = shape,
@@ -76,9 +86,10 @@ internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Un
         color = when { focused -> Color(0xFF354052); selected -> Color(0xFF55202D); else -> Color(0xFF272D39) },
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
         border = BorderStroke(if (focused) 2.dp else 1.dp, when { focused -> Color.White; selected -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
-        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            leadingIcon?.let { Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { it() } }
+        Row(Modifier.heightIn(min = if (compact) 48.dp else 52.dp)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 7.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
+            leadingIcon?.let { Box(Modifier.size(if (compact) 18.dp else 22.dp), contentAlignment = Alignment.Center) { it() } }
             Box(Modifier.weight(1f)) {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)) { text() }
             }

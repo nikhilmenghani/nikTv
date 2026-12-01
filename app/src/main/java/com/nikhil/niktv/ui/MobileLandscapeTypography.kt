@@ -15,9 +15,10 @@ internal fun MobileLandscapeTypography(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val ratio = configuration.mobileLandscapeFontRatio(context.isTvLikeDevice(configuration))
-    if (ratio == 1f) content() else {
-        val fontScale = configuration.fontScale * ratio
-        val compact = remember(density.density, fontScale) { Density(density.density, fontScale) }
-        CompositionLocalProvider(LocalDensity provides compact, content = content)
+    val fontScale = configuration.fontScale * ratio
+    val scaled = remember(density, fontScale, ratio) {
+        if (ratio == 1f) density else Density(density.density, fontScale)
     }
+    // Keep one content slot across rotation so remembered portal/tab state survives.
+    CompositionLocalProvider(LocalDensity provides scaled, content = content)
 }
