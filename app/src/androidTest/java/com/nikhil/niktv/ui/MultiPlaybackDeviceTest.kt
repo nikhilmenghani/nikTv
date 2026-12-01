@@ -99,6 +99,34 @@ class MultiPlaybackDeviceTest {
             android.util.Log.i("NikTvMultiPlaybackTest", "hardwareStreams=$limit resolutions=${calls.get()} memoryRelease=passed")
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
+    @Test fun replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity() {
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val queue = listOf(channel(10), channel(11), channel(12))
+            val primary = media("${server.base}/movie.mp4", CatalogType.SERIES).copy(media = queue[0], episodeQueue = queue, nextEpisode = queue[1])
+            val calls = AtomicInteger()
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") },
+                { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) },
+                { old, item -> calls.incrementAndGet(); old.copy(media = item, url = "${server.base}/movie.mp4", nextEpisode = if (item == queue[1]) queue[2] else null, resumePositionMillis = 0) })
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, primary, env); display(host, controller!!); controller!!.resume() }
+            val c = requireNotNull(controller)
+            await("Primary renders") { ready(c, 1) }
+            main { c.add(channel(1)) }
+            await("Two panes render") { ready(c, 2) }
+            val other = c.tiles[1].player
+            main { assertNull(c.add(channel(2))); c.replace(0, queue[1]) }
+            await("Episode changed") { c.tiles[0].media.media.id == queue[1].id && ready(c, 2) }
+            SystemClock.sleep(2100)
+            main { assertSame(other, c.tiles[1].player); c.tiles[0].player!!.seekTo(c.tiles[0].player!!.duration - 100) }
+            await("Automatic next episode", 15000) { c.tiles[0].media.media.id == queue[2].id && ready(c, 2) }
+            main { c.remove(1); assertNotNull(c.add(channel(2))) }
+            await("Replacement secondary renders") { ready(c, 2) }
+            main { assertEquals(2, c.tiles.size) }
+            assertEquals(2, calls.get())
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
     @Test fun removingPendingTileCannotStartALateDecoderOrRepeatResolution() {
         val host = host()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -215,6 +243,20 @@ class MultiPlaybackDeviceTest {
             await("Down leaves last tile row for Pause") { focused("Pause") }
             screenshot("split-focused-pause")
             assertEquals(1, resolutions.get())
+            val originalBounds = android.graphics.Rect().also { button("Fixture channel 0")!!.getBoundsInScreen(it) }
+            activate("Smaller primary pane")
+            await("Pane sizing changes geometry") {
+                val bounds = android.graphics.Rect().also { button("Fixture channel 0")!!.getBoundsInScreen(it) }
+                bounds.width() != originalBounds.width() || bounds.height() != originalBounds.height()
+            }
+            activate("Larger primary pane")
+            activate("Choose media")
+            await("Change channel picker") { button("Fixture live channels") != null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Change picker returns to its trigger") { focused("Choose media") }
+            activate("Close pane 2")
+            await("Close frees second pane") { button("Close pane 2") == null && focused("Add channel") }
+            assertEquals("Sizing, cancel and removal do not resolve links", 1, resolutions.get())
             key(KeyEvent.KEYCODE_BACK)
             await("Back returns to the normal player") { find("Single player") == null }
         } } finally { main { host.finish() } }

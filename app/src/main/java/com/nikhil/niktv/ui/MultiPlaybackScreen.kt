@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode, environment: MultiPlaybackEnvironment,
     onProgress: (String, Long, Long) -> Unit, onPlaybackIntentChanged: (Boolean) -> Unit = {},
+    onPrimaryChanged: (PlayingMedia) -> Unit = {},
     onExit: (Long, Boolean, android.graphics.Bitmap?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -47,7 +48,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
     }
     val controller = remember(primary.playbackAttemptId, mode, environment) {
-        MultiPlaybackController(context.applicationContext, scope, mode, primary, environment)
+        MultiPlaybackController(context.applicationContext, scope, mode, primary, environment) { old, position, duration ->
+            if (old.catalogType != CatalogType.LIVE_TV && duration > 0) onProgress(old.progressKey, position, duration)
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val close = remember { FocusRequester() }
@@ -57,7 +60,11 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val browse = remember(controller) { MultiPlaybackBrowseState() }
     var picker by remember { mutableStateOf(false) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
-    var vodLarge by remember { mutableStateOf(false) }
+    var paneRatio by remember { mutableFloatStateOf(.5f) }
+    var replacing by remember { mutableStateOf(false) }
+    var queueOpen by remember { mutableStateOf(false) }
+    val change = remember { FocusRequester() }
+    val queueClose = remember { FocusRequester() }
     var swapped by remember { mutableStateOf(false) }
     val videoViews = remember(controller) { mutableMapOf<Int, PlayerView>() }
     val reported = remember(controller) { longArrayOf(-1L, -1L) }
@@ -67,7 +74,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         if (primary.catalogType != CatalogType.LIVE_TV && duration > 0 &&
             (position != reported[0] || duration != reported[1])) {
             reported[0] = position; reported[1] = duration
-            onProgress(primary.progressKey, position, duration)
+            onProgress(controller.tiles.first().media.progressKey, position, duration)
         }
     }
     fun exit() {
@@ -81,6 +88,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
             catch (_: OutOfMemoryError) { null }
         } else null
         if (com.nikhil.niktv.BuildConfig.DEBUG) android.util.Log.i("NikTvMultiPlayback", "return play=$play preview=${preview != null} primaryFrame=${controller.tiles.first().hasFrame} texture=${texture?.isAvailable}")
+        onPrimaryChanged(controller.tiles.first().media)
         controller.close(); onExit(position, play, preview)
     }
     DisposableEffect(controller, lifecycle) {
@@ -112,7 +120,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     val selected = controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first()
     val selectedFocus = tileFocus.getValue(selected.slot)
-    fun returnFromPicker() { add.requestFocus(); picker = false }
+    fun returnFromPicker() { if (replacing) change.requestFocus() else add.requestFocus(); picker = false }
     Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10)) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -124,11 +132,19 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 Spacer(Modifier.weight(1f))
                 MultiPlaybackAction("Add channel", Icons.Default.Add, Modifier.focusRequester(add)
                     .focusProperties { down = selectedFocus }, {
-                    controller.admission()?.let { controller.notice = it } ?: run { picker = true }
+                    controller.admission()?.let { controller.notice = it } ?: run { replacing = false; picker = true }
                 })
                 if (mode == MultiPlaybackMode.SPLIT) {
-                    MultiPlaybackAction(if (vodLarge) "Equal panes" else "Larger movie", Icons.Default.Splitscreen, Modifier.focusProperties { down = selectedFocus }, onClick = { vodLarge = !vodLarge })
+                    MultiPlaybackAction(if (paneRatio != .5f) "Equal panes" else "Larger movie", Icons.Default.Splitscreen, Modifier.focusProperties { down = selectedFocus }, onClick = { paneRatio = if (paneRatio == .5f) .65f else .5f })
                     MultiPlaybackAction("Swap sides", Icons.Default.SwapHoriz, Modifier.focusProperties { down = selectedFocus }, onClick = { swapped = !swapped })
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                controller.tiles.forEach { tile ->
+                    MultiPlaybackAction("Select pane ${tile.slot + 1}", Icons.Default.Tv, onClick = { tileFocus[tile.slot]?.requestFocus() })
+                    if (tile.slot != 0) MultiPlaybackAction("Close pane ${tile.slot + 1}", Icons.Default.Close, onClick = {
+                        add.requestFocus(); controller.remove(tile.slot); enlarged = null
+                    })
                 }
             }
             controller.notice?.let { Text(it, color = Color(0xFFFFBE87), style = MaterialTheme.typography.bodySmall, maxLines = 2) }
@@ -190,16 +206,24 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     val width = constraints.maxWidth; val height = constraints.maxHeight
                     val cellW = ((width - gap * (columns - 1)) / columns).coerceAtLeast(1)
                     val cellH = ((height - gap * (rows - 1)) / rows).coerceAtLeast(1)
-                    val widths = ordered.map { tile -> if (enlarged != null) width else if (vodLarge && mode == MultiPlaybackMode.SPLIT && columns == 2 && ordered.size == 2)
-                        ((width - gap) * if (tile.slot == 0) .66f else .34f).toInt() else cellW }
-                    val children = measurables.mapIndexed { index, m -> m.measure(androidx.compose.ui.unit.Constraints.fixed(widths[index], if (enlarged != null) height else cellH)) }
+                    val firstWidth = ((width - gap) * paneRatio).toInt().coerceAtLeast(1)
+                    val firstHeight = ((height - gap) * paneRatio).toInt().coerceAtLeast(1)
+                    val widths = ordered.mapIndexed { index, _ -> when {
+                        enlarged != null -> width
+                        columns == 2 -> if (index % 2 == 0) firstWidth else (width - gap - firstWidth).coerceAtLeast(1)
+                        else -> cellW
+                    } }
+                    val heights = ordered.mapIndexed { index, _ -> when {
+                        enlarged != null -> height
+                        columns == 1 && rows == 2 -> if (index == 0) firstHeight else (height - gap - firstHeight).coerceAtLeast(1)
+                        else -> cellH
+                    } }
+                    val children = measurables.mapIndexed { index, m -> m.measure(androidx.compose.ui.unit.Constraints.fixed(widths[index], heights[index])) }
                     layout(width, height) {
-                        var x = 0
                         children.forEachIndexed { index, child ->
                             if (enlarged == null || enlarged == ordered[index].slot) child.placeRelative(
-                                if (enlarged != null) 0 else if (vodLarge && mode == MultiPlaybackMode.SPLIT && columns == 2) x else (index % columns) * (cellW + gap),
-                                if (enlarged != null) 0 else (index / columns) * (cellH + gap))
-                            x += widths[index] + gap
+                                if (enlarged != null || columns == 1 || index % 2 == 0) 0 else firstWidth + gap,
+                                if (enlarged != null) 0 else if (columns == 1 && rows == 2 && index == 1) firstHeight + gap else (index / columns) * (cellH + gap))
                         }
                     }
                 }
@@ -211,6 +235,16 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                         controller.togglePause(selected.slot)
                         if (selected.slot == 0) onPlaybackIntentChanged(!selected.paused)
                     })
+                MultiPlaybackAction("Choose media", Icons.Default.VideoLibrary, Modifier.focusRequester(change).focusProperties { up = selectedFocus }, {
+                    if (selected.media.catalogType == CatalogType.LIVE_TV) { replacing = true; picker = true }
+                    else queueOpen = true
+                })
+                selected.media.previousEpisode?.let { item -> MultiPlaybackAction("Previous episode", Icons.Default.SkipPrevious,
+                    Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
+                selected.media.nextEpisode?.let { item -> MultiPlaybackAction("Next episode", Icons.Default.SkipNext,
+                    Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
+                MultiPlaybackAction("Smaller primary pane", Icons.Default.Remove, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio - .05f).coerceAtLeast(.25f) })
+                MultiPlaybackAction("Larger primary pane", Icons.Default.Add, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio + .05f).coerceAtMost(.75f) })
                 MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
                 if (selected.slot == 0 && primary.catalogType != CatalogType.LIVE_TV) {
                     MultiPlaybackAction("Back 10 seconds", Icons.Default.Replay10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
@@ -225,10 +259,22 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
             }
         }
     }
-    if (picker) MultiPlaybackChannelPicker(environment, browse, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV }.map { it.media.media.id }.toSet(),
+    if (picker) MultiPlaybackChannelPicker(environment, browse, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
         onDismiss = ::returnFromPicker, onSelect = { item ->
-            returnFromPicker(); controller.add(item)
+            returnFromPicker(); if (replacing) controller.replace(selected.slot, item) else controller.add(item)
         })
+    LaunchedEffect(queueOpen) { if (queueOpen) { withFrameNanos { }; queueClose.requestFocus() } }
+    if (queueOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { change.requestFocus(); queueOpen = false }) {
+        NikPopupSurface(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item { MultiPlaybackAction("Close media list", Icons.Default.Close, Modifier.focusRequester(queueClose), onClick = { change.requestFocus(); queueOpen = false }) }
+                items(selected.media.episodeQueue.size) { index ->
+                    val item = selected.media.episodeQueue[index]
+                    com.nikhil.niktv.discovery.DiscoveryAction(item.title, Icons.Default.PlayArrow, modifier = Modifier.fillMaxWidth(), onClick = { report(); change.requestFocus(); queueOpen = false; controller.replace(selected.slot, item) })
+                }
+            }
+        }
+    }
 }
 
 @Composable

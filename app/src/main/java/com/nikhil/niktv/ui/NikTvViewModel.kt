@@ -9428,6 +9428,21 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         })
     }
 
+    internal suspend fun resolveMultiPlaybackMedia(current: PlayingMedia, item: MediaItem): PlayingMedia {
+        if (current.catalogType == CatalogType.LIVE_TV) return resolveMultiPlaybackChannel(item)
+        val session = _state.value.session ?: error("The IPTV session is no longer available.")
+        val scope = store.captureScope()
+        check(current.profileKey == session.profile.cacheKey() && current.userScope == scope) { "Profile changed. Reopen playback." }
+        check(contentGate().allows(item, current.catalogType)) { "Media is hidden by this profile." }
+        val resolution = portal.resolvePlayback(session, item, current.catalogType, 720)
+        check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
+        val index = current.episodeQueue.indexOfFirst { it.id == item.id }
+        return current.copy(media = item, url = resolution.url, resumePositionMillis = 0,
+            progressKey = progressKeyFor(session.profile, item, current.catalogType, current.series),
+            previousEpisode = current.episodeQueue.getOrNull(index - 1), nextEpisode = current.episodeQueue.getOrNull(index + 1),
+            playbackAttemptId = java.util.UUID.randomUUID().toString(), playWhenReady = true)
+    }
+
     internal suspend fun resolveMultiPlaybackChannel(item: MediaItem): PlayingMedia {
         val session = _state.value.session ?: error("The IPTV session is no longer available.")
         val scope = store.captureScope()

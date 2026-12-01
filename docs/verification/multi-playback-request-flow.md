@@ -52,3 +52,12 @@ Nineteen targeted unit tests cover memory admission, pending/duplicate requests,
 
 
 Paused VLC returns use a bounded, in-memory snapshot of the primary TextureView until the native decoder produces a frame. The still is not persisted, shared or synced. It avoids starting playback while the user intends to remain paused. Frame visibility is checked using the synthetic clip's known pixels, because the native video layer does not reliably expose the retained still in the accessibility tree.
+
+## Pane controls and episode progression (0.6.51)
+
+- Pane selectors and an always reachable secondary-pane Close action free capacity without exiting playback.
+- Choose media replaces the selected live channel, or lists its existing episode/movie queue. Previous/Next and episode completion resolve only the replacement item; other decoders remain attached.
+- Replacement resolves through the current session, serializes with other resolutions, respects provider cooldown, and retains the existing stream on resolution failure. No background category polling or authentication was added.
+- Primary progress is recorded before replacement, and returning to single playback retains the replacement media identity.
+- Pane proportions change in 5% steps, bounded to 25–75%, for side-by-side columns and two stacked panes. Sizing never resolves links.
+- Tablet: six fixture device tests passed; a further targeted D-pad test verified actual pane geometry changes, picker cancellation returning to its trigger, and pane removal returning directly to Add. These tests use loopback video and no provider requests.

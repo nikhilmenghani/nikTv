@@ -10,7 +10,8 @@ import com.nikhil.niktv.model.PortalCatalogPage
 internal class MultiPlaybackEnvironment(
     val categories: suspend () -> List<Category>,
     val channels: suspend (Category, Int) -> PortalCatalogPage,
-    val resolveChannel: suspend (MediaItem) -> PlayingMedia
+    val resolveChannel: suspend (MediaItem) -> PlayingMedia,
+    val resolveMedia: suspend (PlayingMedia, MediaItem) -> PlayingMedia = { _, item -> resolveChannel(item) }
 )
 internal val LocalMultiPlaybackEnvironment = staticCompositionLocalOf<MultiPlaybackEnvironment?> { null }
 

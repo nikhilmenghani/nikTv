@@ -23,7 +23,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal class MultiPlaybackTile(val slot: Int, val media: PlayingMedia) {
+internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia) {
+    var media by mutableStateOf(media)
     var player by mutableStateOf<ExoPlayer?>(null)
     var resolved = media
     var loading by mutableStateOf(false)
@@ -40,7 +41,8 @@ internal class MultiPlaybackTile(val slot: Int, val media: PlayingMedia) {
 /** Main-thread owner. URLs and players never enter preferences, sync, or shared history. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class MultiPlaybackController(private val context: Context, private val scope: CoroutineScope,
-    val mode: MultiPlaybackMode, primary: PlayingMedia, private val environment: MultiPlaybackEnvironment) : ComponentCallbacks2 {
+    val mode: MultiPlaybackMode, primary: PlayingMedia, private val environment: MultiPlaybackEnvironment,
+    private val onReplacing: (PlayingMedia, Long, Long) -> Unit = { _, _, _ -> }) : ComponentCallbacks2 {
     val tiles = mutableStateListOf(MultiPlaybackTile(0, primary))
     var selected by mutableIntStateOf(0)
     var notice by mutableStateOf<String?>(null)
@@ -86,6 +88,34 @@ internal class MultiPlaybackController(private val context: Context, private val
         tiles += tile
         start(tile, fresh = true)
         return tile.slot
+    }
+    fun replace(slot: Int, item: NikMedia) {
+        val tile = tiles.firstOrNull { it.slot == slot } ?: return
+        if (tile.loading) return
+        providerWait()?.let { notice = it; return }
+        if (!requests.begin(slot)) return
+        tile.loading = true
+        val previous = tile.media
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val source = resolutions.withLock { environment.resolveMedia(previous, item) }
+                ensureActive()
+                if (!foreground || closed || tile !in tiles) return@launch
+                onReplacing(previous, tile.player?.currentPosition ?: tile.position, tile.player?.duration?.coerceAtLeast(0) ?: tile.duration)
+                release(tile)
+                tile.media = source; tile.resolved = source; tile.position = source.resumePositionMillis
+                tile.paused = false; tile.mimeHint = null
+                jobs.remove(slot); start(tile, fresh = false)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                com.nikhil.niktv.data.portalSearchRetryAfterSeconds(failure)?.let { providerRetryAt = SystemClock.elapsedRealtime() + it * 1000 }
+                notice = providerWait() ?: "Could not change media. Existing playback is retained."
+            } finally {
+                if (jobs[slot] === coroutineContext[Job]) { jobs.remove(slot); tile.loading = false }
+                requests.finish(slot)
+            }
+        }
+        jobs[slot] = job; job.start()
     }
     fun select(slot: Int) { if (tiles.any { it.slot == slot }) { selected = slot; updateAudio() } }
     private fun updateAudio() {
@@ -172,6 +202,9 @@ internal class MultiPlaybackController(private val context: Context, private val
                     override fun onPlaybackStateChanged(state: Int) {
                         if (tile.player !== player) return
                         tile.loading = state == Player.STATE_BUFFERING
+                        if (state == Player.STATE_ENDED && tile.media.catalogType == CatalogType.SERIES) {
+                            tile.media.nextEpisode?.let { next -> scope.launch { replace(tile.slot, next) } }
+                        }
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         if (tile.player !== player) return
