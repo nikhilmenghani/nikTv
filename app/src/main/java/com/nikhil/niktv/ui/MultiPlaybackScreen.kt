@@ -107,7 +107,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val shape = NikDesign.episodeShape
     val slots = controller.tiles.map { it.slot }
     tileFocus.keys.retainAll(slots.toSet())
-    slots.forEach { slot -> tileFocus.getOrPut(slot) { FocusRequester() } }
+    slots.forEach { slot ->
+        tileFocus[slot] = remember(slot) { tileFocus[slot] ?: FocusRequester() }
+    }
     val selected = controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first()
     val selectedFocus = tileFocus.getValue(selected.slot)
     fun returnFromPicker() { add.requestFocus(); picker = false }
