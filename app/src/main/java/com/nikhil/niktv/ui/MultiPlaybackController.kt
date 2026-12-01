@@ -30,6 +30,7 @@ internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia) {
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var decoder by mutableStateOf("")
+    var resizeMode by mutableIntStateOf(0)
     var hasFrame by mutableStateOf(false)
     var refreshOnRetry = true
     var mimeHint: String? = null

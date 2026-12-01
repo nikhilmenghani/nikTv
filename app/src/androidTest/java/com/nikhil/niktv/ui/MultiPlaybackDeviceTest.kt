@@ -100,6 +100,36 @@ class MultiPlaybackDeviceTest {
             android.util.Log.i("NikTvMultiPlaybackTest", "hardwareStreams=$limit resolutions=${calls.get()} memoryRelease=passed")
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
+    @Test fun paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus() {
+        ins.setInTouchMode(false)
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item ->
+                PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4", CatalogType.MOVIES), env)
+                display(host, controller!!); controller!!.resume() }
+            val c = requireNotNull(controller)
+            await("Primary renders") { ready(c, 1) }
+            main { c.add(channel(1)) }
+            await("Both panes render") { ready(c, 2) }
+            val first = c.tiles[0].player
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) { MultiPlaybackSettings(c.tiles[1]) {} } } }
+            await("Pane settings close receives focus") { focused("Close pane settings") }
+            activate("Playback speed")
+            activate(playbackSpeedLabel(1.5f))
+            main { assertEquals(1.5f, c.tiles[1].player!!.playbackParameters.speed, .0001f); assertEquals(1f, first!!.playbackParameters.speed, .0001f) }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Speed dismissal returns to speed trigger") { focused("Playback speed") }
+            activate("Video fit: Fit")
+            main { assertEquals(3, c.tiles[1].resizeMode); assertEquals(0, c.tiles[0].resizeMode); assertSame(first, c.tiles[0].player) }
+            activate("Captions")
+            key(KeyEvent.KEYCODE_BACK)
+            await("Captions dismissal returns to captions trigger") { focused("Captions") }
+            screenshot("pane-settings-focused")
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
     @Test fun savedCombinationReopensBothPanesAndSavesCurrentLayout() {
         val host = host()
         var captured: SavedPlaybackCombination? = null

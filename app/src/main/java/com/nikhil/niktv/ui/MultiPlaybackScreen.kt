@@ -59,6 +59,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val add = remember { FocusRequester() }
     val tileFocus = remember(controller) { mutableMapOf<Int, FocusRequester>() }
     val pause = remember { FocusRequester() }
+    val settings = remember { FocusRequester() }
+    val seek = remember { FocusRequester() }
+    var paneSettings by remember { mutableStateOf(false) }
     val browse = remember(controller) { MultiPlaybackBrowseState() }
     var picker by remember { mutableStateOf(false) }
     var enlarged by remember { mutableStateOf<Int?>(null) }
@@ -146,6 +149,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     val selected = controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first()
     val selectedFocus = tileFocus.getValue(selected.slot)
+    val canSeek = selected.player?.let { it.isCurrentMediaItemSeekable && it.duration > 0 } == true &&
+        (selected.media.catalogType != CatalogType.LIVE_TV || selected.media.allowLiveWindowSeeking)
+    val bottomEntry = if (canSeek) seek else pause
     fun returnFromPicker() { if (replacing) change.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus(); picker = false }
     Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10)) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,9 +194,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                                 }
                                 if (direction != null) {
                                     val target = multiPlaybackMove(index, ordered.size, columns, direction.first, direction.second)
-                                    when { enlarged != null || target == null -> if (direction.second > 0) pause.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus()
+                                    when { enlarged != null || target == null -> if (direction.second > 0) bottomEntry.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus()
                                         target != index -> tileFocus[ordered[target].slot]?.requestFocus()
-                                        direction.second > 0 -> pause.requestFocus() }
+                                        direction.second > 0 -> bottomEntry.requestFocus() }
                                     true
                                 } else false
                             }
@@ -202,7 +208,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                                 AndroidView(factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.multi_playback_video, null) as PlayerView).apply {
                                     useController = false; isFocusable = false; isFocusableInTouchMode = false
                                     descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                                } }, update = { videoViews[tile.slot] = it; it.player = tile.player }, onRelease = {
+                                } }, update = { videoViews[tile.slot] = it; it.player = tile.player; it.resizeMode = tile.resizeMode }, onRelease = {
                                     if (videoViews[tile.slot] === it) videoViews.remove(tile.slot)
                                     it.player = null
                                 }, modifier = Modifier.fillMaxSize())
@@ -246,10 +252,15 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     }
                 }
             }
+            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
+                if (selected.media.catalogType == CatalogType.LIVE_TV && !selected.media.allowLiveWindowSeeking)
+                    Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                else MultiPlaybackSeekBar(selected, selectedFocus, pause, seek)
+            }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MultiPlaybackAction(if (selected.paused) "Play" else "Pause", if (selected.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    Modifier.focusRequester(pause).focusProperties { up = selectedFocus }, {
+                    Modifier.focusRequester(pause).focusProperties { up = if (canSeek) seek else selectedFocus }, {
                         controller.togglePause(selected.slot)
                         if (selected.slot == 0) onPlaybackIntentChanged(!selected.paused)
                     })
@@ -265,6 +276,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 MultiPlaybackAction("Grow selected pane", Icons.Default.Add, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio + selectedPaneResizeDelta(controller.tiles.map { it.slot }, selected.slot, swapped)).coerceIn(.25f, .75f) })
                 if (controller.tiles.size > 1) MultiPlaybackAction("Save combination", Icons.Default.Bookmark,
                     Modifier.focusProperties { up = selectedFocus }, { savedId = savedId ?: java.util.UUID.randomUUID().toString(); persistCombination(force = true) })
+                MultiPlaybackAction("Pane settings", Icons.Default.Settings, Modifier.focusRequester(settings).focusProperties { up = selectedFocus }, { paneSettings = true })
+                if (selected.media.catalogType == CatalogType.LIVE_TV) MultiPlaybackAction("Go live", Icons.Default.LiveTv,
+                    Modifier.focusProperties { up = selectedFocus }, { selected.player?.seekToDefaultPosition() })
                 MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
                 if (selected.slot == 0 && primary.catalogType != CatalogType.LIVE_TV) {
                     MultiPlaybackAction("Back 10 seconds", Icons.Default.Replay10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
@@ -279,6 +293,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
             }
         }
     }
+    if (paneSettings) MultiPlaybackSettings(selected) { settings.requestFocus(); paneSettings = false }
     if (picker) MultiPlaybackChannelPicker(environment, browse, initialItem = selected.media.media.takeIf { replacing }, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
         onDismiss = ::returnFromPicker, onSelect = { item ->
             if (replacing) { returnFromPicker(); controller.replace(selected.slot, item) }

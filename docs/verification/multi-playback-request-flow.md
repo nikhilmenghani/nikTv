@@ -64,7 +64,7 @@ Paused VLC returns use a bounded, in-memory snapshot of the primary TextureView 
 
 ## Review build: saved combinations and selected-pane controls
 
-Release is on hold until the user explicitly confirms. Runs for v0.6.51 and v0.6.52 were cancelled, not published.
+The user approved the review build for v0.6.53, which published successfully with all gates passing. Runs for v0.6.51 and v0.6.52 were cancelled, not published.
 
 - Focusing/tapping a pane selects its audio and bottom controls. No redundant pane-selector icons. Close belongs to the selected secondary pane; Add is hidden at capacity.
 - Resize adjusts the selected physical pane, including after swapping sides; media lists focus the current item without a visible intermediate focus on Close.
@@ -83,4 +83,10 @@ Release is on hold until the user explicitly confirms. Runs for v0.6.51 and v0.6
 - Targeted checks: 15 policy/serialization/category/resume tests plus one Room/outbox sync compatibility test passed. The compatibility test verifies ordinary favorites have no new schema fields, pane commands are redacted, combination records are separate, and deletion is synchronized.
 - Tablet: current-episode initial focus, selected-pane resizing before/after swap, picker return, local My List persistence and automatic two-pane restoration passed. A final storage-specific test also verified the distinct preference keys.
 - Real tablet: saved two live channels from the player, reopened the My List tile, and observed both streams playing. On the final retest an expired provider session required one explicit re-authentication; the saved combination then reopened correctly. No automatic authentication loop was added.
-- Final Dev APK installed successfully on Samsung and tablet. Fire TV was untouched. Release remains on hold for user confirmation.
+- Final Dev APK installed successfully on Samsung and tablet. Fire TV was untouched. The review hold was subsequently lifted by explicit user approval for v0.6.53.
+
+## Post-release player-control port (not included in v0.6.53)
+
+First pass adds a selected-pane seek bar with D-pad preview/commit, Go Live, video fit, playback-speed selection, audio-track selection, embedded-caption selection and decoder/format information. Existing speed/caption pickers are reused. These controls operate on retained player instances without provider lookups or new decoders.
+
+The tablet fixture verified secondary-player speed/fit changes leave the primary unchanged and closing nested speed/caption popups restores their triggers. Popup content is hosted by the pane-settings dialog so the speed picker cannot open behind it. Caption rendering with actual embedded tracks and the new seek bar's full interaction matrix remain to be verified. This is a first port, not complete parity: picture controls, subtitle timing/appearance/search, gestures, timers, programme/recording/download actions, alternate-source/quality selection and engine-policy decisions still need evaluation and implementation.
