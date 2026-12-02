@@ -32,7 +32,7 @@ internal fun compactTileOptionsLayout(): Boolean {
 @Composable
 internal fun tileActionSheetWidth(): androidx.compose.ui.unit.Dp {
     val fraction = if (compactTileOptionsLayout()) .6f else .92f
-    return (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * fraction).dp.coerceAtMost(860.dp)
+    return (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * fraction).dp.coerceAtMost(560.dp)
 }
 
 /** Content-sized rows keep visual and remote/touch bounds inside the sheet. */
@@ -59,11 +59,14 @@ internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifi
         color = if (focused) Color(0xFF354052) else Color(0xFF272D39),
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
         border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF414B5D))) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+        // Reserve the same two-line description space for every option, including
+        // actions without a description. Font scaling increases every row together.
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        Row(Modifier.height(72.dp * fontScale).padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (icon != null) Icon(icon, null, Modifier.size(20.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (supportingText != null) Text(supportingText, fontSize = 12.sp,
                     color = Color(0xFFADB5C5), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

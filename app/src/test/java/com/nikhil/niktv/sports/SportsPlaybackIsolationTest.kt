@@ -16,9 +16,9 @@ class SportsPlaybackIsolationTest {
     private val software = "c2.android.avc.decoder"
     private val candidates = listOf(hardware, software)
 
-    @Test fun sportsUsesNativeOrderWhileIptvRetainsItsHistoricalPolicy() {
+    @Test fun freshSportsAndIptvSessionsIgnoreHistoricalDecoderFailures() {
         val session = java.util.UUID.randomUUID().toString()
-        assertEquals(listOf(software), iptvDecoderCandidateOrder(candidates, setOf(hardware.lowercase()), emptySet(), true))
+        assertEquals(candidates, iptvDecoderCandidateOrder(candidates, setOf(hardware.lowercase()), emptySet(), true))
         assertEquals(candidates, SportsDecoderPolicy.candidates(session, candidates))
         assertEquals(hardware, SportsDecoderPolicy.record(IllegalStateException("Decoder failed: $hardware"), session))
         assertEquals(listOf(software), SportsDecoderPolicy.candidates(session, candidates))

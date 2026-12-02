@@ -8,6 +8,18 @@ import org.junit.Test
 @org.robolectric.annotation.Config(sdk = [28], application = android.app.Application::class, manifest = org.robolectric.annotation.Config.NONE)
 class DecoderSeekRecoveryTest {
     private val software = "c2.android.avc.decoder"
+    @Test fun unsupportedVideoIsNotMistakenForSuccessfulAudioOnlyPlayback() {
+        fun tracks(mime: String, support: Int, selected: Boolean) = androidx.media3.common.Tracks(listOf(
+            androidx.media3.common.Tracks.Group(
+                androidx.media3.common.TrackGroup(androidx.media3.common.Format.Builder().setSampleMimeType(mime).build()),
+                false, intArrayOf(support), booleanArrayOf(selected))))
+        val c = androidx.media3.common.C.FORMAT_HANDLED
+        assertTrue(videoDecoderUnavailable(tracks("video/avc", androidx.media3.common.C.FORMAT_UNSUPPORTED_SUBTYPE, false)))
+        assertFalse(videoDecoderUnavailable(tracks("video/avc", c, true)))
+        assertFalse(videoDecoderUnavailable(tracks("video/avc", c, false)))
+        assertFalse(videoDecoderUnavailable(tracks("audio/aac", c, true)))
+        assertFalse(videoDecoderUnavailable(androidx.media3.common.Tracks.EMPTY))
+    }
     @Test fun newLiveSessionTriesHardwareDespiteOldDeviceAndChannelFallbacks() {
         val hardware = "OMX.MTK.VIDEO.DECODER.AVC"
         val names = listOf(hardware, software)
@@ -18,7 +30,7 @@ class DecoderSeekRecoveryTest {
         assertEquals(names, iptvDecoderCandidateOrder(names, setOf(hardware.lowercase()), failures.failed("channel-B"), true, live = true))
         failures.record("channel-A", software)
         assertTrue(iptvDecoderCandidateOrder(names, emptySet(), failures.failed("channel-A"), false, live = true).isEmpty())
-        assertEquals(listOf(software), iptvDecoderCandidateOrder(names, setOf(hardware.lowercase()), emptySet(), true, live = false))
+        assertEquals(names, iptvDecoderCandidateOrder(names, setOf(hardware.lowercase()), emptySet(), true, live = false))
     }
 
     @Test fun liveAutoIgnoresRememberedBackendButExplicitPlayersAndVodRetainTheirPolicy() {

@@ -75,7 +75,10 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = close, sheetState = sheetState,
         containerColor = Color(0xF51D222D), contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        sheetMaxWidth = sheetMaxWidth, dragHandle = null) {
+        // D-pad focus scrolling must not drag the sheet through its nested-scroll
+        // connection. Touch users can still swipe the sheet normally.
+        sheetMaxWidth = sheetMaxWidth, dragHandle = null, sheetGesturesEnabled = !remote) {
+        StableTileFocusViewport {
         MobileLandscapeTypography {
         // The native sheet dialog handles Escape before Compose's focused content.
         // Route it through the same dismissal callback as Back and the Close row.
@@ -102,6 +105,7 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
             .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * maxHeightFraction)
             .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+        }
         }
     }
 }

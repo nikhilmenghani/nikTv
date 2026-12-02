@@ -960,6 +960,7 @@ fun PlayerScreen(
         }
     }
     val localPlayer = localLease?.player
+    var unavailableVideo by remember(localPlayer) { mutableStateOf(false) }
     LaunchedEffect(localPlayer, playbackSpeed) {
         if (media.catalogType != CatalogType.LIVE_TV) localPlayer?.setPlaybackSpeed(normalizedPlaybackSpeed(playbackSpeed))
     }
@@ -995,6 +996,21 @@ fun PlayerScreen(
         }
         exoPlayer.addAnalyticsListener(diagnostics)
         onDispose { exoPlayer.removeAnalyticsListener(diagnostics) }
+    }
+    DisposableEffect(localPlayer) {
+        val exo = localPlayer as? ExoPlayer
+        val guard = com.nikhil.niktv.ui.VideoDecoderAvailabilityGuard {
+            unavailableVideo = true
+            decoderRecoveryInProgress = false
+            startupTimedOut = false
+            decoderFailurePending = true
+            playbackFailureCode = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+            playbackError = "No usable video decoder is available. Restart playback or choose another player."
+            controlsVisible = true
+            android.util.Log.w("NikTvPlayback", "Stopped audio-only recovery: no usable video decoder")
+        }
+        exo?.addListener(guard)
+        onDispose { exo?.removeListener(guard) }
     }
     val audioFailureFallbackEnabled = remember(context) { AudioFailurePreferences.enabled(context) }
     var audioDisabledAfterFailure by remember(localPlayer) { mutableStateOf(false) }
@@ -3265,8 +3281,17 @@ fun PlayerScreen(
                         onBack = onBack,
                         onRetry = {
                             liveRecovery.reset(); liveEdgeRecovery.reset()
+                            if (unavailableVideo) {
+                                // Retry the resolved source in a fresh decoder session; a
+                                // device-side failure never needs portal authentication.
+                                pendingLocalResumePosition = playbackRestartPosition(media.catalogType, player.currentPosition)
+                                manualDecoderSession = java.util.UUID.randomUUID().toString()
+                                playbackError = null
+                                startupTimedOut = false
+                            } else {
                             val retry = if (restartSession) onRestartDecoderSession else onRetry
                             retry(playbackRestartPosition(media.catalogType, player.currentPosition))
+                            }
                         },
                         onNext = onPlayNext,
                         retryLabel = if (restartSession) "Restart playback" else null,
