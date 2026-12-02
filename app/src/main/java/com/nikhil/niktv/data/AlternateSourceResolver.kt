@@ -87,6 +87,7 @@ class AlternateSourceResolver(
     private val movyLookup: (suspend (AlternateSourceTarget) -> List<AlternateStream>)? = null,
     private val flixQuestApiUrl: String = BuildConfig.FLIXQUEST_API_URL,
     private val flixQuestTimeoutMillis: Long = 75_000L,
+    private val providerPriority: (List<AlternateSourceProvider>) -> List<AlternateSourceProvider> = { it },
 ) {
     private data class Cached(val expiresAt: Long, val streams: List<AlternateStream>)
     private val cache = object : LinkedHashMap<AlternateSourceTarget, Cached>(16, .75f, true) {
@@ -170,7 +171,7 @@ class AlternateSourceResolver(
             val providers = listOf(AlternateSourceProvider.MOVY, AlternateSourceProvider.AUTO,
                 AlternateSourceProvider.ATLANTIC_ATHENA, AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL,
                 AlternateSourceProvider.ONLYFLIX, AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI,
-                AlternateSourceProvider.HDHUB4U)
+                AlternateSourceProvider.HDHUB4U).let(providerPriority)
             val searches = providers.map { provider ->
                 // Reserve slots in provider priority order, then yield before any
                 // potentially blocking adapter work. IO scheduling must not let

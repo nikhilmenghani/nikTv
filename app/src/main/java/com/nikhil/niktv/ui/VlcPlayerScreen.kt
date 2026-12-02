@@ -260,7 +260,6 @@ internal fun VlcPlayerScreen(
     var videoView by remember(media.progressKey) { mutableStateOf<View?>(null) }
     // Suppress duplicate automatic completion only; manual navigation remains retryable.
     var advancing by remember(media.progressKey) { mutableStateOf(false) }
-    var remainingSeconds by remember(media.progressKey) { mutableStateOf<Int?>(null) }
     var autoPlayCancelled by remember(media.progressKey) { mutableStateOf(false) }
     var authorizationRecoveryRequested by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf(false) }
     var inPictureInPicture by remember { mutableStateOf(false) }
@@ -641,11 +640,15 @@ internal fun VlcPlayerScreen(
     val introAvailable = introSecondsRemaining != null
     val playbackControlsVisible = (controlsVisible || (!focusMode && !embeddedMode)) && !inPictureInPicture
     val controlsTransition = rememberPlayerControlsTransition(playbackControlsVisible)
-    val showAutoPlayPrompt = remainingSeconds != null && media.nextEpisode != null && !autoPlayCancelled &&
-        !playbackControlsVisible && !controlsTransition.currentState && controlsTransition.isIdle &&
+    val remainingSeconds = upNextRemainingSeconds(position, duration,
+        media.catalogType == CatalogType.SERIES && media.nextEpisode != null && !autoPlayCancelled)
+    val upNextEligible = remainingSeconds != null &&
         !queueVisible && !playerOptionsOpen && !programmeGuideOpen && !moreOptionsOpen &&
         !subtitleDialogOpen && !audioDialogOpen && !inPictureInPicture && !introAvailable &&
         !watching.awaiting && error == null
+    val upNextMode = upNextPromptMode(upNextEligible, playbackControlsVisible,
+        controlsTransition.currentState || !controlsTransition.isIdle)
+    val showAutoPlayPrompt = upNextMode == UpNextPromptMode.FULL
     WatchPlayback(watching, isPlaying = { player.isPlaying }, pause = {
         if (playbackRequested || player.isPlaying) focus.request(false)
     })
@@ -1231,21 +1234,7 @@ internal fun VlcPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, media.nextEpisode, autoPlayCancelled) {
-        if (media.catalogType != CatalogType.SERIES || media.nextEpisode == null || autoPlayCancelled) {
-            remainingSeconds = null
-            return@LaunchedEffect
-        }
-        while (true) {
-            val knownDuration = player.length.coerceAtLeast(0L)
-            if (knownDuration > 0L) {
-                val seconds = (((knownDuration - player.time).coerceAtLeast(0L) + 999L) / 1_000L).toInt()
-                remainingSeconds = seconds.takeIf { it <= 30 }
 
-            }
-            delay(500L)
-        }
-    }
 
     PlayerSurfaceHost(
         modifier.fillMaxSize()
@@ -2557,6 +2546,10 @@ internal fun VlcPlayerScreen(
         }
         modeFeedback?.let { PlayerModeFeedback(it) }
         val countdown = remainingSeconds
+        if (countdown != null && upNextMode == UpNextPromptMode.COMPACT) {
+            PlayerUpNextCountdown(countdown, Modifier.align(Alignment.TopEnd).zIndex(20f)
+                .statusBarsPadding().padding(top = 56.dp, end = 16.dp))
+        }
         if (countdown != null && showAutoPlayPrompt) {
             PlayerUpNextPrompt(media, countdown, playNextNowRequester,
                 onCancel = { autoPlayCancelled = true; videoView?.requestFocus() },

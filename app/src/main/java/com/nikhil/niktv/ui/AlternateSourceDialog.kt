@@ -151,6 +151,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
             season = if (state.target.series) season.toIntOrNull() else null,
             episode = if (state.target.series) episode.toIntOrNull() else null)
     val showAutomaticControls = remember(state.request) { state.automaticPlay }
+    var showDetails by remember(state.request) { mutableStateOf(!state.automaticPlay) }
     var showSourceOptions by remember(state.request) { mutableStateOf(false) }
     var showUnavailable by remember(state.request) { mutableStateOf(false) }
     var showNotChecked by remember(state.request) { mutableStateOf(false) }
@@ -184,9 +185,19 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                             } })
                     }
     }
-    TileOptionsSheet(close, maxHeightFraction = .92f) {
+    TileOptionsSheet(close, maxHeightFraction = .92f,
+        sheetMaxWidth = if (state.automaticPlay && !showDetails) 520.dp else androidx.compose.ui.unit.Dp.Unspecified) {
+        if (showAutomaticControls) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourcePickerButton(if (showDetails) "Simple view" else "Details", { showDetails = !showDetails }, Modifier.weight(1f))
+            SourcePickerButton("Cancel", close, Modifier.weight(1f))
+        }
         Surface(color = Color(0xFF151820), contentColor = Color.White,
             border = BorderStroke(1.dp, Color(0xFF343945)), shape = RoundedCornerShape(16.dp)) {
+            if (state.automaticPlay && !showDetails) {
+                CompactSourceProgress(state)
+                return@Surface
+            }
             Column(Modifier.fillMaxWidth().height((configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -321,6 +332,27 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
 }
 
 @Composable
+private fun CompactSourceProgress(state: AlternateSourcePickerState) {
+    val good = successfulSourceServers(state).size
+    val checked = state.serverChecks.count { it.state in listOf(ServerCheck.FOUND, ServerCheck.FAILED) }
+    Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(Icons.Default.PlayArrow, null, Modifier.size(28.dp), tint = NikColors.primary)
+        Text(if (state.error != null) "Video not ready yet" else "Getting your video ready", style = MaterialTheme.typography.titleLarge)
+        Text(state.request.series?.title ?: state.target.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium)
+        if (checked == 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(5.dp))
+        else LinearProgressIndicator(progress = { (good / 3f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(5.dp))
+        Text(when {
+            state.error != null -> "We couldn't find a playable video. Open Details to adjust the search."
+            good >= 3 -> "Preparing the best available quality..."
+            good > 0 -> "Checking video quality..."
+            else -> "Finding available streams..."
+        }, color = Color(0xFFB8C0CE), style = MaterialTheme.typography.bodyMedium)
+        Text("Starts as soon as a suitable video is ready.", color = Color(0xFF8F9AAB), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun ServerPlaybackTile(server: SourceServerStatus, selectedId: String?, firstQuality: String?,
     entry: FocusRequester, cardWidth: androidx.compose.ui.unit.Dp, play: (String) -> Unit) {
@@ -331,6 +363,10 @@ private fun ServerPlaybackTile(server: SourceServerStatus, selectedId: String?, 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val style = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
     val name = sourceServerDisplayName(server)
+    val confidenceContext = androidx.compose.ui.platform.LocalContext.current
+    val confidenceOwner = LocalViewingOwner.current
+    val confidence = remember(server.id) { com.nikhil.niktv.data.SourceConfidenceStore.read(confidenceContext, confidenceOwner,
+        if (server.id.startsWith("flixquest:")) server.id else server.id) }
     val labels = alternateQualityChoiceLabels(server.streams)
     val qualityWidths = labels.map { label ->
         with(density) { measure.measure(androidx.compose.ui.text.AnnotatedString(label), style).size.width.toDp() + 12.dp }.coerceIn(48.dp, 160.dp)
@@ -364,6 +400,8 @@ private fun ServerPlaybackTile(server: SourceServerStatus, selectedId: String?, 
                     chosen = expanded, icon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, compact = true)
             }
             Identity(Modifier.fillMaxWidth())
+            if (confidence.samples > 0) Text("${(confidence.score * 100).toInt()}% confidence · ${confidence.samples} checks",
+                fontSize = 11.sp, color = Color(0xFFADB5C5))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Actions() }
             if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 server.streams.forEachIndexed { index, stream -> key(stream.id) {

@@ -14,7 +14,7 @@ import com.nikhil.niktv.data.ProfilePortalAccess
 import com.nikhil.niktv.ui.NikTvSecondaryActionButton
 
 internal fun availableSportsSources(hidden: Set<String>) = SportsCatalogueSource.entries.filter {
-    (if (it == SportsCatalogueSource.CRICFY) ProfilePortalAccess.SPORTS else ProfilePortalAccess.PLAYFY) !in hidden
+    it != SportsCatalogueSource.FLIXQUEST_LIVE && (if (it == SportsCatalogueSource.CRICFY) ProfilePortalAccess.SPORTS else ProfilePortalAccess.PLAYFY) !in hidden
 }
 internal data class SportsHubSelection(val available: List<SportsCatalogueSource>, val selected: SportsCatalogueSource,
     val select: (SportsCatalogueSource) -> Unit, val focus: Map<SportsCatalogueSource, FocusRequester>,
@@ -49,4 +49,12 @@ internal fun SportsHubSelection?.selectedSourceTabFocus(): FocusRequester? =
 }
 
 internal fun SportsTab.hubTitle(source: SportsCatalogueSource) =
-    if (this == SportsTab.HIGHLIGHTS && source == SportsCatalogueSource.CRICFY) "Cricbuzz highlights" else title
+    when {
+        source == SportsCatalogueSource.FLIXQUEST_LIVE && this == SportsTab.CHANNELS -> "Channels"
+        source == SportsCatalogueSource.FLIXQUEST_LIVE && this == SportsTab.CATEGORIES -> "Sources"
+        this == SportsTab.HIGHLIGHTS && source == SportsCatalogueSource.CRICFY -> "Cricbuzz highlights"
+        else -> title
+    }
+
+internal fun sportsMainTabs(source: SportsCatalogueSource) = if (source == SportsCatalogueSource.FLIXQUEST_LIVE)
+    listOf(SportsTab.CHANNELS, SportsTab.CATEGORIES, SportsTab.EVENTS) else sportsMainTabs

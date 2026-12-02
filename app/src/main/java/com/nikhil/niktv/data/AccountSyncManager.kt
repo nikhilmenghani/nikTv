@@ -167,6 +167,43 @@ class AccountSyncManager private constructor(context: Context) {
     /** Password changes are durable before uploading; Dev pull-only behavior is preserved. */
     fun requestProfileSync(accountId: String): Job? = requestAutomaticSync(accountId)
 
+    /** A missing cache must not let a second Dev device overwrite an existing Admin PIN. */
+    suspend fun adminVerifierForUnlock(accountId: String): String? = mutex.withLock { withContext(Dispatchers.IO) {
+        require(store.selectedAccount.value == accountId && prefs.getString("accountId", null) == accountId)
+        store.observeAdminVerifier(accountId).first()?.let { return@withContext it }
+        val token = vault.token()
+        require(token.isNotBlank()) { "Connect GitHub in Dev to verify Admin setup." }
+        val transport = GitHubSyncTransport(token, readOnly = true)
+        val identity = transport.identity()
+        require(identity.accountId == accountId)
+        val records = transport.fetchAdminAccess(transport.bootstrap(identity), accountId)
+        require(store.selectedAccount.value == accountId)
+        store.merge(accountId, records)
+        store.observeAdminVerifier(accountId).first()
+    } }
+
+    /** Explicit Admin edits sync configuration even in Dev pull-only mode. History remains excluded. */
+    fun requestAdminConfigurationSync(accountId: String): Job = syncScope.launch {
+        mutex.withLock {
+            if (store.selectedAccount.value != accountId || prefs.getString("accountId", null) != accountId) return@withLock
+            withContext(Dispatchers.IO) {
+                val token = vault.token()
+                if (token.isBlank()) { failed(IllegalStateException("Reconnect GitHub to upload Admin changes.")); return@withContext }
+                mutableState.value = mutableState.value.copy(syncing = true, error = null, message = "Syncing profile settings...")
+                try {
+                    val transport = GitHubSyncTransport(token, readOnly = false)
+                    val identity = transport.identity()
+                    require(identity.accountId == accountId) { "Reconnect the correct GitHub account." }
+                    val repository = transport.bootstrap(identity)
+                    require(store.selectedAccount.value == accountId && prefs.getString("accountId", null) == accountId)
+                    syncCaptured(transport, repository, accountId, managementOnly = true)
+                    successful(identity, "Profile settings synced.")
+                } catch (cancelled: CancellationException) { interrupted(); throw cancelled }
+                catch (failure: Exception) { failed(failure) }
+            }
+        }
+    }
+
     /** Read-only, including in Dev: a missing local password is not proof that GitHub has none. */
     internal suspend fun profileForPasswordCheck(accountId: String, profileId: String): UserProfile = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -293,11 +330,13 @@ class AccountSyncManager private constructor(context: Context) {
         }
     }
 
-    private suspend fun syncCaptured(transport: GitHubSyncTransport, repository: SyncRepository, accountId: String) {
-        if (store.selectedAccount.value != accountId) store.selectAccount(accountId)
+    private suspend fun syncCaptured(transport: GitHubSyncTransport, repository: SyncRepository, accountId: String, managementOnly: Boolean = false) {
+        if (managementOnly) require(store.selectedAccount.value == accountId)
+        else if (store.selectedAccount.value != accountId) store.selectAccount(accountId)
         synchronizeAccount(accountId, EnabledProfileReplica(object : SyncLocalReplica {
             override suspend fun merge(records: List<SyncRecord>) = store.merge(accountId, records)
             override suspend fun prepare(emptyRemoteAccount: Boolean) {
+                if (managementOnly) return
                 if (emptyRemoteAccount) store.initializeDefaults(accountId)
                 ProfileStore(context).migrateLegacy(accountId, assignToFamily = emptyRemoteAccount)
                 ProfileStore(context).migrateLegacyPlaybackTiming(accountId)
@@ -306,7 +345,7 @@ class AccountSyncManager private constructor(context: Context) {
             override suspend fun snapshot() = store.snapshot(accountId)
             override suspend fun pending() = store.pending(accountId)
             override suspend fun acknowledge(ids: Collection<String>) = store.acknowledge(accountId, ids)
-        }, store.enabledProfileIds(accountId)), object : SyncRemoteReplica {
+        }, if (managementOnly) emptySet() else store.enabledProfileIds(accountId)), object : SyncRemoteReplica {
             override suspend fun fetch() = transport.fetch(repository, accountId)
             override suspend fun upload(document: AccountDocument, sha: String?) = transport.upload(repository, document, sha)
         }) { message -> mutableState.value = mutableState.value.copy(message = message) }

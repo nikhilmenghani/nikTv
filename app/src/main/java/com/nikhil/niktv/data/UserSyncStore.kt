@@ -31,7 +31,7 @@ import java.util.UUID
     override fun toString(): String = "UserProfile(id=$id, name=$name, color=$color, avatar=$avatar, type=$type, pinVerifier=<redacted>, adminPinValue=<redacted>)"
 }
 @Serializable data class UserScope(val accountId: String, val profileId: String)
-@Serializable enum class ViewerDestinationKind { PORTAL, SPORTS, OFFLINE, PLAYFY, TORRENTS }
+@Serializable enum class ViewerDestinationKind { PORTAL, SPORTS, OFFLINE, PLAYFY, TORRENTS, FLIXQUEST_LIVE }
 /** A device navigation preference. Portal cache keys never enter the sync document. */
 @Serializable data class ViewerDestination(val kind: ViewerDestinationKind, val portalKey: String = "")
 
@@ -450,6 +450,16 @@ class UserSyncStore private constructor(private val context: Context) {
         current.values.filter { it.collection == "profile" && it.deleted }.forEach {
             forgetViewer(UserScope(accountId, it.recordId))
         }
+    } }
+
+    fun observeAdminVerifier(accountId: String) = dao.observeRecords(accountId).map { rows ->
+        rows.firstOrNull { it.profileId.isBlank() && it.collection == "account" && it.recordId == "admin-access" && !it.deleted }
+            ?.let { runCatching { Json.parseToJsonElement(it.payload).jsonObject["verifier"]?.jsonPrimitive?.content }.getOrNull() }
+    }
+    suspend fun setAdminVerifier(verifier: String) = withEditLock { db.withTransaction {
+        require(Regex("v1:[0-9a-f]{32}:[0-9a-f]{64}").matches(verifier))
+        val id = requireNotNull(account.value)
+        mutate(UserScope(id, ""), "account", "admin-access", JsonObject(mapOf("verifier" to JsonPrimitive(verifier))).toString())
     } }
 
     internal suspend fun mutate(owner: UserScope, collection: String, recordId: String, payload: String, deleted: Boolean = false) {

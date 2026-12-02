@@ -158,3 +158,28 @@ internal fun PlayerUpNextPrompt(playing: PlayingMedia, countdown: Int, playFocus
         }
     }
 }
+
+/** Follow the same committed/pending seek clock as the progress bar, with no separate timer. */
+internal fun upNextRemainingSeconds(position: Long, duration: Long, enabled: Boolean): Int? {
+    if (!enabled || duration <= 0L || position < 0L) return null
+    val remaining = (duration - position).coerceAtLeast(0L)
+    return if (remaining <= 30_000L) ((remaining + 999L) / 1000L).toInt() else null
+}
+
+internal enum class UpNextPromptMode { HIDDEN, COMPACT, FULL }
+internal fun upNextPromptMode(eligible: Boolean, controlsVisible: Boolean, controlsAnimating: Boolean): UpNextPromptMode = when {
+    !eligible -> UpNextPromptMode.HIDDEN
+    controlsVisible || controlsAnimating -> UpNextPromptMode.COMPACT
+    else -> UpNextPromptMode.FULL
+}
+
+/** Non-interactive while transport controls own focus: seeking never hides the countdown. */
+@Composable
+internal fun PlayerUpNextCountdown(countdown: Int, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f),
+        contentColor = MaterialTheme.colorScheme.onSurface) {
+        Text("Up next in ${countdown}s", Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge)
+    }
+}

@@ -59,6 +59,54 @@ class MultiPlaybackDeviceTest {
         main { result = controller.tiles.count { it.player?.videoDecoderCounters?.renderedOutputBufferCount?.let { frames -> frames > 0 } == true } >= count }
         return result
     }
+    @Test fun splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking() {
+        ins.setInTouchMode(false)
+        val host = host()
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val next = channel(2).copy(episodeNumber = 2)
+            val primary = media("${server.base}/movie.mp4", CatalogType.SERIES).copy(nextEpisode = next, playWhenReady = false,
+                companionMedia = listOf(PlayingMedia(channel(1), "${server.base}/movie.mp4", CatalogType.SERIES,
+                    nextEpisode = next, playWhenReady = true, progressKey = "other-episode")))
+            val calls = AtomicInteger()
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse expected") },
+                { error("Retained links must not be resolved") }, resolveMedia = { _, _ -> calls.incrementAndGet(); error("No advance while paused") })
+            main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
+            } } }
+            await("Split screen entry owns focus") { focused("Single player") }
+            fun countdowns(): List<String> {
+                if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+                fun walk(n: AccessibilityNodeInfo?): List<String> {
+                    if (n == null) return emptyList()
+                    return listOfNotNull(n.text?.toString()?.takeIf { it.startsWith("Up next in ") }) +
+                        (0 until n.childCount).flatMap { walk(n.getChild(it)) }
+                }
+                return walk(ins.uiAutomation.rootInActiveWindow)
+            }
+            await("Both prepared panes display their own shared countdown") { countdowns().size == 2 }
+            assertTrue("Countdown appearance leaves entry focus alone", focused("Single player"))
+            assertTrue(button("Fixture channel 0")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("First pane focused") { focused("Fixture channel 0") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Second pane reached by D-pad") { focused("Fixture channel 1") }
+            activate("Pause")
+            val before = countdowns()
+            activate("Forward 10 seconds")
+            await("Committed seek updates one pane countdown") { countdowns() != before && countdowns().size == 2 }
+            assertTrue("Seek control keeps focus", focused("Forward 10 seconds"))
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up returns to the selected second window") { focused("Fixture channel 1") }
+            SystemClock.sleep(600)
+            assertTrue("Countdown polling cannot change selected window focus", focused("Fixture channel 1"))
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("First window remains reachable") { focused("Fixture channel 0") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Second window remains reachable") { focused("Fixture channel 1") }
+            assertEquals("Countdown and seeking add no source requests", 0, calls.get())
+            screenshot("split-countdown-focused")
+        } } finally { main { host.finish() } }
+    }
+
     @Test fun realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure() {
         val host = host()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

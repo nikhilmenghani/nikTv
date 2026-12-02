@@ -586,7 +586,6 @@ fun PlayerScreen(
     LaunchedEffect(pinchToZoomEnabled) {
         if (!pinchToZoomEnabled) { videoScale = 1f; videoOffset = Offset.Zero }
     }
-    var remainingSeconds by remember(media.progressKey) { mutableStateOf<Int?>(null) }
     var autoPlayCancelled by remember(media.progressKey) { mutableStateOf(false) }
     // Suppress duplicate automatic completion only; manual navigation remains retryable.
     var advancing by remember(media.progressKey) { mutableStateOf(false) }
@@ -1185,11 +1184,15 @@ fun PlayerScreen(
     val watching = rememberWatchingCheck(media)
     val playbackControlsVisible = (controlsVisible || (!focusMode && !embeddedMode)) && !inPictureInPicture
     val controlsTransition = rememberPlayerControlsTransition(playbackControlsVisible)
-    val showAutoPlayPrompt = remainingSeconds != null && media.nextEpisode != null && !autoPlayCancelled &&
-        !playbackControlsVisible && !controlsTransition.currentState && controlsTransition.isIdle &&
+    val remainingSeconds = upNextRemainingSeconds(position, duration,
+        media.catalogType == CatalogType.SERIES && media.nextEpisode != null && !autoPlayCancelled)
+    val upNextEligible = remainingSeconds != null &&
         !queueVisible && !playerOptionsOpen && !programmeGuideOpen && !moreOptionsOpen &&
         !subtitleDialogOpen && !audioDialogOpen && !inPictureInPicture && !introAvailable &&
         !watching.awaiting && playbackError == null && !startupTimedOut
+    val upNextMode = upNextPromptMode(upNextEligible, playbackControlsVisible,
+        controlsTransition.currentState || !controlsTransition.isIdle)
+    val showAutoPlayPrompt = upNextMode == UpNextPromptMode.FULL
     WatchPlayback(watching, isPlaying = { player.isPlaying }, pause = {
         if (playbackRequested) {
             playbackRequested = false
@@ -1574,21 +1577,7 @@ fun PlayerScreen(
             gestureFeedback = null
         }
     }
-    LaunchedEffect(player, media.nextEpisode, autoPlayCancelled) {
-        if (media.catalogType != com.nikhil.niktv.model.CatalogType.SERIES || media.nextEpisode == null || autoPlayCancelled) {
-            remainingSeconds = null
-            return@LaunchedEffect
-        }
-        while (true) {
-            val duration = player.duration
-            if (duration > 0) {
-                val remainingMillis = (duration - player.currentPosition).coerceAtLeast(0L)
-                val seconds = ((remainingMillis + 999L) / 1000L).toInt()
-                remainingSeconds = seconds.takeIf { it <= 30 }
-            }
-            delay(500)
-        }
-    }
+
     LaunchedEffect(player, media.progressKey) {
         var lastProgressSave = android.os.SystemClock.elapsedRealtime()
         var lastHealthSample = lastProgressSave
@@ -3360,6 +3349,10 @@ fun PlayerScreen(
         }
         val countdown = remainingSeconds
         modeFeedback?.let { PlayerModeFeedback(it) }
+        if (countdown != null && upNextMode == UpNextPromptMode.COMPACT) {
+            PlayerUpNextCountdown(countdown, Modifier.align(Alignment.TopEnd).zIndex(20f)
+                .statusBarsPadding().padding(top = 56.dp, end = 16.dp))
+        }
         if (countdown != null && showAutoPlayPrompt) {
             PlayerUpNextPrompt(media, countdown, playNextFocusRequester,
                 onCancel = { autoPlayCancelled = true; playerViewRef?.requestFocus() },

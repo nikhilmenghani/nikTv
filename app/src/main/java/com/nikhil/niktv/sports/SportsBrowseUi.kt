@@ -115,7 +115,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         .initialFocusEntry(initial, enabled = !searchOpen, entryHandled = searchOpen)) {
         val headerActions = buildList {
             add(SportsHeaderAction("Categories", Icons.Default.Category, state.tab == SportsTab.CATEGORIES) { selectTab(SportsTab.CATEGORIES) })
-            if (selected == null) add(SportsHeaderAction("Search sports", Icons.Default.Search, searchOpen) {
+            if (selected == null) add(SportsHeaderAction(if (state.source == SportsCatalogueSource.FLIXQUEST_LIVE) "Search channels" else "Search sports", Icons.Default.Search, searchOpen) {
                 if (searchOpen) closeSearch() else { editing = true; searchOpen = true }
             })
             val favourite = selected != null && state.favourites.any { it.key == selected.key }
@@ -135,13 +135,13 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                 state.availabilityFilter != SportsAvailabilityFilter.ALL) { availabilityOpen = true })
             if (selected == null && (state.favouritesOnly || state.collection != null || state.tab == SportsTab.CHANNELS) && groups.size > 1)
                 add(SportsHeaderAction("Group: $group", Icons.Default.FilterList, group != "All groups") { groupsOpen = true })
-            add(SportsHeaderAction(if (state.source == SportsCatalogueSource.PLAYFY) "Refresh Playfy" else "Refresh sports", Icons.Default.Refresh, onClick = refresh))
-            add(SportsHeaderAction(if (state.source == SportsCatalogueSource.PLAYFY) "Playfy servers" else "Sports servers", Icons.Default.Dns) { serversOpen = true; checkServers() })
+            add(SportsHeaderAction("Refresh ${state.source.title}", Icons.Default.Refresh, onClick = refresh))
+            if (state.source != SportsCatalogueSource.FLIXQUEST_LIVE) add(SportsHeaderAction(if (state.source == SportsCatalogueSource.PLAYFY) "Playfy servers" else "Sports servers", Icons.Default.Dns) { serversOpen = true; checkServers() })
             add(SportsHeaderAction("Stream compatibility: ${resolverMode.title}", Icons.Default.Settings) { resolverOpen = true })
         }
-        SportsHeader("Sports", back, headerActions, backFocus, optionsAction,
+        SportsHeader(if (state.source == SportsCatalogueSource.FLIXQUEST_LIVE) "FlixQuest Live" else "Sports", back, headerActions, backFocus, optionsAction,
             downFocus = contentEntry, sourceUpFocus = headerFocus,
-            menuItems = sportsMainTabs.map { tab ->
+            menuItems = sportsMainTabs(state.source).map { tab ->
                 com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(state.source), tab.navigationIcon, state.tab == tab,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {

@@ -134,7 +134,13 @@ internal class GitHubSyncTransport(
     }
 
     /** Password setup needs the current roster, never every profile's viewing history. */
-    suspend fun fetchProfileRoster(repository: SyncRepository, accountId: String): List<SyncRecord> {
+    suspend fun fetchProfileRoster(repository: SyncRepository, accountId: String): List<SyncRecord> =
+        fetchAccountAccessRecords(repository, accountId).filter { it.collection == "profile" }
+
+    suspend fun fetchAdminAccess(repository: SyncRepository, accountId: String): List<SyncRecord> =
+        fetchAccountAccessRecords(repository, accountId).filter { it.profileId.isBlank() && it.collection == "account" && it.recordId == "admin-access" }
+
+    private suspend fun fetchAccountAccessRecords(repository: SyncRepository, accountId: String): List<SyncRecord> {
         val head = call("GET", base(repository) + "/git/ref/heads/${encode(repository.branch)}")!!
             .getJSONObject("object").getString("sha")
         val manifest = file(repository, "manifest.json", head)
@@ -145,7 +151,7 @@ internal class GitHubSyncTransport(
         val index = decodeDocument(content.first, accountId)
         require(index.profileId == null && (index.schemaVersion == 1 ||
             index.records.all { it.profileId.isBlank() || it.collection == "profile" })) { "Invalid account index." }
-        return index.records.filter { it.collection == "profile" }
+        return index.records
     }
 
     suspend fun fetch(repository: SyncRepository, accountId: String): RemoteAccount {

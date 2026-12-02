@@ -8,6 +8,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -16,9 +18,32 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.coroutines.resume
 
 internal class SportsWebResolver(private val context: Context, private val namespace: String = "sports") {
+    private val liveRelays = java.util.concurrent.CopyOnWriteArrayList<FlixQuestDlhdPlayback>()
+    fun closeLiveRelays() {
+        val closing = liveRelays.toList(); liveRelays.removeAll(closing.toSet())
+        if (closing.isNotEmpty()) relayCleanup.launch { closing.forEach { it.close() } }
+    }
     private val extractionScript by lazy { context.assets.open("sports/extract-media.js").bufferedReader().use { it.readText() } }
 
-    suspend fun resolve(stream: SportsStream): SportsStream = resolve(stream, SportsResolverPreferences(context, namespace).read())
+    suspend fun resolve(stream: SportsStream): SportsStream {
+        if (stream.contentId == "flixquest-dlhd") {
+            val direct = try {
+                val page = SportsHttpTransport().get(stream.link, stream.headers + ("User-Agent" to FLIXQUEST_DLHD_USER_AGENT))
+                parseFlixQuestDlhdConfig(page.body, page.url).also { if (it == null) android.util.Log.w("FlixQuestLive", "Awash: no loader configuration in HTTP page") }?.let { config -> withContext(Dispatchers.IO) {
+                    val relay = FlixQuestDlhdPlayback(config)
+                    try { relay.probe(); relay.open() } catch (failure: Exception) { android.util.Log.w("FlixQuestLive", "Awash HTTP preparation: ${failure.message}"); relay.close(); null }
+                } }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+              catch (failure: Exception) { android.util.Log.w("FlixQuestLive", "Awash HTTP page: ${failure.message}"); null }
+            val relay = direct ?: flixQuestDlhdConfig(context, stream).let { config ->
+                withContext(Dispatchers.IO) { FlixQuestDlhdPlayback(config).open() }
+            }
+            try { kotlinx.coroutines.currentCoroutineContext().ensureActive(); liveRelays += relay }
+            catch (failure: Throwable) { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { relay.close() }; throw failure }
+            return stream.copy(link = relay.url, type = 0, headers = emptyMap(), playbackFormat = "HLS")
+        }
+        return resolve(stream, SportsResolverPreferences(context, namespace).read())
+    }
 
     internal suspend fun resolve(stream: SportsStream, mode: SportsResolverMode): SportsStream {
         if (stream.link.toHttpUrlOrNull()?.let { it.username.isEmpty() && it.password.isEmpty() } != true) {
@@ -123,3 +148,5 @@ internal class SportsWebResolver(private val context: Context, private val names
         } }
     }
 }
+
+private val relayCleanup = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)

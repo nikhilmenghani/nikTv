@@ -97,3 +97,48 @@ internal fun sourceServerSections(tiles: List<SourceServerStatus>, loading: Bool
         tiles.filter { it.streams.isEmpty() && it.state in listOf(ServerCheck.FAILED, ServerCheck.FOUND) },
         tiles.filter { it.streams.isEmpty() && it.state in listOf(ServerCheck.WAITING, ServerCheck.CHECKING) })
 }
+
+/** Failed/empty checks are not successful servers. A quality list counts once per server. */
+internal fun automaticSourceCandidate(state: AlternateSourcePickerState): AlternateStream? {
+    alternateEarlyStream(state.streams)?.let { return it }
+    return if (successfulSourceServers(state).size >= 3) state.streams.maxByOrNull(::sourceStreamHeight) else null
+}
+internal fun successfulSourceServers(state: AlternateSourcePickerState): List<SourceServerStatus> =
+    state.serverChecks.filter { it.state == ServerCheck.FOUND && it.streams.isNotEmpty() }
+        .distinctBy { it.id }
+        .filter { server -> server.id != "AUTO" || successfulNativeServerIsUnique(server, state.serverChecks) }
+private fun successfulNativeServerIsUnique(server: SourceServerStatus, all: List<SourceServerStatus>) =
+    all.none { other -> other.id != server.id && other.streams.any { link -> server.streams.any { it.id == link.id } } }
+
+data class AlternateEpisodeTransition(val target: AlternateSourceTarget, val message: String, val error: String? = null)
+
+/** Persist the actual selected backend rather than AUTO's original search scope. */
+internal fun selectedAlternateTarget(target: AlternateSourceTarget, stream: AlternateStream): AlternateSourceTarget =
+    if (stream.id.startsWith("flixquest:")) target.copy(provider = AlternateSourceProvider.FLIXQUEST,
+        flixQuestProviderId = stream.id.substringAfter(':').substringBefore(':'))
+    else target.copy(provider = alternateHistoryProvider(target.provider, stream.label))
+
+/** The active server gets first refusal; a miss falls back across the other backends. */
+internal suspend fun resolveNextAlternateSources(source: com.nikhil.niktv.model.AlternatePlaybackSource,
+    requested: AlternateSourceTarget, catalog: suspend () -> List<FlixQuestProvider>,
+    lookup: suspend (AlternateSourceTarget) -> List<AlternateStream>, status: (String) -> Unit): List<AlternateStream> {
+    suspend fun safe(target: AlternateSourceTarget): List<AlternateStream> = try { lookup(target) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
+    val selected = source.streams.firstOrNull { it.id == source.selectedId }
+    val preferred = selected?.let { selectedAlternateTarget(requested, it) } ?: requested
+    status("Checking the selected server…")
+    val first = safe(preferred)
+    if (first.isNotEmpty()) return first
+    status("Episode unavailable on this server. Checking other sources…")
+    if (preferred.provider == AlternateSourceProvider.FLIXQUEST) {
+        val servers = try { catalog() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
+        val remaining = servers.filter { it.id != preferred.flixQuestProviderId }.map { SourceServerStatus(it.id, it.name) }
+        val found = scanSourceServers(remaining, emptyList(), true,
+            lookup = { safe(requested.copy(provider = AlternateSourceProvider.FLIXQUEST, flixQuestProviderId = it)) },
+            update = { _, _, _ -> })
+        if (found.isNotEmpty()) return found
+    }
+    return if (preferred.provider != AlternateSourceProvider.AUTO)
+        safe(requested.copy(provider = AlternateSourceProvider.AUTO, flixQuestProviderId = null)) else emptyList()
+}

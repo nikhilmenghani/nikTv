@@ -21,10 +21,19 @@ class AdminProfileAccessTest {
     }
 
     @Test fun grantsAreDebugOnlyAndBoundToTheAuthenticatedAccount() {
-        assertFalse(adminProfileAllowed(false, "101", "101"))
-        assertFalse(adminProfileAllowed(true, null, null))
-        assertFalse(adminProfileAllowed(true, "101", "202"))
-        assertTrue(adminProfileAllowed(true, "101", "101"))
+        assertTrue(adminProfileAllowed("101", "101"))
+        assertFalse(adminProfileAllowed(null, null))
+        assertFalse(adminProfileAllowed("101", "202"))
+        assertTrue(adminProfileAllowed("101", "101"))
+    }
+    @Test fun configuredAdminUsesSeparatePinWithoutTheProfileOverride() {
+        val verifier = com.nikhil.niktv.data.ProfilePin.create("9876")
+        ProfileAdministration.lock()
+        assertFalse(ProfileAdministration.unlock("101", "2564", verifier))
+        assertFalse(ProfileAdministration.unlock("101", "0000", verifier))
+        assertTrue(ProfileAdministration.unlock("101", "9876", verifier))
+        assertTrue(adminProfileAllowed("101", "101"))
+        ProfileAdministration.lock()
     }
     @Test fun wrongPinCannotOpenAdminAndLockClearsTheDeviceSession() {
         ProfileAdministration.lock()

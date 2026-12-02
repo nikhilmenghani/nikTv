@@ -504,7 +504,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     val directPortalOwner = LocalViewingOwner.current
     val viewerLayout by rememberViewerLayout(directPortalOwner)
     val hiddenPortals by remember(directPortalOwner) { com.nikhil.niktv.data.ProfilePortalAccess.observe(appContext, directPortalOwner) }
-        .collectAsStateWithLifecycle(setOf(com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS))
+        .collectAsStateWithLifecycle(setOf(com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS, com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE))
     val accessiblePortals = state.profiles.filter { com.nikhil.niktv.data.ProfilePortalAccess.key(it) !in hiddenPortals }
     val directPortalScope = rememberCoroutineScope()
     val portalHostView = androidx.compose.ui.platform.LocalView.current
@@ -514,7 +514,8 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
             selected = portal.cacheKey() == state.savedProfile?.cacheKey(), id = portal.cacheKey(), open = {
                 if (portal.cacheKey() != state.savedProfile?.cacheKey()) vm.switchProfile(portal)
             })
-    } + listOfNotNull(com.nikhil.niktv.discovery.DirectPortalAction("Sports", androidx.compose.material.icons.Icons.Default.SportsCricket, id = "sports", opensNewWindow = true, open = {
+    } + listOfNotNull(com.nikhil.niktv.sports.flixQuestLivePortalAction(appContext, hiddenPortals, directPortalScope),
+        com.nikhil.niktv.discovery.DirectPortalAction("Sports", androidx.compose.material.icons.Icons.Default.SportsCricket, id = "sports", opensNewWindow = true, open = {
         val restoreFocus = !portalHostView.isInTouchMode
         directPortalScope.launch {
             directPortalOwner?.let { owner ->
@@ -892,6 +893,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                         }
                     })
             }
+            state.alternateEpisodeTransition?.let { AlternateEpisodeProgress(vm, it) }
             state.error?.let { error ->
                 val diagnosticsText by rememberPortalDiagnosticsText(error, vm.portalDiagnosticsRetryAtMillis(error))
                 val authorizationExpired = error.isAuthorizationFailureText()

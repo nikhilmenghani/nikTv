@@ -219,6 +219,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     if (tile.paused) Icon(Icons.Default.Pause, "Paused", Modifier.size(16.dp), tint = Color.White)
                                 }
+                                MultiPlaybackCountdown(tile, Modifier.align(Alignment.BottomEnd).padding(8.dp))
                                 if (tile.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = NikColors.primary)
                                 tile.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = Color.White,
                                     style = MaterialTheme.typography.bodySmall) }
@@ -280,7 +281,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 if (selected.media.catalogType == CatalogType.LIVE_TV) MultiPlaybackAction("Go live", Icons.Default.LiveTv,
                     Modifier.focusProperties { up = selectedFocus }, { selected.player?.seekToDefaultPosition() })
                 MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
-                if (selected.slot == 0 && primary.catalogType != CatalogType.LIVE_TV) {
+                if (canSeek) {
                     MultiPlaybackAction("Back 10 seconds", Icons.Default.Replay10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
                     MultiPlaybackAction("Forward 10 seconds", Icons.Default.Forward10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtMost(it.duration.coerceAtLeast(it.currentPosition))) } })
                 }
@@ -325,4 +326,22 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
 internal fun MultiPlaybackAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
     com.nikhil.niktv.discovery.DiscoveryAction(label, icon, modifier = modifier, iconOnly = true, onClick = onClick)
+}
+
+/** Per-pane observation only: rendering a countdown never selects a window or requests focus. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun MultiPlaybackCountdown(tile: MultiPlaybackTile, modifier: Modifier = Modifier) {
+    val player = tile.player
+    val eligible = tile.media.catalogType == CatalogType.SERIES && tile.media.nextEpisode != null &&
+        !tile.loading && tile.error == null
+    var countdown by remember(player, tile.media.playbackAttemptId, eligible) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(player, tile.media.playbackAttemptId, eligible) {
+        if (player == null || !eligible) return@LaunchedEffect
+        while (true) {
+            countdown = upNextRemainingSeconds(player.currentPosition, player.duration, enabled = true)
+            delay(200L)
+        }
+    }
+    countdown?.let { PlayerUpNextCountdown(it, modifier.semantics(mergeDescendants = true) {}) }
 }

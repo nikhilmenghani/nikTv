@@ -278,6 +278,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             ViewerDestinationKind.SPORTS -> ProfilePortalAccess.sportsAllowed(portalHidden)
             ViewerDestinationKind.PLAYFY -> ProfilePortalAccess.PLAYFY !in portalHidden
             ViewerDestinationKind.TORRENTS -> ProfilePortalAccess.TORRENTS !in portalHidden
+            ViewerDestinationKind.FLIXQUEST_LIVE -> ProfilePortalAccess.FLIXQUEST_LIVE !in portalHidden
             else -> false
         }
         if (portals.isEmpty() && !sportsDestination) {
@@ -318,6 +319,9 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                 else portals.firstOrNull()?.let { openPortal(it) }
             ViewerDestinationKind.PLAYFY -> if (sportsDestination)
                 context.openPlayfy()
+                else portals.firstOrNull()?.let { openPortal(it) }
+            ViewerDestinationKind.FLIXQUEST_LIVE -> if (sportsDestination)
+                com.nikhil.niktv.sports.openFlixQuestLive(context)
                 else portals.firstOrNull()?.let { openPortal(it) }
             ViewerDestinationKind.TORRENTS -> if (sportsDestination)
                 context.openTorrents()
@@ -768,15 +772,79 @@ internal fun UserProfilesScreen(
     val adminContext = LocalContext.current
     val adminUsers = remember(adminContext) { UserSyncStore.get(adminContext) }
     val adminAccount by adminUsers.selectedAccount.collectAsStateWithLifecycle()
-    DisposableEffect(Unit) { onDispose { ProfileAdministration.lock() } }
-    if (BuildConfig.DEBUG && adminOpen) {
+    val adminVerifier by remember(adminAccount) {
+        adminAccount?.let(adminUsers::observeAdminVerifier) ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    var setupAdmin by remember { mutableStateOf(false) }
+    var newAdminPin by remember { mutableStateOf("") }
+    var confirmAdminPin by remember { mutableStateOf("") }
+    var adminBusy by remember { mutableStateOf(false) }
+    val adminCoroutine = rememberCoroutineScope()
+    val adminLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(adminLifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                ProfileAdministration.lock(); adminOpen = false; adminPin = false; setupAdmin = false
+            }
+        }
+        adminLifecycle.addObserver(observer)
+        onDispose { adminLifecycle.removeObserver(observer); ProfileAdministration.lock() }
+    }
+    if (adminOpen && ProfileAdministration.allowed(adminAccount)) {
         AdminProfilesScreen { ProfileAdministration.lock(); adminOpen = false }
         return
     }
-    if (BuildConfig.DEBUG && adminPin) ParentalPinDialog("Admin profile", adminCode, { adminCode = it; adminError = null }, adminError,
-        dismiss = { adminPin = false; adminCode = "" }, digitFocus = adminDigitFocus, confirm = {
-            if (ProfileAdministration.unlock(adminAccount, adminCode)) { adminCode = ""; adminPin = false; adminOpen = true }
-            else { adminError = "Incorrect admin PIN"; adminDigitFocus.requestFocus(); adminCode = "" }
+    if (adminPin && !setupAdmin) ParentalPinDialog("Admin access", adminCode, { adminCode = it; adminError = null }, adminError,
+        dismiss = { adminPin = false; adminCode = "" }, digitFocus = adminDigitFocus,
+        notice = if (adminVerifier == null) {
+            if (BuildConfig.DEBUG) "First setup: enter 2564, then choose your separate Admin PIN."
+            else "Set up the Admin PIN in NikTV Dev and sync it first."
+        } else null, confirm = {
+            if (!adminBusy) {
+                adminBusy = true
+                val capturedAccount = adminAccount
+                val cachedVerifier = adminVerifier
+                val code = adminCode
+                adminCoroutine.launch {
+                    try {
+                        val verifier = cachedVerifier ?: AccountSyncManager.get(adminContext).adminVerifierForUnlock(requireNotNull(capturedAccount))
+                        val accepted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            ProfileAdministration.unlock(capturedAccount, code, verifier)
+                        }
+                        if (accepted && capturedAccount == adminAccount && adminLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                            adminCode = ""; adminPin = false
+                            if (verifier == null) { ProfileAdministration.lock(); setupAdmin = true }
+                            else adminOpen = true
+                        } else { ProfileAdministration.lock(); adminError = "Incorrect Admin PIN"; adminDigitFocus.requestFocus(); adminCode = "" }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { ProfileAdministration.lock(); adminError = "Couldn't verify Admin access. Check GitHub and retry." }
+                    finally { adminBusy = false }
+                }
+            }
+        })
+    if (setupAdmin) ParentalPinDialog("Set your Admin PIN", newAdminPin, { newAdminPin = it }, adminError,
+        dismiss = { setupAdmin = false; newAdminPin = ""; confirmAdminPin = "" },
+        confirmation = confirmAdminPin, onConfirmation = { confirmAdminPin = it }, confirmLabel = "Save Admin PIN", confirm = {
+            if (!adminBusy) {
+                if (newAdminPin != confirmAdminPin || newAdminPin == "2564") adminError = "Choose a matching PIN different from 2564."
+                else {
+                    adminBusy = true
+                    val code = newAdminPin
+                    val captured = adminAccount
+                    adminCoroutine.launch {
+                        try {
+                            val verifier = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { com.nikhil.niktv.data.ProfilePin.create(code) }
+                            require(captured == adminAccount)
+                            adminUsers.setAdminVerifier(verifier)
+                            captured?.let { AccountSyncManager.get(adminContext).requestAdminConfigurationSync(it) }
+                            ProfileAdministration.unlock(captured, code, verifier)
+                            setupAdmin = false; newAdminPin = ""; confirmAdminPin = ""; adminError = null; adminOpen = true
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (_: Exception) { adminError = "Could not save Admin access. Try again." }
+                        finally { adminBusy = false }
+                    }
+                }
+            }
         })
     var editing by remember { mutableStateOf<UserProfile?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -815,14 +883,12 @@ internal fun UserProfilesScreen(
         val tileWidth = if (shortWide) 96.dp else if (maxWidth < 600.dp) 108.dp else 128.dp
         val gap = if (maxWidth < 600.dp) 20.dp else 28.dp
         val columns = ((maxWidth - 32.dp + gap) / (tileWidth + gap)).toInt().coerceIn(1, 5)
-        val adminTile = if (BuildConfig.DEBUG) UserProfile("debug-admin", "Admin", 0xFF5963A9, "A") else null
+        val adminTile: UserProfile? = null
         val entries = profiles.map<UserProfile, UserProfile?> { it } + listOfNotNull(adminTile)
         Column(Modifier.fillMaxSize().initialFocusEntry(first, remote).verticalScroll(rememberScrollState())
             .heightIn(min = maxHeight).padding(horizontal = 16.dp, vertical = if (shortWide) 12.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Image(painterResource(R.drawable.niktv_logo_foreground), contentDescription = "NikTV",
-                modifier = Modifier.size(if (shortWide) 40.dp else 64.dp).graphicsLayer { scaleX = 1.8f; scaleY = 1.8f },
-                contentScale = ContentScale.Fit)
+            HiddenAdminLogo(shortWide) { adminPin = true; adminError = null; adminCode = "" }
             Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
             Text("Who's watching?", style = if (shortWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             if (profiles.isEmpty()) Text(
@@ -852,8 +918,6 @@ internal fun UserProfilesScreen(
                 }
             }
             Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
-            if (BuildConfig.DEBUG) Text("Choose Admin to manage profiles",
-                color = Color(0xFF9699A2), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             val actions = buildList<Triple<String, ImageVector, () -> Unit>> {
 

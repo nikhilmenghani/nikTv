@@ -137,6 +137,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 DirectPortalAction(portal.displayName, if (portal.portalType == PortalType.STALKER) Icons.Default.Tv else Icons.Default.Key,
                     id = portal.cacheKey(), open = { openMain(portal.cacheKey(), !view.isInTouchMode) })
             } + listOfNotNull(
+                com.nikhil.niktv.sports.flixQuestLivePortalAction(this, hidden, lifecycleScope),
                 DirectPortalAction("Sports", Icons.Default.SportsCricket, id = "sports", opensNewWindow = true, open = {
                     lifecycleScope.launch { scope?.let { users.rememberDestination(it, ViewerDestination(ViewerDestinationKind.SPORTS)) }; openSports(!view.isInTouchMode); finish() }
                 }).takeIf { ProfilePortalAccess.sportsAllowed(hidden) },
@@ -236,6 +237,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     AlternateSourceDialog(sources, alternateModel::closeAlternateSources,
                         alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually)
                 }
+                alternateState.alternateEpisodeTransition?.let { AlternateEpisodeProgress(alternateModel, it) }
                 ParentalPinPrompt(alternateModel)
             }
         } }

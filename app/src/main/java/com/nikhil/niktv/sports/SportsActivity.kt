@@ -25,6 +25,7 @@ private const val EXTRA_FOCUS_PORTAL = "niktv.focus_opened_portal"
 
 open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictureInPictureHost {
     protected open val isPlayfyPortal: Boolean = false
+    protected open val isFlixQuestLivePortal: Boolean = false
     private var playerActive = false
     override var pipModeListener: ((Boolean) -> Unit)? = null
     private val pipSupported: Boolean get() = android.os.Build.VERSION.SDK_INT >= 26 &&
@@ -97,10 +98,12 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
 
     override fun onStart() {
         super.onStart()
+        if (isFlixQuestLivePortal) FlixQuestLiveBrowserHost.activity = java.lang.ref.WeakReference(this)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onStop() {
+        if (FlixQuestLiveBrowserHost.activity.get() === this) FlixQuestLiveBrowserHost.activity.clear()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onStop()
     }
@@ -110,8 +113,8 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
         intent.removeExtra(EXTRA_FOCUS_PORTAL)
         setContent { MaterialTheme(colorScheme = NikColors) {
             val portalFocus = remember { PortalFocusReturn() }
-            val portalId = "sports"
-            var selectedSourceName by rememberSaveable { mutableStateOf(if (isPlayfyPortal) SportsCatalogueSource.PLAYFY.name else SportsCatalogueSource.CRICFY.name) }
+            val portalId = if (isFlixQuestLivePortal) "flixquest_live" else "sports"
+            var selectedSourceName by rememberSaveable { mutableStateOf(if (isFlixQuestLivePortal) SportsCatalogueSource.FLIXQUEST_LIVE.name else if (isPlayfyPortal) SportsCatalogueSource.PLAYFY.name else SportsCatalogueSource.CRICFY.name) }
             var pendingSourceFocus by remember { mutableStateOf(false) }
             val sourceFocus = remember { SportsCatalogueSource.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
             val view = LocalView.current
@@ -122,7 +125,7 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
             val loadedHiddenPortals: Set<String>? = androidx.compose.runtime.remember(viewerScope) {
                 com.nikhil.niktv.data.ProfilePortalAccess.observe(applicationContext, viewerScope)
             }.collectAsStateWithLifecycle(initialValue = null).value
-            val hiddenPortals = loadedHiddenPortals ?: setOf(com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS)
+            val hiddenPortals = loadedHiddenPortals ?: setOf(com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS, com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE)
             val viewers = users.profiles.collectAsStateWithLifecycle(initialValue = emptyList()).value
             val viewer = viewers.firstOrNull { it.id == viewerScope?.profileId }
             val actions = loadedPortals.orEmpty().filter { com.nikhil.niktv.data.ProfilePortalAccess.key(it) !in hiddenPortals }.map { portal -> com.nikhil.niktv.discovery.DirectPortalAction(portal.displayName,
@@ -130,8 +133,9 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
                 id = portal.cacheKey(), open = {
                     openMainPortal(portal.cacheKey(), restoreFocus = !view.isInTouchMode)
                 }) } + listOfNotNull(
+                flixQuestLivePortalAction(this, hiddenPortals, lifecycleScope, selected = isFlixQuestLivePortal),
                 com.nikhil.niktv.discovery.DirectPortalAction("Sports", androidx.compose.material.icons.Icons.Default.SportsCricket,
-                    selected = true, id = "sports", opensNewWindow = true, open = {})
+                    selected = !isFlixQuestLivePortal, id = "sports", opensNewWindow = true, open = { if (isFlixQuestLivePortal) lifecycleScope.launch { viewerScope?.let { users.rememberDestination(it, com.nikhil.niktv.data.ViewerDestination(com.nikhil.niktv.data.ViewerDestinationKind.SPORTS)) }; openSports(); finish() } })
                     .takeIf { com.nikhil.niktv.data.ProfilePortalAccess.sportsAllowed(hiddenPortals) },
                 com.nikhil.niktv.discovery.DirectPortalAction("Torrents", androidx.compose.material.icons.Icons.Default.Download,
                     id = "torrents", opensNewWindow = true, open = {
@@ -142,7 +146,7 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
                         }
                     }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hiddenPortals })
             val portalAccess = "sports"
-            val availableSources = availableSportsSources(hiddenPortals)
+            val availableSources = if (isFlixQuestLivePortal) listOf(SportsCatalogueSource.FLIXQUEST_LIVE).filter { com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE !in hiddenPortals } else availableSportsSources(hiddenPortals)
             val selectedSource = availableSources.firstOrNull { it.name == selectedSourceName } ?: availableSources.firstOrNull()
             if (loadedHiddenPortals != null && selectedSource == null) {
                 androidx.compose.runtime.LaunchedEffect(viewerScope) {

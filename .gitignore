@@ -5,6 +5,7 @@
 **/build/
 **/build-regression/
 **/build-release-smoke/
+**/build-live-event-crash/
 *.iml
 /execute_python.py
 /execute_python.bat

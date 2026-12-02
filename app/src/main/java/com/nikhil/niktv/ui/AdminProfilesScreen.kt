@@ -27,17 +27,17 @@ import kotlinx.coroutines.launch
 internal object ProfileAdministration {
     private val grant = MutableStateFlow<String?>(null)
     val session = grant.asStateFlow()
-    fun allowed(account: String?) = adminProfileAllowed(BuildConfig.DEBUG, account, grant.value)
-    fun unlock(account: String?, pin: String): Boolean {
-        if (!BuildConfig.DEBUG || account == null || pin != "2564") return false
+    fun allowed(account: String?) = adminProfileAllowed(account, grant.value)
+    fun unlock(account: String?, pin: String, verifier: String? = null): Boolean {
+        if (account == null || !(if (verifier == null) BuildConfig.DEBUG && pin == "2564" else ProfilePin.matchesStored(verifier, pin))) return false
         grant.value = account
         return true
     }
     fun lock() { grant.value = null }
 }
 
-internal fun adminProfileAllowed(debug: Boolean, account: String?, grant: String?) =
-    debug && account != null && account == grant
+internal fun adminProfileAllowed(account: String?, grant: String?) =
+    account != null && account == grant
 
 /** Release can discover all registered people; loading one separately opts in viewing sync. */
 internal fun profileChooserIds(debug: Boolean, profiles: List<UserProfile>, enabled: Set<String>): Set<String> =
@@ -49,14 +49,14 @@ internal fun rememberProfileAdministration(): Boolean {
     val users = remember(context) { UserSyncStore.get(context) }
     val account by users.selectedAccount.collectAsStateWithLifecycle()
     val grant by ProfileAdministration.session.collectAsStateWithLifecycle()
-    return adminProfileAllowed(BuildConfig.DEBUG, account, grant)
+    return adminProfileAllowed(account, grant)
 }
 
 @Composable
 internal fun AdminManagedProfileNotice(done: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Managed profiles", style = MaterialTheme.typography.titleMedium)
-        Text("Profile settings are managed by the administrator in NikTV Dev.", style = MaterialTheme.typography.bodyMedium)
+        Text("Profile settings are managed through the hidden Admin access.", style = MaterialTheme.typography.bodyMedium)
         done?.let { NikTvSecondaryActionButton(it) { Text("Done") } }
     }
 }
@@ -84,6 +84,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
     if (editorOpen) ProfileSetupEditor(editing, { editorOpen = false }, onSave = { draft ->
         check(ProfileAdministration.allowed(account))
         ProfileSetupStore.save(context, draft)
+        account?.let(manager::requestAdminConfigurationSync)
         editorOpen = false
     }, onDelete = editing?.let { profile -> { deleting = profile } },
         load = { ProfileSetupStore.load(context, editing) })
@@ -94,7 +95,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
                 Icon(Icons.Default.AdminPanelSettings, null)
                 Column(Modifier.weight(1f)) {
                     Text("Admin profiles", style = MaterialTheme.typography.titleLarge)
-                    Text(if (pullOnly) "Pull-only mode: changes stay local until uploads are enabled." else "Changes sync through your GitHub account.",
+                    Text("Admin changes sync to GitHub independently of viewing history.",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 NikTvSecondaryActionButton(close) { Text("Done") }
@@ -104,13 +105,13 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
                     Icon(Icons.Default.PersonAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add profile")
                 }
                 NikTvSecondaryActionButton({ scope.launch {
-                    if (pullOnly) manager.requestManualPullOnly(false).join()
-                    manager.requestManualSync()
+                    account?.let(manager::requestAdminConfigurationSync)
                 } }, Modifier.weight(1f), enabled = !sync.syncing) {
-                    Text(if (sync.syncing) "Syncing..." else if (pullOnly) "Upload & sync" else "Sync now")
+                    Text(if (sync.syncing) "Syncing..." else if (sync.error != null) "Retry sync" else "Sync now")
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            sync.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             sync.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(profiles, key = { it.id }) { profile ->
@@ -152,7 +153,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
     pinProfile?.let { profile -> SetProfilePinPrompt(profile, { pinProfile = null }) { verifier, pinValue ->
         check(ProfileAdministration.allowed(account))
         users.setProfilePin(profile.id, verifier, adminPinValue = pinValue)
-        account?.let(manager::requestProfileSync)
+        account?.let(manager::requestAdminConfigurationSync)
     } }
     deleting?.let { profile -> AlertDialog(onDismissRequest = { deleting = null },
         title = { Text("Delete ${profile.name}?") }, text = { Text("This removes the profile and its viewing data across devices after sync. Downloaded files remain on each device.") },
@@ -160,7 +161,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
             try {
                 check(ProfileAdministration.allowed(account))
                 users.deleteProfile(profile.id)
-                account?.let(manager::requestProfileSync)
+                account?.let(manager::requestAdminConfigurationSync)
                 deleting = null; editorOpen = false
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { error = "Could not delete the profile. Try again."; deleting = null }

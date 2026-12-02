@@ -55,13 +55,15 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     private val repository: SportsCatalogueRepository = if (source == SportsCatalogueSource.PLAYFY)
         PlayfyRepository(country = { sportsDeviceCountry(application) },
             endpointStore = SportsEndpointPreferences(application, "playfy_catalogue_endpoints_v1"))
+    else if (source == SportsCatalogueSource.FLIXQUEST_LIVE) FlixQuestLiveRepository(playlist = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { application.assets.open("flixquest-live/ganga.m3u").bufferedReader().use { it.readText() } } })
     else SportsRepository(country = { sportsDeviceCountry(application) }, endpointStore = SportsEndpointPreferences(application))
     val servers = repository.servers
     private var serverCheckJob: Job? = null
-    private val resolver = SportsStreamResolver(repository.transport, SportsWebResolver(application, source.storagePrefix)::resolve)
+    private val webResolver = SportsWebResolver(application, source.storagePrefix)
+    private val resolver = SportsStreamResolver(repository.transport, webResolver::resolve)
     private val library = SportsLibraryStore(application, source.storagePrefix)
     private val availability = SportsAvailabilityStore(application, source.storagePrefix)
-    private val mutable = MutableStateFlow(SportsState(source = source, favourites = library.favourites(), customPlaylists = library.playlists(),
+    private val mutable = MutableStateFlow(SportsState(source = source, tab = if (source == SportsCatalogueSource.FLIXQUEST_LIVE) SportsTab.CATEGORIES else SportsTab.EVENTS, favourites = library.favourites(), customPlaylists = library.playlists(),
         channelFlags = availability.flags(), availabilityFilter = availability.filter()))
     val state = mutable.asStateFlow()
 
@@ -333,7 +335,9 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         return false
     }
 
-    private fun cancelSelection() { selectionGeneration++; selectionJob?.cancel(); playback.stop() }
+    private fun cancelSelection() { selectionGeneration++; selectionJob?.cancel(); playback.stop(); webResolver.closeLiveRelays() }
+
+    override fun onCleared() { webResolver.closeLiveRelays(); super.onCleared() }
 
     private fun message(failure: Exception) = (failure as? SportsException)?.message
         ?: "The sports service is unavailable. Please retry."

@@ -136,7 +136,7 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
     portalEntryFocus: FocusRequester? = null) {
     val hubSource = LocalSportsHub.current?.selected ?: SportsCatalogueSource.CRICFY
     PortalPhoneDock(modifier) {
-        sportsMainTabs.forEach { destination ->
+        sportsMainTabs(hubSource).forEach { destination ->
             val active = destination == tab
             var focused by remember(destination) { mutableStateOf(false) }
             Surface(onClick = { select(destination) },
@@ -155,7 +155,7 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
                 Column(Modifier.padding(horizontal = 2.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(destination.navigationIcon, null, Modifier.size(22.dp), tint = if (active) Color(0xFFFF6778) else SportsMuted)
-                    Text(if (destination == SportsTab.HIGHLIGHTS && hubSource == SportsCatalogueSource.CRICFY) "Cricbuzz" else destination.title, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
+                    Text(if (destination == SportsTab.HIGHLIGHTS && hubSource == SportsCatalogueSource.CRICFY) "Cricbuzz" else destination.hubTitle(hubSource), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                 }
             }

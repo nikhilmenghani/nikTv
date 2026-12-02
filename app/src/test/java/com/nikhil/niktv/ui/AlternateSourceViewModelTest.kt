@@ -36,6 +36,43 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun nextEpisodeShowsPreparationAndFailureInsteadOfSilentlyDoingNothing() {
+        vm.alternateSourceLookup = { listOf(stream("first").copy(label = "1080p · Movy")) }
+        vm.openAlternateSources(AlternateSourceRequest(series.copy(episodeNumber = 1, seasonNumber = 1), CatalogType.SERIES, series, 1, 1))
+        scheduler.runCurrent(); vm.chooseAlternateStream("first"); scheduler.runCurrent()
+        val original = requireNotNull(vm.state.value.nowPlaying)
+        assertEquals(AlternateSourceProvider.MOVY, original.alternateSource!!.target.provider)
+        val pending = deferred()
+        val calls = mutableListOf<AlternateSourceTarget>()
+        vm.alternateSourceLookup = { target -> calls += target; pending.await() }
+        vm.playNextEpisode(); scheduler.runCurrent()
+        assertNotNull(vm.state.value.alternateEpisodeTransition)
+        assertEquals(2, vm.state.value.alternateEpisodeTransition!!.target.episode)
+        assertEquals(AlternateSourceProvider.MOVY, calls.single().provider)
+        pending.complete(emptyList()); scheduler.runCurrent()
+        assertEquals(AlternateSourceProvider.AUTO, calls.last().provider)
+        assertNotNull(vm.state.value.alternateEpisodeTransition!!.error)
+        assertSame(original, vm.state.value.nowPlaying)
+        assertNull(vm.state.value.error)
+        vm.cancelAlternateEpisodeTransition(); scheduler.runCurrent()
+        assertNull(vm.state.value.alternateEpisodeTransition)
+    }
+
+    @Test fun cancelNextPreparationCannotReplaceCurrentEpisodeWithLateResult() {
+        vm.alternateSourceLookup = { listOf(stream("first").copy(label = "1080p · Movy")) }
+        vm.openAlternateSources(AlternateSourceRequest(series.copy(episodeNumber = 1, seasonNumber = 1), CatalogType.SERIES, series, 1, 1))
+        scheduler.runCurrent(); vm.chooseAlternateStream("first"); scheduler.runCurrent()
+        val original = requireNotNull(vm.state.value.nowPlaying)
+        val pending = deferred()
+        vm.alternateSourceLookup = { withContext(NonCancellable) { pending.await() } }
+        vm.playNextEpisode(); scheduler.runCurrent()
+        vm.cancelAlternateEpisodeTransition()
+        pending.complete(listOf(stream("second"))); scheduler.runCurrent()
+        assertSame(original, vm.state.value.nowPlaying)
+        assertFalse(vm.state.value.loading)
+        assertNull(vm.state.value.alternateEpisodeTransition)
+    }
+
     @Test fun automaticDeadlineUsesReadyLowerQualityAndIgnoresLateHigherQuality() {
         val delayed = deferred()
         vm.alternateSourceLookup = { withContext(NonCancellable) { delayed.await() } }
@@ -157,7 +194,9 @@ class AlternateSourceViewModelTest {
         assertEquals(21, calls.last().tmdbId)
         assertEquals("cinejoy", calls.last().flixQuestProviderId)
         assertEquals(AlternateSourceProvider.FLIXQUEST, calls.last().provider)
-        assertEquals(2, catalogLookups)
+        assertEquals("A working selected server needs no new catalogue request", 1, catalogLookups)
+        assertEquals(4, vm.state.value.nowPlaying?.media?.episodeNumber)
+        assertNull(vm.state.value.alternateEpisodeTransition)
         assertTrue(vm.state.value.playbackUrls.isEmpty())
     }
 

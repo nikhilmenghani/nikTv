@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +29,56 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 
 class PlayerUpNextDeviceTest {
+    @Test fun countdownAppearsAfterSeekWithoutStealingTransportFocus() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val position = mutableLongStateOf(60_000L)
+        fun node(label: String): AccessibilityNodeInfo? {
+            if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                if (n == null) return null
+                if (n.text?.toString() == label) return n
+                for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
+                return null
+            }
+            return find(ins.uiAutomation.rootInActiveWindow)
+        }
+        fun focused() = generateSequence(node("Pause")) { it.parent }.any { it.isFocused }
+        fun await(condition: () -> Boolean) {
+            val until = SystemClock.uptimeMillis() + 5000
+            while (!condition() && SystemClock.uptimeMillis() < until) SystemClock.sleep(40)
+            assertTrue(condition())
+        }
+        try {
+            ins.runOnMainSync { host.setContent {
+                MaterialTheme(colorScheme = NikColors) {
+                    val pause = remember { FocusRequester() }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        NikTvActionButton("Pause", {}, Modifier.width(100.dp).height(44.dp).focusRequester(pause))
+                        upNextRemainingSeconds(position.longValue, 120_000, true)?.let {
+                            PlayerUpNextCountdown(it, Modifier.align(Alignment.TopEnd))
+                        }
+                    }
+                    LaunchedEffect(pause) { withFrameNanos { }; pause.requestFocus() }
+                }
+            } }
+            await { focused() }
+            assertNull(node("Up next in 30s"))
+            ins.runOnMainSync { position.longValue = 90_000 }
+            await { node("Up next in 30s") != null }
+            assertTrue(focused())
+            ins.runOnMainSync { position.longValue = 96_000 }
+            await { node("Up next in 24s") != null }
+            assertTrue(focused())
+            ins.runOnMainSync { position.longValue = 60_000 }
+            await { node("Up next in 24s") == null }
+            assertTrue(focused())
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun longTitleWrapsWithoutCoveringPromptActions() {
         val ins = InstrumentationRegistry.getInstrumentation()
         val context = ins.targetContext

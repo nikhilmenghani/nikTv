@@ -107,7 +107,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     val readyPortals = draft.portals.filter { it.ready }
     val opensDashboard = alwaysOpen || (openAfterSave && draft.enabled)
     val hasPortal = readyPortals.any { it.key in draft.selected } ||
-        ProfilePortalAccess.SPORTS in draft.selected || ProfilePortalAccess.PLAYFY in draft.selected || ProfilePortalAccess.TORRENTS in draft.selected
+        ProfilePortalAccess.SPORTS in draft.selected || ProfilePortalAccess.PLAYFY in draft.selected || ProfilePortalAccess.TORRENTS in draft.selected || ProfilePortalAccess.FLIXQUEST_LIVE in draft.selected
     val canSave = !saving && (!opensDashboard || hasPortal)
     fun change(value: ProfileSetupDraft) { if (!saving) { draft = value; error = null } }
     fun leave() { if (!saving) onDismiss() }
@@ -201,6 +201,8 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                     }
                                     SettingsControlRow("Sports - Cricfy", checked = ProfilePortalAccess.SPORTS in draft.selected,
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.SPORTS else draft.selected - ProfilePortalAccess.SPORTS)) })
+                                    SettingsControlRow("FlixQuest Live", checked = ProfilePortalAccess.FLIXQUEST_LIVE in draft.selected,
+                                        onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.FLIXQUEST_LIVE else draft.selected - ProfilePortalAccess.FLIXQUEST_LIVE)) })
                                     SettingsControlRow("Sports - Playfy", checked = ProfilePortalAccess.PLAYFY in draft.selected,
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.PLAYFY else draft.selected - ProfilePortalAccess.PLAYFY)) })
                                     SettingsControlRow("Torrents", checked = ProfilePortalAccess.TORRENTS in draft.selected,
@@ -210,6 +212,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                         listOfNotNull(
                                             (ProfilePortalAccess.SPORTS to "Sports - Cricfy").takeIf { ProfilePortalAccess.SPORTS in draft.selected },
                                             (ProfilePortalAccess.PLAYFY to "Sports - Playfy").takeIf { ProfilePortalAccess.PLAYFY in draft.selected },
+                                            (ProfilePortalAccess.FLIXQUEST_LIVE to "FlixQuest Live").takeIf { ProfilePortalAccess.FLIXQUEST_LIVE in draft.selected },
                                             (ProfilePortalAccess.TORRENTS to "Torrents").takeIf { ProfilePortalAccess.TORRENTS in draft.selected })
                                     if (starts.size > 1) SettingsPickerRow("Open first", starts, draft.start ?: starts.first().first, { change(draft.copy(startingPortal = it)) })
                                     else Text(starts.firstOrNull()?.let { "Opens ${it.second}" }
