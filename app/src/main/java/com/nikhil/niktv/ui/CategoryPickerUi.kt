@@ -68,6 +68,8 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
     val search = remember { FocusRequester() }
     val save = remember { FocusRequester() }
     val cancel = remember { FocusRequester() }
+    val subcategoriesFocus = remember { FocusRequester() }
+    var subcategoriesOpen by remember { mutableStateOf(false) }
     val bulk = remember { FocusRequester() }
     val clear = remember { FocusRequester() }
     val retainedRequesters = remember(profile, type) { mutableMapOf<String, FocusRequester>() }
@@ -154,6 +156,10 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                             if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             else Icon(Icons.Default.Refresh, "Refresh categories")
                         }
+                    }
+                    if (type == CatalogType.LIVE_TV) NikTvSecondaryActionButton({ subcategoriesOpen = true },
+                        Modifier.size(48.dp).focusRequester(subcategoriesFocus), contentPadding = PaddingValues(0.dp)) {
+                        Icon(Icons.Default.AccountTree, "Choose channel subcategories")
                     }
                     NikTvSecondaryActionButton({ arranging = true }, Modifier.size(48.dp), enabled = selected.size > 1,
                         contentPadding = PaddingValues(0.dp)) { Icon(Icons.Default.SwapVert, "Arrange categories") }
@@ -279,4 +285,11 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
         }
     }
     if (arranging && profile != null) CategoryOrderDialog(profile, type, raw.filter { it.id in selected }) { arranging = false }
+    if (subcategoriesOpen && profile != null) {
+        val groups = remember(raw) {
+            LiveChannelSubcategories.configurationGroups(raw)
+        }
+        com.nikhil.niktv.discovery.components.LiveChannelSubcategoryDialog(profile, groups, groups.firstOrNull(),
+            close = { subcategoriesFocus.requestFocus(); subcategoriesOpen = false })
+    }
 }

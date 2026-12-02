@@ -6,6 +6,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class XtreamContentProjectionTest {
+    @Test fun savedChannelSubcategoriesCoverSearchHistoryAndQueuesWithoutChangingOtherMediaOrMetadata() {
+        val category = Category("live-1", "ENGLISH | NEWS", CatalogType.LIVE_TV)
+        val news = MediaItem("cnn", "CNN", null, null, portalCategoryId = category.id, searchResultType = SearchContentType.LIVE_TV)
+        val movie = MediaItem("hbo", "HBO", null, null, portalCategoryId = category.id, searchResultType = SearchContentType.LIVE_TV)
+        val source = NikTvState(savedProfile = portal, selectedType = CatalogType.LIVE_TV,
+            categories = listOf(category), rawCategoriesByType = mapOf(CatalogType.LIVE_TV to listOf(category)),
+            liveChannelExclusionsConnection = portal.cacheKey(),
+            liveChannelExclusions = mapOf(LiveChannelSubcategories.languageScope("English") to setOf("NEWS")),
+            items = listOf(news, movie), searchResults = listOf(news, movie), fullSearchItems = listOf(news, movie),
+            searchType = SearchContentType.ALL,
+            favorites = listOf(news, movie).map { FavoriteItem(FavoriteKind.CHANNEL, it, profileKey = portal.cacheKey()) },
+            recentlyPlayed = listOf(news, movie).map { RecentItem(FavoriteKind.CHANNEL, it, profileKey = portal.cacheKey()) },
+            nowPlaying = PlayingMedia(movie, "https://fixture.invalid/live", CatalogType.LIVE_TV, episodeQueue = listOf(news, movie)))
+        val projection = XtreamContentProjection()
+        val result = projection.project(source)
+        assertEquals(listOf(movie), result.items)
+        assertEquals(listOf(movie), result.searchResults)
+        assertEquals(listOf(movie), result.fullSearchItems)
+        assertEquals(listOf(movie), result.nowPlaying!!.episodeQueue)
+        assertEquals(listOf(movie), result.favorites.map { it.media })
+        assertEquals(listOf(movie), result.recentlyPlayed.map { it.media })
+        assertEquals(listOf(category), result.rawCategoriesByType[CatalogType.LIVE_TV])
+        assertEquals(2, source.items.size)
+        assertTrue(XtreamContentGate(source).allows(news, CatalogType.MOVIES))
+        assertEquals(2, projection.project(source.copy(liveChannelExclusions = emptyMap())).items.size)
+        val other = source.copy(savedProfile = portal.copy(name = "Other", portalUrl = "https://other.invalid"))
+        assertEquals(2, projection.project(other).items.size)
+        val everything = source.copy(liveChannelExclusions = mapOf("category:live-1" to LiveChannelSubcategory.entries.map { it.name }.toSet()))
+        val hidden = projection.project(everything)
+        assertTrue(hidden.categories.isEmpty())
+        assertEquals("Settings must retain the category so it can be enabled again", listOf(category), hidden.rawCategoriesByType[CatalogType.LIVE_TV])
+    }
+
     private val portal = PortalProfile("Connection", "http://test.invalid", "", portalType = PortalType.XTREAM)
     private val english = Category("1", "ENGLISH | MOVIES", CatalogType.MOVIES)
     private val arabic = Category("2", "ARABIC | MOVIES", CatalogType.MOVIES)

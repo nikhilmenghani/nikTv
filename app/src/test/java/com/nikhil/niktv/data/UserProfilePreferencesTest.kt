@@ -25,6 +25,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class UserProfilePreferencesTest {
+    @Test fun liveChannelSubcategoriesArePortableAndIsolatedByViewerAndConnection() = runBlocking {
+        val scope = LiveChannelSubcategories.languageScope("English")
+        val chosen = mapOf(scope to setOf("NEWS", "MUSIC"))
+        LiveChannelVisibilityPreferences.save(context, family(), "fixture-xtream", chosen)
+        assertEquals(chosen, LiveChannelVisibilityPreferences.read(context, family(), "fixture-xtream"))
+        assertEquals(emptyMap<String, Set<String>>(), LiveChannelVisibilityPreferences.read(context, kids(), "fixture-xtream"))
+        assertTrue(LiveChannelVisibilityPreferences.read(context, family(), "another-connection").isEmpty())
+        val records = users.snapshot("101").filter { "subcategories" in it.payload }
+        assertTrue(records.isNotEmpty())
+        assertTrue(records.all { it.profileId == family().profileId && "browse_collections" in it.payload })
+        LiveChannelVisibilityPreferences.save(context, family(), "fixture-xtream", mapOf(scope to emptySet()))
+        assertEquals(emptySet<String>(), LiveChannelVisibilityPreferences.read(context, family(), "fixture-xtream")[scope])
+    }
+
     @Test fun playerSwipePreferencesAreIndependentPortableAndRefreshFromRemote() = runBlocking {
         assertEquals(PlayerSwipeControls(), PlayerGesturePreferences.swipes(context, family()))
         assertEquals(PlayerSwipeControls(), PlayerGesturePreferences.swipes(context, null))

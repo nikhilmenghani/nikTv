@@ -192,6 +192,8 @@ import com.nikhil.niktv.model.FavoriteItem
 import com.nikhil.niktv.model.FavoriteSource
 import com.nikhil.niktv.model.MediaItem
 import com.nikhil.niktv.model.CategoryOrganization
+import com.nikhil.niktv.model.LiveChannelSubcategory
+import com.nikhil.niktv.model.LiveChannelSubcategories
 import com.nikhil.niktv.model.CategoryBrowseMode
 import com.nikhil.niktv.data.CategoryCollectionPreferences
 import kotlinx.coroutines.Dispatchers
@@ -531,6 +533,7 @@ private fun ModernDestinationHub(
         }
     }
 
+    val browseLiveVisibility = rememberLiveChannelVisibility(profileKey)
     val rawLiveCategories = visibleCategories(CatalogType.LIVE_TV, DashboardSurface.LIVE_TV, pinnedLiveCategories)
     val rawMovieCategories = visibleCategories(CatalogType.MOVIES, DashboardSurface.MOVIES, pinnedMovieCategories)
     val rawSeriesCategories = visibleCategories(CatalogType.SERIES, DashboardSurface.SERIES, pinnedSeriesCategories)
@@ -570,8 +573,13 @@ private fun ModernDestinationHub(
     val current = projection?.takeIf { (key, result) -> key == projectionKey && result.input == input }?.second
     val organizedCategories = if (organizeInBackground) (current ?: retained)?.categories.orEmpty() else providerCategories
     val rawBrowseCategories = state.rawCategoriesByType[browseType].orEmpty()
-    val matchingCategories = remember(organizedCategories, rawBrowseCategories, categoryQuery, pinnedLiveCategories, pinnedMovieCategories, pinnedSeriesCategories, categoryPins) {
+    val matchingCategories = remember(organizedCategories, rawBrowseCategories, categoryQuery, pinnedLiveCategories, pinnedMovieCategories, pinnedSeriesCategories, categoryPins, browseLiveVisibility.excluded) {
         CategoryOrganization.search(organizedCategories, rawBrowseCategories, categoryQuery)
+            .filter { category -> category.type != CatalogType.LIVE_TV || LiveChannelSubcategory.entries.any { type ->
+                val members = category.sourceCategoryIds.mapNotNull { id -> rawBrowseCategories.firstOrNull { it.id == id } }
+                    .ifEmpty { listOf(category) }
+                members.any { !LiveChannelSubcategories.hidden(type, it, category, browseLiveVisibility.excluded) }
+            } }
             .sortedBy { category -> category.id !in when (category.type) {
                 CatalogType.LIVE_TV -> pinnedLiveCategories
                 CatalogType.MOVIES -> pinnedMovieCategories
@@ -3065,13 +3073,22 @@ internal fun ModernIptvCollection(
     var channelQuery by rememberSaveable(category.id) { mutableStateOf("") }
     val trimmedChannelQuery = channelQuery.trim()
     var sourceFilter by rememberSaveable(profileKey, category.id) { mutableStateOf<String?>(null) }
-    val sources = remember(state.rawCategoriesByType, category) {
+    val providerSourceCategories = state.rawCategoriesByType[category.type].orEmpty().ifEmpty {
+        state.browseCachesByType[category.type]?.categories.orEmpty().ifEmpty { state.categories.filter { it.type == category.type } }
+    }
+    val sourceCategoriesById = remember(providerSourceCategories) { providerSourceCategories.associateBy { it.id } }
+    val sources = remember(providerSourceCategories, category) {
         val ids = category.sourceCategoryIds.toSet()
-        state.rawCategoriesByType[category.type].orEmpty().filter { it.id in ids }
+        providerSourceCategories.filter { it.id in ids }
+    }
+    val liveVisibility = rememberLiveChannelVisibility(profileKey)
+    var channelSubcategories by remember(state.items, sourceCategoriesById) {
+        mutableStateOf<Map<String, LiveChannelSubcategory>>(emptyMap())
     }
     val filteredSourceIds = remember(sourceFilter, sources) {
         sourceFilter?.let { filter ->
-            if (filter.startsWith("@quality:")) sources.filter {
+            if (filter.startsWith("@type:")) null
+            else if (filter.startsWith("@quality:")) sources.filter {
                 filter.substringAfter(':') in CategoryOrganization.labels(it, CategoryBrowseMode.QUALITY)
             }.map { it.id }.toSet() else setOf(filter)
         }
@@ -3151,20 +3168,33 @@ internal fun ModernIptvCollection(
     val channelViewFocus = if (pinnedOnly) pinnedChannelsFocus else allChannelsFocus
     // A previous empty projection is not the result for newly delivered channels.
     // Otherwise the footer can be laid out first and become their scroll anchor.
-    var collectionProjectionReady by remember(state.items, pinnedOnly, trimmedChannelQuery, sourceFilter, availabilityToken) {
+    var collectionProjectionReady by remember(state.items, sourceCategoriesById, pinnedOnly, trimmedChannelQuery, sourceFilter, availabilityToken, liveVisibility.excluded, liveVisibility.ready) {
         mutableStateOf(!isLiveTv)
     }
     val matchingOccurrences by androidx.compose.runtime.key(pinnedOnly) {
         produceState(
             if (isLiveTv) emptyList() else providerCollectionOccurrences(emptyList(), state.items),
-            state.items, pinsForView, pinnedChannelIds, trimmedChannelQuery, sourceFilter, availabilityToken,
+            state.items, sourceCategoriesById, pinsForView, pinnedChannelIds, trimmedChannelQuery, sourceFilter, availabilityToken, liveVisibility.excluded, liveVisibility.ready,
             if (trimmedChannelQuery.isEmpty() || !isLiveTv) 0L else guideClock.value
         ) {
-            value = withContext(Dispatchers.Default) {
+            if (isLiveTv && !liveVisibility.ready) return@produceState
+            val projection = withContext(Dispatchers.Default) {
                 val now = System.currentTimeMillis()
                 val matchesTitle = CategoryOrganization.titleMatcher(trimmedChannelQuery)
+                val types = if (!isLiveTv) emptyMap() else channelSubcategories.ifEmpty {
+                    state.items.associate { it.id to LiveChannelSubcategories.classify(it, sourceCategoriesById[it.portalCategoryId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() }) }
+                }
+                val hiddenBySource = if (!isLiveTv || liveVisibility.excluded.isEmpty()) emptyMap() else
+                    state.items.map { it.portalCategoryId }.distinct().associateWith { sourceId ->
+                        val source = sourceCategoriesById[sourceId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() }
+                        LiveChannelSubcategory.entries.filterTo(mutableSetOf()) {
+                            LiveChannelSubcategories.hidden(it, source, category, liveVisibility.excluded)
+                        }
+                    }
                 val candidates = state.items.filter { item ->
-                    (sourceFilter == null || item.portalCategoryId in filteredSourceIds.orEmpty()) &&
+                    (sourceFilter == null || sourceFilter?.startsWith("@type:") == true || item.portalCategoryId in filteredSourceIds.orEmpty()) &&
+                        (!isLiveTv || (sourceFilter?.startsWith("@type:") != true || types[item.id]?.name == sourceFilter?.substringAfter(':'))) &&
+                        (!isLiveTv || types[item.id] !in hiddenBySource[item.portalCategoryId].orEmpty()) &&
                         (!isLiveTv || availability.filter.includes(availability.flags[item.id])) &&
                         (trimmedChannelQuery.isEmpty() || if (isLiveTv)
                             item.matchesLiveChannelQuery(trimmedChannelQuery, now) else matchesTitle(item.title))
@@ -3178,14 +3208,17 @@ internal fun ModernIptvCollection(
                     val byId = candidates.associateBy { it.id }
                     pinnedChannelIds.mapNotNull(byId::get)
                 } else emptyList()
-                providerCollectionOccurrences(pinned, items)
+                providerCollectionOccurrences(pinned, items) to types
             }
+            channelSubcategories = projection.second
+            value = projection.first
             appliedAvailability = availabilityToken
             collectionProjectionReady = true
         }
     }
     var localVisibleCount by rememberSaveable(profileKey, category.id, trimmedChannelQuery, sourceFilter, availability.filter) { mutableIntStateOf(120) }
     val matchingItems = remember(matchingOccurrences) { matchingOccurrences.map { it.media } }
+    val visibleChannelCount = remember(matchingItems) { matchingItems.distinctBy { it.id }.size }
     val displayedOccurrences = remember(matchingOccurrences, localVisibleCount) {
         if (localTitleSearch) matchingOccurrences.take(localVisibleCount) else matchingOccurrences
     }
@@ -3311,8 +3344,13 @@ internal fun ModernIptvCollection(
         }
     }
     BackHandler(onBack = backFromCollection)
-    LaunchedEffect(trimmedChannelQuery, sourceFilter) {
-        if (trimmedChannelQuery.isNotEmpty() || sourceFilter != null) gridState.scrollToItem(0)
+    val filterRevision = Triple(trimmedChannelQuery, sourceFilter, liveVisibility.excluded)
+    var previousFilterRevision by remember(category.id) { mutableStateOf(filterRevision) }
+    LaunchedEffect(filterRevision) {
+        if (previousFilterRevision != filterRevision) {
+            previousFilterRevision = filterRevision
+            gridState.scrollToItem(0)
+        }
     }
     val viewportCanPersist by rememberUpdatedState(initialTilesPositioned && collectionProjectionReady && displayedItems.isNotEmpty())
     val viewportLayout by rememberUpdatedState(collectionLayout)
@@ -3549,7 +3587,7 @@ internal fun ModernIptvCollection(
             availability,
             Modifier.focusRequester(availabilityFocus)
                 .then(when {
-                    compactPhoneHeader -> Modifier.size(42.dp)
+                    compactPhoneHeader -> Modifier.size(40.dp)
                     wideLiveCollection -> Modifier.height(toolbarHeight)
                     else -> Modifier
                 })
@@ -3634,7 +3672,7 @@ internal fun ModernIptvCollection(
                     Text(category.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White,
                         fontWeight = FontWeight.SemiBold,
                         style = if (shortWide) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
-                    Text("${state.items.size} channels loaded", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("${visibleChannelCount} channels loaded", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 collectionSearch(Modifier.weight(1f))
                 availabilityControl()
@@ -3657,17 +3695,18 @@ internal fun ModernIptvCollection(
                 )
             }
         } else if (compactPhoneHeader) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = 4.dp),
+            Column(Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = 4.dp)) {
+                Text(category.title, color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(category.title, color = Color.White, style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Live TV · ${state.items.size} channels", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("Live TV · ${visibleChannelCount} channels", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                 }
-                Box(Modifier.size(42.dp)) { availabilityControl() }
+                Box(Modifier.size(40.dp)) { availabilityControl() }
                 NikTvSecondaryActionButton(
                     onClick = { collectionControlsOwnNavigation = true; channelSearchExpanded = true; channelSearchEditing = true },
-                    modifier = Modifier.size(42.dp).focusRequester(channelSearchAction)
+                    modifier = Modifier.size(40.dp).focusRequester(channelSearchAction)
                         .semantics { contentDescription = "Find channel or programme" }
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) false else when (event.key) {
@@ -3678,10 +3717,10 @@ internal fun ModernIptvCollection(
                             }
                         },
                     shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)
-                ) { Icon(Icons.Default.ManageSearch, null, Modifier.size(22.dp),
+                ) { Icon(Icons.Default.ManageSearch, null, Modifier.size(20.dp),
                     tint = if (channelSearchExpanded || channelQuery.isNotBlank()) NikColors.primary else Color.White) }
                 NikTvSecondaryActionButton(onClick = refreshCategory,
-                    modifier = Modifier.size(42.dp).focusRequester(refreshFocus).semantics { contentDescription = "Refresh category" }
+                    modifier = Modifier.size(40.dp).focusRequester(refreshFocus).semantics { contentDescription = "Refresh category" }
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) false else when (event.key) {
                                 Key.DirectionLeft -> channelSearchAction.requestFocus()
@@ -3690,6 +3729,7 @@ internal fun ModernIptvCollection(
                             }
                         },
                     shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)) { refreshIcon() }
+            }
             }
         } else {
             ModernCollectionHeader(
@@ -3706,7 +3746,12 @@ internal fun ModernIptvCollection(
                 Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = if (shortWide) 2.dp else 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (sources.isNotEmpty()) CollectionSourceFilter(sources, sourceFilter) { sourceFilter = it }
+                if (isLiveTv) {
+                    val configure = com.nikhil.niktv.discovery.LocalConfigureProviderDiscovery.current
+                    LiveChannelCollectionFilters(category, sources, profileKey, channelSubcategories.values.toSet(), sourceFilter,
+                        select = { collectionControlsOwnNavigation = true; sourceFilter = it },
+                        configureCategories = { configure(CatalogType.LIVE_TV) })
+                } else if (sources.isNotEmpty()) CollectionSourceFilter(sources, sourceFilter) { sourceFilter = it }
                 if (compactPhoneHeader && channelSearchExpanded) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3927,7 +3972,8 @@ internal fun ModernIptvCollection(
                         }
                     },
                     onRefreshProgramme = { refreshLiveProgramme(media) },
-                    categoryTitle = category.title,
+                    categoryTitle = sourceCategoriesById[media.portalCategoryId]?.title ?: category.title,
+                    subcategory = channelSubcategories[media.id],
                     xtream = state.session?.profile?.portalType == PortalType.XTREAM,
                     guideNow = guideClock.value,
                     programmeLoading = media.id == state.manualLiveGuideLoadingId &&
@@ -4280,7 +4326,8 @@ internal fun ModernLiveChannelTile(
     availabilityProfile: String = "",
     onAvailabilityChanged: () -> Unit = {},
     pinFeedback: String? = null,
-    modernCards: Boolean = rememberModernLiveChannelCards()
+    modernCards: Boolean = rememberModernLiveChannelCards(),
+    subcategory: LiveChannelSubcategory? = null
 ) {
     val availability = rememberIptvAvailability(availabilityProfile)
     val availabilityFlag = availability.flags[item.id]
@@ -4313,6 +4360,17 @@ internal fun ModernLiveChannelTile(
     }
     val quality = presentation.quality
     val channelName = presentation.title
+    val channelSubcategory = remember(item.title, categoryTitle, subcategory) {
+        subcategory ?: LiveChannelSubcategories.classify(item, Category("source", categoryTitle, CatalogType.LIVE_TV))
+    }
+    val subcategoryLabel = when (channelSubcategory) {
+        LiveChannelSubcategory.ENTERTAINMENT -> "Series / TV"
+        LiveChannelSubcategory.DOCUMENTARIES -> "Discovery"
+        LiveChannelSubcategory.KIDS -> "Cartoons"
+        LiveChannelSubcategory.CRICKET -> "Cricket"
+        LiveChannelSubcategory.SPORTS -> "Sports"
+        else -> channelSubcategory.label
+    }
     val detail = item.description?.trim()?.takeIf { description ->
         description.isNotBlank() &&
             !description.equals(categoryTitle.trim(), ignoreCase = true) &&
@@ -4412,6 +4470,10 @@ internal fun ModernLiveChannelTile(
                             exit = androidx.compose.animation.fadeOut(tween(180))) {
                             Icon(Icons.Default.Check, pinFeedback, Modifier.size(12.dp), tint = ModernBrandAccent)
                         }
+                        Surface(color = Color.White.copy(alpha = .08f), shape = RoundedCornerShape(5.dp)) {
+                            Text(subcategoryLabel, Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                color = Color(0xFFB9BDD0), style = metadataStyle, maxLines = 1)
+                        }
                         quality?.takeIf { showQualityBadge || xtream }?.let {
                             Surface(color = Color.White.copy(alpha = .10f), shape = RoundedCornerShape(5.dp),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = .22f))) {
@@ -4502,7 +4564,7 @@ internal fun ModernLiveChannelTile(
                         }
                         if (currentProgrammeTitle != null) {
                             Text(
-                                channelName,
+                                "$channelName � $subcategoryLabel",
                                 color = Color.White.copy(alpha = .68f),
                                 style = if (isTv) modernTvTileSubtitleStyle() else MaterialTheme.typography.labelSmall,
                                 maxLines = 1,

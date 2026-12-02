@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -85,32 +86,42 @@ internal fun CategoryBrowseControls(
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val phone = LocalConfiguration.current.usesPhoneLayout(LocalContext.current.isModernTileTv(LocalConfiguration.current))
+    @Composable fun heading(modifier: Modifier) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(if (organized) mode.label else "Categories", color = Color.White,
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(when {
+                visibleCount != null && totalCount != null && visibleCount < totalCount -> "$visibleCount of $totalCount categories"
+                visibleCount != null -> "$visibleCount categories"
+                else -> "IPTV categories"
+            }, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    @Composable fun action(label: String, icon: ImageVector, click: () -> Unit) {
+        if (phone) NikTvSecondaryActionButton(click, Modifier.size(40.dp).semantics { contentDescription = label },
+            shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)) {
+            Icon(icon, null, Modifier.size(20.dp))
+        } else ModernHeaderOptionsIcon(label, icon, click)
+    }
     Column {
+        if (phone) heading(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp))
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (organized) mode.label else "Categories", color = Color.White, style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold)
-                Text(when {
-                    visibleCount != null && totalCount != null && visibleCount < totalCount -> "$visibleCount of $totalCount categories"
-                    visibleCount != null -> "$visibleCount categories"
-                    else -> "IPTV categories"
-                }, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
-            }
-            ModernHeaderOptionsIcon("Find a category", Icons.AutoMirrored.Filled.ManageSearch) {
+            if (!phone) heading(Modifier.weight(1f))
+            action("Find a category", Icons.AutoMirrored.Filled.ManageSearch) {
                 searchOpen = !searchOpen
                 if (!searchOpen) { onQuery(""); keyboard?.hide() }
             }
-            ModernHeaderOptionsIcon("Refresh categories", Icons.Default.Refresh, refresh)
-            arrange?.let { ModernHeaderOptionsIcon("Arrange categories", Icons.Default.SwapVert, it) }
+            action("Refresh categories", Icons.Default.Refresh, refresh)
+            arrange?.let { action("Arrange categories", Icons.Default.SwapVert, it) }
             if (organized) {
-                ModernHeaderOptionsIcon("Browse by", Icons.Default.AccountTree) { menu = true }
-                ModernHeaderOptionsIcon("Create collection", Icons.Default.Add) { create() }
+                action("Browse by", Icons.Default.AccountTree) { menu = true }
+                action("Create collection", Icons.Default.Add) { create() }
             }
         }
         // Match the existing header's reserved space for captions below focused icons.
-        Box(Modifier.fillMaxWidth().height(38.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(if (phone) 8.dp else 38.dp), contentAlignment = Alignment.Center) {
             if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
         }
         AnimatedVisibility(searchOpen, enter = fadeIn(), exit = fadeOut()) {
@@ -177,16 +188,18 @@ private fun BrowseModeDialog(mode: CategoryBrowseMode, dismiss: () -> Unit, sele
 
 /** Same surface, corner radius and full-row actions as the app's exit/settings dialogs. */
 @Composable
-private fun CollectionDialog(
+internal fun CollectionDialog(
     title: String, subtitle: String, icon: ImageVector, dismiss: () -> Unit,
     actions: @Composable () -> Unit, listState: LazyListState = rememberLazyListState(),
     dialogWidth: Dp? = null,
+    entry: FocusRequester? = null,
     content: LazyListScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val bodyHeight = (configuration.screenHeightDp * .52f).dp
     AlertDialog(
-        modifier = if (dialogWidth != null) Modifier.width(dialogWidth) else Modifier,
+        modifier = (if (dialogWidth != null) Modifier.width(dialogWidth) else Modifier)
+            .then(if (entry != null) Modifier.initialFocusEntry(entry) else Modifier),
         properties = DialogProperties(usePlatformDefaultWidth = dialogWidth == null),
         onDismissRequest = dismiss, shape = RoundedCornerShape(24.dp),
         containerColor = Color(0xFF181818), titleContentColor = Color.White,
@@ -209,7 +222,7 @@ private fun CollectionDialog(
 }
 
 @Composable
-private fun CollectionChoice(label: String, chosen: Boolean, onClick: () -> Unit, multiple: Boolean = false,
+internal fun CollectionChoice(label: String, chosen: Boolean, onClick: () -> Unit, multiple: Boolean = false,
     modifier: Modifier = Modifier, singleLine: Boolean = false) {
     NikTvSecondaryActionButton(onClick = onClick,
         modifier = modifier.fillMaxWidth().semantics {

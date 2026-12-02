@@ -58,6 +58,8 @@ data class TmdbIptvLookupMiss(val request: AlternateSourceRequest, val profileKe
 
 data class NikTvState(
     val xtreamContentPolicy: XtreamContentPolicy = XtreamContentPolicy(),
+    internal val liveChannelExclusions: Map<String, Set<String>> = emptyMap(),
+    internal val liveChannelExclusionsConnection: String? = null,
     internal val contentPolicyCategories: Map<CatalogType, List<Category>> = emptyMap(),
     val profileSwitcherOpen: Boolean = false,
     val alternateSources: AlternateSourcePickerState? = null,
@@ -351,6 +353,20 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     _state.update { it.copy(xtreamContentPolicy = policy) }
                 }
             }
+        }
+        viewModelScope.launch {
+            combine(userSyncStore.selectedScope,
+                _state.map { (it.session?.profile ?: it.savedProfile)?.cacheKey() }.distinctUntilChanged()) { owner, connection -> owner to connection }
+                .collectLatest { (owner, connection) ->
+                    _state.update { it.copy(liveChannelExclusions = emptyMap(), liveChannelExclusionsConnection = connection) }
+                    if (connection != null) com.nikhil.niktv.data.LiveChannelVisibilityPreferences.observe(getApplication(), owner, connection)
+                        .collect { excluded ->
+                            if (owner == userSyncStore.selectedScope.value &&
+                                connection == (_state.value.session?.profile ?: _state.value.savedProfile)?.cacheKey()) {
+                                _state.update { it.copy(liveChannelExclusions = excluded, liveChannelExclusionsConnection = connection) }
+                            }
+                        }
+                }
         }
         viewModelScope.launch {
             state.map { it.episodeBrowseKey() }.distinctUntilChanged().collect { key ->
