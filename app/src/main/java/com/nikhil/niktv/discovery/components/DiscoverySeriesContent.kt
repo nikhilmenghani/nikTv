@@ -420,6 +420,17 @@ internal fun DiscoverySeriesContent(
     val primaryEpisodeToPlay = recentEpisode ?: if (episodeSortDescending) state.items.maxWithOrNull(chronologicalEpisodeOrder)
         else state.items.minWithOrNull(chronologicalEpisodeOrder)
     var pendingWatchedJump by remember(profile, series.id) { mutableStateOf<MediaItem?>(null) }
+    var playbackReturnSeasonHandled by remember(series.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(entryPlaybackReturnFocusId, watchedEntryEpisode, selectedSeason, availableSeasons) {
+        val marker = entryPlaybackReturnFocusId ?: return@LaunchedEffect
+        val played = watchedEntryEpisode?.takeIf { it.id == marker } ?: return@LaunchedEffect
+        val season = played.seasonNumber ?: return@LaunchedEffect
+        if (marker != playbackReturnSeasonHandled && season != selectedSeason && season in availableSeasons) {
+            playbackReturnSeasonHandled = marker
+            pendingWatchedJump = played
+            loadSeriesSeason(season)
+        }
+    }
 
     fun requestEpisodeFocus(revealParent: Boolean, fromStart: Boolean = false, exactId: String? = null, directional: Boolean = false) {
         if (filteredEpisodes.isEmpty()) return
@@ -552,9 +563,8 @@ internal fun DiscoverySeriesContent(
         onDispose { episodeMove?.cancel(); wideFocusCoordinator.cancel() }
     }
     val episodeIds = remember(filteredEpisodes) { filteredEpisodes.map { it.id } }
-    val pendingPlaybackReturnId = entryPlaybackReturnFocusId?.takeUnless {
-        it == handledPlaybackReturnFocusId
-    }
+    val pendingPlaybackReturnMarker = entryPlaybackReturnFocusId?.takeUnless { it == handledPlaybackReturnFocusId }
+    val pendingPlaybackReturnId = providerEpisodeReturnFocusId(pendingPlaybackReturnMarker, watchedEntryEpisode, filteredEpisodes)
     val entryFocusTarget = seriesEpisodeEntryFocusTarget(
         episodeIds = episodeIds,
         loading = state.loading || (pendingPlaybackReturnId != null && pendingPlaybackReturnId !in episodeIds &&
@@ -619,7 +629,7 @@ internal fun DiscoverySeriesContent(
             // Touch restores scroll position, not keyboard focus. A failed focus request
             // must not leave an entry action alive to close a later user-opened search.
             initialEpisodeFocusComplete = true
-            handledPlaybackReturnFocusId = pendingPlaybackReturnId
+            handledPlaybackReturnFocusId = entryPlaybackReturnFocusId
             return@LaunchedEffect
         }
         repeat(6) { attempt ->
@@ -627,7 +637,7 @@ internal fun DiscoverySeriesContent(
             if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
                 if (target != SeriesEpisodeEntryFocus.Loading) {
                     initialEpisodeFocusComplete = true
-                    handledPlaybackReturnFocusId = pendingPlaybackReturnId
+                    handledPlaybackReturnFocusId = entryPlaybackReturnFocusId
                 }
                 return@LaunchedEffect
             }
@@ -656,8 +666,15 @@ internal fun DiscoverySeriesContent(
             }
     }
 
+    val automaticEntryRequester = if (pendingPlaybackReturnId != null) when (entryFocusTarget) {
+        is SeriesEpisodeEntryFocus.Episode -> entryEpisodeRequester
+        SeriesEpisodeEntryFocus.Back -> heroActionRequesters[0]
+        else -> episodeFocusParkingRequester
+    } else if (primaryEpisodeToPlay != null) detailPlayRequester else episodeFocusParkingRequester
     Box(
         Modifier.fillMaxSize().background(Color(0xFF090B10))
+            .initialFocusEntry(automaticEntryRequester,
+                enabled = remoteNavigationActive && (!initialEpisodeFocusComplete || pendingPlaybackReturnId != null))
             .focusRequester(episodeFocusParkingRequester)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key in listOf(
@@ -1035,7 +1052,7 @@ internal fun DiscoverySeriesContent(
                         .episodeViewportFocus()
                         .padding(horizontal = if (mobileEpisodeLayout) 14.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { episodeViewportHeightPx = it.height }) {
-                        LazyColumn(Modifier.fillMaxSize().padding(end = 6.dp), state = episodeRowState,
+                        LazyColumn(Modifier.fillMaxSize().padding(end = 6.dp), state = episodeRowState.list,
                             contentPadding = PaddingValues(bottom = if (!state.episodeHasMore &&
                                 recentEpisode?.id == filteredEpisodes.lastOrNull()?.id && lastEpisodeHeightPx > 0)
                                 with(density) { (episodeViewportHeightPx - lastEpisodeHeightPx).coerceAtLeast(0).toDp() } else 0.dp),
@@ -1086,7 +1103,7 @@ internal fun DiscoverySeriesContent(
                                 }) { Text(if (state.episodeLoadingMore) "Loading episodes…" else "Load more episodes") }
                         }) else null) { _, episode, cell -> episodeCard(episode, cell) }
                 } else item("episode-row") {
-                    LazyRow(state = episodeRowState, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                    LazyRow(state = episodeRowState.list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxWidth().then(if (!mobileEpisodeLayout) Modifier.height(wideEpisodeHeight) else Modifier)
                             .episodeViewportFocus().onPreviewKeyEvent { event ->
@@ -1170,7 +1187,7 @@ internal fun DiscoverySeriesContent(
 }
 
 @Composable
-private fun SeriesEpisodeScrollIndicator(state: LazyListState, modifier: Modifier = Modifier) {
+private fun SeriesEpisodeScrollIndicator(state: SeriesEpisodeViewportState, modifier: Modifier = Modifier) {
     Canvas(modifier.width(3.dp).padding(vertical = 6.dp)) {
         val info = state.layoutInfo
         if (info.totalItemsCount <= info.visibleItemsInfo.size || info.visibleItemsInfo.isEmpty()) return@Canvas

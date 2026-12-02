@@ -16,7 +16,14 @@ internal interface SyncRemoteReplica {
 /** Preserve cloud records for viewers this device has not opted into. */
 internal class EnabledProfileReplica(private val local: SyncLocalReplica, private val enabled: Set<String>) : SyncLocalReplica {
     private var untouched = emptyList<SyncRecord>()
-    private fun accepts(record: SyncRecord) = record.profileId.isBlank() || record.collection == "profile" || record.profileId in enabled
+    private val managedPreferenceDomains = setOf("profile_portal_access_v1", "profile_browse_v1", "xtream_content_policy_v1",
+        "niktv_playback_ui", "iptv_playback_quality")
+    private fun accepts(record: SyncRecord): Boolean {
+        val configuration = record.collection == "portals" || record.collection == "preferences" &&
+            record.recordId.startsWith("portable_preferences:") &&
+            record.recordId.removePrefix("portable_preferences:").substringBefore('|') in managedPreferenceDomains
+        return record.profileId.isBlank() || record.collection == "profile" || configuration || record.profileId in enabled
+    }
     override suspend fun merge(records: List<SyncRecord>) {
         untouched = records.filterNot(::accepts)
         local.merge(records.filter(::accepts))

@@ -21,6 +21,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class UserSyncStoreTest {
+    @Test fun releaseProfileLoadingEnablesOnlyTheChosenRegisteredPerson(): Unit = runBlocking {
+        users.selectAccount("101"); users.initializeDefaults("101")
+        val people = users.profiles.first()
+        assertFalse(users.hasProfileVisibilityConfiguration("101"))
+        users.enableExistingProfileForViewing(people.first().id)
+        assertEquals(setOf(people.first().id), users.enabledProfileIds("101"))
+        users.setProfileEnabled(people.first().id, false)
+        assertTrue(users.enabledProfileIds("101").isEmpty())
+        assertTrue(users.hasProfileVisibilityConfiguration("101"))
+        users.enableExistingProfileForViewing(people.last().id)
+        assertEquals(setOf(people.last().id), users.enabledProfileIds("101"))
+        try { users.enableExistingProfileForViewing(java.util.UUID.randomUUID().toString()); fail("An unknown person cannot be created by loading") }
+        catch (_: IllegalArgumentException) { }
+    }
     @Test fun savedCombinationsSyncSeparatelyWithoutBreakingLegacyFavorites(): Unit = runBlocking {
         users.selectAccount("101"); users.initializeDefaults("101")
         val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))

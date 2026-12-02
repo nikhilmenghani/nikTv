@@ -64,7 +64,8 @@ data class AlternateSourcePickerState(
     val selectedId: String? = null,
     val flixQuestProviders: List<com.nikhil.niktv.data.FlixQuestProvider> = emptyList(),
     internal val serverChecks: List<SourceServerStatus> = emptyList(),
-    val preferSeriesServer: Boolean = true
+    val preferSeriesServer: Boolean = true,
+    val automaticPlay: Boolean = false
 )
 
 internal fun alternateTargetFor(request: AlternateSourceRequest): AlternateSourceTarget {
@@ -134,7 +135,8 @@ internal fun alternateRetryStream(source: com.nikhil.niktv.model.AlternatePlayba
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () -> Unit,
-    search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit, prefer: (Boolean) -> Unit = {}) {
+    search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit, prefer: (Boolean) -> Unit = {},
+    chooseManually: () -> Unit = {}) {
     val configuration = LocalConfiguration.current
     val television = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val phone = configuration.usesPhoneLayout(television)
@@ -148,6 +150,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
         alternateEditedTarget(state.target, title).copy(provider = provider,
             season = if (state.target.series) season.toIntOrNull() else null,
             episode = if (state.target.series) episode.toIntOrNull() else null)
+    val showAutomaticControls = remember(state.request) { state.automaticPlay }
     var showSourceOptions by remember(state.request) { mutableStateOf(false) }
     var showUnavailable by remember(state.request) { mutableStateOf(false) }
     var showNotChecked by remember(state.request) { mutableStateOf(false) }
@@ -184,7 +187,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
     TileOptionsSheet(close, maxHeightFraction = .92f) {
         Surface(color = Color(0xFF151820), contentColor = Color.White,
             border = BorderStroke(1.dp, Color(0xFF343945)), shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp),
+            Column(Modifier.fillMaxWidth().height((configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -240,6 +243,15 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                             }
                         }
                     }
+                }
+                if (showAutomaticControls) Row(Modifier.fillMaxWidth().height(40.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (state.automaticPlay) "Finding a ready HD source…" else "Choose a server and quality below",
+                        Modifier.weight(1f), fontSize = 13.sp, color = Color(0xFFADB5C5))
+                    // Keep this target mounted after opting out or finishing a
+                    // lookup; removing a focused button would drop the cursor.
+                    SourcePickerButton(if (state.automaticPlay) "Choose manually" else "Manual mode", chooseManually,
+                        Modifier.width(144.dp).height(40.dp))
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.error?.let { Text(it, color = Color(0xFFFFB9C0), fontSize = 13.sp) }
@@ -508,5 +520,9 @@ internal fun alternateHistoryProvider(selected: AlternateSourceProvider, label: 
 }
 
 internal fun alternateResumeStream(streams: List<AlternateStream>, preferredHeight: Int?): AlternateStream? =
-    streams.firstOrNull { preferredHeight != null && it.height == preferredHeight }
-        ?: streams.firstOrNull { it.height != null } ?: streams.firstOrNull()
+    streams.filter { preferredHeight != null && sourceStreamHeight(it) == preferredHeight }
+        .maxByOrNull(::sourceStreamHeight) ?: streams.maxByOrNull(::sourceStreamHeight)
+
+/** Start on the first resolved HD source; later results never replace playback. */
+internal fun alternateEarlyStream(streams: List<AlternateStream>): AlternateStream? =
+    streams.firstOrNull { sourceStreamHeight(it) >= 1080 }

@@ -15,6 +15,8 @@ import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.MediaItem
 import com.nikhil.niktv.model.SearchContentType
 
+internal enum class AlternateAutoplayOutcome { PLAYING, UNAVAILABLE, CANCELLED }
+
 /** The original catalogue identity is retained; a resolved URL is never a tile identity. */
 data class AlternateSourceRequest(
     val item: MediaItem,
@@ -22,7 +24,8 @@ data class AlternateSourceRequest(
     val series: MediaItem? = null,
     val season: Int? = null,
     val episode: Int? = null,
-    val releaseYear: Int? = null
+    val releaseYear: Int? = null,
+    val resumePositionMillis: Long? = null
 )
 
 internal val LocalChooseIptvMovieVersion = staticCompositionLocalOf<((com.nikhil.niktv.data.TmdbMovie) -> Unit)?> { null }

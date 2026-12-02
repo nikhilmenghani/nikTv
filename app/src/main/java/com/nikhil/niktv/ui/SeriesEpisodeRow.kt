@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 /** One independently scrolling rail; watch status never changes a card's bounds. */
 @Composable
 internal fun <T> SeriesEpisodeRow(
-    items: List<T>, state: LazyListState, key: (T) -> String,
+    items: List<T>, state: SeriesEpisodeViewportState, key: (T) -> String,
     modifier: Modifier = Modifier, tail: (@Composable () -> Unit)? = null,
     content: @Composable (Int, T, Modifier) -> Unit,
 ) {
@@ -19,7 +19,7 @@ internal fun <T> SeriesEpisodeRow(
         val cardHeight = (maxHeight - 8.dp).coerceIn(0.dp, 264.dp)
         val cardWidth = cardHeight * (2f / 3f)
         StableTileFocusViewport {
-            LazyRow(Modifier.fillMaxSize(), state = state,
+            LazyRow(Modifier.fillMaxSize(), state = state.list,
                 contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->
                     content(index, item, Modifier.width(cardWidth).height(cardHeight))

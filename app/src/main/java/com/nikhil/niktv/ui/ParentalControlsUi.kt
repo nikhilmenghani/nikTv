@@ -1,6 +1,8 @@
 package com.nikhil.niktv.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -164,117 +166,113 @@ internal fun ParentalPinDialog(
     pinLabel: String = if (confirmation == null) "PIN" else "New PIN",
     confirmationLabel: String = "Confirm new PIN",
     checking: Boolean = false, verificationError: String? = null, retry: (() -> Unit)? = null,
-    offline: (() -> Unit)? = null, notice: String? = null
+    offline: (() -> Unit)? = null, notice: String? = null,
+    digitFocus: FocusRequester? = null
 ) {
-    val focus = remember { FocusRequester() }
-    val confirmationFocus = remember { FocusRequester() }
+    val defaultDigitFocus = remember { FocusRequester() }
+    val firstDigit = digitFocus ?: defaultDigitFocus
     val cancelFocus = remember { FocusRequester() }
-    val verificationBlocked = checking || verificationError != null
+    var activeField by remember { mutableIntStateOf(0) }
     var retainConfirmation by remember { mutableStateOf(confirmation != null) }
-    var confirmationFocused by remember { mutableStateOf(false) }
     val showConfirmation = confirmation != null || retainConfirmation
-    var editingField by remember { mutableStateOf<Int?>(null) }
-    val pinInteraction = remember { MutableInteractionSource() }
-    val confirmationInteraction = remember { MutableInteractionSource() }
-    LaunchedEffect(pinInteraction) {
-        pinInteraction.interactions.collect { if (it is PressInteraction.Press) editingField = 0 }
+    val blocked = checking || verificationError != null
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { keyboard?.hide() }
+    LaunchedEffect(confirmation != null, blocked) {
+        if (confirmation == null) {
+            activeField = 0
+            if (retainConfirmation && !blocked) firstDigit.requestFocus()
+        }
+        retainConfirmation = confirmation != null
     }
-    LaunchedEffect(confirmationInteraction) {
-        confirmationInteraction.interactions.collect { if (it is PressInteraction.Press) editingField = 1 }
+    val ready = validParentalPin(pin) && (confirmation == null || validParentalPin(confirmation))
+    val input = remember { PinKeypadBuffer(pin, confirmation) }
+    SideEffect { input.synchronize(pin, confirmation) }
+    fun set(value: String) {
+        val digits = input.replace(activeField, value)
+        if (activeField == 1 && confirmation != null) onConfirmation?.invoke(digits) else onPin(digits)
     }
+    fun current() = input.current(activeField)
+    fun advance() {
+        if (blocked) return
+        if (activeField == 0 && confirmation != null && validParentalPin(input.current(0))) activeField = 1
+        else if (validParentalPin(input.current(0)) && (confirmation == null || validParentalPin(input.current(1)))) confirm()
+    }
+    val keys = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"),
+        listOf("Delete", "0", if (activeField == 0 && confirmation != null) "Next" else "OK"))
     AlertDialog(
-        shape = RoundedCornerShape(10.dp),
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = {
-            val keyboard = LocalSoftwareKeyboardController.current
-            LaunchedEffect(confirmation != null) {
-                if (confirmation == null && retainConfirmation && confirmationFocused) {
-                    editingField = null
-                    keyboard?.hide()
-                    focus.requestFocus()
+        modifier = Modifier.widthIn(max = 460.dp).initialFocusEntry(if (blocked) cancelFocus else firstDigit)
+            .onPreviewKeyEvent { event ->
+                val keyCode = event.nativeKeyEvent.keyCode
+                val number = when (keyCode) {
+                    in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> keyCode - android.view.KeyEvent.KEYCODE_0
+                    in android.view.KeyEvent.KEYCODE_NUMPAD_0..android.view.KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - android.view.KeyEvent.KEYCODE_NUMPAD_0
+                    else -> null
                 }
-                retainConfirmation = confirmation != null
-            }
-            LaunchedEffect(editingField) {
-                if (editingField != null) {
-                    withFrameNanos { }
-                    keyboard?.show()
-                }
-            }
-            fun Modifier.pinKeyboard(field: Int, next: FocusRequester): Modifier = onFocusChanged {
-                if (!it.isFocused && editingField == field) {
-                    editingField = null
-                    keyboard?.hide()
-                }
-            }.onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) false
-                else when (event.key) {
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (editingField == field) keyboard?.show() else editingField = field
+                when {
+                    !blocked && number != null -> {
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) set(current() + number)
                         true
                     }
-                    Key.DirectionDown -> {
-                        editingField = null
-                        keyboard?.hide()
-                        next.requestFocus()
+                    !blocked && keyCode == android.view.KeyEvent.KEYCODE_DEL -> {
+                        if (event.type == KeyEventType.KeyDown) set(current().dropLast(1))
                         true
                     }
                     else -> false
                 }
-            }
-            Column(Modifier.initialFocusEntry(if (verificationBlocked) cancelFocus else focus), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (checking) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    Text("Checking GitHub for a saved password…")
+            },
+        shape = RoundedCornerShape(16.dp), containerColor = androidx.compose.ui.graphics.Color(0xFF151922),
+        titleContentColor = androidx.compose.ui.graphics.Color.White, textContentColor = androidx.compose.ui.graphics.Color.White,
+        onDismissRequest = dismiss, title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (checking) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Checking GitHub for a saved password...", style = MaterialTheme.typography.bodySmall)
                 }
-                verificationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                verificationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (!verificationBlocked) {
-                OutlinedTextField(
-                    value = pin, onValueChange = { onPin(it.filter { c -> c in '0'..'9' }.take(4)) },
-                    label = { Text(pinLabel) },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    readOnly = editingField != 0, interactionSource = pinInteraction,
-                    shape = RoundedCornerShape(10.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done, showKeyboardOnFocus = false),
-                    keyboardActions = KeyboardActions(onDone = { if (validParentalPin(pin) && confirmation == null) confirm() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).pinKeyboard(0, if (showConfirmation) confirmationFocus else cancelFocus)
-                )
-                if (showConfirmation) OutlinedTextField(
-                    value = confirmation.orEmpty(),
-                    onValueChange = { onConfirmation?.invoke(it.filter { c -> c in '0'..'9' }.take(4)) },
-                    label = { Text(confirmationLabel) }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    readOnly = editingField != 1, interactionSource = confirmationInteraction,
-                    shape = RoundedCornerShape(10.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done, showKeyboardOnFocus = false),
-                    keyboardActions = KeyboardActions(onDone = { if (validParentalPin(pin) && validParentalPin(confirmation.orEmpty())) confirm() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(confirmationFocus)
-                        .onFocusChanged { confirmationFocused = it.isFocused }.pinKeyboard(1, cancelFocus)
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (!blocked) {
+                    @Composable fun field(label: String, value: String, index: Int) {
+                        NikTvSecondaryActionButton({ activeField = index }, Modifier.fillMaxWidth().height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), shape = RoundedCornerShape(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, style = MaterialTheme.typography.labelMedium,
+                                    color = if (activeField == index) NikColors.primary else androidx.compose.ui.graphics.Color.LightGray)
+                                Text((0 until 4).joinToString(" ") { if (it < value.length) "●" else "○" },
+                                    style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                    }
+                    field(pinLabel, pin, 0)
+                    if (showConfirmation) field(confirmationLabel, confirmation.orEmpty(), 1)
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    keys.forEachIndexed { row, digits ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            digits.forEachIndexed { column, digit ->
+                                NikTvSecondaryActionButton({
+                                    when (digit) { "Delete" -> set(current().dropLast(1)); "Next", "OK" -> advance(); else -> set(current() + digit) }
+                                }, Modifier.weight(1f).height(44.dp)
+                                    .then(if (row == 0 && column == 0) Modifier.focusRequester(firstDigit) else Modifier),
+                                    contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(10.dp)) {
+                                    Text(digit, style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NikTvSecondaryActionButton(onClick = dismiss, modifier = Modifier.weight(1f).height(48.dp)
-                    .focusRequester(cancelFocus).focusProperties { up = if (verificationBlocked) FocusRequester.Cancel else if (showConfirmation) confirmationFocus else focus }) { Text("Cancel") }
-                NikTvPrimaryActionButton(onClick = {
-                    if (verificationBlocked) {
-                        cancelFocus.requestFocus()
-                        retry?.invoke()
-                    } else confirm()
-                }, enabled = if (verificationBlocked) !checking && verificationError != null && retry != null else validParentalPin(pin) &&
-                    (confirmation == null || validParentalPin(confirmation)),
-                    modifier = Modifier.weight(1f).height(48.dp)) { Text(if (verificationBlocked) "Retry" else confirmLabel) }
-                if (!checking && verificationError != null && offline != null) {
-                    NikTvSecondaryActionButton(onClick = {
-                        cancelFocus.requestFocus()
-                        offline()
-                    }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Offline") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NikTvSecondaryActionButton(dismiss, Modifier.weight(1f).height(44.dp).focusRequester(cancelFocus)) { Text("Cancel") }
+                NikTvPrimaryActionButton({ if (blocked) retry?.invoke() else confirm() },
+                    Modifier.weight(1f).height(44.dp), enabled = if (blocked) !checking && retry != null else ready) {
+                    Text(if (blocked) "Retry" else confirmLabel)
                 }
+                if (!checking && verificationError != null && offline != null) NikTvSecondaryActionButton({ offline() },
+                    Modifier.weight(1f).height(44.dp)) { Text("Offline") }
             }
         }
     )

@@ -295,6 +295,21 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     fun playbackAuthorizationFailed(attemptId: Long) { playback.authorizationFailed(attemptId); applyPlayback(playback.state.value) }
     fun retryPlayback() { playback.retry(); applyPlayback(playback.state.value) }
     fun cancelPendingFallback() { playback.cancelPendingFallback(); applyPlayback(playback.state.value) }
+    /** A hidden source must not keep polling, resolving or checking servers. */
+    fun suspendBrowse() {
+        catalogueGeneration++; catalogueJob?.cancel()
+        selectionGeneration++; selectionJob?.cancel()
+        serverCheckJob?.cancel()
+        playback.stop()
+        mutable.update { it.copy(loading = false, loadingStreams = false, resolving = null) }
+    }
+    fun resumeBrowse() {
+        val current = mutable.value
+        val selected = current.selected
+        if (selected != null && current.streams.isEmpty() && !current.loadingStreams && current.playing == null)
+            openChannel(selected, current.event, fresh = false)
+        else refreshIfStale()
+    }
     fun dismissStreamError() {
         playback.dismissError()
         mutable.update { it.copy(streamError = null) }

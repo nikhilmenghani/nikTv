@@ -51,8 +51,13 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
     backFocus: FocusRequester, menuFocus: FocusRequester, downFocus: FocusRequester? = null,
     menuItems: List<PortalMenuItem>, query: String = "", setQuery: (String) -> Unit = {},
     searchFocus: FocusRequester = remember { FocusRequester() }, closeSearch: (() -> Unit)? = null,
-    searchPlaceholder: String = "Find a team or channel") {
+    searchPlaceholder: String = "Find a team or channel", sourceUpFocus: FocusRequester? = null) {
     val phone = sportsPhoneLayout()
+    val headerDown = LocalSportsHub.current.selectedSourceTabFocus() ?: downFocus
+    fun Modifier.downFromHeader() = onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && headerDown != null)
+            runCatching { headerDown.requestFocus() }.getOrDefault(false) else false
+    }
     val viewer = com.nikhil.niktv.ui.LocalSelectedUserProfile.current
     val openProfiles = com.nikhil.niktv.ui.LocalOpenUserProfiles.current
     val firstAction = remember { FocusRequester() }
@@ -71,11 +76,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
             PortalOptionsButton(if (title == "Playfy TV") "Playfy options" else "Sports options",
                 selected = actions.any { it.label == "Categories" && it.selected },
                 modifier = modifier.focusRequester(menuFocus)
-                    .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && downFocus != null) {
-                            runCatching { downFocus.requestFocus() }; true
-                        } else false
-                    }, open = { expanded = true })
+                    .downFromHeader(), open = { expanded = true })
             PortalOptionsMenu(expanded, { close() },
                 modifier = Modifier.initialFocusEntry(firstAction)) {
                 actions.filter { phone || it !== searchAction }.forEachIndexed { index, action ->
@@ -91,11 +92,11 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
     }
     if (!phone) {
         PortalWideNavigation(viewer?.name.orEmpty(), openProfiles, back, menuItems,
-            backModifier = Modifier.focusRequester(backFocus), searchOpen = searchAction?.selected == true,
+            backModifier = Modifier.focusRequester(backFocus).downFromHeader(), searchOpen = searchAction?.selected == true,
             openSearch = searchAction?.let { action -> { searchActivation++; if (!action.selected) action.onClick() } },
             closeSearch = { closeSearch?.invoke() ?: searchAction?.onClick?.invoke() },
             query = { modifier -> PortalSearchField(query, setQuery, searchPlaceholder,
-                modifier.focusRequester(searchFocus), androidx.compose.ui.text.input.KeyboardType.Text,
+                modifier.focusRequester(searchFocus).downFromHeader(), androidx.compose.ui.text.input.KeyboardType.Text,
                 activationRequest = searchActivation, compact = true, activationState = searchActivationState, submit = {}) },
             options = { options(it) })
     } else {
@@ -103,7 +104,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
             viewer?.let { profile ->
                 DiscoveryAction("Switch profile: ${profile.name}", visualLabel = profile.avatar.ifBlank { profile.name.take(1).uppercase() },
                     containerColor = Color(profile.color), horizontalPadding = 0.dp,
-                    modifier = Modifier.size(48.dp).focusRequester(backFocus).semantics { contentDescription = "Switch profile: ${profile.name}" },
+                    modifier = Modifier.size(48.dp).focusRequester(backFocus).downFromHeader().semantics { contentDescription = "Switch profile: ${profile.name}" },
                     onClick = openProfiles)
             }
             Text(title, Modifier.weight(1f).semantics { contentDescription = "Sports page title" },
@@ -111,6 +112,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
             options()
         }
     }
+    SportsSourceTabs(downFocus, sourceUpFocus ?: if (phone) menuFocus else backFocus)
 }
 
 @Composable
@@ -132,6 +134,7 @@ internal val SportsTab.navigationIcon
 internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
     requesters: Map<SportsTab, FocusRequester>, content: FocusRequester? = null, modifier: Modifier = Modifier,
     portalEntryFocus: FocusRequester? = null) {
+    val hubSource = LocalSportsHub.current?.selected ?: SportsCatalogueSource.CRICFY
     PortalPhoneDock(modifier) {
         sportsMainTabs.forEach { destination ->
             val active = destination == tab
@@ -144,7 +147,7 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
                         } else false
                     }
                     .onFocusChanged { focused = it.isFocused }
-                    .semantics { selected = active; contentDescription = destination.title }
+                    .semantics { selected = active; contentDescription = destination.hubTitle(hubSource) }
                     .discoveryTabIndicator(active, Color(0xFFFF6778)),
                 shape = RoundedCornerShape(8.dp), color = if (active) Color(0x663D3E45) else Color.Transparent,
                 border = BorderStroke(2.dp, if (focused) Color.White else Color.Transparent),
@@ -152,7 +155,7 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
                 Column(Modifier.padding(horizontal = 2.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(destination.navigationIcon, null, Modifier.size(22.dp), tint = if (active) Color(0xFFFF6778) else SportsMuted)
-                    Text(destination.title, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
+                    Text(if (destination == SportsTab.HIGHLIGHTS && hubSource == SportsCatalogueSource.CRICFY) "Cricbuzz" else destination.title, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                 }
             }

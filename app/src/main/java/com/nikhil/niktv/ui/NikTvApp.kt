@@ -381,7 +381,7 @@ internal fun NikTvAuthenticatedApp(vm: NikTvViewModel, checkingForRequiredUpdate
         LocalMultiPlaybackEnvironment provides remember(vm) { MultiPlaybackEnvironment(
             vm::multiPlaybackCategories, vm::multiPlaybackChannels, vm::resolveMultiPlaybackChannel, vm::resolveMultiPlaybackMedia, vm::saveMultiPlaybackCombination, { item, position, duration -> vm.savePlaybackProgress(item, item.progressKey, position, duration) }) },
         LocalOpenProviderMetadataLookup provides { item, type -> metadataLookup = item to type },
-        LocalPlayAlternateSource provides vm::openAlternateSources,
+        LocalPlayAlternateSource provides vm::playAlternateSourceAutomatically,
         LocalResetTileSources provides vm::resetTileSources,
         LocalRefreshProviderCategories provides { type -> vm.refreshProviderCategories(type) },
         com.nikhil.niktv.discovery.LocalOpenDiscovery provides vm::openDiscovery,
@@ -523,18 +523,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
             }
             appContext.openSports(focusPortal = restoreFocus)
         }
-    }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.SPORTS !in hiddenPortals },
-        com.nikhil.niktv.discovery.DirectPortalAction("Playfy TV", androidx.compose.material.icons.Icons.Default.LiveTv,
-            id = "playfy", opensNewWindow = true, open = {
-                val restoreFocus = !portalHostView.isInTouchMode
-                directPortalScope.launch {
-                    directPortalOwner?.let { owner ->
-                        com.nikhil.niktv.data.UserSyncStore.get(appContext).rememberDestination(owner,
-                            com.nikhil.niktv.data.ViewerDestination(com.nikhil.niktv.data.ViewerDestinationKind.PLAYFY))
-                    }
-                    appContext.openPlayfy(focusPortal = restoreFocus)
-                }
-            }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY !in hiddenPortals },
+    }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.sportsAllowed(hiddenPortals) },
         com.nikhil.niktv.discovery.DirectPortalAction("Torrents", androidx.compose.material.icons.Icons.Default.Download,
             id = "torrents", opensNewWindow = true, open = {
                 val restoreFocus = !portalHostView.isInTouchMode
@@ -549,7 +538,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDirectPortalActions provides directPortals,
         LocalViewerLayout provides viewerLayout, LocalUpNextEpisodeTitle provides remember(vm) { vm::observeUpNextEpisodeTitle }) {
     MaterialTheme(colorScheme = profileColors) {
-        state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::closeAlternateSources, vm::findAlternateSources, vm::chooseAlternateStream, vm::preferAlternateSeriesServer) }
+        state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::closeAlternateSources, vm::findAlternateSources, vm::chooseAlternateStream, vm::preferAlternateSeriesServer, vm::chooseAlternateSourcesManually) }
         state.portalQualityPicker?.let { PortalQualityDialog(it, vm::closePortalQuality, vm::choosePortalQuality) }
         if (state.profileSwitcherOpen) ModernProfileSwitchDialog(accessiblePortals, state.savedProfile,
             close = vm::closeProfileSwitcher, select = vm::switchProfile,

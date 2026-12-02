@@ -28,32 +28,33 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
     val application = context.applicationContext as android.app.Application
     val factory = remember(application, source) { viewModelFactory { initializer { SportsViewModel(application, source) } } }
     val model = vm ?: viewModel<SportsViewModel>(key = "catalogue-${source.name}", factory = factory)
-    val state by model.state.collectAsStateWithLifecycle()
+    val state by key(model) { model.state.collectAsStateWithLifecycle() }
     val back = { if (!model.back()) onClose() }
     BackHandler(onBack = back)
     val browsePreferences = remember(context, source) { SportsBrowsePreferences(context, source.storagePrefix) }
-    var defaults by remember { mutableStateOf(browsePreferences.read()) }
-    var sport by rememberSaveable { mutableStateOf(defaults.sport) }
-    var status by rememberSaveable { mutableStateOf(defaults.status) }
-    var lastSource by rememberSaveable(state.selected?.key) { mutableStateOf<Int?>(null) }
+    var defaults by remember(source) { mutableStateOf(browsePreferences.read()) }
+    var sport by rememberSaveable(source) { mutableStateOf(defaults.sport) }
+    var status by rememberSaveable(source) { mutableStateOf(defaults.status) }
+    var lastSource by rememberSaveable(source, state.selected?.key) { mutableStateOf<Int?>(null) }
     // Keep the viewport through playback, but reset it when a tile is opened
     // again. The browse state holder retains a separate viewport for each route.
-    val streamsScroll = rememberSportsStreamScroll(state.selected?.key)
+    val streamsScroll = rememberSportsStreamScroll("${source.name}:${state.selected?.key}")
     val pages = rememberSaveableStateHolder()
     var enteredFromPortal by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember { mutableStateOf(Instant.now()) }
-    DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle, model) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) model.cancelPendingFallback()
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        onDispose { lifecycle.removeObserver(observer); model.suspendBrowse() }
     }
-    LaunchedEffect(lifecycle, state.selected?.key, state.playing != null, state.tab) {
+    LaunchedEffect(lifecycle, model, source, state.selected?.key, state.playing != null, state.tab) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (state.tab == SportsTab.HIGHLIGHTS && source == SportsCatalogueSource.CRICFY) return@repeatOnLifecycle
-            var lastCheck = 0L
+            model.resumeBrowse()
+            var lastCheck = System.currentTimeMillis()
             while (true) {
                 now = Instant.now()
                 if (now.toEpochMilli() - lastCheck >= 30_000) { model.refreshIfStale(); lastCheck = now.toEpochMilli() }
@@ -86,7 +87,7 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
             retry = model::retryPlayback, choose = { model.back() }, close = model::dismissStreamError) }
         return
     }
-    pages.SaveableStateProvider(state.route) {
+    pages.SaveableStateProvider("${source.name}:${state.route}") {
         val entryFocus = remember { portalEntryFocus.takeUnless { enteredFromPortal } }
         SideEffect { enteredFromPortal = true }
         var search by rememberSaveable { mutableStateOf("") }

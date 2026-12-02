@@ -170,7 +170,11 @@ class SeriesEpisodeNavigationDeviceTest {
             } } }
             await("Fixture starts on Play latest") { activity.hasWindowFocus() && focused("Play latest") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Hero Down directly reaches Sort") { focused("Sort episodes") }
+            await("Hero Down enters the episode rail") { focused("Paged episode 520") }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Episode Up reaches the episode toolbar") { focused("Episode options") || focused("Search episodes") }
+            if (focused("Search episodes")) key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("The shared sort and view control remains reachable") { focused("Episode options") }
             chooseSort("Latest first", "Earliest first")
             await("Earliest sort shows progress and a focused cancel action") { requests.size == 1 &&
                 label("Finding the earliest episode") != null && label("40 episodes loaded · page 1") != null && focused("Cancel") }
@@ -193,7 +197,8 @@ class SeriesEpisodeNavigationDeviceTest {
             await("Playback return restores middle episode, not the old earliest jump") { focused("Paged episode 250") }
             assertTrue("Played episode is visible", label("Paged episode 250")?.isVisibleToUser == true)
             assertTrue("Played episode is marked as last watched", label("Last watched")?.isVisibleToUser == true)
-            assertTrue("Episode identity remains separate from its watched badge", label("S1 · E250")?.isVisibleToUser == true)
+            assertTrue("Episode identity remains separate from its watched badge",
+                label("S1 · E250")?.isVisibleToUser == true || label("S1:E250")?.isVisibleToUser == true)
             assertEquals("Returning must reuse all 520 cached episodes", 520, model.value.items.size)
             assertEquals("Returning must not request another bulk load", 1, requests.size)
             fun activate(text: String) {
@@ -211,16 +216,33 @@ class SeriesEpisodeNavigationDeviceTest {
                 val input = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
                 input.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
             }
-            await("Keyboard is dismissed") { !keyboardVisible() }
-            assertNotNull("Keyboard visibility changes must not remove search", find { it.isEditable })
+            await("IME dismissal closes search and retains its stable origin") {
+                !keyboardVisible() && find { it.isEditable } == null && focused("Search episodes")
+            }
+            activate("Search episodes")
+            await("Explicit activation reopens the editor with the keyboard") { find { it.isEditable } != null && keyboardVisible() }
             val field = requireNotNull(find { it.isEditable })
             val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "250") }
             assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
-            await("Local search still filters the loaded season") { label("Paged episode 250")?.isVisibleToUser == true && label("1 match in loaded episodes") != null }
-            activate("Close episode search")
-            await("Search explicitly closes") { find { it.isEditable } == null && label("Search episodes") != null }
+            await("The query is entered before submitting") { find { it.isEditable && it.text?.toString() == "250" } != null }
+            // The keyboard covers the episode rail in a short window. Submit
+            // through the production IME Search action to reveal retained results.
+            assertTrue("Search IME action is available", requireNotNull(find { it.isEditable })
+                .performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id))
+            await("Submitting search hides the keyboard and shows only the matched cached episode") {
+                !keyboardVisible() && label("Paged episode 250")?.isVisibleToUser == true &&
+                    label("Paged episode 249") == null && label("Paged episode 251") == null
+            }
+            assertEquals("Local query keeps all cached episodes", 520, model.value.items.size)
+            assertEquals("Local query makes no additional provider load", 1, requests.size)
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back closes the retained query and preserves Search focus") {
+                find { it.isEditable } == null && focused("Search episodes") && !keyboardVisible()
+            }
             activate("Search episodes")
-            await("Search can be reopened") { find { it.isEditable && it.text?.toString() == "250" } != null }
+            await("Search reopens the retained query for editing with the keyboard") {
+                find { it.isEditable && it.text?.toString() == "250" } != null && keyboardVisible()
+            }
         } finally { finishHost(activity) }
     }
 

@@ -124,6 +124,10 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             val viewerLayout by rememberViewerLayout(scope)
             val state by model.state.collectAsStateWithLifecycle()
             val alternateState by alternateModel.state.collectAsStateWithLifecycle()
+            DisposableEffect(model, alternateModel) {
+                model.alternateStarter = alternateModel::openAlternateSourcesAutomatically
+                onDispose { model.alternateStarter = null }
+            }
             val orientation by rememberUiOrientationMode()
             ApplyUiOrientation(orientation, playingVideo = state.playing != null || alternateState.nowPlaying != null)
             val browserState = rememberSaveableStateHolder()
@@ -135,10 +139,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             } + listOfNotNull(
                 DirectPortalAction("Sports", Icons.Default.SportsCricket, id = "sports", opensNewWindow = true, open = {
                     lifecycleScope.launch { scope?.let { users.rememberDestination(it, ViewerDestination(ViewerDestinationKind.SPORTS)) }; openSports(!view.isInTouchMode); finish() }
-                }).takeIf { ProfilePortalAccess.SPORTS !in hidden },
-                DirectPortalAction("Playfy TV", Icons.Default.LiveTv, id = "playfy", opensNewWindow = true, open = {
-                    lifecycleScope.launch { scope?.let { users.rememberDestination(it, ViewerDestination(ViewerDestinationKind.PLAYFY)) }; openPlayfy(!view.isInTouchMode); finish() }
-                }).takeIf { ProfilePortalAccess.PLAYFY !in hidden },
+                }).takeIf { ProfilePortalAccess.sportsAllowed(hidden) },
                 DirectPortalAction("Torrents", Icons.Default.Download, selected = true, id = "torrents", opensNewWindow = true, open = {})
                     .takeIf { ProfilePortalAccess.TORRENTS !in hidden })
             val entryFocus = if (focusOpenedPortal && actions.size > 1) portalFocus.requester("torrents") else null
@@ -151,7 +152,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             CompositionLocalProvider(LocalViewingOwner provides scope, LocalSelectedUserProfile provides viewer,
                 LocalViewerLayout provides viewerLayout,
                 LocalOpenUserProfiles provides { openMain(PortalNavigationRequests.PROFILE_CHOOSER) },
-                LocalPlayAlternateSource provides alternateModel::openAlternateSources,
+                LocalPlayAlternateSource provides alternateModel::playAlternateSourceAutomatically,
                 com.nikhil.niktv.ui.LocalResetTileSources provides alternateModel::resetTileSources,
                 LocalUpNextEpisodeTitle provides remember { alternateModel::observeUpNextEpisodeTitle },
                 LocalDirectPortalActions provides actions, LocalPortalFocusReturn provides portalFocus) {
@@ -212,12 +213,15 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                         }
                     alternateState.nowPlaying?.let { playback ->
                         Surface(Modifier.fillMaxSize(), color = NikColors.background) {
-                            PlayerScreen(media = playback, onBack = alternateModel::closePlayer,
+                            PlayerScreen(media = playback, onBack = { model.alternateClosed(playback); alternateModel.closePlayer() },
                                 onRetry = { alternateModel.retryPlayback(it, playback) },
                                 onRetryAlternateDecoder = { alternateModel.retryPlaybackWithAlternateDecoder(it, playback) },
                                 onPlaybackAuthorizationFailure = { alternateModel.retryPlaybackAfterAuthorizationFailure(it, playback) },
                                 onPlayPrevious = alternateModel::playPreviousEpisode, onPlayNext = alternateModel::playNextEpisode,
-                                onProgress = { key, position, duration -> alternateModel.savePlaybackProgress(playback, key, position, duration) },
+                                onProgress = { key, position, duration ->
+                                    alternateModel.savePlaybackProgress(playback, key, position, duration)
+                                    model.alternateProgress(playback, position, duration)
+                                },
                                 onChooseAlternateSource = { position, reader -> alternateModel.openPlayingAlternateSources(position, playback, reader) },
                                 alternateSourceChooserOpen = alternateState.alternateSources != null,
                                 onPlaybackIntentChanged = { alternateModel.setPlaybackIntent(playback.playbackAttemptId, it) },
@@ -230,7 +234,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 }
                 alternateState.alternateSources?.let { sources ->
                     AlternateSourceDialog(sources, alternateModel::closeAlternateSources,
-                        alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer)
+                        alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually)
                 }
                 ParentalPinPrompt(alternateModel)
             }

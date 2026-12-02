@@ -213,6 +213,7 @@ internal fun ModernSettingsScreen(
     openCategoryManager: (CatalogType) -> Unit
 ) {
     val openUserProfiles = LocalOpenUserProfiles.current
+    val administrationAllowed = rememberProfileAdministration()
     val openAccount = LocalOpenAccountScreen.current
     val selectedUserProfile = LocalSelectedUserProfile.current
     MaterialTheme(shapes = MaterialTheme.shapes.copy(
@@ -716,7 +717,7 @@ internal fun ModernSettingsScreen(
             }
             DeviceProfileSettings { id -> managedViewerId = id; openSettingsPage(SettingsPage.VIEWER_PORTALS) }
             SettingsSection("Portals & access", page = SettingsPage.PROFILES) {
-                SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "${state.profiles.size} saved")
+                if (administrationAllowed) SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "${state.profiles.size} saved")
                 if (profile != null) SettingsLinkRow(SettingsPage.CONNECTION, profile.displayName)
                 SettingsLinkRow(SettingsPage.PRIVATE_CONFIGURATION, if (RemoteCredentials.configured(context)) "Configured" else "Set up")
                 SettingsLinkRow(SettingsPage.PAIRING, "Nearby, remote or file")
@@ -814,7 +815,7 @@ internal fun ModernSettingsScreen(
                 state.initialCatalogItems, setInitialCatalogItems, "How many IPTV items load when a category opens.")
         }
         val knownProfiles = com.nikhil.niktv.data.connectionsWithDefaults(deviceConnections, preconfiguredProfiles)
-        SettingsSection("Portals") {
+        if (administrationAllowed) SettingsSection("Portals") {
             knownProfiles.forEach { entry ->
                 val saved = deviceConnections.any { it.cacheKey() == entry.cacheKey() }
                 SettingsControlRow(entry.displayName,
@@ -824,7 +825,7 @@ internal fun ModernSettingsScreen(
             }
             SettingsControlRow("Configure portal", description = "Stalker / MAG or Xtream Codes", onClick = addProfile)
         }
-        SettingsSection("Portal details", page = SettingsPage.PROFILE_DETAILS) {
+        if (administrationAllowed) SettingsSection("Portal details", page = SettingsPage.PROFILE_DETAILS) {
             val managed = knownProfiles.firstOrNull { it.cacheKey() == managedProfileId }
             if (managed != null) {
                 val saved = deviceConnections.firstOrNull { it.cacheKey() == managed.cacheKey() }
@@ -1921,6 +1922,10 @@ internal fun ModernSettingsScreen(
 
 @Composable
 internal fun DeviceProfileSettings(manage: (String) -> Unit) {
+    if (!rememberProfileAdministration()) {
+        SettingsSection("Profiles on this device", page = SettingsPage.PROFILES) { AdminManagedProfileNotice() }
+        return
+    }
     val context = LocalContext.current
     val store = remember(context) { com.nikhil.niktv.data.UserSyncStore.get(context) }
     val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
@@ -1936,6 +1941,10 @@ internal fun DeviceProfileSettings(manage: (String) -> Unit) {
 
 @Composable
 internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.niktv.model.PortalProfile>) {
+    if (!rememberProfileAdministration()) {
+        SettingsSection("Profile", page = SettingsPage.VIEWER_PORTALS) { AdminManagedProfileNotice() }
+        return
+    }
     val context = LocalContext.current
     val openConfiguredViewer = LocalOpenConfiguredViewer.current
     val activeProfile = LocalSelectedUserProfile.current
@@ -2003,10 +2012,10 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                         else update { com.nikhil.niktv.data.ProfileSetupStore.setPortalAllowed(context, owner, choice.portal, checked) }
                     })
             }
-            SettingsControlRow("Sports", checked = com.nikhil.niktv.data.ProfilePortalAccess.SPORTS !in hidden,
+            SettingsControlRow("Sports - Cricfy", checked = com.nikhil.niktv.data.ProfilePortalAccess.SPORTS !in hidden,
                 onToggle = { checked -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner,
                     com.nikhil.niktv.data.ProfilePortalAccess.SPORTS, checked) } })
-            SettingsControlRow("Playfy TV", checked = com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY !in hidden,
+            SettingsControlRow("Sports - Playfy", checked = com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY !in hidden,
                 onToggle = { checked -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner,
                     com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY, checked) } })
             SettingsControlRow("Torrents", checked = com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hidden,

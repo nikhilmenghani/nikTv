@@ -114,7 +114,10 @@ class AccountProfilesDeviceTest {
                 else UserProfilesScreen(emptyList(), AccountSyncState(initialized = true), null,
                     {}, { _, _, _, _, _ -> }, {}, {}, {}, onSettings = {})
             }) {
-                await("Disabled profile is offered in Settings") { find(first.name) != null }
+                await("Regular settings cannot manage other profiles") { find("Profile settings are managed by the administrator in NikTV Dev.") != null }
+                assertNull(find(first.name))
+                assertTrue(ProfileAdministration.unlock("999910011", "2564"))
+                await("Admin sees disabled profiles in Settings") { find(first.name) != null }
                 screenshot("profile-opt-in-settings.png")
                 kotlinx.coroutines.runBlocking { store.setProfileEnabled(first.id, true) }
                 assertTrue(store.enabledProfileIds("999910011").contains(first.id))
@@ -124,7 +127,7 @@ class AccountProfilesDeviceTest {
                     assertFalse(store.enabledProfileIds("999910011").contains(second.id))
                 } finally { kotlinx.coroutines.runBlocking { store.deleteProfile(second.id) } }
                 instrumentation.runOnMainSync { settingsVisible.value = false }
-                await("Empty picker keeps Add profile") { find("Who's watching?") != null }
+                await("Empty picker keeps the Dev Admin entry without regular creation") { find("Who's watching?") != null }
                 assertNull(find(first.name))
                 assertNotNull(reveal("Settings"))
                 screenshot("profile-opt-in-empty-picker.png")
@@ -132,6 +135,7 @@ class AccountProfilesDeviceTest {
             store.setProfileEnabled(first.id, false)
             assertFalse(store.enabledProfileIds("999910011").contains(first.id))
         } finally {
+            ProfileAdministration.lock()
             store.deleteProfile(first.id)
             oldAccount?.let { store.selectAccount(it) }
         }

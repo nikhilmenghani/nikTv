@@ -38,3 +38,19 @@ internal fun torrentAlternateRequest(source: TorrentSource, card: DiscoveryCard?
         MediaItem("torrent-search-metadata", source.title, null, null),
         if (series) CatalogType.SERIES else CatalogType.MOVIES)
 }
+
+/** Alternate playback still belongs to the Torrent portal's portable library. */
+internal fun torrentAlternateProgressEntry(playing: com.nikhil.niktv.model.PlayingMedia,
+    card: DiscoveryCard?, position: Long, duration: Long): TorrentLibraryEntry? {
+    val source = playing.alternateSource ?: return null
+    if (source.profileKey != "alternate:torrents" || position < 5_000 || duration <= 0) return null
+    val target = source.target
+    val tmdb = target.tmdbId ?: return null
+    val metadata = (playing.series ?: playing.media)
+    val title = card?.takeIf { it.id == tmdb && it.series == target.series }
+        ?: DiscoveryCard(tmdb, target.series, target.title, metadata.description, metadata.logo, null, null)
+    val episode = if (target.series && target.season != null && target.episode != null)
+        TmdbEpisode(target.season, target.episode, playing.media.title, playing.media.description,
+            playing.media.episodeAirDate, playing.media.logo) else null
+    return torrentLibraryEntry(title, episode, positionMillis = position, durationMillis = duration)
+}

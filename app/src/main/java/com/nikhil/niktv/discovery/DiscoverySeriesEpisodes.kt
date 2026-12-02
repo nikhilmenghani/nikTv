@@ -35,6 +35,8 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
     modifier: Modifier = Modifier, lastWatched: Pair<Int, Int>? = null, loadInitialSeason: Boolean = true,
     onNewestFirstChanged: (Boolean) -> Unit = {},
     onEpisodeEntry: ((() -> Unit) -> Unit) = {},
+    playbackReturnKey: String? = null, playbackReturnEpisode: Pair<Int, Int>? = null,
+    playbackReturnRequester: FocusRequester? = null, onPlaybackReturnHandled: () -> Unit = {},
     header: (@Composable (@Composable () -> Unit) -> Unit)? = null) {
     val card = state.detail ?: return
     val alternateSource = LocalPlayAlternateSource.current
@@ -123,7 +125,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             }
         }
     }
-    fun focusEpisode(index: Int): Boolean {
+    fun focusEpisode(index: Int, focused: (() -> Unit)? = null): Boolean {
         if (index !in episodes.indices) return false
         keyboard?.hide()
         val target = episodes[index]
@@ -135,12 +137,12 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
         val visible = viewport.visibleItemsInfo.firstOrNull { it.index == rowIndex }
         val fullyVisible = visible != null && visible.offset >= viewport.viewportStartOffset &&
             visible.offset + visible.size <= viewport.viewportEndOffset
-        if (fullyVisible && runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)) return true
+        if (fullyVisible && runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)) { focused?.invoke(); return true }
         entryJob = scope.launch {
             episodeState.revealSeriesEpisodeRow(rowIndex)
             repeat(20) {
                 withFrameNanos { }
-                if (runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)) return@launch
+                if (runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)) { focused?.invoke(); return@launch }
             }
         }
         return true
@@ -168,6 +170,14 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             pendingEpisodeEntry = null
             focusEpisode(index)
         }
+    }
+    var handledPlaybackReturn by rememberSaveable(state.profile, card.key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(playbackReturnKey, playbackReturnEpisode, chosen, episodes) {
+        val marker = playbackReturnKey?.takeUnless { it == handledPlaybackReturn } ?: return@LaunchedEffect
+        val target = playbackReturnEpisode ?: return@LaunchedEffect
+        if (chosen != target.first) return@LaunchedEffect
+        val index = episodes.indexOfFirst { it.season == target.first && it.number == target.second }
+        if (index >= 0) focusEpisode(index) { handledPlaybackReturn = marker; onPlaybackReturnHandled() }
     }
     var initialSeasonRequested by rememberSaveable(state.profile, card.key) { mutableStateOf(false) }
     LaunchedEffect(state.details?.card?.key, loadInitialSeason) {
@@ -277,6 +287,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                 listView = listView, compactList = twoColumnList, portrait = posterRow,
                 overview = episode.overview, resume = lastWatched == (episode.season to episode.number),
                 modifier = (if (posterRow) Modifier.fillMaxSize() else if (listView || wide) Modifier.fillMaxWidth() else Modifier.width(200.dp)).focusRequester(requester)
+                    .then(if (playbackReturnRequester != null && playbackReturnEpisode == (episode.season to episode.number)) Modifier.focusRequester(playbackReturnRequester) else Modifier)
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) false else {
                         val cursor = episodes.indexOfFirst { "${it.season}:${it.number}" == focusedEpisode() }.takeIf { it >= 0 } ?: index
@@ -342,7 +353,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             key = { "${it.season}:${it.number}" }, modifier = Modifier.weight(1f).fillMaxWidth(), visibleRows = 3, content = tile)
         else if (listView) Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 24.dp)
             .weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LazyColumn(Modifier.weight(1f), state = episodeState, contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.spacedBy(if (LocalConfiguration.current.usesShortWideLayout(LocalContext.current.isTvLikeDevice(LocalConfiguration.current))) 4.dp else 8.dp)) {
+            LazyColumn(Modifier.weight(1f), state = episodeState.list, contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.spacedBy(if (LocalConfiguration.current.usesShortWideLayout(LocalContext.current.isTvLikeDevice(LocalConfiguration.current))) 4.dp else 8.dp)) {
                 if (episodes.isEmpty()) item("episode-status") {
                     Text(if ("season" in state.loading) "Loading episodes…"
                         else if (searchOpen && query.isNotBlank()) "No episodes match your search."
@@ -352,7 +363,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             }
         } else if (wide) SeriesEpisodeRow(episodes, episodeState,
             key = { "${it.season}:${it.number}" }, modifier = Modifier.weight(1f).fillMaxWidth(), content = tile)
-        else if (!listView) LazyRow(modifier = Modifier.weight(1f), state = episodeState, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        else if (!listView) LazyRow(modifier = Modifier.weight(1f), state = episodeState.list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(episodes, key = { _, episode -> "${episode.season}:${episode.number}" }, ) { index, episode -> tile(index, episode, Modifier) }
         }
         }

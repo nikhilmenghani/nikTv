@@ -79,15 +79,20 @@ class ProfileNavigationDeviceTest {
                 val users = UserSyncStore.get(context)
             await("People chooser on a fresh account") { find("Who's watching?") != null }
             click("Watch as $incompleteName")
-            await("An existing viewer without portals enters the profile editor directly") {
-                find("1 of 2 · Profile details") != null && focused("Display name") &&
-                    nodes().any { it.isFocused && it.text?.toString() == incompleteName }
+            await("An incomplete viewer requests administrator setup") {
+                find("Profile settings are managed by the administrator in NikTV Dev.") != null
             }
-            assertNull(find("Profiles & portals"))
-            click("Cancel")
-            await("Cancel returns the incomplete viewer to the people chooser") { find("Who's watching?") != null }
-
-            click("Add user profile")
+            click("Done")
+            await("Done returns to people chooser") { find("Who's watching?") != null }
+            fun openAdmin() {
+                click("Watch as Admin", "Admin")
+                await("Admin keypad") { find("Admin profile") != null && find("1") != null }
+                "2564".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }
+                click("Unlock")
+                await("Authenticated Admin panel") { find("Admin profiles") != null }
+            }
+            openAdmin()
+            click("Add profile")
             await("The display name is the D-pad entry target") { focused("Display name") }
             enterFocusedText(profileName)
             key(KeyEvent.KEYCODE_BACK)
@@ -118,20 +123,19 @@ class ProfileNavigationDeviceTest {
 
             click("Create & open")
             await("New profile opens one password prompt") { find("Set password for $profileName") != null }
-            await("New password has initial D-pad focus") { focused("New password (4 digits)") }
-            enterFocusedText("0000")
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("D-pad moves to password confirmation") { focused("Confirm password") }
-            enterFocusedText("0000")
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("D-pad dismisses the keyboard and reaches Cancel") { focused("Cancel") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("D-pad reaches the enabled Set password action with the keyboard dismissed") {
-                focused("Set password") && control("Set password")?.isEnabled == true && keyboardHidden()
-            }
-            instrumentation.waitForIdleSync()
-            NavigationAuditEvidence.capture("profile-navigation-password-focused")
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("PIN keypad receives entry focus") { focused("1") }
+            "0000".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }
+            click("Next")
+            "0000".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }
+            assertTrue("In-app PIN confirmation never opens the system keyboard", keyboardHidden())
+            click("Set password")
+            await("Admin creation returns to management") { find("Admin profiles") != null }
+            click("Done")
+            await("New viewer is available for loading") { find("Watch as $profileName") != null }
+            click("Watch as $profileName")
+            await("New viewer unlock uses keypad") { find("Unlock $profileName") != null }
+            "0000".forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) }
+            click("Unlock")
             awaitDashboard(profileName)
             NavigationAuditEvidence.capture("profile-navigation-dashboard")
 
@@ -151,16 +155,18 @@ class ProfileNavigationDeviceTest {
                 find("Switch profile: $profileName") != null && find("Live TV") != null
             }
             click("Options")
-            click("Settings")
-            click("Profiles & portals")
-            click(profileName)
-            await("Profile settings opens with Manage profile visible") { find("Manage profile") != null }
-            click("Manage profile")
-            await("Settings opens the same profile editor") { focused("Display name") }
+            click("Switch profile: $profileName")
+            await("Chooser for administration") { find("Who's watching?") != null }
+            openAdmin()
+            click("Manage $profileName")
+            await("Admin opens the same profile editor") { focused("Display name") }
             click("Blue")
             click("Next")
-            await("The existing profile remembers its portal selection") { control(portalName)?.isChecked == true }
-            click("Save & open")
+            await("Existing portal selection remains") { control(portalName)?.isChecked == true }
+            click("Save changes")
+            await("Changes return to Admin") { find("Admin profiles") != null }
+            click("Done")
+            click("Watch as $profileName")
             awaitDashboard(profileName)
             assertEquals(owner, users.selectedScope.value)
             assertEquals(0xFF1565C0L, runBlocking { users.profiles.first().single { it.id == created.id } }.color)
@@ -168,22 +174,15 @@ class ProfileNavigationDeviceTest {
 
             click("Switch profile: $profileName")
             await("The people chooser opens on request") { find("Who's watching?") != null }
-            click("Manage profiles")
-            click(profileName)
+            openAdmin()
+            click("Delete $profileName")
+            await("Admin confirms deletion scope") { find("Delete $profileName?") != null }
             click("Delete profile")
-            click("Delete on this device", "Delete across devices")
-            await("Deletion requests the profile password") { find("Unlock $profileName") != null }
-            await("Deletion password has initial D-pad focus") { focused("PIN") }
-            enterFocusedText("0000")
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("D-pad leaves the deletion password field") { focused("Cancel") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("D-pad reaches the enabled Unlock action") { focused("Unlock") && control("Unlock")?.isEnabled == true }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("The deleted profile disappears from the chooser") {
-                find("Who's watching?") != null && find("Watch as $profileName") == null &&
-                    runBlocking { users.profiles.first().none { it.id == created.id } }
+            await("Admin deletion removes only the target") {
+                find("Admin profiles") != null && runBlocking { users.profiles.first().none { it.id == created.id } }
             }
+            click("Done")
+            await("Deleted person cannot be loaded") { find("Who's watching?") != null && find("Watch as $profileName") == null }
             assertNull(users.selectedScope.value)
             NavigationAuditEvidence.capture("profile-navigation-profile-deleted")
         }

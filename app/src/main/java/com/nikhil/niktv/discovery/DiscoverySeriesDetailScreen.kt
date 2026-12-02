@@ -47,6 +47,7 @@ internal fun DiscoverySeriesDetailScreen(
         android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     val playFocus = remember(card.key) { FocusRequester() }
     val episodesFocus = remember(card.key) { FocusRequester() }
+    val playbackReturnFocus = remember(card.key) { FocusRequester() }
     val castFocus = remember(card.key) { FocusRequester() }
     val relatedFocus = remember(card.key) { FocusRequester() }
     val infoFocus = remember(card.key) { FocusRequester() }
@@ -88,6 +89,11 @@ internal fun DiscoverySeriesDetailScreen(
     val lastWatched = discoveryLastEpisode(card, state.profile, app.recentlyPlayed)?.takeIf {
         state.details == null || it.first in details.seasons
     }
+    val playbackReturnEpisode = app.playbackReturnFocusId?.takeIf { app.nowPlaying == null }?.let { marker ->
+        app.recentlyPlayed.firstOrNull { it.lastPlayed?.id == marker }?.let { recent ->
+            discoveryLastEpisode(card, state.profile, listOf(recent))
+        }
+    }
     var newestFirst by rememberSaveable(state.profile, card.key) { mutableStateOf(true) }
     val primary = lastWatched ?: state.episodes.filter { it.season == state.season }.let { episodes ->
         (if (newestFirst) episodes.maxByOrNull { it.number } else episodes.minByOrNull { it.number })
@@ -119,8 +125,8 @@ internal fun DiscoverySeriesDetailScreen(
             next?.let(loadSeason)
         }
     }
-    LaunchedEffect(card.key, primary != null, initialFocusDone) {
-        if (initialFocusDone || primary == null) return@LaunchedEffect
+    LaunchedEffect(card.key, primary != null, initialFocusDone, playbackReturnEpisode) {
+        if (initialFocusDone || primary == null || playbackReturnEpisode != null) return@LaunchedEffect
         repeat(20) {
             withFrameNanos { }
             if (initialFocusDone) return@LaunchedEffect
@@ -130,7 +136,12 @@ internal fun DiscoverySeriesDetailScreen(
             }
         }
     }
+    LaunchedEffect(app.playbackReturnFocusId, playbackReturnEpisode, state.details?.seasons) {
+        val target = playbackReturnEpisode ?: return@LaunchedEffect
+        if (state.season != null && state.season != target.first && target.first in details.seasons) loadSeason(target.first)
+    }
     Box(Modifier.fillMaxSize().background(Color(0xFF090B10)).statusBarsPadding().navigationBarsPadding().imePadding()
+        .initialFocusEntry(playbackReturnFocus, enabled = playbackReturnEpisode != null && !initialFocusDone)
         .onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown && event.key in listOf(
                     Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) initialFocusDone = true
@@ -148,7 +159,9 @@ internal fun DiscoverySeriesDetailScreen(
                         true
                     }
                 }, down = { false }, modifier = Modifier.fillMaxSize(), lastWatched = lastWatched, loadInitialSeason = false,
-                onNewestFirstChanged = { newestFirst = it }, onEpisodeEntry = { episodeEntry[0] = it }, header = header)
+                onNewestFirstChanged = { newestFirst = it }, onEpisodeEntry = { episodeEntry[0] = it },
+                playbackReturnKey = app.playbackReturnFocusId, playbackReturnEpisode = playbackReturnEpisode,
+                playbackReturnRequester = playbackReturnFocus, onPlaybackReturnHandled = { initialFocusDone = true }, header = header)
         }
         ProviderDetailHeader(card.media, CatalogType.SERIES, app,
             play = { primary?.let { play(card, it.first, it.second) } },

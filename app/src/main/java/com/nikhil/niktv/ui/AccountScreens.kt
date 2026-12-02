@@ -1,5 +1,6 @@
 package com.nikhil.niktv.ui
 
+import com.nikhil.niktv.BuildConfig
 import com.nikhil.niktv.sports.openSports
 import com.nikhil.niktv.sports.openPlayfy
 import com.nikhil.niktv.torrent.openTorrents
@@ -122,7 +123,8 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     val store = remember(context) { UserSyncStore.get(context) }
     val account by manager.state.collectAsStateWithLifecycle()
     val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
-    val enabledIds by store.enabledProfiles.collectAsStateWithLifecycle(emptySet())
+    val configuredEnabledIds by store.enabledProfiles.collectAsStateWithLifecycle(emptySet())
+    val enabledIds = profileChooserIds(BuildConfig.DEBUG, profiles, configuredEnabledIds)
     val enabledProfiles = profiles.filter { it.id in enabledIds }
     // Startup restoration can finish before STARTED. Keep this lightweight gate
     // observable whenever composed, so a validated viewer never falls back to the chooser.
@@ -192,7 +194,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             val current = store.profiles.first().firstOrNull { it.id == profile.id }
             val valid = accepted && store.selectedAccount.value == accountId && current?.pinVerifier == request.authorizedVerifier && current != null
             if (valid && !deleting) {
-                val authorized = request.newPinVerifier?.let { store.setProfilePin(profile.id, it, onlyIfUnset = true) } ?: requireNotNull(current)
+                val authorized = request.newPinVerifier?.let { store.setProfilePin(profile.id, it, onlyIfUnset = true, adminPinValue = request.newPinValue) } ?: requireNotNull(current)
                 if (authorized.pinVerifier != null) com.nikhil.niktv.data.ProfilePin.remember(context, accountId, authorized)
                 if (request.newPinVerifier != null) manager.requestProfileSync(accountId)
                 if (changingPin && request.newPinVerifier == null) settingProfilePin = authorized
@@ -243,9 +245,11 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     }
     suspend fun openViewer(profileId: String, offlineOnly: Boolean = false, atLaunch: Boolean = false,
         afterSetup: Boolean = false) {
-        require(profileId in store.enabledProfileIds(requireNotNull(store.selectedAccount.value))) { "Enable this profile in Settings first." }
+        if (BuildConfig.DEBUG) require(profileId in store.enabledProfileIds(requireNotNull(store.selectedAccount.value))) { "Enable this profile in Settings first." }
         val targetProfile = store.profiles.first().first { it.id == profileId }
         if (!afterSetup && !authorizeProfile(targetProfile)) { choosingProfile = true; return }
+        // Cancelled or incorrect PIN attempts must not opt another person's history into sync.
+        if (!BuildConfig.DEBUG) store.enableExistingProfileForViewing(profileId)
         val owner = UserScope(requireNotNull(store.selectedAccount.value), profileId)
         com.nikhil.niktv.data.UserProfilePreferences.warm(context, owner)
         val current = vm.state.value
@@ -269,12 +273,13 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             activateViewerPortal(owner, portal, waitForHome = atLaunch)
             if (atLaunch && launchBranding != null) snapshotFlow { launchBranding.value }.first { it >= 1f }
         }
+        val portalHidden = ProfilePortalAccess.hidden(context, owner)
         val sportsDestination = when (destination?.kind) {
-            ViewerDestinationKind.SPORTS -> ProfilePortalAccess.SPORTS
-            ViewerDestinationKind.PLAYFY -> ProfilePortalAccess.PLAYFY
-            ViewerDestinationKind.TORRENTS -> ProfilePortalAccess.TORRENTS
-            else -> null
-        }?.let { it !in ProfilePortalAccess.hidden(context, owner) } == true
+            ViewerDestinationKind.SPORTS -> ProfilePortalAccess.sportsAllowed(portalHidden)
+            ViewerDestinationKind.PLAYFY -> ProfilePortalAccess.PLAYFY !in portalHidden
+            ViewerDestinationKind.TORRENTS -> ProfilePortalAccess.TORRENTS !in portalHidden
+            else -> false
+        }
         if (portals.isEmpty() && !sportsDestination) {
             check(!afterSetup) { "This profile has no available starting portal." }
             vm.resetPortalSession()
@@ -585,8 +590,8 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                 account.accountId?.let { accountId -> PortalMappingsDialog(UserScope(accountId, profile.id), profile.name, store, legacyStore) { mappingProfile = null } }
             }
             pendingProfilePin?.let { ProfilePinPrompt(it) }
-            settingProfilePin?.let { profile -> SetProfilePinPrompt(profile, { settingProfilePin = null }) { verifier ->
-                val updated = store.setProfilePin(profile.id, verifier, onlyIfUnset = profile.pinVerifier == null)
+            settingProfilePin?.let { profile -> SetProfilePinPrompt(profile, { settingProfilePin = null }) { verifier, pinValue ->
+                val updated = store.setProfilePin(profile.id, verifier, onlyIfUnset = profile.pinVerifier == null, adminPinValue = pinValue)
                 store.selectedAccount.value?.let {
                     com.nikhil.niktv.data.ProfilePin.remember(context, it, updated)
                     manager.requestProfileSync(it)
@@ -755,6 +760,24 @@ internal fun UserProfilesScreen(
     onSaveSetup: (suspend (com.nikhil.niktv.data.ProfileSetupDraft) -> Unit)? = null,
     allProfiles: List<UserProfile> = profiles,
 ) {
+    var adminPin by remember { mutableStateOf(false) }
+    var adminCode by remember { mutableStateOf("") }
+    val adminDigitFocus = remember { FocusRequester() }
+    var adminError by remember { mutableStateOf<String?>(null) }
+    var adminOpen by remember { mutableStateOf(false) }
+    val adminContext = LocalContext.current
+    val adminUsers = remember(adminContext) { UserSyncStore.get(adminContext) }
+    val adminAccount by adminUsers.selectedAccount.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) { onDispose { ProfileAdministration.lock() } }
+    if (BuildConfig.DEBUG && adminOpen) {
+        AdminProfilesScreen { ProfileAdministration.lock(); adminOpen = false }
+        return
+    }
+    if (BuildConfig.DEBUG && adminPin) ParentalPinDialog("Admin profile", adminCode, { adminCode = it; adminError = null }, adminError,
+        dismiss = { adminPin = false; adminCode = "" }, digitFocus = adminDigitFocus, confirm = {
+            if (ProfileAdministration.unlock(adminAccount, adminCode)) { adminCode = ""; adminPin = false; adminOpen = true }
+            else { adminError = "Incorrect admin PIN"; adminDigitFocus.requestFocus(); adminCode = "" }
+        })
     var editing by remember { mutableStateOf<UserProfile?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var managing by remember { mutableStateOf<UserProfile?>(null) }
@@ -777,9 +800,9 @@ internal fun UserProfilesScreen(
     val managementPickerEntry = remember { FocusRequester() }
     val deleteCancel = remember { FocusRequester() }
     val preferred = entryProfileId?.takeIf { id -> profiles.any { it.id == id } } ?: profiles.firstOrNull()?.id
-    fun edit(profile: UserProfile?) { editing = profile; editorOpen = true; managing = null; managementPicker = false }
+    fun edit(profile: UserProfile?) { if (!ProfileAdministration.allowed(adminAccount)) return; editing = profile; editorOpen = true; managing = null; managementPicker = false }
 
-    if (editorOpen) ProfileSetupEditor(editing, onDismiss = { editorOpen = false }, onSave = { draft ->
+    if (editorOpen && ProfileAdministration.allowed(adminAccount)) ProfileSetupEditor(editing, onDismiss = { editorOpen = false }, onSave = { draft ->
         if (onSaveSetup != null) onSaveSetup(draft)
         else onSave?.invoke(editing, draft.profile.name, draft.profile.type, draft.profile.color, draft.profile.avatar)
         editorOpen = false
@@ -792,7 +815,8 @@ internal fun UserProfilesScreen(
         val tileWidth = if (shortWide) 96.dp else if (maxWidth < 600.dp) 108.dp else 128.dp
         val gap = if (maxWidth < 600.dp) 20.dp else 28.dp
         val columns = ((maxWidth - 32.dp + gap) / (tileWidth + gap)).toInt().coerceIn(1, 5)
-        val entries = profiles.map<UserProfile, UserProfile?> { it } + listOf(null)
+        val adminTile = if (BuildConfig.DEBUG) UserProfile("debug-admin", "Admin", 0xFF5963A9, "A") else null
+        val entries = profiles.map<UserProfile, UserProfile?> { it } + listOfNotNull(adminTile)
         Column(Modifier.fillMaxSize().initialFocusEntry(first, remote).verticalScroll(rememberScrollState())
             .heightIn(min = maxHeight).padding(horizontal = 16.dp, vertical = if (shortWide) 12.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -819,20 +843,20 @@ internal fun UserProfilesScreen(
                         row.forEach { profile ->
                             key(profile?.id ?: "add-person") {
                                 UserProfileTile(profile, tileWidth, selected = profile != null && profile.id == selectedProfileId,
-                                    modifier = if (profile?.id == preferred || profile == null && profiles.isEmpty()) Modifier.focusRequester(first) else Modifier,
-                                    select = { if (profile == null) edit(null) else onSelect(profile) },
-                                    manage = { keyTime -> profile?.let { managementKeyTime = keyTime; managing = it } })
+                                    modifier = if (profile?.id == preferred || profile?.id == "debug-admin" && profiles.isEmpty()) Modifier.focusRequester(first) else Modifier,
+                                    select = { if (profile?.id == "debug-admin") { adminPin = true; adminError = null } else profile?.let(onSelect) },
+                                    manage = { if (profile?.id == "debug-admin") { adminPin = true; adminError = null } })
                             }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
-            if (profiles.isNotEmpty()) Text(if (remote) "Hold OK or press Menu to manage a profile" else "Touch and hold a profile to manage it",
+            if (BuildConfig.DEBUG) Text("Choose Admin to manage profiles",
                 color = Color(0xFF9699A2), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             val actions = buildList<Triple<String, ImageVector, () -> Unit>> {
-                if (allProfiles.isNotEmpty()) add(Triple("Manage profiles", Icons.Default.People) { managementPicker = true })
+
                 if (profiles.isNotEmpty()) {
                     onOfflineDownloads?.let { open -> add(Triple("Offline downloads", Icons.Default.Download) {
                         if (profiles.size == 1) open(profiles.single()) else offlinePicker = true

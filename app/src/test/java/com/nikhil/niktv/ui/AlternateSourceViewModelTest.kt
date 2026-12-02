@@ -36,6 +36,100 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun automaticDeadlineUsesReadyLowerQualityAndIgnoresLateHigherQuality() {
+        val delayed = deferred()
+        vm.alternateSourceLookup = { withContext(NonCancellable) { delayed.await() } }
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent()
+        val ready = stream("ready-720").copy(height = 720)
+        mutableState.value = mutableState.value.copy(alternateSources = mutableState.value.alternateSources!!.copy(streams = listOf(ready)))
+        scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        scheduler.advanceTimeBy(30_000); scheduler.runCurrent()
+        assertEquals(ready.url, vm.state.value.nowPlaying?.url)
+        assertEquals(listOf(AlternateAutoplayOutcome.PLAYING), outcomes)
+        val active = vm.state.value.nowPlaying
+        delayed.complete(listOf(stream("late-4k").copy(height = 2160))); scheduler.runCurrent()
+        assertSame(active, vm.state.value.nowPlaying)
+    }
+
+    @Test fun automaticDeadlineWithNoResultsRequestsFallbackButManualModeCancelsDeadline() {
+        val delayed = deferred()
+        vm.alternateSourceLookup = { withContext(NonCancellable) { delayed.await() } }
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent()
+        scheduler.advanceTimeBy(30_000); scheduler.runCurrent()
+        assertEquals(listOf(AlternateAutoplayOutcome.UNAVAILABLE), outcomes)
+        assertNull(vm.state.value.alternateSources)
+        delayed.complete(listOf(stream("late"))); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        val manual = deferred()
+        vm.alternateSourceLookup = { manual.await() }
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent(); vm.chooseAlternateSourcesManually()
+        scheduler.advanceTimeBy(60_000); scheduler.runCurrent()
+        assertEquals(listOf(AlternateAutoplayOutcome.UNAVAILABLE), outcomes)
+        assertNotNull(vm.state.value.alternateSources)
+        manual.complete(listOf(stream("manual-1080").copy(height = 1080))); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        assertEquals("manual-1080", vm.state.value.alternateSources!!.streams.single().id)
+    }
+
+    @Test fun automaticPlaybackStartsReadyHdWithoutWaitingForSlowerBetterSources() {
+        val late = deferred()
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.alternateSourceLookup = { withContext(NonCancellable) { late.await() } }
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent()
+        val hd = stream("ready-hd").copy(height = 1080)
+        mutableState.value = mutableState.value.copy(alternateSources = mutableState.value.alternateSources!!.copy(streams = listOf(hd)))
+        scheduler.runCurrent()
+        assertEquals("Ready HD must start before the full lookup completes", hd.url, vm.state.value.nowPlaying?.url)
+        assertEquals(listOf(AlternateAutoplayOutcome.PLAYING), outcomes)
+        val active = vm.state.value.nowPlaying!!
+        late.complete(listOf(stream("late-4k").copy(height = 2160)))
+        scheduler.runCurrent()
+        assertSame("A later result cannot replace active playback", active, vm.state.value.nowPlaying)
+    }
+
+    @Test fun automaticPlaybackUsesBestAvailableAtCompletionWhenNoHdWasFound() {
+        val low = stream("low").copy(height = 480)
+        val best = stream("best").copy(height = 720)
+        vm.alternateSourceLookup = { listOf(low, best) }
+        vm.playAlternateSourceAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES))
+        scheduler.runCurrent()
+        assertEquals(best.url, vm.state.value.nowPlaying?.url)
+    }
+
+    @Test fun manualChoiceStopsAutomaticSelectionAndCancelDoesNotRequestTorrentFallback() {
+        val delayed = deferred()
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.alternateSourceLookup = { delayed.await() }
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent()
+        vm.chooseAlternateSourcesManually()
+        delayed.complete(listOf(stream("hd").copy(height = 1080)))
+        scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        assertEquals("hd", vm.state.value.alternateSources!!.streams.single().id)
+        assertTrue(outcomes.isEmpty())
+        vm.closeAlternateSources()
+        assertEquals(listOf(AlternateAutoplayOutcome.CANCELLED), outcomes)
+    }
+
+    @Test fun onlyExhaustedAlternateLookupRequestsTorrentFallbackOnce() {
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.alternateSourceLookup = { emptyList() }
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent()
+        vm.closeAlternateSources()
+        assertEquals(listOf(AlternateAutoplayOutcome.UNAVAILABLE), outcomes)
+        assertNull(vm.state.value.nowPlaying)
+        assertNull(vm.state.value.alternateSources)
+    }
+
     @Test fun flixQuestServerChoiceAndSubtitlesSurviveNativePlaybackAndEpisodeChange() = runTest(scheduler) {
         val servers = listOf(com.nikhil.niktv.data.FlixQuestProvider("cinejoy", "Abyssinia"),
             com.nikhil.niktv.data.FlixQuestProvider("movy", "Zeila"))
@@ -352,13 +446,15 @@ class AlternateSourceViewModelTest {
         assertEquals(4, vm.state.value.nowPlaying?.media?.episodeNumber)
         assertEquals(0L, vm.state.value.nowPlaying?.resumePositionMillis)
         assertNotEquals(originalKey, vm.state.value.nowPlaying?.progressKey)
-        assertEquals(episode.id, vm.state.value.playbackReturnFocusId)
+        assertEquals(vm.state.value.nowPlaying?.media?.id, vm.state.value.playbackReturnFocusId)
 
         vm.playPreviousEpisode()
         scheduler.runCurrent()
         assertEquals(listOf(3, 4, 3), calls.map { it.episode })
         assertEquals(originalKey, vm.state.value.nowPlaying?.progressKey)
-        assertEquals(episode.id, vm.state.value.playbackReturnFocusId)
+        assertEquals(vm.state.value.nowPlaying?.media?.id, vm.state.value.playbackReturnFocusId)
+        assertEquals(episode.id, providerEpisodeReturnFocusId(vm.state.value.playbackReturnFocusId,
+            vm.state.value.nowPlaying?.media, listOf(episode)))
         assertNull(vm.state.value.session)
         assertNull(vm.state.value.error)
     }
@@ -737,7 +833,9 @@ class AlternateSourceViewModelTest {
         assertEquals(listOf(3, 3, 4, 3), calls.map { it.episode })
         assertTrue(calls.drop(1).all { it.provider == AlternateSourceProvider.MOVY && it.tmdbId == 21 && it.season == 2 })
         assertEquals(first.progressKey, vm.state.value.nowPlaying?.progressKey)
-        assertEquals(episode.id, vm.state.value.playbackReturnFocusId)
+        assertEquals(vm.state.value.nowPlaying?.media?.id, vm.state.value.playbackReturnFocusId)
+        assertEquals(episode.id, providerEpisodeReturnFocusId(vm.state.value.playbackReturnFocusId,
+            vm.state.value.nowPlaying?.media, listOf(episode)))
         assertNull(vm.state.value.session)
         assertTrue(vm.state.value.playbackUrls.isEmpty())
     }

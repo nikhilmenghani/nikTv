@@ -1,6 +1,7 @@
 package com.nikhil.niktv.ui
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.FocusRequester
 import com.nikhil.niktv.data.ProfilePin
 import com.nikhil.niktv.data.UserProfile
 import kotlinx.coroutines.CompletableDeferred
@@ -24,6 +25,8 @@ internal class ProfilePinRequest(profile: UserProfile, val deleting: Boolean, va
     var authorizedVerifier: String? = null
         private set
     var newPinVerifier: String? = null
+        private set
+    var newPinValue: String? = null
         private set
 
     fun refresh(current: UserProfile) {
@@ -63,9 +66,10 @@ internal class ProfilePinRequest(profile: UserProfile, val deleting: Boolean, va
         return result.complete(true)
     }
 
-    fun completeSetup(verifier: String): Boolean {
+    fun completeSetup(verifier: String, pinValue: String? = null): Boolean {
         if (deleting || profile.pinVerifier != null || !setupVerified || checking || checkError != null) return false
         newPinVerifier = verifier
+        newPinValue = pinValue
         return result.complete(true)
     }
 }
@@ -80,6 +84,7 @@ internal fun ProfilePinPrompt(request: ProfilePinRequest) {
     var busy by remember(request) { mutableStateOf(false) }
     var attempt by remember(request) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val digitFocus = remember(request) { FocusRequester() }
     DisposableEffect(request) { onDispose { request.result.complete(false) } }
     LaunchedEffect(request, attempt) { request.checkRemotePassword() }
     ParentalPinDialog(
@@ -88,7 +93,7 @@ internal fun ProfilePinPrompt(request: ProfilePinRequest) {
             setting -> "Set password for ${profile.name}"
             else -> "Unlock ${profile.name}"
         },
-        pin = pin, onPin = { if (!busy) pin = it }, error = error,
+        pin = pin, onPin = { if (!busy) pin = it }, error = error, digitFocus = digitFocus,
         confirmation = confirmation.takeIf { setting }, onConfirmation = { if (!busy) confirmation = it },
         pinLabel = if (setting) "New password (4 digits)" else "PIN", confirmationLabel = "Confirm password",
         confirmLabel = if (setting) "Set password" else "Unlock",
@@ -107,11 +112,18 @@ internal fun ProfilePinPrompt(request: ProfilePinRequest) {
                     try {
                         if (setting) {
                             val verifier = withContext(Dispatchers.Default) { ProfilePin.create(pin) }
-                            if (!request.completeSetup(verifier)) error = "The profile changed. Enter its existing password."
+                            if (!request.completeSetup(verifier, pin)) {
+                                error = "The profile changed. Enter its existing password."
+                                digitFocus.requestFocus()
+                            }
                         } else {
                             val verifier = profile.pinVerifier
                             val accepted = withContext(Dispatchers.Default) { ProfilePin.verifies(verifier, pin) }
-                            if (!accepted || !request.completeUnlock(verifier)) error = "Incorrect PIN. Try again."
+                            if (!accepted || !request.completeUnlock(verifier)) {
+                                error = "Incorrect PIN. Try again."
+                                // Transfer to a surviving key before clearing input disables Unlock.
+                                digitFocus.requestFocus()
+                            }
                         }
                         pin = ""
                     } finally { busy = false }
@@ -121,7 +133,7 @@ internal fun ProfilePinPrompt(request: ProfilePinRequest) {
 }
 
 @Composable
-internal fun SetProfilePinPrompt(profile: UserProfile, dismiss: () -> Unit, save: suspend (String) -> Unit) {
+internal fun SetProfilePinPrompt(profile: UserProfile, dismiss: () -> Unit, save: suspend (String, String) -> Unit) {
     var pin by remember(profile.id) { mutableStateOf("") }
     var confirmation by remember(profile.id) { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -134,9 +146,9 @@ internal fun SetProfilePinPrompt(profile: UserProfile, dismiss: () -> Unit, save
                 busy = true
                 scope.launch {
                     try {
-                        val verifier = withContext(Dispatchers.Default) { ProfilePin.create(pin) }
-                        pin = ""; confirmation = ""
-                        save(verifier)
+                        val enteredPin = pin
+                        val verifier = withContext(Dispatchers.Default) { ProfilePin.create(enteredPin) }
+                        save(verifier, enteredPin)
                         dismiss()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) { error = "Could not save the PIN. Try again." }

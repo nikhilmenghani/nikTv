@@ -17,6 +17,7 @@ internal object ProfilePortalAccess {
     const val SPORTS = "sports"
     const val PLAYFY = "playfy"
     const val TORRENTS = "torrents"
+    fun sportsAllowed(hidden: Set<String>) = SPORTS !in hidden || PLAYFY !in hidden
     fun key(portal: PortalProfile): String = MessageDigest.getInstance("SHA-256")
         .digest(portal.cacheKey().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     private fun preferences(context: Context, owner: UserScope) = UserProfilePreferences.get(context, DOMAIN, owner = owner)

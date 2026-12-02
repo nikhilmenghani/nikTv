@@ -1,0 +1,143 @@
+package com.nikhil.niktv.ui
+
+import android.content.Intent
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Isolated synthetic account; no token, portal or provider request is used. */
+class AdminProfilesDeviceTest {
+    private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private fun find(label: String): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
+            for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
+            return null
+        }
+        return visit(ins.uiAutomation.rootInActiveWindow)
+    }
+    private fun await(message: String, check: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 10000
+        while (SystemClock.uptimeMillis() < end) { if (check()) return; Thread.sleep(50) }
+        fail(message)
+    }
+    private fun action(label: String): AccessibilityNodeInfo {
+        var node = requireNotNull(find(label)) { "Missing $label" }
+        while (!node.isClickable) node = requireNotNull(node.parent)
+        return node
+    }
+    private fun setDisplayName(value: String) {
+        fun firstInput(): AccessibilityNodeInfo? {
+            fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                if (node == null) return null
+                if (node.className == "android.widget.EditText") return node
+                for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
+                return null
+            }
+            return visit(ins.uiAutomation.rootInActiveWindow)
+        }
+        val node = requireNotNull(firstInput())
+        val rect = android.graphics.Rect().also(node::getBoundsInScreen)
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, rect.centerX().toFloat(), rect.centerY().toFloat(), 0)
+            try { assertTrue(ins.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        await("Name editor activated") { firstInput()?.isEditable == true }
+        assertTrue(requireNotNull(firstInput()).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }))
+        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    }
+    private fun digits(value: String) { value.forEach { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (it - '0')) } }
+    private fun activate(label: String) {
+        await("Fresh enabled action $label") { find(label) != null && action(label).isEnabled }
+        assertTrue(action(label).performAction(AccessibilityNodeInfo.ACTION_CLICK)); ins.waitForIdleSync()
+    }
+    @Test fun regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel() {
+        val context = ins.targetContext
+        require(context.packageName.endsWith(".regression"))
+        val users = UserSyncStore.get(context)
+        val profiles = runBlocking(Dispatchers.IO) {
+            users.selectAccount("99001188"); users.initializeDefaults("99001188"); users.profiles.first()
+        }
+        ProfileAdministration.lock()
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                val currentProfiles by users.profiles.collectAsState(initial = profiles)
+                UserProfilesScreen(currentProfiles, AccountSyncState(accountId = "99001188", initialized = true), null,
+                    onSelect = {}, onDelete = { fail("Regular chooser cannot delete") }, onAccount = {}, onSync = {},
+                    allProfiles = currentProfiles)
+            } } }
+            await("Admin entry appears only in Dev chooser") { find("Admin") != null }
+            assertNull("Create is not a regular chooser action", find("Add profile"))
+            assertNull("Manage is not a regular chooser action", find("Manage profiles"))
+            activate("Admin")
+            await("PIN keypad is visible") { find("Admin profile") != null && find("1") != null }
+            for (digit in "0000") ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (digit - '0'))
+            activate("Unlock")
+            await("Wrong PIN cannot authorize Admin") { find("Incorrect admin PIN") != null }
+            assertFalse(ProfileAdministration.allowed("99001188"))
+            for (digit in "2564") ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (digit - '0'))
+            activate("Unlock")
+            await("Admin panel is authorized") { find("Admin profiles") != null && find("Add profile") != null }
+            assertTrue(ProfileAdministration.allowed("99001188"))
+            NavigationAuditEvidence.capture("admin-profiles-panel")
+            activate("Add profile")
+            await("Admin can create through shared setup") { find("Display name") != null }
+            assertNotNull("New profile defaults to General", find("General"))
+            setDisplayName("Admin created viewer")
+            activate("Next")
+            await("Portal setup is visible") { find("Sports - Cricfy") != null }
+            activate("Sports - Cricfy")
+            activate("Create & open")
+            await("Create sets a profile PIN using the keypad") { find("Set password for Admin created viewer") != null }
+            digits("1357"); activate("Next"); digits("1357"); activate("Set password")
+            await("New person is persisted with a distinct identity") { runBlocking(Dispatchers.IO) {
+                users.profiles.first().any { it.name == "Admin created viewer" && it.id !in profiles.map { old -> old.id } }
+            } }
+            val created = runBlocking(Dispatchers.IO) { users.profiles.first().first { it.name == "Admin created viewer" } }
+            assertEquals("1357", created.adminPinValue)
+            assertEquals(UserProfileType.GENERAL, created.type)
+            assertEquals("", created.avatar)
+            await("Admin creation stays in management") { find("Admin profiles") != null }
+            activate("Password for Admin created viewer")
+            await("Admin can read a newly synced PIN copy") { find("PIN: 1357") != null }
+            activate("Done")
+            activate("Manage Admin created viewer")
+            await("Rename uses shared editor") { find("Display name") != null }
+            setDisplayName("Renamed by Admin")
+            activate("Next"); activate("Save changes")
+            await("Rename preserves UUID and PIN") { runBlocking(Dispatchers.IO) {
+                users.profiles.first().any { it.id == created.id && it.name == "Renamed by Admin" && it.adminPinValue == "1357" }
+            } }
+            await("Renamed row appears") { find("Delete Renamed by Admin") != null }
+            activate("Delete Renamed by Admin")
+            await("Delete needs explicit scope confirmation") { find("Delete Renamed by Admin?") != null }
+            activate("Cancel")
+            assertTrue(runBlocking(Dispatchers.IO) { users.profiles.first().any { it.id == created.id } })
+            activate("Delete Renamed by Admin"); activate("Delete profile")
+            await("Only the selected person is removed") { runBlocking(Dispatchers.IO) {
+                users.profiles.first().none { it.id == created.id } && users.profiles.first().containsAll(profiles)
+            } }
+            activate("Done")
+            await("Leaving Admin clears its grant") { find("Admin profiles") == null && !ProfileAdministration.allowed("99001188") }
+            assertNull(find("Manage profiles"))
+        } finally { ProfileAdministration.lock(); ins.runOnMainSync { host.finish() } }
+    }
+}

@@ -80,6 +80,7 @@ class UserProfileManagementDeviceTest {
         } finally { i.runOnMainSync { host.finish() } }
     }
 
+    @org.junit.Ignore("Regular chooser creation was removed; real Admin creation/defaults are covered by AdminProfilesDeviceTest and ProfileNavigationDeviceTest.createsOpensEditsAndDeletesALocalProfile")
     @Test fun creatingAnotherPersonStartsWithBlankNameGeneralTypeAndNoAutomaticImport() {
         val original = UserProfile(UUID.randomUUID().toString(), "Existing viewer", avatar = "E")
         val people = mutableStateListOf(original)
@@ -142,6 +143,7 @@ class UserProfileManagementDeviceTest {
         }
     }
 
+    @org.junit.Ignore("Regular chooser deletion was removed; AdminProfilesDeviceTest covers cancel/delete through the authenticated Admin panel")
     @Test fun manageExposesDeleteAndRequiresExplicitAcrossDeviceConfirmation() {
         val existing = UserProfile(UUID.randomUUID().toString(), "Existing viewer")
         val people = mutableStateListOf(existing)
@@ -210,7 +212,7 @@ class UserProfileManagementDeviceTest {
         }
     }
 
-    @Test fun remoteMenuEditsIdentityWithoutSelectingOrChangingUuidAndType() {
+    @Test fun remoteMenuAndHoldCannotMutateIdentityAndShortOkStillSelects() {
         val existing = UserProfile(UUID.randomUUID().toString(), "Existing viewer", avatar = "K", type = UserProfileType.KIDS)
         val selected = AtomicInteger()
         val saved = AtomicReference<UserProfile>()
@@ -230,23 +232,10 @@ class UserProfileManagementDeviceTest {
                 false
             }
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU)
-            await("Remote Menu exposes management") { find("Manage profile") != null }
+            i.waitForIdleSync()
+            assertNull("Menu cannot expose regular profile management", find("Manage profile"))
             assertEquals(0, selected.get())
-            click("Manage profile")
-            await("Identity editor opens") { find("Next") != null }
-            assertNotNull(find("Kids profile"))
-            click("Next")
-            await("Profile preferences open") { find("Save changes") != null }
-            click("Save changes")
-            await("Identity changes save to the existing UUID") { saved.get() != null }
-            assertEquals(existing.id, saved.get().id)
-            assertEquals(UserProfileType.KIDS, saved.get().type)
-            assertEquals(0, selected.get())
-            await("Returning from management restores tile focus") {
-                var node = find("Watch as Existing viewer")
-                repeat(5) { if (node?.isFocused == true) return@await true; node = node?.parent }
-                false
-            }
+            assertNull(saved.get())
             val down = SystemClock.uptimeMillis()
             i.sendKeySync(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             Thread.sleep(150)
@@ -257,15 +246,11 @@ class UserProfileManagementDeviceTest {
             }
             Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong())
             i.sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1))
-            await("Holding OK opens management") { find("Manage profile") != null }
             i.sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-            click("Cancel")
-            await("Cancel closes management and restores the tile before the next remote press") {
-                if (find("Manage profile") != null) return@await false
-                var node = find("Watch as Existing viewer")
-                repeat(5) { if (node?.isFocused == true) return@await true; node = node?.parent }
-                false
-            }
+            i.waitForIdleSync()
+            assertNull("Holding OK cannot manage an ordinary profile", find("Manage profile"))
+            assertEquals("A long hold must not open the profile on release", 0, selected.get())
+            assertNull(saved.get())
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("A short OK after canceled hold selects on the first press") { selected.get() == 1 }
         }

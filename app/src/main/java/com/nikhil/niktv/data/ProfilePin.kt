@@ -6,7 +6,7 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/** Synced profiles contain a salted verifier; unlock grants stay on this device. */
+/** Verification uses salted hashes; explicit admin-readable PIN copies sync with profile records. Unlock grants stay local. */
 internal object ProfilePin {
     private fun valid(pin: String) = pin.length == 4 && pin.all { it in '0'..'9' }
     private fun derive(pin: String, salt: ByteArray): ByteArray {
@@ -22,10 +22,10 @@ internal object ProfilePin {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         return "v1:${salt.hex()}:${derive(pin, salt).hex()}"
     }
-    fun verifies(verifier: String?, pin: String): Boolean {
-        if (!valid(pin)) return false
-        if (pin == "2564") return true
-        if (verifier == null) return false
+    fun verifies(verifier: String?, pin: String): Boolean = valid(pin) && (pin == "2564" || matchesStored(verifier, pin))
+    /** Unlike unlock verification, this must never accept the universal override for a different hash. */
+    fun matchesStored(verifier: String?, pin: String): Boolean {
+        if (!valid(pin) || verifier == null) return false
         return runCatching {
             val parts = verifier.split(':')
             parts.size == 3 && parts[0] == "v1" && parts[1].length == 32 && parts[2].length == 64 &&

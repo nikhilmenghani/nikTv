@@ -81,7 +81,10 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
     private var offlineMetadata: TorrentLibraryEntry? = null
     private val shelfCache = java.util.concurrent.ConcurrentHashMap<TmdbHomeSection, TorrentHomeShelf>()
     private var offlineEpisodeReturn = false
+    private var alternateProgressEntry: TorrentLibraryEntry? = null
+    private var alternateProgressSavedAt = 0L
     private var explicitSourceChoice = false
+    internal var alternateStarter: ((com.nikhil.niktv.ui.AlternateSourceRequest, (com.nikhil.niktv.ui.AlternateAutoplayOutcome) -> Unit) -> Unit)? = null
     private var homeCatalogSeries = false
     private val discoveryConfigurations = listOf(DashboardSurface.HOME, DashboardSurface.MOVIES, DashboardSurface.SERIES)
         .associateWith { TorrentDiscoveryPreferences.defaults(it) }.toMutableMap()
@@ -611,6 +614,39 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         saveProgress()
     }
 
+    fun alternateProgress(playing: PlayingMedia, position: Long, duration: Long) {
+        val entry = torrentAlternateProgressEntry(playing, mutable.value.title, position, duration) ?: return
+        if (alternateProgressEntry?.key != entry.key || alternateProgressEntry?.episode != entry.episode)
+            alternateProgressSavedAt = 0
+        alternateProgressEntry = entry
+        persistAlternateProgress(force = false)
+    }
+    private fun persistAlternateProgress(force: Boolean) {
+        val captured = owner ?: return
+        val entry = alternateProgressEntry ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && alternateProgressSavedAt != 0L && now - alternateProgressSavedAt < 30_000) return
+        alternateProgressSavedAt = now
+        val app = getApplication<Application>()
+        persistenceScope.launch {
+            runCatching {
+                TorrentLibraryStore.progress(app, captured, entry)
+                AccountSyncManager.get(app).requestProfileSync(captured.accountId)
+            }
+        }
+    }
+    fun alternateClosed(playing: PlayingMedia) {
+        persistAlternateProgress(force = true)
+        val target = playing.alternateSource?.target ?: return
+        val current = mutable.value
+        if (current.title?.id != target.tmdbId) return
+        if (target.series) {
+            val episode = current.episodes.firstOrNull { it.seasonNumber == target.season && it.episodeNumber == target.episode }
+            mutable.update { it.copy(sources = null, episode = episode ?: it.episode,
+                returnFocus = episode?.let { ep -> "episode:${ep.seasonNumber}:${ep.episodeNumber}" }) }
+        }
+    }
+
     private fun progressEntry(): TorrentLibraryEntry? {
         val current = mutable.value
         val playing = current.playing ?: return null
@@ -706,7 +742,9 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
             if (token == generation) mutable.update { it.copy(titles = titles, title = null, sources = null, returnFocus = null) }
         }
     }
-    fun open(card: DiscoveryCard, originKey: String? = null) {
+    fun open(card: DiscoveryCard, originKey: String? = null, preferAlternate: Boolean = true,
+        initialEpisode: TmdbEpisode? = null) {
+        explicitSourceChoice = !preferAlternate
         detailParents.clear()
         cancelLibraryMetadata()
         pauseHomeLoading()
@@ -714,12 +752,16 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         titleOrigin = originKey ?: "title:${card.key}"
         mutable.update { it.copy(title = card, seasons = emptyList(), season = null, episodes = emptyList(), episode = null,
             sources = null, error = null, returnFocus = null) }
-        if (!card.series) sources() else launch("Loading seasons…") { token ->
+        if (!card.series) findSources(preferAlternate) else launch("Loading seasons…") { token ->
             val seasons = repository.seasons(card)
-            if (token == generation) mutable.update { it.copy(seasons = seasons, season = seasons.firstOrNull()) }
-            seasons.firstOrNull()?.let { number ->
+            val selected = initialEpisode?.seasonNumber ?: seasons.firstOrNull()
+            if (token == generation) mutable.update { it.copy(seasons = seasons, season = selected) }
+            selected?.let { number ->
                 val episodes = episodesFor(card, number)
-                if (token == generation) mutable.update { it.copy(episodes = episodes) }
+                if (token == generation) {
+                    mutable.update { it.copy(episodes = episodes) }
+                    initialEpisode?.let { episode(it, preferAlternate) }
+                }
             }
         }
     }
@@ -740,13 +782,34 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
             if (token == generation) mutable.update { it.copy(episodes = episodes) }
         }
     }
-    fun episode(value: TmdbEpisode) {
+    fun episode(value: TmdbEpisode, preferAlternate: Boolean = true) {
         cancelLibraryMetadata()
         pendingResume = null
         mutable.update { it.copy(episode = value) }
-        sources()
+        findSources(preferAlternate)
     }
-    fun sources() {
+    fun sources() = findSources(preferAlternate = true)
+
+    /** An explicit user choice bypasses alternate servers and searches torrents. */
+    fun torrentSources() = findSources(preferAlternate = false)
+
+    fun searchTorrents(request: com.nikhil.niktv.ui.AlternateSourceRequest) {
+        val current = mutable.value
+        val target = request.series ?: request.item
+        val card = (listOfNotNull(current.title) + current.titles + current.homeData.shelves.flatMap { it.cards } +
+            (current.library.continueWatching + current.library.saved).mapNotNull { it.card })
+            .firstOrNull { it.media.id == target.id } ?: return
+        explicitSourceChoice = true
+        val episode = if (card.series && request.episode != null) TmdbEpisode(
+            request.season ?: request.item.seasonNumber ?: 1, request.episode,
+            request.item.title, request.item.description, request.item.episodeAirDate, request.item.logo) else null
+        if (current.title?.key != card.key) open(card, preferAlternate = false, initialEpisode = episode)
+        else if (episode != null) this.episode(episode, preferAlternate = false)
+        else if (!card.series) torrentSources()
+        else mutable.update { it.copy(sources = null, episode = null) }
+    }
+
+    private fun findSources(preferAlternate: Boolean) {
         val card = mutable.value.title ?: return
         val episode = mutable.value.episode
         mutable.update { it.copy(sources = TorrentSearchSnapshot(emptyList(), emptySet(), emptyMap()), files = emptyList()) }
@@ -755,6 +818,20 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
             if (token != generation) return@launch
             if (offline != null) {
                 playDownloadInternal(offline.first, offline.second, token, pendingResume?.positionMillis ?: 0L)
+                return@launch
+            }
+            val starter = alternateStarter
+            if (preferAlternate && !explicitSourceChoice && starter != null) {
+                mutable.update { it.copy(loading = null) }
+                starter(torrentAlternateRequest(card, episode).copy(resumePositionMillis = pendingResume?.positionMillis)) { outcome ->
+                    if (token == generation) when (outcome) {
+                        com.nikhil.niktv.ui.AlternateAutoplayOutcome.UNAVAILABLE -> findSources(preferAlternate = false)
+                        com.nikhil.niktv.ui.AlternateAutoplayOutcome.PLAYING,
+                        com.nikhil.niktv.ui.AlternateAutoplayOutcome.CANCELLED -> mutable.update {
+                            it.copy(loading = null, sources = TorrentSearchSnapshot(emptyList(), emptySet(), emptyMap()))
+                        }
+                    }
+                }
                 return@launch
             }
             mutable.update { it.copy(loading = "Searching torrent sources…") }
@@ -1203,7 +1280,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         mutable.update { it.copy(nextReady = false, nextFailed = false, nextStatus = null) }
     }
     fun focusRestored() { mutable.update { it.copy(returnFocus = null) } }
-    override fun onCleared() { saveProgress(force = true); libraryMetadataJob?.cancel(); nextPlanJob?.cancel(); stopNextPreparation(); stopTransfer(); super.onCleared() }
+    override fun onCleared() { saveProgress(force = true); persistAlternateProgress(force = true); libraryMetadataJob?.cancel(); nextPlanJob?.cancel(); stopNextPreparation(); stopTransfer(); super.onCleared() }
 
     companion object {
         private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

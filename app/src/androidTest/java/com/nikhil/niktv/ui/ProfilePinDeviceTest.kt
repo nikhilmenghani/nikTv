@@ -19,6 +19,22 @@ import org.junit.Test
 
 class ProfilePinDeviceTest {
     private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private fun host(): androidx.activity.ComponentActivity {
+        val type = if (InstrumentationRegistry.getArguments().getString("quiet") == "true") QuietFixtureHostActivity::class.java else PlaybackFixtureHostActivity::class.java
+        return ins.startActivitySync(Intent(ins.targetContext, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
+    }
+    private fun clickable(label: String): AccessibilityNodeInfo? {
+        var target = find { it.text?.toString() == label }
+        while (target != null && !target.isClickable) target = target.parent
+        return target
+    }
+    private fun activate(label: String) {
+        await("Fresh enabled action $label") { clickable(label)?.isEnabled == true }
+        assertTrue(requireNotNull(clickable(label)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        ins.waitForIdleSync()
+    }
+    private fun enter(value: String) { value.forEach { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (it - '0')) } }
+
     private fun find(test: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         fun visit(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -48,8 +64,7 @@ class ProfilePinDeviceTest {
         val known = unset.copy(pinVerifier = ProfilePin.create("1357"))
         var reads = 0
         val request = ProfilePinRequest(unset, false) { if (++reads == 1) error("offline") else known }
-        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = host()
         try {
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { ProfilePinPrompt(request) } } }
@@ -61,7 +76,7 @@ class ProfilePinDeviceTest {
             NavigationAuditEvidence.capture("profile-password-retry")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Retry loads the remote password and focuses PIN") {
-                find { it.text?.toString() == "Unlock Retry fixture" } != null && focused("PIN")
+                find { it.text?.toString() == "Unlock Retry fixture" } != null && focused("1")
             }
             assertEquals(2, reads)
             assertNull(find { it.text?.toString() == "Set password" })
@@ -77,8 +92,7 @@ class ProfilePinDeviceTest {
         val known = unset.copy(pinVerifier = ProfilePin.create("1357"))
         val request = ProfilePinRequest(unset, false) { unset }
         val backgroundFocus = java.util.concurrent.CopyOnWriteArrayList<String>()
-        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = host()
         try {
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
@@ -89,14 +103,14 @@ class ProfilePinDeviceTest {
                     ProfilePinPrompt(request)
                 }
             } } }
-            await("Verified unset profile offers setup") { focused("New password (4 digits)") }
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Confirmation owns focus before the remote update") { focused("Confirm password") }
+            await("Verified unset profile offers setup") { focused("1") }
+            activate("Confirm password")
+            await("Confirmation owns focus before the remote update") { find { it.text?.toString() == "Confirm password" } != null }
             backgroundFocus.clear()
             ins.runOnMainSync { request.refresh(known) }
             await("Remote password switches directly to Unlock") {
                 find { it.text?.toString() == "Unlock Arrival fixture" } != null &&
-                    find { it.text?.toString() == "Confirm password" } == null && focused("PIN")
+                    find { it.text?.toString() == "Confirm password" } == null && focused("1")
             }
             assertTrue("Background Back must never gain focus during this transition", backgroundFocus.isEmpty())
             assertNull(find { it.text?.toString() == "Set password" })
@@ -108,8 +122,7 @@ class ProfilePinDeviceTest {
         val context = ins.targetContext
         require(context.packageName.endsWith(".regression"))
         val request = ProfilePinRequest(UserProfile("offline-fixture", "Offline fixture"), false) { error("offline") }
-        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = host()
         try {
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { ProfilePinPrompt(request) } } }
@@ -119,15 +132,11 @@ class ProfilePinDeviceTest {
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Offline action is reachable") { focused("Offline") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Offline opens the PIN editor, not Set password") { focused("PIN") && request.usingOffline }
+            await("Offline opens the PIN editor, not Set password") { focused("1") && request.usingOffline }
             assertNull(find { it.text?.toString() == "Set password" })
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("PIN editor activates") { find { it.isEditable && it.isFocused } != null }
-            assertTrue(requireNotNull(find { it.isEditable && it.isFocused }).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
-                Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "2564") }))
-            var target = requireNotNull(find { it.text?.toString() == "Unlock" })
-            while (!target.isClickable) target = requireNotNull(target.parent)
-            assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            enter("2564")
+            assertNull("PIN entry must never create an editable IME field", find { it.isEditable })
+            activate("Unlock")
             await("Override opens the cached profile") { request.result.isCompleted }
             assertTrue(kotlinx.coroutines.runBlocking { request.result.await() })
             assertNull(request.newPinVerifier)
@@ -138,33 +147,19 @@ class ProfilePinDeviceTest {
         require(context.packageName.endsWith(".regression"))
         val profile = UserProfile("setup-fixture", "New profile")
         val request = ProfilePinRequest(profile, deleting = false) { profile }
-        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = host()
         try {
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { ProfilePinPrompt(request) } } }
             await("First entry clearly offers password setup") { find { it.text?.toString() == "Set password for New profile" } != null }
             assertNull(find { it.text?.toString() == "Unlock" })
-            await("New password field owns initial D-pad focus") { focused("New password (4 digits)") }
-            fun enter(value: String) {
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("OK activates the focused password field") { find { it.isEditable && it.isFocused } != null }
-                assertTrue(requireNotNull(find { it.isEditable && it.isFocused }).performAction(
-                    AccessibilityNodeInfo.ACTION_SET_TEXT,
-                    Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }))
-            }
+            await("New password field owns initial D-pad focus") { focused("1") }
             enter("4826")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            activate("Next")
             enter("4826")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Set password is enabled and focused") {
-                var target = find { it.text?.toString() == "Set password" }
-                while (target != null && !target.isClickable) target = target.parent
-                target?.let { it.isEnabled && it.isFocused } == true
-            }
+            assertNull("Confirmation uses the same keypad without opening an IME", find { it.isEditable })
             NavigationAuditEvidence.capture("profile-set-password-focused")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            activate("Set password")
             await("Any chosen four-digit password completes setup") { request.result.isCompleted }
             assertTrue(kotlinx.coroutines.runBlocking { request.result.await() })
             assertTrue(ProfilePin.verifies(request.newPinVerifier, "4826"))
@@ -177,26 +172,18 @@ class ProfilePinDeviceTest {
         val profile = UserProfile("pin-test", "PIN fixture", pinVerifier = ProfilePin.create("1357"))
         for (correct in listOf("1357", "2564")) {
             val request = ProfilePinRequest(profile, deleting = true)
-            val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+            val host = host()
             try {
                 ins.setInTouchMode(false)
                 ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { ProfilePinPrompt(request) } } }
                 await("PIN field appears") { find { it.text?.toString() == "PIN" } != null }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                fun enter(pin: String) {
-                    await("PIN editor activated by OK") { find { it.isEditable } != null }
-                    assertTrue(requireNotNull(find { it.isEditable }).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
-                        Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pin) }))
-                    val button = requireNotNull(find { it.text?.toString() == "Unlock" })
-                    var target: AccessibilityNodeInfo? = button
-                    while (target != null && !target.isClickable) target = target.parent
-                    assertTrue(target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+                fun attempt(pin: String) { enter(pin); activate("Unlock") }
+                attempt("0000")
+                await("Wrong PIN returns directly to the persistent first digit") {
+                    find { it.text?.toString() == "Incorrect PIN. Try again." } != null && focused("1")
                 }
-                enter("0000")
-                await("Wrong PIN shows an error") { find { it.text?.toString() == "Incorrect PIN. Try again." } != null }
                 assertFalse("Wrong PIN cannot delete", request.result.isCompleted)
-                enter(correct)
+                attempt(correct)
                 await("Owner or override authorizes the explicit deletion") { request.result.isCompleted }
                 assertTrue(kotlinx.coroutines.runBlocking { request.result.await() })
             } finally { ins.runOnMainSync { host.finish() } }

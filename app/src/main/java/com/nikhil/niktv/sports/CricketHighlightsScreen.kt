@@ -158,12 +158,15 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
     val validFocus = if (state.collectionId == null) sections.any { row -> row.videos.any { "${row.id}:${it.id}" == lastFocusKey } }
         else visible.any { "grid:${it.id}" == lastFocusKey }
     // Choose entry once. A tile receiving focus must not schedule another initial-focus request.
-    val initial = remember {
+    val hub = LocalSportsHub.current
+    val sourceEntry = remember(hub?.selected, hub?.available) { hub?.takeIf { it.pendingFocus }?.selectedSourceTabFocus() }
+    val contentUp = hub.selectedSourceTabFocus() ?: header
+    val initial = sourceEntry ?: remember {
         lastFocusKey?.takeIf { validFocus }?.let { requesters.getOrPut(it) { FocusRequester() } } ?: header
     }
     Column(Modifier.fillMaxSize().background(Color(0xFF090B10)).windowInsetsPadding(WindowInsets.safeDrawing)
         .initialFocusEntry(initial, enabled = !searchVisible, entryHandled = searchVisible)) {
-        val title = state.collections.firstOrNull { it.id == state.collectionId }?.title ?: "Highlights"
+        val title = state.collections.firstOrNull { it.id == state.collectionId }?.title ?: "Cricbuzz highlights"
         val headerActions = buildList {
             add(SportsHeaderAction("Categories", Icons.Default.Category) { selectTab(SportsTab.CATEGORIES) })
             if (state.configured) add(SportsHeaderAction("Search highlights", Icons.Default.Search, searchVisible) {
@@ -173,11 +176,11 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
             add(SportsHeaderAction("Cricbuzz configuration", Icons.Default.Key, onClick = importConfiguration))
         }
         SportsHeader(title, { if (state.collectionId != null) selectCollection(null) else onClose() },
-            headerActions, backFocus, menuFocus, downFocus = versionFocus,
+            headerActions, backFocus, menuFocus, downFocus = versionFocus, sourceUpFocus = if (compact) menuFocus else header,
             menuItems = sportsMainTabs.map { tab ->
-                com.nikhil.niktv.discovery.PortalMenuItem(tab.title, tab.navigationIcon, tab == SportsTab.HIGHLIGHTS,
+                com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(SportsCatalogueSource.CRICFY), tab.navigationIcon, tab == SportsTab.HIGHLIGHTS,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) versionFocus.requestFocus() else false
+                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) (hub.selectedSourceTabFocus() ?: versionFocus).requestFocus() else false
                     }) { selectTab(tab) }
             }, query = query, setQuery = { query = it }, searchFocus = search,
             closeSearch = { searchVisible = false; query = "" }, searchPlaceholder = "Find a team or video")
@@ -189,7 +192,7 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
             .onFocusChanged { if (it.isFocused) lastFilterFocus = requester }
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false else when (event.key) {
-                    Key.DirectionUp -> if (!compact) header.requestFocus() else false
+                    Key.DirectionUp -> if (!compact || hub.selectedSourceTabFocus() != null) contentUp.requestFocus() else false
                     Key.DirectionDown -> runCatching {
                         (if (searchVisible) search else entry).requestFocus()
                     }.getOrDefault(false)

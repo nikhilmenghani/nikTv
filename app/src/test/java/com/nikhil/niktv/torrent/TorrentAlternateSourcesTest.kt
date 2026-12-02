@@ -8,6 +8,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TorrentAlternateSourcesTest {
+    @Test fun alternateProgressRetainsTorrentLibraryIdentityAndLatestEpisodeWithoutSignedLinks() {
+        val card = DiscoveryCard(1396, true, "Breaking Bad", date = "2008-01-20")
+        val episode = TmdbEpisode(2, 9, "4 Days Out", null, "2009-05-03", null)
+        val request = torrentAlternateRequest(card, episode)
+        val target = alternateTargetFor(request)
+        val stream = com.nikhil.niktv.data.AlternateStream("hd", "1080p", "https://private.invalid/signed?token=private", height = 1080)
+        val playing = com.nikhil.niktv.model.PlayingMedia(request.item, stream.url, CatalogType.SERIES,
+            series = card.media, alternateSource = com.nikhil.niktv.model.AlternatePlaybackSource(
+                target = target, streams = listOf(stream), selectedId = stream.id, profileKey = "alternate:torrents"))
+        val entry = requireNotNull(torrentAlternateProgressEntry(playing, card, 42000, 1800000))
+        assertEquals(torrentLibraryKey(1396, true), entry.key)
+        assertEquals(2, entry.season)
+        assertEquals(9, entry.episode)
+        assertEquals(42000L, entry.positionMillis)
+        assertEquals(card.title, entry.title)
+        assertFalse(entry.toString().contains("private"))
+        assertNull(torrentAlternateProgressEntry(playing.copy(alternateSource = playing.alternateSource!!.copy(profileKey = "iptv")), card, 42000, 1800000))
+    }
+
     @Test fun movieTilePreservesExactMetadataWithoutATorrentSource() {
         val card = DiscoveryCard(603, false, "The Matrix", date = "1999-03-30", adult = false)
         val request = torrentAlternateRequest(card)

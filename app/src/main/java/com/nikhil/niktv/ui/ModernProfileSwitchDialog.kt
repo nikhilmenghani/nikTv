@@ -55,7 +55,7 @@ internal fun ModernProfileSwitchDialog(profiles: List<PortalProfile>, current: P
                         if (profile.cacheKey() == current?.cacheKey()) Text("Current")
                     }
                 }
-                if (com.nikhil.niktv.data.ProfilePortalAccess.SPORTS !in hidden) NikTvSecondaryActionButton(onClick = {
+                if (com.nikhil.niktv.data.ProfilePortalAccess.sportsAllowed(hidden)) NikTvSecondaryActionButton(onClick = {
                     scope.launch {
                         owner?.let { captured -> com.nikhil.niktv.data.UserSyncStore.get(context).rememberDestination(captured,
                             com.nikhil.niktv.data.ViewerDestination(com.nikhil.niktv.data.ViewerDestinationKind.SPORTS))
@@ -67,19 +67,6 @@ internal fun ModernProfileSwitchDialog(profiles: List<PortalProfile>, current: P
                     Icon(Icons.Default.SportsCricket, null)
                     Spacer(Modifier.width(12.dp))
                     Text("Sports")
-                }
-                if (com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY !in hidden) NikTvSecondaryActionButton(onClick = {
-                    scope.launch {
-                        owner?.let { captured -> com.nikhil.niktv.data.UserSyncStore.get(context).rememberDestination(captured,
-                            com.nikhil.niktv.data.ViewerDestination(com.nikhil.niktv.data.ViewerDestinationKind.PLAYFY))
-                        }
-                        close()
-                        context.openPlayfy()
-                    }
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.LiveTv, null)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Playfy TV")
                 }
                 if (com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hidden) NikTvSecondaryActionButton(onClick = {
                     scope.launch {

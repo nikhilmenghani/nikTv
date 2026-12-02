@@ -5,6 +5,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccountSyncEngineTest {
+    @Test fun adminConfigurationForDisabledProfilesSyncsInBothDirectionsWithoutViewingData() = runBlocking {
+        val outbound = record("portable_preferences:profile_portal_access_v1|hidden").copy(collection = "preferences", profileId = "disabled")
+        val incoming = record("portable_preferences:profile_browse_v1|layout").copy(collection = "preferences", profileId = "disabled")
+        val association = record("portal-association").copy(collection = "portals", profileId = "disabled")
+        val viewing = record("private-history").copy(profileId = "disabled")
+        val preference = record("portable_preferences:iptv_pin_preferences|pins").copy(collection = "preferences", profileId = "disabled")
+        val local = Local(outbound, viewing, preference)
+        val server = Remote(incoming, association)
+        synchronizeAccount("10", EnabledProfileReplica(local, emptySet()), server)
+        assertTrue(local.records.containsKey(incoming.recordId))
+        assertTrue(local.records.containsKey(association.recordId))
+        assertTrue(server.document.records.contains(outbound))
+        assertFalse(server.document.records.contains(viewing))
+        assertFalse(server.document.records.contains(preference))
+        assertEquals(setOf(viewing, preference), local.queue.toSet())
+    }
+
     @Test fun disabledProfilesStayOnServerWithoutImportingOrUploadingTheirViewingData() = runBlocking {
         val cloud = record("cloud-disabled").copy(profileId = "disabled")
         val queued = record("local-disabled").copy(profileId = "disabled")

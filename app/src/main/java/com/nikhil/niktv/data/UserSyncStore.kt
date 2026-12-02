@@ -25,7 +25,11 @@ import java.util.UUID
     val avatar: String = "",
     val type: UserProfileType = UserProfileType.GENERAL,
     val pinVerifier: String? = null,
-)
+    /** Explicit account-owner requested copy, displayed only in debug Admin; private repo readers can read it. */
+    val adminPinValue: String? = null,
+) {
+    override fun toString(): String = "UserProfile(id=$id, name=$name, color=$color, avatar=$avatar, type=$type, pinVerifier=<redacted>, adminPinValue=<redacted>)"
+}
 @Serializable data class UserScope(val accountId: String, val profileId: String)
 @Serializable enum class ViewerDestinationKind { PORTAL, SPORTS, OFFLINE, PLAYFY, TORRENTS }
 /** A device navigation preference. Portal cache keys never enter the sync document. */
@@ -129,6 +133,17 @@ class UserSyncStore private constructor(private val context: Context) {
     val selectedAccount: StateFlow<String?> = account.asStateFlow()
     private val enabledRevision = MutableStateFlow(0)
     fun enabledProfileIds(accountId: String): Set<String> = local.getStringSet("enabled_profiles_$accountId", emptySet()).orEmpty().toSet()
+    fun hasProfileVisibilityConfiguration(accountId: String): Boolean = local.contains("enabled_profiles_$accountId")
+    /** Loading one registered person opts only that person's viewing data into sync. */
+    suspend fun enableExistingProfileForViewing(profileId: String) = withEditLock {
+        val accountId = requireNotNull(account.value)
+        require(isLiveProfile(UserScope(accountId, profileId))) { "This profile is no longer available." }
+        val ids = enabledProfileIds(accountId)
+        if (profileId !in ids) {
+            check(local.edit().putStringSet("enabled_profiles_$accountId", ids + profileId).commit())
+            enabledRevision.value += 1
+        }
+    }
     val enabledProfiles: Flow<Set<String>> = combine(account, enabledRevision) { id, _ ->
         id?.let(::enabledProfileIds).orEmpty()
     }
@@ -235,17 +250,21 @@ class UserSyncStore private constructor(private val context: Context) {
                 ?.let { json.decodeFromString<UserProfile>(it.payload) }
             // Ordinary profile edits must not overwrite a newer PIN from another screen/device.
             mutate(UserScope(accountId, profile.id), "profile", profile.id,
-                json.encodeToString(profile.copy(name = profile.name.trim(), pinVerifier = existing?.pinVerifier ?: profile.pinVerifier)))
+                json.encodeToString(profile.copy(name = profile.name.trim(),
+                    pinVerifier = existing?.pinVerifier ?: profile.pinVerifier,
+                    adminPinValue = if (existing?.pinVerifier != null) existing.adminPinValue else
+                        profile.adminPinValue?.takeIf { ProfilePin.matchesStored(profile.pinVerifier, it) })))
         }
     }
-    suspend fun setProfilePin(profileId: String, verifier: String, onlyIfUnset: Boolean = false): UserProfile = withEditLock {
+    suspend fun setProfilePin(profileId: String, verifier: String, onlyIfUnset: Boolean = false, adminPinValue: String? = null): UserProfile = withEditLock {
         require(Regex("v1:[0-9a-f]{32}:[0-9a-f]{64}").matches(verifier))
+        require(adminPinValue == null || ProfilePin.matchesStored(verifier, adminPinValue)) { "PIN copy does not match its verifier." }
         val accountId = requireNotNull(account.value)
         db.withTransaction {
             val row = dao.records(accountId).first { it.collection == "profile" && it.recordId == profileId && !it.deleted }
             val current = json.decodeFromString<UserProfile>(row.payload)
             check(!onlyIfUnset || current.pinVerifier == null) { "This profile's password has changed. Reopen the profile." }
-            val updated = current.copy(pinVerifier = verifier)
+            val updated = current.copy(pinVerifier = verifier, adminPinValue = adminPinValue)
             mutate(UserScope(accountId, profileId), "profile", profileId, json.encodeToString(updated))
             updated
         }
@@ -365,10 +384,20 @@ class UserSyncStore private constructor(private val context: Context) {
                 // No supported action removes a profile PIN. An older client or stale
                 // metadata edit without that field must not erase a known password.
                 val winnerPayload = json.parseToJsonElement(winner.payload).jsonObject
-                val otherPin = json.parseToJsonElement(other.payload).jsonObject["pinVerifier"]
+                val otherPayload = json.parseToJsonElement(other.payload).jsonObject
+                val otherPin = otherPayload["pinVerifier"]
                     ?.takeIf { it is JsonPrimitive && it.isString && it.content.isNotBlank() }
-                if (winnerPayload["pinVerifier"].let { it == null || it == JsonNull } && otherPin != null) {
-                    val restored = winner.copy(payload = JsonObject(winnerPayload + ("pinVerifier" to otherPin)).toString(),
+                val winnerPin = winnerPayload["pinVerifier"]?.takeUnless { it == JsonNull }
+                val restorePin = winnerPin == null && otherPin != null
+                val otherValue = otherPayload["adminPinValue"]?.takeUnless { it == JsonNull }
+                // A PIN copy belongs only to its matching verifier, never a different winning PIN.
+                val restoreValue = otherValue != null && (restorePin || winnerPin == otherPin) &&
+                    winnerPayload["adminPinValue"].let { it == null || it == JsonNull }
+                if (restorePin || restoreValue) {
+                    var payload = winnerPayload.toMap()
+                    if (restorePin) payload = (payload - "adminPinValue") + ("pinVerifier" to requireNotNull(otherPin))
+                    if (restoreValue) payload = payload + ("adminPinValue" to requireNotNull(otherValue))
+                    val restored = winner.copy(payload = JsonObject(payload).toString(),
                         revision = ++revision, deviceId = deviceId, mutationId = UUID.randomUUID().toString())
                     dao.put(restored)
                     dao.enqueue(SyncOutbox(restored.mutationId, accountId, json.encodeToString(restored)))

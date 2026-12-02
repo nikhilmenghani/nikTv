@@ -764,7 +764,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 modifier = sourcePadding, fontSize = 11.sp, lineHeight = 15.sp, color = Color.White.copy(alpha = .65f))
                         }
                         if (sources?.finished == true) item {
-                            TorrentButton("Search again", Icons.Default.Refresh, sourcePadding.height(40.dp), onClick = model::sources)
+                            TorrentButton("Search again", Icons.Default.Refresh, sourcePadding.height(40.dp), onClick = model::torrentSources)
                         }
                     }
                 }
@@ -852,6 +852,10 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     val request = torrentAlternateRequest(entry)
                     close(); playAlternate(request)
                 }
+                if (entry.card != null) TileSheetAction("Search torrent files", Icons.Default.Search,
+                    supportingText = "Skip server lookup and choose a torrent") {
+                    close(); model.searchTorrents(torrentAlternateRequest(entry))
+                }
                 TileSheetAction(if (saved) "Remove from My List" else "Add to My List",
                     if (saved) Icons.Default.Check else Icons.Default.Add, Modifier) {
                     if (saved) remove(true) { model.removeSaved(entry) } else { model.toggleSaved(entry); close() }
@@ -876,7 +880,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         TileActionSheet(request.series?.title ?: request.item.title, ::close) {
              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (playAlternate != null) TileSheetAction("Play from another source", Icons.Default.AltRoute,
-                    supportingText = "Choose a server and video quality") { close(); playAlternate(request) }
+                    supportingText = "Automatically choose the best quality, or choose manually") { close(); playAlternate(request) }
+                TileSheetAction("Search torrent files", Icons.Default.Search,
+                    supportingText = "Skip server lookup and choose a torrent") { close(); model.searchTorrents(request) }
                 com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
                     TileSheetAction("Reset this tile", Icons.Default.RestartAlt, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(request) }
                 }

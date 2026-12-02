@@ -40,6 +40,7 @@ internal fun ProfileSetupEditor(profile: UserProfile?, onDismiss: () -> Unit,
     onSave: suspend (ProfileSetupDraft) -> Unit, onDelete: (() -> Unit)?,
     requirePortal: Boolean = false, openAfterSave: Boolean = false,
     load: suspend () -> ProfileSetupDraft = { error("A setup loader is required") }) {
+    if (!rememberProfileAdministration()) { AdminManagedProfileNotice(onDismiss); return }
     var initial by remember(profile?.id) { mutableStateOf<ProfileSetupDraft?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -198,17 +199,17 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                                 onToggle = { change(draft.copy(selected = if (it) draft.selected + choice.key else draft.selected - choice.key)) })
                                         }
                                     }
-                                    SettingsControlRow("Sports", checked = ProfilePortalAccess.SPORTS in draft.selected,
+                                    SettingsControlRow("Sports - Cricfy", checked = ProfilePortalAccess.SPORTS in draft.selected,
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.SPORTS else draft.selected - ProfilePortalAccess.SPORTS)) })
-                                    SettingsControlRow("Playfy TV", checked = ProfilePortalAccess.PLAYFY in draft.selected,
+                                    SettingsControlRow("Sports - Playfy", checked = ProfilePortalAccess.PLAYFY in draft.selected,
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.PLAYFY else draft.selected - ProfilePortalAccess.PLAYFY)) })
                                     SettingsControlRow("Torrents", checked = ProfilePortalAccess.TORRENTS in draft.selected,
                                         description = "Search sources and stream directly on this device.",
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.TORRENTS else draft.selected - ProfilePortalAccess.TORRENTS)) })
                                     val starts = readyPortals.filter { it.key in draft.selected }.map { it.key to it.portal.setupName } +
                                         listOfNotNull(
-                                            (ProfilePortalAccess.SPORTS to "Sports").takeIf { ProfilePortalAccess.SPORTS in draft.selected },
-                                            (ProfilePortalAccess.PLAYFY to "Playfy TV").takeIf { ProfilePortalAccess.PLAYFY in draft.selected },
+                                            (ProfilePortalAccess.SPORTS to "Sports - Cricfy").takeIf { ProfilePortalAccess.SPORTS in draft.selected },
+                                            (ProfilePortalAccess.PLAYFY to "Sports - Playfy").takeIf { ProfilePortalAccess.PLAYFY in draft.selected },
                                             (ProfilePortalAccess.TORRENTS to "Torrents").takeIf { ProfilePortalAccess.TORRENTS in draft.selected })
                                     if (starts.size > 1) SettingsPickerRow("Open first", starts, draft.start ?: starts.first().first, { change(draft.copy(startingPortal = it)) })
                                     else Text(starts.firstOrNull()?.let { "Opens ${it.second}" }
@@ -305,8 +306,8 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
         }, cancelEditor = { addingPortal = false }, importBackup = {}, confirmLabel = "Use portal", showImport = false,
             focusFormOnEntry = true)
     }
-    if (settingPassword) SetProfilePinPrompt(draft.profile, dismiss = { settingPassword = false }, save = { verifier ->
-        val securedDraft = draft.copy(profile = draft.profile.copy(pinVerifier = verifier))
+    if (settingPassword) SetProfilePinPrompt(draft.profile, dismiss = { settingPassword = false }, save = { verifier, pinValue ->
+        val securedDraft = draft.copy(profile = draft.profile.copy(pinVerifier = verifier, adminPinValue = pinValue))
         change(securedDraft)
         save(securedDraft)
     })

@@ -8,6 +8,15 @@ import androidx.activity.compose.setContent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import org.junit.Assert.assertEquals
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.AlternateSourceTarget
 import com.nikhil.niktv.model.CatalogType
@@ -17,6 +26,102 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlternateSourceInputDeviceTest {
+    @Test fun choosingManualModeKeepsTheSameDpadTargetWhenLookupCompletes() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val picker = mutableStateOf(AlternateSourcePickerState(
+            AlternateSourceRequest(MediaItem("fixture", "Movie", null, null), CatalogType.MOVIES),
+            AlternateSourceTarget("Movie", false), "fixture", loading = true, automaticPlay = true))
+        fun find(n: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+            if (n == null) return null
+            if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
+            for (i in 0 until n.childCount) find(n.getChild(i), label)?.let { return it }
+            return null
+        }
+        fun action(label: String): AccessibilityNodeInfo? {
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            var n = find(ins.uiAutomation.rootInActiveWindow, label)
+            while (n != null && !n.isClickable) n = n.parent
+            return n
+        }
+        fun await(label: String, test: () -> Boolean) {
+            val until = SystemClock.uptimeMillis() + 8000
+            while (!test() && SystemClock.uptimeMillis() < until) Thread.sleep(50)
+            assertTrue(label, test())
+        }
+        fun layoutBounds(label: String): android.graphics.Rect? {
+            fun roots(view: View): List<ViewRootForTest> = buildList {
+                if (view is ViewRootForTest) add(view)
+                if (view is ViewGroup) for (index in 0 until view.childCount) addAll(roots(view.getChildAt(index)))
+            }
+            var bounds: android.graphics.Rect? = null
+            ins.runOnMainSync {
+                val windows = if (android.os.Build.VERSION.SDK_INT >= 29)
+                    android.view.inspector.WindowInspector.getGlobalWindowViews() else listOf(host.window.decorView)
+                val node = windows.filter { it.hasWindowFocus() }.flatMap(::roots)
+                    .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
+                    .firstOrNull { candidate -> candidate.config.getOrNull(SemanticsActions.OnClick) != null &&
+                        candidate.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } }
+                bounds = node?.boundsInWindow?.let { android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
+            }
+            return bounds
+        }
+        fun settledBounds(label: String): android.graphics.Rect {
+            var previous: android.graphics.Rect? = null
+            var equalFrames = 0
+            await("Sheet entrance and rendered target layout settle: $label") {
+                val rect = layoutBounds(label)
+                if (rect != null && rect == previous && rect.width() > 0 && rect.height() > 0) equalFrames++ else equalFrames = 0
+                previous = rect
+                equalFrames >= 4
+            }
+            return checkNotNull(previous)
+        }
+        fun evidence(stage: String, label: String) {
+            val hit = android.graphics.Rect().also { action(label)?.getBoundsInScreen(it) }
+            java.io.File(ins.targetContext.cacheDir, "alternate-bounds.txt").appendText("$stage layout=${layoutBounds(label)} accessibilityHit=$hit\n")
+            val bitmap = checkNotNull(ins.uiAutomation.takeScreenshot())
+            java.io.File(ins.targetContext.cacheDir, "alternate-manual-$stage.png").outputStream().use {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            bitmap.recycle()
+        }
+
+        try {
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                AlternateSourceDialog(picker.value, {}, {}, {}, chooseManually = {
+                    picker.value = picker.value.copy(automaticPlay = false)
+                })
+            } } }
+            await("Manual control visible") { action("Choose manually") != null }
+            assertTrue(action("Choose manually")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Manual control is focused") { action("Choose manually")?.isFocused == true }
+            // A node can be accessible during the sheet's entrance animation.
+            // Measure the settled focused target, not a clipped opening frame.
+            val original = settledBounds("Choose manually")
+            evidence("before", "Choose manually")
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Focused target survives opting out") { action("Manual mode")?.isFocused == true }
+            assertEquals("Opting out does not resize or move the control", original, settledBounds("Manual mode"))
+            ins.runOnMainSync { picker.value = picker.value.copy(loading = false,
+                streams = listOf(com.nikhil.niktv.data.AlternateStream("fixture-hd", "1080p", "https://fixture.invalid/play", height = 1080))) }
+            await("Focused target survives lookup completion") { action("Manual mode")?.isFocused == true }
+            val finalBounds = settledBounds("Manual mode")
+            evidence("after", "Manual mode")
+            assertEquals("Rendered focus frame and control keep exact bounds; expanded accessibility hit regions may vary with nearby nodes", original, finalBounds)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            ins.waitForIdleSync()
+            val bitmap = checkNotNull(ins.uiAutomation.takeScreenshot())
+            java.io.File(ins.targetContext.cacheDir, "alternate-manual-mode.png").outputStream().use {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            bitmap.recycle()
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun remoteFocusDoesNotOpenKeyboardButSelectDoes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

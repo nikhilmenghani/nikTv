@@ -10,7 +10,7 @@ class AlternateRecentTest {
   val master = com.nikhil.niktv.data.AlternateStream("auto", "Auto", "https://fixture.invalid/master")
   val hd = master.copy(id = "hd", height = 720)
   val full = master.copy(id = "full", height = 1080)
-  assertEquals(hd, com.nikhil.niktv.ui.alternateResumeStream(listOf(master, hd, full), null))
+  assertEquals(full, com.nikhil.niktv.ui.alternateResumeStream(listOf(master, hd, full), null))
   assertEquals(full, com.nikhil.niktv.ui.alternateResumeStream(listOf(master, hd, full), 1080))
  }
 

@@ -5,6 +5,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -14,13 +20,46 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+/** One viewport contract for a keyed rail/list or a keyed grid. Row coordinates
+ * stay compatible with the existing D-pad, paging and rotation policies. */
+@Stable
+internal class SeriesEpisodeViewportState(val list: LazyListState, val grid: LazyGridState?, val columns: Int) {
+    var bodyCount by mutableIntStateOf(0)
+    var hasTail by mutableStateOf(false)
+    val firstVisibleItemIndex: Int get() = grid?.let { g ->
+        g.layoutInfo.visibleItemsInfo.firstOrNull { it.index == g.firstVisibleItemIndex }?.row?.coerceAtLeast(0)
+            ?: (g.firstVisibleItemIndex / columns)
+    } ?: list.firstVisibleItemIndex
+    val firstVisibleItemScrollOffset get() = grid?.firstVisibleItemScrollOffset ?: list.firstVisibleItemScrollOffset
+    val isScrollInProgress get() = grid?.isScrollInProgress ?: list.isScrollInProgress
+    val layoutInfo: SeriesEpisodeViewportLayout get() = grid?.layoutInfo?.let { info ->
+        SeriesEpisodeViewportLayout(info.visibleItemsInfo.filter { it.row >= 0 }.groupBy { it.row }.map { (row, cells) ->
+            SeriesEpisodeViewportItem(row, cells.minOf { it.offset.y }, cells.maxOf { it.size.height })
+        }.sortedBy { it.index }, info.viewportStartOffset, info.viewportEndOffset,
+            info.beforeContentPadding, info.afterContentPadding, (bodyCount + columns - 1) / columns + if (hasTail) 1 else 0)
+    } ?: list.layoutInfo.let { info -> SeriesEpisodeViewportLayout(info.visibleItemsInfo.map {
+        SeriesEpisodeViewportItem(it.index, it.offset, it.size)
+    }, info.viewportStartOffset, info.viewportEndOffset, info.beforeContentPadding, info.afterContentPadding, info.totalItemsCount) }
+    suspend fun scrollToItem(row: Int, offset: Int = 0) {
+        if (grid != null) grid.scrollToItem((row * columns).coerceAtMost((grid.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)), offset)
+        else list.scrollToItem(row, offset)
+    }
+}
+internal data class SeriesEpisodeViewportItem(val index: Int, val offset: Int, val size: Int)
+internal data class SeriesEpisodeViewportLayout(val visibleItemsInfo: List<SeriesEpisodeViewportItem>,
+    val viewportStartOffset: Int, val viewportEndOffset: Int, val beforeContentPadding: Int,
+    val afterContentPadding: Int, val totalItemsCount: Int)
+
 /** Save episode coordinates, never layout-specific row coordinates, across mode/rotation changes. */
 @Composable
-internal fun rememberSeriesEpisodeViewport(identity: String, columns: Int): LazyListState {
+internal fun rememberSeriesEpisodeViewport(identity: String, columns: Int): SeriesEpisodeViewportState {
     var anchors by rememberSaveable { mutableStateOf(mapOf<String, List<Int>>()) }
     val state = key(identity, columns) {
         val saved = anchors[identity]
-        rememberLazyListState(seriesEpisodeViewportIndex(saved?.getOrNull(0) ?: 0, columns), saved?.getOrNull(1) ?: 0)
+        val row = seriesEpisodeViewportIndex(saved?.getOrNull(0) ?: 0, columns)
+        val list = rememberLazyListState(row, saved?.getOrNull(1) ?: 0)
+        val grid = if (columns > 1) rememberLazyGridState(row * columns, saved?.getOrNull(1) ?: 0) else null
+        remember(list, grid, columns) { SeriesEpisodeViewportState(list, grid, columns) }
     }
     LaunchedEffect(identity, columns, state) {
         snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
@@ -31,43 +70,45 @@ internal fun rememberSeriesEpisodeViewport(identity: String, columns: Int): Lazy
     return state
 }
 
-/** Row-based virtualization shares the existing episode viewport/restore policy with list view. */
+/** Each episode owns its lazy key. Pairing episodes inside keyed lazy rows
+ * reparents every card when a new episode is inserted at the beginning. */
 @Composable
 internal fun <T> SeriesEpisodeGrid(
-    items: List<T>, columns: Int, state: LazyListState, key: (T) -> String,
+    items: List<T>, columns: Int, state: SeriesEpisodeViewportState, key: (T) -> String,
     modifier: Modifier = Modifier, tail: (@Composable () -> Unit)? = null,
     visibleRows: Int? = null,
     content: @Composable (Int, T, Modifier) -> Unit,
 ) {
-    val rows = remember(items, columns) { items.chunked(columns) }
+    SideEffect { state.bodyCount = items.size; state.hasTail = tail != null }
     BoxWithConstraints(modifier) {
-    val compactTv = visibleRows != null && LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
-    val minimumRowHeight = if (compactTv) 60.dp else 68.dp
-    val gap = if (compactTv) 6.dp else 10.dp
-    val verticalInset = if (compactTv) 2.dp else 4.dp
-    val rowHeight = visibleRows?.let { ((maxHeight - verticalInset * 2 - gap * (it - 1)) / it)
-        .coerceAtLeast(minimumRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
-        .coerceAtMost(78.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) }
-    StableTileFocusViewport {
-    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset),
-        verticalArrangement = Arrangement.spacedBy(gap)) {
-        itemsIndexed(rows, key = { _, row -> key(row.first()) }) { rowIndex, row ->
-            Row(Modifier.fillMaxWidth().then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEachIndexed { column, item ->
-                    androidx.compose.runtime.key(key(item)) { content(rowIndex * columns + column, item,
-                        Modifier.weight(1f).then(if (rowHeight != null) Modifier.fillMaxHeight() else Modifier)) }
+        val compactTv = visibleRows != null && LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
+        val minimumRowHeight = if (compactTv) 60.dp else 68.dp
+        val gap = if (compactTv) 6.dp else 10.dp
+        val verticalInset = if (compactTv) 2.dp else 4.dp
+        val rowHeight = visibleRows?.let { ((maxHeight - verticalInset * 2 - gap * (it - 1)) / it)
+            .coerceAtLeast(minimumRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
+            .coerceAtMost(78.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) }
+        StableTileFocusViewport {
+            if (state.grid != null) LazyVerticalGrid(columns = GridCells.Fixed(columns), state = state.grid,
+                modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset),
+                verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->
+                    content(index, item, Modifier.fillMaxWidth().then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier))
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                if (tail != null) item("episode-grid-tail", span = { GridItemSpan(maxLineSpan) }) { tail() }
+            } else LazyColumn(Modifier.fillMaxSize(), state = state.list,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset), verticalArrangement = Arrangement.spacedBy(gap)) {
+                itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->
+                    content(index, item, Modifier.fillMaxWidth().then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier))
+                }
+                if (tail != null) item("episode-grid-tail") { tail() }
             }
         }
-        if (tail != null) item("episode-grid-tail") { tail() }
-    }
-    }
     }
 }
 
 /** Ordinary D-pad moves reveal only the necessary row, never re-anchor it at the top. */
-internal suspend fun LazyListState.revealSeriesEpisodeRow(target: Int) {
+internal suspend fun SeriesEpisodeViewportState.revealSeriesEpisodeRow(target: Int) {
     val viewport = layoutInfo
     val first = viewport.visibleItemsInfo.firstOrNull() ?: return scrollToItem(target)
     val fullRows = viewport.visibleItemsInfo.filter {

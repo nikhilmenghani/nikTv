@@ -5,6 +5,23 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SeriesEpisodeEntryFocusTest {
+    @Test fun `next episode updates return focus while same item retries preserve their originating tile`() {
+        assertEquals("episode-2", latestPlaybackReturnFocusId("episode-1", "episode-1", "episode-2"))
+        assertEquals("episode-3", latestPlaybackReturnFocusId("episode-2", "episode-2", "episode-3"))
+        assertEquals("tmdb-origin", latestPlaybackReturnFocusId("tmdb-origin", "movie", "movie"))
+        assertEquals("tmdb-origin", latestPlaybackReturnFocusId(null, null, "movie", "tmdb-origin"))
+    }
+    @Test fun `alternate return maps only unique exact provider episode coordinates`() {
+        fun episode(id: String, season: Int, number: Int) = com.nikhil.niktv.model.MediaItem(id, "Episode", null, null,
+            seasonNumber = season, episodeNumber = number)
+        val played = episode("alternate-3", 2, 3)
+        val rows = listOf(episode("provider-1", 1, 3), episode("provider-2", 2, 3))
+        assertEquals("provider-2", providerEpisodeReturnFocusId("alternate-3", played, rows))
+        assertEquals("provider-1", providerEpisodeReturnFocusId("provider-1", played, rows))
+        assertEquals("unrelated", providerEpisodeReturnFocusId("unrelated", played, rows))
+        assertEquals("alternate-3", providerEpisodeReturnFocusId("alternate-3", played, rows + episode("duplicate", 2, 3)))
+    }
+
     private val episodes = listOf("latest", "previous", "earliest")
 
     @Test fun `alternate return id never hides loaded episodes or leaves failed load in skeleton`() {
