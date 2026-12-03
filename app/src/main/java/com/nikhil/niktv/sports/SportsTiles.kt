@@ -45,7 +45,14 @@ internal val SportsWarning = Color(0xFFF3BE62)
 }
 
 @Composable internal fun SportsChannelTile(channel: SportsChannel, favourite: Boolean, modifier: Modifier,
-    click: () -> Unit, menu: () -> Unit, flag: SportsChannelFlag? = null) {
+    click: () -> Unit, menu: () -> Unit, flag: SportsChannelFlag? = null, modern: Boolean = false) {
+    if (modern) {
+        SportsHomeTile(channel.title, listOfNotNull(channel.group.ifBlank { channel.category }.takeIf(String::isNotBlank), flag?.label).joinToString(" · "),
+            sportsOrigin(channel).label(), modifier, click, menu, favourite = favourite, flag = flag) {
+            SportsCardLogo(channel.image)
+        }
+        return
+    }
     SportsTile(modifier, channel.title, click, menu, flagged = flag != null) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -61,7 +68,13 @@ internal val SportsWarning = Color(0xFFF3BE62)
     }
 }
 
-@Composable internal fun SportsCategoryTile(category: SportsCategory, modifier: Modifier, click: () -> Unit, menu: () -> Unit) {
+@Composable internal fun SportsCategoryTile(category: SportsCategory, modifier: Modifier, click: () -> Unit, menu: () -> Unit, modern: Boolean = false) {
+    if (modern) {
+        SportsHomeTile(category.title, "Browse channels", sportsOrigin(category).label(), modifier, click, menu) {
+            SportsCardLogo(category.image)
+        }
+        return
+    }
     SportsTile(modifier, category.title, click, menu) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(48.dp).clip(SportsShape).background(Color(0xFFF1F3F6))) { SportsLogo(category.image, "", Modifier.fillMaxSize().padding(5.dp)) }
@@ -74,7 +87,22 @@ internal val SportsWarning = Color(0xFFF3BE62)
 }
 
 @Composable internal fun SportsEventTile(event: SportsEvent, now: Instant, favourite: Boolean, modifier: Modifier,
-    click: () -> Unit, menu: () -> Unit, flag: SportsChannelFlag? = null) {
+    click: () -> Unit, menu: () -> Unit, flag: SportsChannelFlag? = null, modern: Boolean = false) {
+    if (modern) {
+        val subtitle = listOfNotNull(event.sport, sportsEventTime(event), sportsEventClock(event, now), flag?.label).filter(String::isNotBlank).joinToString(" · ")
+        SportsHomeTile(event.title, subtitle, sportsOrigin(event.catalogue, event.slug).label(), modifier, click, menu,
+            live = event.status(now) == SportsStatus.LIVE, favourite = favourite, flag = flag) {
+            if (event.teamA.isBlank() || event.teamB.isBlank() || event.teamA.equals(event.teamB, true)) {
+                SportsCardLogo(event.image.ifBlank { event.teamAFlag.ifBlank { event.teamBFlag } })
+            } else Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.55f).padding(start = 12.dp, end = 12.dp, top = 28.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
+                SportsLogo(event.teamAFlag.ifBlank { event.image }, "", Modifier.heightIn(max = 38.dp).fillMaxHeight().aspectRatio(1f))
+                Text("vs", color = SportsMuted, style = MaterialTheme.typography.labelSmall)
+                SportsLogo(event.teamBFlag.ifBlank { event.image }, "", Modifier.heightIn(max = 38.dp).fillMaxHeight().aspectRatio(1f))
+            }
+        }
+        return
+    }
     SportsTile(modifier, event.title, click, menu, flagged = flag != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             SportsLogo(event.image, "", Modifier.size(20.dp))
@@ -159,3 +187,33 @@ internal fun sportsFlagDescription(flag: SportsChannelFlag): String {
 private fun sportsEventTime(event: SportsEvent): String = event.start?.let {
     DateTimeFormatter.ofPattern("EEE d MMM · HH:mm z").withZone(ZoneId.systemDefault()).format(it)
 } ?: "Schedule unavailable"
+
+
+/** Home's actual poster frame/fade/focus implementation, with event/channel artwork slots. */
+@Composable
+private fun SportsHomeTile(title: String, subtitle: String, source: String, modifier: Modifier,
+    click: () -> Unit, menu: () -> Unit, live: Boolean = false, favourite: Boolean = false, flag: SportsChannelFlag? = null, art: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(modifier) {
+        com.nikhil.niktv.discovery.DiscoveryPosterTile(title, null, subtitle, maxWidth,
+            aspect = 16f / 11f, reduceMotion = true, titleMaxLines = 2, subtitleMaxLines = 2,
+            onClick = click, onLongClick = menu, artworkContent = art, overlay = {
+                Surface(Modifier.align(Alignment.TopStart).padding(8.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp),
+                    color = Color.Black.copy(alpha = .55f), contentColor = Color(0xFFB6E7DC)) {
+                    Text(source, Modifier.padding(horizontal = 5.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                }
+                Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (favourite) Icon(Icons.Default.Favorite, "Favourite", Modifier.size(15.dp), tint = Color(0xFFFF6778))
+                    if (flag != null) Icon(Icons.Default.Flag, flag.label, Modifier.size(15.dp), tint = SportsWarning)
+                    if (live) Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp), color = Color(0xFFB10619), contentColor = Color.White) {
+                        Text("LIVE", Modifier.padding(horizontal = 5.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            })
+    }
+}
+
+@Composable private fun BoxScope.SportsCardLogo(image: String) {
+    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.55f).padding(top = 28.dp, bottom = 3.dp), contentAlignment = Alignment.Center) {
+        SportsLogo(image, "", Modifier.heightIn(max = 54.dp).fillMaxHeight().aspectRatio(1f))
+    }
+}

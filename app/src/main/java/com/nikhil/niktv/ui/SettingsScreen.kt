@@ -2012,12 +2012,23 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                         else update { com.nikhil.niktv.data.ProfileSetupStore.setPortalAllowed(context, owner, choice.portal, checked) }
                     })
             }
-            SettingsControlRow("Sports - Cricfy", checked = com.nikhil.niktv.data.ProfilePortalAccess.SPORTS !in hidden,
-                onToggle = { checked -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner,
-                    com.nikhil.niktv.data.ProfilePortalAccess.SPORTS, checked) } })
-            SettingsControlRow("Sports - Playfy", checked = com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY !in hidden,
-                onToggle = { checked -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner,
-                    com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY, checked) } })
+            val sportsAccess = com.nikhil.niktv.data.ProfilePortalAccess.sportsAllowed(hidden)
+            SettingsControlRow("Sports", checked = sportsAccess, description = "Events, channels and highlights in one portal.",
+                onToggle = { allowed -> update {
+                    val keys = if (allowed) setOf(com.nikhil.niktv.data.ProfilePortalAccess.SPORTS, com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ)
+                        else com.nikhil.niktv.data.ProfilePortalAccess.sportsSources
+                    keys.forEach { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner, it, allowed) }
+                } })
+            if (sportsAccess) Column(Modifier.padding(start = 12.dp)) {
+                Text("Sports sources", style = MaterialTheme.typography.labelMedium, color = SettingsMuted)
+                listOf(com.nikhil.niktv.data.ProfilePortalAccess.SPORTS to "Cricfy",
+                    com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY to "Playfy",
+                    com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ to "Cricbuzz highlights",
+                    com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE to "FlixQuest Live").forEach { (key, label) ->
+                    SettingsControlRow(label, checked = key !in hidden,
+                        onToggle = { allowed -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner, key, allowed) } })
+                }
+            }
             SettingsControlRow("Torrents", checked = com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hidden,
                 description = "Search sources and stream directly on this device.",
                 onToggle = { checked -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner,

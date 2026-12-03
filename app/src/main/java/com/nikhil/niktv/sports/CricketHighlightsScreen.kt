@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -168,7 +169,7 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
         .initialFocusEntry(initial, enabled = !searchVisible, entryHandled = searchVisible)) {
         val title = state.collections.firstOrNull { it.id == state.collectionId }?.title ?: "Cricbuzz highlights"
         val headerActions = buildList {
-            add(SportsHeaderAction("Categories", Icons.Default.Category) { selectTab(SportsTab.CATEGORIES) })
+            if (hub?.unified != true) add(SportsHeaderAction("Categories", Icons.Default.Category) { selectTab(SportsTab.CATEGORIES) })
             if (state.configured) add(SportsHeaderAction("Search highlights", Icons.Default.Search, searchVisible) {
                 searchVisible = !searchVisible; if (!searchVisible) query = ""
             })
@@ -251,6 +252,8 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
 private fun CricketVideoRows(sections: List<CricketVideoSection>, preparingId: String?, modifier: Modifier,
     compact: Boolean, header: FocusRequester, entry: FocusRequester, requesters: MutableMap<String, FocusRequester>,
     onFocused: (String) -> Unit, selectCollection: (Int?) -> Unit, play: (String) -> Unit) {
+    val configuration = LocalConfiguration.current
+    val tileWidth = sportsBrowseTileWidth(compact, configuration.screenHeightDp)
     val vertical = rememberLazyListState()
     val entryRow by remember { derivedStateOf { vertical.firstVisibleItemIndex } }
     val rowStates = remember { mutableMapOf<Int?, LazyListState>() }
@@ -308,7 +311,7 @@ private fun CricketVideoRows(sections: List<CricketVideoSection>, preparingId: S
                     horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(4.dp)) {
                     itemsIndexed(section.videos, key = { _, video -> video.id }) { index, video ->
                         val key = "${section.id}:${video.id}"
-                        val tileModifier = Modifier.width(if (compact) 268.dp else 300.dp)
+                        val tileModifier = Modifier.width(tileWidth)
                             .focusRequester(remember(requesters, key) { requesters.getOrPut(key) { FocusRequester() } })
                             .onFocusChanged { if (it.isFocused) onFocused(key) }
                             .onPreviewKeyEvent { event ->
@@ -334,26 +337,15 @@ private fun CricketVideoRows(sections: List<CricketVideoSection>, preparingId: S
 @Composable
 private fun CricketHighlightTile(video: CricketHighlight, preparing: Boolean, modifier: Modifier,
     enabled: Boolean, compact: Boolean, play: () -> Unit) {
-    Surface(onClick = play, enabled = enabled, modifier = modifier.remoteFocusFrame(SportsShape)
-        .semantics { contentDescription = video.title }, shape = SportsShape,
-        color = SportsSurface, contentColor = Color.White) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).background(Color(0xFF303030))) {
-            if (video.image.isNotBlank()) AsyncImage(video.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB000000)))))
-            if (video.duration.isNotBlank()) Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), color = Color(0xBB000000),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) {
-                Text(video.duration, Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    .semantics { contentDescription = "${video.duration} · ${video.type}" },
-                    color = Color.White, style = MaterialTheme.typography.labelSmall)
-            }
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (preparing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Default.PlayArrow, contentDescription = null, Modifier.size(22.dp), tint = Color.White)
-                Text(video.title, color = Color.White,
-                    style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
+    BoxWithConstraints(modifier) {
+        com.nikhil.niktv.discovery.DiscoveryPosterTile(video.title, video.image, "Cricbuzz · Highlights", maxWidth,
+            aspect = 16f / 10f, reduceMotion = true, titleMaxLines = 2, subtitleMaxLines = 1,
+            modifier = Modifier.focusProperties { canFocus = enabled }, onClick = { if (enabled) play() }, overlay = {
+                if (video.duration.isNotBlank()) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    color = Color(0xAA000000), shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)) {
+                    Text(video.duration, Modifier.padding(horizontal = 5.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+                if (preparing) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp)
+            })
     }
 }

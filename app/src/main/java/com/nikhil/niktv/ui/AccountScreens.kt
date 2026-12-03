@@ -124,7 +124,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     val account by manager.state.collectAsStateWithLifecycle()
     val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
     val configuredEnabledIds by store.enabledProfiles.collectAsStateWithLifecycle(emptySet())
-    val enabledIds = profileChooserIds(BuildConfig.DEBUG, profiles, configuredEnabledIds)
+    val enabledIds = profileChooserIds(profiles, configuredEnabledIds)
     val enabledProfiles = profiles.filter { it.id in enabledIds }
     // Startup restoration can finish before STARTED. Keep this lightweight gate
     // observable whenever composed, so a validated viewer never falls back to the chooser.
@@ -245,11 +245,9 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     }
     suspend fun openViewer(profileId: String, offlineOnly: Boolean = false, atLaunch: Boolean = false,
         afterSetup: Boolean = false) {
-        if (BuildConfig.DEBUG) require(profileId in store.enabledProfileIds(requireNotNull(store.selectedAccount.value))) { "Enable this profile in Settings first." }
+        require(profileId in store.enabledProfileIds(requireNotNull(store.selectedAccount.value))) { "Ask the administrator to enable this profile on this device." }
         val targetProfile = store.profiles.first().first { it.id == profileId }
         if (!afterSetup && !authorizeProfile(targetProfile)) { choosingProfile = true; return }
-        // Cancelled or incorrect PIN attempts must not opt another person's history into sync.
-        if (!BuildConfig.DEBUG) store.enableExistingProfileForViewing(profileId)
         val owner = UserScope(requireNotNull(store.selectedAccount.value), profileId)
         com.nikhil.niktv.data.UserProfilePreferences.warm(context, owner)
         val current = vm.state.value
@@ -471,7 +469,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     val defaultPortalFocus = remember(activeOwner) { PortalFocusReturn() }
     val portalFocus = portalEntryFocus?.takeIf { it.first == activeOwner }?.second ?: defaultPortalFocus
     val selectedViewerAvailable = activeOwner != null && activeOwner.profileId == selectedUser &&
-        activeOwner.accountId == account.accountId
+        activeOwner.accountId == account.accountId && activeOwner.profileId in enabledIds
     CompositionLocalProvider(LocalOpenAccountScreen provides ::openAccount, LocalOpenUserProfiles provides ::openProfiles,
         LocalCloseProfileDownloads provides if (profileDownloads) ({ vm.closeOfflineDownloads(); openProfiles() }) else null,
         LocalCloseAccountSettings provides { showSettings = false },
@@ -537,13 +535,20 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                             }
                         } },
                         onSaveSetup = { draft ->
+                            check(ProfileAdministration.allowed(account.accountId)) { "Admin access is required to manage profiles." }
                             val saved = ProfileSetupStore.save(context, draft)
                             if (!draft.existing) {
                                 if (saved.pinVerifier != null) ProfilePin.remember(context, requireNotNull(draft.accountId), saved)
                                 if (draft.canOpen) openConfiguredViewer(saved)
                             }
                         },
-                        onDelete = { profile -> scope.launch { profileAction("Could not delete this profile. Retry from this screen.") { if (authorizeProfile(profile, deleting = true)) store.deleteProfile(profile.id) } } },
+                        onDelete = { profile -> scope.launch { profileAction("Could not delete this profile. Retry from this screen.") {
+                            check(ProfileAdministration.allowed(account.accountId)) { "Admin access is required to delete profiles." }
+                            if (authorizeProfile(profile, deleting = true)) {
+                                check(ProfileAdministration.allowed(account.accountId))
+                                store.deleteProfile(profile.id)
+                            }
+                        } } },
                         onChangePin = { profile -> scope.launch {
                             profileAction("Could not change this profile's password. Retry from this screen.") {
                                 authorizeProfile(profile, changingPin = true)
@@ -892,7 +897,7 @@ internal fun UserProfilesScreen(
             Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
             Text("Who's watching?", style = if (shortWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             if (profiles.isEmpty()) Text(
-                if (allProfiles.isEmpty()) "Add a profile to get started." else "Enable a profile in Settings to show it here.",
+                if (allProfiles.isEmpty()) "Ask the administrator to add a profile." else "Ask the administrator to enable a profile on this device.",
                 style = MaterialTheme.typography.bodySmall, color = Color(0xFF9699A2), textAlign = TextAlign.Center)
             if (updateVersion != null && onUpdate != null) {
                 Spacer(Modifier.height(8.dp))

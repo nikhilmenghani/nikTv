@@ -34,8 +34,11 @@ internal data class ProfileSetupDraft(
 ) {
     val canOpen get() = enabled && start != null
     val start: String? get() {
-        val ready = portals.filter { it.ready }.map { it.key } + listOf(ProfilePortalAccess.SPORTS, ProfilePortalAccess.PLAYFY, ProfilePortalAccess.TORRENTS, ProfilePortalAccess.FLIXQUEST_LIVE)
-        return startingPortal?.takeIf { it in selected && it in ready } ?: ready.firstOrNull { it in selected }
+        val sports = selected.any { it in ProfilePortalAccess.sportsSources }
+        val ready = portals.filter { it.ready && it.key in selected }.map { it.key } + listOfNotNull(
+            ProfilePortalAccess.SPORTS.takeIf { sports }, ProfilePortalAccess.TORRENTS.takeIf { it in selected })
+        val preferred = startingPortal?.let { if (it in ProfilePortalAccess.sportsSources) ProfilePortalAccess.SPORTS else it }
+        return preferred?.takeIf { it in ready } ?: ready.firstOrNull()
     }
 }
 
@@ -72,6 +75,7 @@ internal object ProfileSetupStore {
             if (ProfilePortalAccess.PLAYFY !in hidden) it.add(ProfilePortalAccess.PLAYFY)
             if (ProfilePortalAccess.TORRENTS !in hidden) it.add(ProfilePortalAccess.TORRENTS)
             if (ProfilePortalAccess.FLIXQUEST_LIVE !in hidden) it.add(ProfilePortalAccess.FLIXQUEST_LIVE)
+            if (ProfilePortalAccess.CRICBUZZ !in hidden) it.add(ProfilePortalAccess.CRICBUZZ)
         }
         val destination = owner?.let { users.rememberedDestination(it) }
         val start = when (destination?.kind) {
@@ -97,7 +101,7 @@ internal object ProfileSetupStore {
         require(draft.profile.name.isNotBlank()) { "Enter a profile name." }
         val chosen = draft.portals.filter { it.key in draft.selected }
         require(chosen.all { it.ready }) { "Set up the selected connection first." }
-        require(draft.selected.all { key -> key in setOf(ProfilePortalAccess.SPORTS, ProfilePortalAccess.PLAYFY, ProfilePortalAccess.TORRENTS, ProfilePortalAccess.FLIXQUEST_LIVE) || chosen.any { it.key == key } })
+        require(draft.selected.all { key -> key in (ProfilePortalAccess.sportsSources + ProfilePortalAccess.TORRENTS) || chosen.any { it.key == key } })
         val owner = UserScope(account, draft.profile.id)
         val profile = draft.profile.copy(name = draft.profile.name.trim(), avatar = draft.profile.avatar.trim())
         val connections = ProfileStore(context).scoped(owner)
@@ -108,10 +112,12 @@ internal object ProfileSetupStore {
             if (ProfilePortalAccess.SPORTS in draft.selected) remove(ProfilePortalAccess.SPORTS) else add(ProfilePortalAccess.SPORTS)
             if (ProfilePortalAccess.PLAYFY in draft.selected) remove(ProfilePortalAccess.PLAYFY) else add(ProfilePortalAccess.PLAYFY)
             if (ProfilePortalAccess.FLIXQUEST_LIVE in draft.selected) remove(ProfilePortalAccess.FLIXQUEST_LIVE) else add(ProfilePortalAccess.FLIXQUEST_LIVE)
+            if (ProfilePortalAccess.CRICBUZZ in draft.selected) remove(ProfilePortalAccess.CRICBUZZ) else add(ProfilePortalAccess.CRICBUZZ)
             if (ProfilePortalAccess.TORRENTS in draft.selected) remove(ProfilePortalAccess.TORRENTS) else add(ProfilePortalAccess.TORRENTS)
         }
         UserProfilePreferences.saveBatch(context, owner, listOf(
             UserProfilePreferences.Change("profile_portal_access_v1", "hidden", hidden),
+            UserProfilePreferences.Change("profile_portal_access_v1", "cricbuzz_configured", true),
             UserProfilePreferences.Change("profile_portal_access_v1", "torrents_enabled", ProfilePortalAccess.TORRENTS in draft.selected),
             UserProfilePreferences.Change("profile_portal_access_v1", "flixquest_live_enabled", ProfilePortalAccess.FLIXQUEST_LIVE in draft.selected),
             UserProfilePreferences.Change(ProfileBrowsePreferences.DOMAIN, "layout", draft.layout.name),

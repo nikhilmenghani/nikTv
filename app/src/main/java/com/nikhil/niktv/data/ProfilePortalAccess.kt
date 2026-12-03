@@ -18,7 +18,9 @@ internal object ProfilePortalAccess {
     const val PLAYFY = "playfy"
     const val TORRENTS = "torrents"
     const val FLIXQUEST_LIVE = "flixquest_live"
-    fun sportsAllowed(hidden: Set<String>) = SPORTS !in hidden || PLAYFY !in hidden
+    const val CRICBUZZ = "cricbuzz"
+    val sportsSources = setOf(SPORTS, PLAYFY, FLIXQUEST_LIVE, CRICBUZZ)
+    fun sportsAllowed(hidden: Set<String>) = sportsSources.any { it !in hidden }
     fun key(portal: PortalProfile): String = MessageDigest.getInstance("SHA-256")
         .digest(portal.cacheKey().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     private fun preferences(context: Context, owner: UserScope) = UserProfilePreferences.get(context, DOMAIN, owner = owner)
@@ -28,6 +30,7 @@ internal object ProfilePortalAccess {
         // New optional portals stay opt-in for existing profiles, including Easy profiles.
         if (prefs?.getBoolean("torrents_enabled", false) != true) hidden.add(TORRENTS)
         if (prefs?.getBoolean("flixquest_live_enabled", false) != true) hidden.add(FLIXQUEST_LIVE)
+        if (prefs?.getBoolean("cricbuzz_configured", false) != true && SPORTS in hidden) hidden.add(CRICBUZZ)
         return hidden
     }
     fun allowed(context: Context, portal: PortalProfile, owner: UserScope? = UserSyncStore.get(context).selectedScope.value) =
@@ -50,6 +53,7 @@ internal object ProfilePortalAccess {
             check(preferences(context, owner).edit().putStringSet("hidden", next).apply {
                 if (key == TORRENTS) putBoolean("torrents_enabled", allowed)
                 if (key == FLIXQUEST_LIVE) putBoolean("flixquest_live_enabled", allowed)
+                if (key == CRICBUZZ) putBoolean("cricbuzz_configured", true)
             }.commit())
         } finally { edits.unlock() }
     }

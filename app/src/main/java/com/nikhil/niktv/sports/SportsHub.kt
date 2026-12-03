@@ -13,22 +13,20 @@ import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.data.ProfilePortalAccess
 import com.nikhil.niktv.ui.NikTvSecondaryActionButton
 
-internal fun availableSportsSources(hidden: Set<String>) = SportsCatalogueSource.entries.filter {
-    it != SportsCatalogueSource.FLIXQUEST_LIVE && (if (it == SportsCatalogueSource.CRICFY) ProfilePortalAccess.SPORTS else ProfilePortalAccess.PLAYFY) !in hidden
-}
+internal fun availableSportsSources(hidden: Set<String>) = SportsHubPreferences.allowed(hidden).toList()
 internal data class SportsHubSelection(val available: List<SportsCatalogueSource>, val selected: SportsCatalogueSource,
     val select: (SportsCatalogueSource) -> Unit, val focus: Map<SportsCatalogueSource, FocusRequester>,
-    val pendingFocus: Boolean = false, val focused: () -> Unit = {})
+    val pendingFocus: Boolean = false, val focused: () -> Unit = {}, val unified: Boolean = false, val highlightsEnabled: Boolean = true)
 internal val LocalSportsHub = staticCompositionLocalOf<SportsHubSelection?> { null }
 
 /** Null means no selector is mounted; never route focus to a hidden source row. */
 internal fun SportsHubSelection?.selectedSourceTabFocus(): FocusRequester? =
-    this?.takeIf { it.available.size > 1 && it.selected in it.available }?.let { it.focus[it.selected] }
+    this?.takeIf { !it.unified && it.available.size > 1 && it.selected in it.available }?.let { it.focus[it.selected] }
 
 /** Catalogue/decoder models stay separate; source buttons keep fixed bounds. */
 @Composable internal fun SportsSourceTabs(down: FocusRequester? = null, up: FocusRequester? = null) {
     val hub = LocalSportsHub.current ?: return
-    if (hub.available.size < 2) return
+    if (hub.unified || hub.available.size < 2) return
     val focus = hub.focus
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
         .horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -48,13 +46,5 @@ internal fun SportsHubSelection?.selectedSourceTabFocus(): FocusRequester? =
     }
 }
 
-internal fun SportsTab.hubTitle(source: SportsCatalogueSource) =
-    when {
-        source == SportsCatalogueSource.FLIXQUEST_LIVE && this == SportsTab.CHANNELS -> "Channels"
-        source == SportsCatalogueSource.FLIXQUEST_LIVE && this == SportsTab.CATEGORIES -> "Sources"
-        this == SportsTab.HIGHLIGHTS && source == SportsCatalogueSource.CRICFY -> "Cricbuzz highlights"
-        else -> title
-    }
-
-internal fun sportsMainTabs(source: SportsCatalogueSource) = if (source == SportsCatalogueSource.FLIXQUEST_LIVE)
-    listOf(SportsTab.CHANNELS, SportsTab.CATEGORIES, SportsTab.EVENTS) else sportsMainTabs
+internal fun SportsTab.hubTitle(source: SportsCatalogueSource) = title
+internal fun sportsMainTabs(source: SportsCatalogueSource) = sportsMainTabs

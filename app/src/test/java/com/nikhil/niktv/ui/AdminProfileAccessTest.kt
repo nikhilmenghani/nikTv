@@ -4,14 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdminProfileAccessTest {
-    @Test fun releaseChooserDiscoversNewRemotePeopleWithoutEnablingTheirHistories() {
+    @Test fun chooserShowsOnlyEnabledExistingProfilesInEveryBuild() {
         val original = com.nikhil.niktv.data.UserProfile("one", "First")
         val added = com.nikhil.niktv.data.UserProfile("two", "Added remotely")
-        val enabled = setOf("one")
-        assertEquals(setOf("one", "two"), profileChooserIds(false, listOf(original, added), enabled))
-        assertEquals(setOf("one", "two"), profileChooserIds(false, listOf(original, added), emptySet()))
-        assertEquals(setOf("one"), enabled)
-        assertEquals(setOf("one"), profileChooserIds(true, listOf(original, added), enabled))
+        val people = listOf(original, added)
+        val enabled = setOf("one", "removed-profile")
+        assertEquals(setOf("one"), profileChooserIds(people, enabled))
+        assertTrue(profileChooserIds(people, emptySet()).isEmpty())
+        assertTrue(profileChooserIds(emptyList(), enabled).isEmpty())
+        assertEquals(setOf("one", "two"), profileChooserIds(people, setOf("one", "two")))
+        assertEquals(setOf("one", "removed-profile"), enabled)
     }
 
     @Test fun userProfileLoggingNeverExposesEitherPinRepresentation() {
@@ -20,7 +22,7 @@ class AdminProfileAccessTest {
         assertFalse(value.contains("9753"))
     }
 
-    @Test fun grantsAreDebugOnlyAndBoundToTheAuthenticatedAccount() {
+    @Test fun adminGrantsAreBoundToTheAuthenticatedAccount() {
         assertTrue(adminProfileAllowed("101", "101"))
         assertFalse(adminProfileAllowed(null, null))
         assertFalse(adminProfileAllowed("101", "202"))

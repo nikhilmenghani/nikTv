@@ -39,9 +39,9 @@ internal object ProfileAdministration {
 internal fun adminProfileAllowed(account: String?, grant: String?) =
     account != null && account == grant
 
-/** Release can discover all registered people; loading one separately opts in viewing sync. */
-internal fun profileChooserIds(debug: Boolean, profiles: List<UserProfile>, enabled: Set<String>): Set<String> =
-    if (debug) enabled else profiles.mapTo(mutableSetOf()) { it.id }
+/** Visibility is device configuration, never an implicit privilege of a release build. */
+internal fun profileChooserIds(profiles: List<UserProfile>, enabled: Set<String>): Set<String> =
+    profiles.asSequence().map { it.id }.filter { it in enabled }.toSet()
 
 @Composable
 internal fun rememberProfileAdministration(): Boolean {

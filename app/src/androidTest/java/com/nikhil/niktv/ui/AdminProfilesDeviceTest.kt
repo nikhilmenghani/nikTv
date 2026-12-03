@@ -66,6 +66,42 @@ class AdminProfilesDeviceTest {
         await("Fresh enabled action $label") { find(label) != null && action(label).isEnabled }
         assertTrue(action(label).performAction(AccessibilityNodeInfo.ACTION_CLICK)); ins.waitForIdleSync()
     }
+    @Test fun enabledChooserDoesNotExposeOtherProfilesOrManagement() {
+        val context = ins.targetContext
+        require(context.packageName.endsWith(".regression"))
+        ProfileAdministration.lock()
+        val people = listOf(UserProfile("visible-one", "Enabled viewer"), UserProfile("hidden-one", "Disabled viewer"), UserProfile("remote-one", "New remote viewer"))
+        val enabled = mutableStateOf(setOf("visible-one"))
+        val selected = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                val ids = profileChooserIds(people, enabled.value)
+                UserProfilesScreen(people.filter { it.id in ids }, AccountSyncState(accountId = "visibility-fixture", initialized = true), null,
+                    onSelect = { selected.set(it.id) }, onDelete = { fail("Regular chooser cannot delete") },
+                    onSave = { _, _, _, _, _ -> fail("Regular chooser cannot create") }, onAccount = {}, onSync = {}, allProfiles = people)
+            } } }
+            await("Enabled viewer is visible") { find("Enabled viewer") != null }
+            for (label in listOf("Disabled viewer", "New remote viewer", "Add profile", "Manage profiles", "Manage profile", "Delete profile")) assertNull(label, find(label))
+            val viewer = action("Enabled viewer")
+            assertTrue(viewer.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("D-pad selects existing viewer") { selected.get() == "visible-one" }
+            assertEquals(setOf("visible-one"), enabled.value)
+            assertTrue(action("Enabled viewer").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            ins.waitForIdleSync()
+            assertNull("Hold does not expose management", find("Manage profile"))
+            assertNull("Hold does not expose deletion", find("Delete profile"))
+            NavigationAuditEvidence.capture("regular-enabled-profile-chooser")
+            ins.runOnMainSync { enabled.value = emptySet() }
+            await("Disabled viewer disappears") { find("Enabled viewer") == null }
+            assertNotNull(find("Ask the administrator to enable a profile on this device."))
+            assertNull(find("Add profile"))
+        } finally { ProfileAdministration.lock(); ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel() {
         val context = ins.targetContext
         require(context.packageName.endsWith(".regression"))

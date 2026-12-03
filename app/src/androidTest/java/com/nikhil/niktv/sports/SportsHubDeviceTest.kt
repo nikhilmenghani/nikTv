@@ -22,6 +22,66 @@ import org.junit.Test
 
 /** Touch, real remote keys and real catalogue smoke coverage in the isolated package. */
 class SportsHubDeviceTest {
+    @Test fun unifiedSportsRailsSourceFilterAndChannelNavigation() {
+        val activity = host()
+        val now = Instant.parse("2026-12-03T12:00:00Z")
+        val sources = SportsCatalogueSource.entries.toSet()
+        val events = sources.mapIndexed { index, source ->
+            SportsEvent("hub-$index", "India vs Pakistan ${source.label()}",
+                when (source) { SportsCatalogueSource.CRICFY -> "fixture-match"; SportsCatalogueSource.PLAYFY -> "playfy-fixture-match"; else -> "fql-fixture-match" },
+                "Cricket", "Fixture league", "", "India", "Pakistan", now.minusSeconds(600), now.plusSeconds(3600), emptyList(), catalogue = source.name)
+        }
+        val categories = listOf(SportsCategory("cricket", "Cricket channels", catalogue = "CRICFY"), SportsCategory("playfy-news", "News channels", catalogue = "PLAYFY"))
+        val channel = SportsChannel("willow", "Willow fixture", "willow", group = "Cricket", catalogue = "CRICFY")
+        val state = mutableStateOf(SportsState(unified = true, allowedSources = sources, events = events, categories = categories, favourites = listOf(channel), loading = false))
+        fun focus(label: String) {
+            var node = find(label)
+            while (node != null && !node.isFocusable) node = node.parent
+            assertTrue("Focusable $label", node?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) == true)
+            await("Focused $label") { focused(label) }
+        }
+        try {
+            ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                val tabs = remember { SportsCatalogueSource.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
+                CompositionLocalProvider(LocalSportsHub provides SportsHubSelection(sources.toList(), SportsCatalogueSource.CRICFY, {}, tabs, unified = true)) {
+                    SportsBrowseContent(state.value, now, "All sports", {}, "All events", {}, "", {},
+                        back = { state.value = state.value.copy(collection = null, collectionChannels = emptyList(), event = null, channel = null) }, refresh = {},
+                        open = { state.value = state.value.copy(event = it, channel = it.asChannel()) }, play = {},
+                        selectTab = { state.value = state.value.copy(tab = it, collection = null, collectionChannels = emptyList()) },
+                        openCategory = { state.value = state.value.copy(collection = it, collectionChannels = listOf(channel)) },
+                        selectSources = { state.value = state.value.copy(selectedSources = it) })
+                }
+            } } }
+            await("Unified events visible") { find(events[0].title) != null }
+            assertNull("No provider tab row", find("Sports source: Cricfy"))
+            focus(events[0].title)
+            NavigationAuditEvidence.capture("unified-sports-events-focused")
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right enters another provider event") { focused(events[1].title) }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters Cricket rail") { focused(events[1].title) }
+            click("Sports options"); await("Menu has source filter") { find("Sources: All enabled") != null }
+            click("Sources: All enabled"); await("Source chooser opened") { find("All enabled sources") != null || find("✓ All enabled sources") != null }
+            key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Source chooser closes on selection") { find("Only sources enabled for this profile appear here.") == null }
+            await("Source chooser returns directly to options") { focused("Sports options") }
+            assertEquals(setOf(SportsCatalogueSource.CRICFY), state.value.selectedSources)
+            click("Sports options"); await("Filtered source menu ready") { find("Sources: Cricfy") != null }
+            click("Sources: Cricfy")
+            await("Reopened chooser focuses the selected source") { focused("✓ Cricfy") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back from chooser returns to options") { focused("Sports options") }
+            click("Channels"); await("Channel rails mounted") { find("Pinned channels") != null && find("Willow fixture") != null }
+            focus("Willow fixture"); NavigationAuditEvidence.capture("unified-sports-channels-focused")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters category rail") { focused("Cricket channels") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Category opens its channel grid") { state.value.collection != null && find("Willow fixture") != null }
+            focus("Willow fixture"); key(KeyEvent.KEYCODE_DPAD_UP)
+            NavigationAuditEvidence.capture("unified-sports-category-channel-grid")
+        } finally { ins.runOnMainSync { activity.finish() } }
+    }
+
     @Test fun refreshingEventsKeepsTileBoundsScrollAndDpadFocusStable() {
         val activity = host()
         val clock = mutableStateOf(Instant.parse("2026-12-03T12:00:00Z"))
@@ -30,7 +90,7 @@ class SportsHubDeviceTest {
             SportsEvent("event-$index", "Refresh fixture $index", "refresh-$index", "Cricket", "Fixture", "", "A", "B",
                 start, if (index == 1) clock.value.minusSeconds(1) else start.plusSeconds(1800), emptyList())
         }
-        val state = mutableStateOf(SportsState(events = events, loading = false))
+        val state = mutableStateOf(SportsState(unified = true, allowedSources = setOf(SportsCatalogueSource.CRICFY), events = events, loading = false))
         fun bounds(): android.graphics.Rect = android.graphics.Rect().also { requireNotNull(find(events.first().title)).getBoundsInScreen(it) }
         try {
             ins.setInTouchMode(false)

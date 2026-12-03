@@ -17,7 +17,7 @@ internal interface SyncRemoteReplica {
 internal class EnabledProfileReplica(private val local: SyncLocalReplica, private val enabled: Set<String>) : SyncLocalReplica {
     private var untouched = emptyList<SyncRecord>()
     private val managedPreferenceDomains = setOf("profile_portal_access_v1", "profile_browse_v1", "xtream_content_policy_v1",
-        "niktv_playback_ui", "iptv_playback_quality")
+        "niktv_playback_ui", "iptv_playback_quality", "sports_hub_v1")
     private fun accepts(record: SyncRecord): Boolean {
         val configuration = record.collection == "portals" || record.collection == "preferences" &&
             record.recordId.startsWith("portable_preferences:") &&

@@ -13,6 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal data class SportsState(
+    val unified: Boolean = false,
+    val allowedSources: Set<SportsCatalogueSource> = emptySet(),
+    val selectedSources: Set<SportsCatalogueSource> = emptySet(),
+    val highlightsEnabled: Boolean = true,
     val events: List<SportsEvent> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
@@ -49,23 +53,49 @@ internal data class SportsState(
         ?: if (favouritesOnly) "favourites:${tab.name}" else collection?.let { "collection:${it.id}" } ?: "tab:${tab.name}"
 }
 
-internal class SportsViewModel(application: Application, val source: SportsCatalogueSource = SportsCatalogueSource.CRICFY) : AndroidViewModel(application) {
+internal class SportsViewModel(application: Application, val source: SportsCatalogueSource = SportsCatalogueSource.CRICFY, val unified: Boolean = false) : AndroidViewModel(application) {
     private val users = com.nikhil.niktv.data.UserSyncStore.get(application)
     private val owner = users.selectedScope.value
-    private val repository: SportsCatalogueRepository = if (source == SportsCatalogueSource.PLAYFY)
-        PlayfyRepository(country = { sportsDeviceCountry(application) },
-            endpointStore = SportsEndpointPreferences(application, "playfy_catalogue_endpoints_v1"))
-    else if (source == SportsCatalogueSource.FLIXQUEST_LIVE) FlixQuestLiveRepository(playlist = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { application.assets.open("flixquest-live/ganga.m3u").bufferedReader().use { it.readText() } } })
-    else SportsRepository(country = { sportsDeviceCountry(application) }, endpointStore = SportsEndpointPreferences(application))
+    private fun permittedSources() = SportsHubPreferences.allowed(com.nikhil.niktv.data.ProfilePortalAccess.hidden(getApplication(), owner))
+    private var sourceFilter = if (unified) SportsHubPreferences.selected(application, owner) else emptySet()
+    private fun activeSources(): Set<SportsCatalogueSource> = permittedSources().let { allowed -> sourceFilter.intersect(allowed).takeIf { it.isNotEmpty() } ?: allowed }
+    private val sourceRepositories: Map<SportsCatalogueSource, SportsCatalogueRepository> = mapOf(
+        SportsCatalogueSource.CRICFY to SportsRepository(country = { sportsDeviceCountry(application) }, endpointStore = SportsEndpointPreferences(application)),
+        SportsCatalogueSource.PLAYFY to PlayfyRepository(country = { sportsDeviceCountry(application) }, endpointStore = SportsEndpointPreferences(application, "playfy_catalogue_endpoints_v1")),
+        SportsCatalogueSource.FLIXQUEST_LIVE to FlixQuestLiveRepository(playlist = { withContext(Dispatchers.IO) { application.assets.open("flixquest-live/ganga.m3u").bufferedReader().use { it.readText() } } }))
+    private val repository: SportsCatalogueRepository = if (unified) SportsUnifiedRepository(sourceRepositories, ::activeSources) else sourceRepositories.getValue(source)
     val servers = repository.servers
     private var serverCheckJob: Job? = null
     private val webResolver = SportsWebResolver(application, source.storagePrefix)
     private val resolver = SportsStreamResolver(repository.transport, webResolver::resolve)
     private val library = SportsLibraryStore(application, source.storagePrefix)
     private val availability = SportsAvailabilityStore(application, source.storagePrefix)
-    private val mutable = MutableStateFlow(SportsState(source = source, tab = if (source == SportsCatalogueSource.FLIXQUEST_LIVE) SportsTab.CATEGORIES else SportsTab.EVENTS, favourites = library.favourites(), customPlaylists = library.playlists(),
-        channelFlags = availability.flags(), availabilityFilter = availability.filter()))
+    private val libraries = if (unified) SportsCatalogueSource.entries.associateWith { SportsLibraryStore(application, it.storagePrefix) } else mapOf(source to library)
+    private val availabilityStores = if (unified) SportsCatalogueSource.entries.associateWith { SportsAvailabilityStore(application, it.storagePrefix) } else mapOf(source to availability)
+    private fun libraryFor(channel: SportsChannel) = libraries[sportsOrigin(channel)] ?: library
+    private fun libraryFor(category: SportsCategory) = libraries[sportsOrigin(category)] ?: library
+    private fun availabilityFor(channel: SportsChannel) = availabilityStores[sportsOrigin(channel)] ?: availability
+    private fun favourites() = if (!unified) library.favourites() else activeSources().flatMap { provider -> libraries.getValue(provider).favourites().map { it.copy(catalogue = provider.name, playlist = it.playlist?.copy(catalogue = provider.name)) } }
+    private fun playlists() = if (!unified) library.playlists() else activeSources().flatMap { provider -> libraries.getValue(provider).playlists().map { it.copy(catalogue = provider.name) } }
+    private fun flags() = if (!unified) availability.flags() else activeSources().flatMap { availabilityStores.getValue(it).flags().entries }.associate { it.key to it.value }
+    private fun highlightsEnabled() = com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ !in com.nikhil.niktv.data.ProfilePortalAccess.hidden(getApplication(), owner)
+    private val mutable = MutableStateFlow(SportsState(source = source, unified = unified,
+        allowedSources = if (unified) permittedSources() else setOf(source), selectedSources = sourceFilter, highlightsEnabled = !unified || highlightsEnabled(),
+        tab = if (unified && activeSources().isEmpty() && highlightsEnabled()) SportsTab.HIGHLIGHTS else if (!unified && source == SportsCatalogueSource.FLIXQUEST_LIVE) SportsTab.CATEGORIES else SportsTab.EVENTS,
+        favourites = favourites(), customPlaylists = playlists(), channelFlags = flags(), availabilityFilter = availability.filter()))
     val state = mutable.asStateFlow()
+
+    fun selectSources(selected: Set<SportsCatalogueSource>) {
+        if (!unified) return
+        sourceFilter = selected.intersect(permittedSources())
+        SportsHubPreferences.save(getApplication(), owner, sourceFilter)
+        cancelSelection(); catalogueJob?.cancel(); catalogueGeneration++
+        checked.clear()
+        mutable.update { it.copy(selectedSources = sourceFilter, events = emptyList(), categories = emptyList(), channels = emptyList(),
+            collection = null, collectionChannels = emptyList(), event = null, channel = null, streams = emptyList(), playing = null,
+            favourites = favourites(), customPlaylists = playlists(), channelFlags = flags(), error = null) }
+        refresh(false)
+    }
 
     fun checkServers() {
         if (serverCheckJob?.isActive == true) return
@@ -100,8 +130,27 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     init {
         owner?.let { viewer -> viewModelScope.launch {
             users.dao.observePreferences(viewer.accountId, viewer.profileId).collect {
-                mutable.update { it.copy(favourites = library.favourites(), customPlaylists = library.playlists(),
-                    channelFlags = availability.flags(), availabilityFilter = availability.filter()) }
+                val allowed = if (unified) permittedSources() else setOf(source)
+                val selected = if (unified) SportsHubPreferences.selected(application, owner).intersect(allowed) else emptySet()
+                val highlights = !unified || highlightsEnabled()
+                val changed = unified && (allowed != mutable.value.allowedSources || selected != sourceFilter || highlights != mutable.value.highlightsEnabled)
+                sourceFilter = selected
+                if (changed) {
+                    cancelSelection(); catalogueJob?.cancel(); catalogueGeneration++
+                    checked.clear()
+                }
+                mutable.update { current ->
+                    val updated = current.copy(favourites = favourites(), customPlaylists = playlists(), channelFlags = flags(),
+                        availabilityFilter = availability.filter(), allowedSources = allowed, selectedSources = selected, highlightsEnabled = highlights)
+                    if (!changed) updated else updated.copy(
+                        tab = when { activeSources().isEmpty() && highlights -> SportsTab.HIGHLIGHTS
+                            current.tab == SportsTab.HIGHLIGHTS && !highlights -> SportsTab.EVENTS
+                            else -> current.tab },
+                        events = emptyList(), categories = emptyList(), channels = emptyList(), collection = null,
+                        collectionChannels = emptyList(), event = null, channel = null, streams = emptyList(),
+                        playing = null, playingIndex = null, error = null, streamError = null)
+                }
+                if (changed) refresh(false)
             }
         } }
         viewModelScope.launch {
@@ -117,6 +166,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     }
 
     fun selectTab(tab: SportsTab) {
+        if (unified && tab == SportsTab.HIGHLIGHTS && !highlightsEnabled()) return
         if (mutable.value.tab == tab && mutable.value.collection == null && !mutable.value.favouritesOnly) return
         cancelSelection()
         mutable.update { it.copy(tab = tab, collection = null, collectionChannels = emptyList(), event = null, channel = null,
@@ -126,7 +176,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
 
     fun openCategory(category: SportsCategory) {
         cancelSelection()
-        mutable.update { it.copy(tab = SportsTab.CATEGORIES, collection = category, collectionChannels = emptyList(),
+        mutable.update { it.copy(tab = if (unified) SportsTab.CHANNELS else SportsTab.CATEGORIES, collection = category, collectionChannels = emptyList(),
             channel = null, event = null, favouritesOnly = false, lastCheckedAt = null, restoreBrowseFocus = false) }
         refresh(false)
     }
@@ -138,12 +188,12 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         if (!mutable.value.favouritesOnly) refresh(false)
     }
 
-    fun toggleFavourite(item: SportsChannel) { val saved = library.toggle(item); mutable.update { it.copy(favourites = saved) } }
+    fun toggleFavourite(item: SportsChannel) { libraryFor(item).toggle(item); mutable.update { it.copy(favourites = favourites()) } }
 
     fun toggleChannelFlag(item: SportsChannel) {
-        val saved = if (item.key in mutable.value.channelFlags) availability.clear(item.key)
-            else availability.flag(item.key, SportsFlagReason.MANUAL)
-        mutable.update { it.copy(channelFlags = saved) }
+        val saved = if (item.key in mutable.value.channelFlags) availabilityFor(item).clear(item.key)
+            else availabilityFor(item).flag(item.key, SportsFlagReason.MANUAL)
+        mutable.update { it.copy(channelFlags = flags()) }
     }
 
     fun setAvailabilityFilter(filter: SportsAvailabilityFilter) {
@@ -156,15 +206,15 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         if (!session.active || session.resolving || session.current == null || session.attemptId != attemptId || session.error != null) return
         val selected = mutable.value.selected?.takeIf { it.key == session.slug } ?: return
         if (mutable.value.channelFlags[selected.key]?.reason == SportsFlagReason.PLAYBACK_FAILED) {
-            val saved = availability.clear(selected.key, automaticOnly = true)
-            mutable.update { it.copy(channelFlags = saved) }
+            val saved = availabilityFor(selected).clear(selected.key, automaticOnly = true)
+            mutable.update { it.copy(channelFlags = flags()) }
         }
     }
 
     fun addPlaylist(title: String, url: String) {
         try {
             val added = library.addUrl(title, url)
-            mutable.update { it.copy(customPlaylists = library.playlists(), libraryError = null) }
+            mutable.update { it.copy(customPlaylists = playlists(), libraryError = null) }
             openCategory(added)
         } catch (failure: Exception) { mutable.update { it.copy(libraryError = message(failure)) } }
     }
@@ -174,7 +224,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         viewModelScope.launch {
             try {
                 val category = withContext(Dispatchers.IO) { library.importFile(uri, title) }
-                mutable.update { it.copy(customPlaylists = library.playlists(), importing = false) }
+                mutable.update { it.copy(customPlaylists = playlists(), importing = false) }
                 openCategory(category)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { mutable.update { it.copy(importing = false, libraryError = message(failure)) } }
@@ -182,8 +232,9 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     }
 
     fun removePlaylist(category: SportsCategory) {
-        val saved = library.remove(category)
-        mutable.update { it.copy(customPlaylists = saved) }
+        if (!category.custom) return
+        libraryFor(category).remove(category)
+        mutable.update { it.copy(customPlaylists = playlists()) }
         if (mutable.value.collection?.id == category.id) { mutable.update { it.copy(collection = null, collectionChannels = emptyList()) }; refresh(false) }
     }
     fun dismissLibraryError() { mutable.update { it.copy(libraryError = null) } }
@@ -195,7 +246,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         }
         val selected = mutable.value.selected
         if (selected != null) { openChannel(selected, mutable.value.event, fresh = force); return }
-        if (mutable.value.favouritesOnly) { mutable.update { it.copy(favourites = library.favourites(), error = null, loading = false) }; return }
+        if (mutable.value.favouritesOnly) { mutable.update { it.copy(favourites = favourites(), error = null, loading = false) }; return }
         catalogueJob?.cancel()
         val generation = ++catalogueGeneration
         val origin = mutable.value
@@ -216,14 +267,15 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
                             catch (_: Exception) { origin.filters }
                         origin.copy(events = events, filters = filters)
                     }
-                    origin.tab == SportsTab.CHANNELS -> origin.copy(channels = repository.channels(refresh = force))
+                    origin.tab == SportsTab.CHANNELS -> if (unified) origin.copy(categories = repository.categories(refresh = force)) else origin.copy(channels = repository.channels(refresh = force))
                     origin.tab == SportsTab.HIGHLIGHTS -> origin.copy(channels = repository.highlights(refresh = force))
                     else -> origin.copy(categories = repository.categories(refresh = force))
                 }
                 if (generation == catalogueGeneration) {
                     val time = System.currentTimeMillis(); checked[origin.route] = time
                     mutable.update { it.copy(events = result.events, filters = result.filters, channels = result.channels,
-                        categories = result.categories, collectionChannels = result.collectionChannels, loading = false, lastCheckedAt = time) }
+                        categories = result.categories, collectionChannels = result.collectionChannels, loading = false, lastCheckedAt = time,
+                        error = (repository as? SportsUnifiedRepository)?.failures?.value?.filterKeys { it in activeSources() }?.values?.takeIf { it.isNotEmpty() }?.joinToString(" ")) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -257,16 +309,16 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     }
 
     private suspend fun collectionChannels(category: SportsCategory, refresh: Boolean): List<SportsChannel> =
-        if (category.link.startsWith("local:")) withContext(Dispatchers.IO) { SportsPlaylist.parse(library.localBody(category), category) }
+        if (category.link.startsWith("local:")) withContext(Dispatchers.IO) { SportsPlaylist.parse(libraryFor(category).localBody(category), category) }
         else repository.channels(category, refresh)
 
     private suspend fun loadDetail(channel: SportsChannel, fresh: Boolean = false): SportsChannelDetail {
         val category = channel.playlist ?: return repository.detail(channel.slug, refresh = fresh).let { detail ->
-            if (source == SportsCatalogueSource.PLAYFY && channel.category == "Highlights")
+            if (sportsOrigin(channel) == SportsCatalogueSource.PLAYFY && channel.category == "Highlights")
                 detail.copy(streams = detail.streams.map { it.copy(isLive = false) }) else detail
         }
         val item = if (fresh || mutable.value.collection?.id != category.id) {
-            val currentCategory = if (category.custom) category else repository.categories(refresh = fresh).firstOrNull { it.id == category.id } ?: category
+            val currentCategory = if (category.custom || unified) category else repository.categories(refresh = fresh).firstOrNull { it.id == category.id } ?: category
             collectionChannels(currentCategory, fresh).firstOrNull { it.key == channel.key }
                 ?: throw SportsException("This channel is no longer in the playlist. Refresh the category.")
         } else channel
@@ -345,8 +397,9 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     private fun applyPlayback(session: SportsPlaybackSession) {
         val current = mutable.value
         if (session.active && session.slug == current.selected?.key && session.error != null && current.playback.error != session.error) {
-            val saved = availability.flag(session.slug, SportsFlagReason.PLAYBACK_FAILED)
-            mutable.update { it.copy(channelFlags = saved) }
+            val selected = current.selected ?: return
+            val saved = availabilityFor(selected).flag(session.slug, SportsFlagReason.PLAYBACK_FAILED)
+            mutable.update { it.copy(channelFlags = flags()) }
         }
         mutable.update { current ->
             if (session.active && session.slug != current.selected?.key) current else current.copy(

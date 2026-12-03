@@ -23,11 +23,11 @@ internal fun rememberSportsStreamScroll(channelKey: String?): LazyGridState =
 
 @Composable
 internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, source: SportsCatalogueSource = SportsCatalogueSource.CRICFY,
-    portalEntryFocus: androidx.compose.ui.focus.FocusRequester? = null) {
+    portalEntryFocus: androidx.compose.ui.focus.FocusRequester? = null, unified: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val application = context.applicationContext as android.app.Application
-    val factory = remember(application, source) { viewModelFactory { initializer { SportsViewModel(application, source) } } }
-    val model = vm ?: viewModel<SportsViewModel>(key = "catalogue-${source.name}", factory = factory)
+    val factory = remember(application, source, unified) { viewModelFactory { initializer { SportsViewModel(application, source, unified) } } }
+    val model = vm ?: viewModel<SportsViewModel>(key = "catalogue-${source.name}-$unified", factory = factory)
     val state by key(model) { model.state.collectAsStateWithLifecycle() }
     val back = { if (!model.back()) onClose() }
     BackHandler(onBack = back)
@@ -104,5 +104,5 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
         dismissLibraryError = model::dismissLibraryError,
         toggleChannelFlag = model::toggleChannelFlag, setAvailabilityFilter = model::setAvailabilityFilter,
         servers = servers, checkServers = model::checkServers, selectServer = model::selectServer,
-        closeServerChecks = model::closeServerChecks, portalEntryFocus = entryFocus) }
+        closeServerChecks = model::closeServerChecks, portalEntryFocus = entryFocus, selectSources = model::selectSources) }
 }

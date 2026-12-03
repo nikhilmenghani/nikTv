@@ -6,7 +6,7 @@ import java.util.Locale
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal enum class SportsTab(val title: String) { EVENTS("Live Events"), CHANNELS("Sports"), CATEGORIES("Categories"), HIGHLIGHTS("Highlights") }
+internal enum class SportsTab(val title: String) { EVENTS("Events"), CHANNELS("Channels"), CATEGORIES("Categories"), HIGHLIGHTS("Highlights") }
 
 internal val sportsMainTabs = listOf(SportsTab.EVENTS, SportsTab.CHANNELS, SportsTab.HIGHLIGHTS)
 
@@ -15,7 +15,7 @@ internal data class SportsFormat(val title: String, val webLink: String = "", va
 
 @Serializable
 internal data class SportsCategory(val id: String, val title: String, val image: String = "", val link: String = "",
-    val geo: String = "ALL", val custom: Boolean = false) {
+    val geo: String = "ALL", val custom: Boolean = false, val catalogue: String = "") {
     val isPlaylist: Boolean get() = link.isNotBlank()
     val path: String get() {
         val key = title.trim().lowercase(Locale.ROOT).replace(' ', '-')
@@ -29,7 +29,7 @@ internal data class SportsEventFilter(val id: String, val title: String, val ima
 @Serializable
 internal data class SportsChannel(val id: String, val title: String, val slug: String, val category: String = "",
     val image: String = "", val formats: List<SportsFormat> = emptyList(), val geo: String = "ALL",
-    val group: String = "", val playlist: SportsCategory? = null, val direct: SportsStream? = null) {
+    val group: String = "", val playlist: SportsCategory? = null, val direct: SportsStream? = null, val catalogue: String = "") {
     val key: String get() = if (playlist == null) slug else "playlist:${playlist.id}:$id"
 }
 
@@ -37,7 +37,7 @@ internal data class SportsChannelDetail(val streams: List<SportsStream> = emptyL
     val previous: String? = null, val next: String? = null, val geo: String = "ALL", val header: String = "", val body: String = "")
 
 internal fun SportsEvent.asChannel() = SportsChannel(id, title, slug, "Live Events", image,
-    formats.ifEmpty { choices.map { SportsFormat(it) } }, geo)
+    formats.ifEmpty { choices.map { SportsFormat(it) } }, geo, catalogue = catalogue)
 
 internal fun sportsSlug(value: String): Boolean = value.matches(Regex("[A-Za-z0-9_-]{1,200}"))
 internal fun sportsNetworkUrl(value: String): Boolean = value.toHttpUrlOrNull()?.let {

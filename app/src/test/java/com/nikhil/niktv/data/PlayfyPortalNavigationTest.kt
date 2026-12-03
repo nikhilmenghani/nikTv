@@ -60,32 +60,32 @@ class PlayfyPortalNavigationTest {
         ProfilePortalAccess.setAllowed(context, general, ProfilePortalAccess.PLAYFY, false)
         assertTrue(ProfilePortalAccess.PLAYFY in ProfilePortalAccess.hidden(context, general))
         assertFalse(ProfilePortalAccess.SPORTS in ProfilePortalAccess.hidden(context, general))
-        assertEquals(setOf(ProfilePortalAccess.TORRENTS), ProfilePortalAccess.hidden(context, kids))
+        assertEquals(setOf(ProfilePortalAccess.TORRENTS, ProfilePortalAccess.FLIXQUEST_LIVE), ProfilePortalAccess.hidden(context, kids))
         ProfilePortalAccess.setAllowed(context, general, ProfilePortalAccess.PLAYFY, true)
         ProfilePortalAccess.setAllowed(context, general, ProfilePortalAccess.SPORTS, false)
         assertFalse(ProfilePortalAccess.PLAYFY in ProfilePortalAccess.hidden(context, general))
         assertTrue(ProfilePortalAccess.SPORTS in ProfilePortalAccess.hidden(context, general))
     }
 
-    @Test fun setupCanStartInPlayfyWithoutAConnectionOrSportsSelection() {
+    @Test fun playfyOnlySetupUsesUnifiedSportsWithoutRequiringCricfy() {
         val profile = UserProfile(owner(UserProfileType.GENERAL).profileId, "Viewer")
         val playfy = ProfileSetupDraft(profile, "101", selected = setOf(ProfilePortalAccess.PLAYFY))
         assertTrue(playfy.canOpen)
-        assertEquals(ProfilePortalAccess.PLAYFY, playfy.start)
+        assertEquals(ProfilePortalAccess.SPORTS, playfy.start)
         val both = playfy.copy(selected = setOf(ProfilePortalAccess.PLAYFY, ProfilePortalAccess.SPORTS), startingPortal = ProfilePortalAccess.PLAYFY)
-        assertEquals(ProfilePortalAccess.PLAYFY, both.start)
+        assertEquals(ProfilePortalAccess.SPORTS, both.start)
     }
 
-    @Test fun savingPlayfyOnlySetupRestoresItsOwnStartingPortalAndVisibility() = runBlocking {
+    @Test fun savingPlayfyOnlySetupRestoresUnifiedPortalWithIndependentVisibility() = runBlocking {
         val general = owner(UserProfileType.GENERAL)
         val profile = UserProfile(general.profileId, "Viewer")
         ProfileSetupStore.save(context, ProfileSetupDraft(profile, "101", existing = true,
             selected = setOf(ProfilePortalAccess.PLAYFY), startingPortal = ProfilePortalAccess.PLAYFY))
-        assertEquals(ViewerDestination(ViewerDestinationKind.PLAYFY), users.rememberedDestination(general))
+        assertEquals(ViewerDestination(ViewerDestinationKind.SPORTS), users.rememberedDestination(general))
         assertTrue(ProfilePortalAccess.SPORTS in ProfilePortalAccess.hidden(context, general))
         assertFalse(ProfilePortalAccess.PLAYFY in ProfilePortalAccess.hidden(context, general))
         val restored = ProfileSetupStore.load(context, profile)
-        assertEquals(ProfilePortalAccess.PLAYFY, restored.start)
+        assertEquals(ProfilePortalAccess.SPORTS, restored.start)
         assertTrue(ProfilePortalAccess.PLAYFY in restored.selected)
         assertFalse(ProfilePortalAccess.SPORTS in restored.selected)
     }

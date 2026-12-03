@@ -31,6 +31,7 @@ internal data class SportsEvent(
     val eventName: String = "",
     val isHot: Boolean = false,
     val formats: List<SportsFormat> = emptyList(),
+    val catalogue: String = "",
 ) {
     fun status(now: Instant): SportsStatus = when {
         start == null || end == null || end < start -> SportsStatus.UNKNOWN

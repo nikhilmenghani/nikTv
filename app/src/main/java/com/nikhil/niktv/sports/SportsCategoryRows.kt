@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,12 +32,23 @@ internal fun sportsEventFilterChoices(events: List<SportsEvent>, filters: List<S
         .map(String::trim).filter { it.isNotEmpty() && !it.equals("All", true) }
         .distinctBy { it.lowercase(java.util.Locale.ROOT) }
 
-/** Category rails use independent saved scroll positions and explicit remote movement like IPTV collections. */
+internal data class SportsRowSection<T>(val title: String, val items: List<T>)
+
 @Composable
 internal fun SportsEventRows(sections: List<SportsEventSection>, modifier: Modifier, phone: Boolean,
     above: FocusRequester, entry: FocusRequester, requester: (String) -> FocusRequester,
-    tile: @Composable (SportsEvent, String, Modifier) -> Unit) {
+    tile: @Composable (SportsEvent, String, Modifier) -> Unit) = SportsBrowseRows(
+        sections.map { SportsRowSection(it.title, it.events) }, modifier, phone, above, entry, requester, { it.slug }, tile)
+
+/** Same viewport and remote movement for event, channel and category rails. */
+@Composable
+internal fun <T> SportsBrowseRows(sections: List<SportsRowSection<T>>, modifier: Modifier, phone: Boolean,
+    above: FocusRequester, entry: FocusRequester, requester: (String) -> FocusRequester, key: (T) -> String,
+    tile: @Composable (T, String, Modifier) -> Unit) {
+    val configuration = LocalConfiguration.current
+    val tileWidth = sportsBrowseTileWidth(phone, configuration.screenHeightDp)
     val vertical = rememberLazyListState()
+    val entryRow by remember { derivedStateOf { vertical.firstVisibleItemIndex } }
     val horizontalStates = remember { mutableMapOf<String, LazyListState>() }
     val scope = rememberCoroutineScope()
     val coordinator = remember(scope) { com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(scope) }
@@ -46,11 +58,10 @@ internal fun SportsEventRows(sections: List<SportsEventSection>, modifier: Modif
         sideways?.cancel()
         if (row < 0) { coordinator.cancel(); runCatching { above.requestFocus() }; return }
         val section = sections.getOrNull(row) ?: return
-        val target = index.coerceIn(0, section.events.lastIndex)
+        val target = index.coerceIn(0, section.items.lastIndex)
         val horizontal = horizontalStates.getOrPut(section.title) { LazyListState() }
         val transfer: suspend () -> Boolean = {
             val item = horizontal.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-            // Do not align every visible tile to the leading edge on Left/Right.
             if (item == null) horizontal.scrollToItem(target)
             withFrameNanos { }
             val visible = horizontal.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
@@ -62,42 +73,44 @@ internal fun SportsEventRows(sections: List<SportsEventSection>, modifier: Modif
                     layout.viewportEndOffset.toFloat())
                 if (distance != 0f) horizontal.scroll { scrollBy(distance) }
             }
-            runCatching { requester("${section.title}:${section.events[target].slug}").requestFocus() }.getOrDefault(false)
+            runCatching { requester("${section.title}:${key(section.items[target])}").requestFocus() }.getOrDefault(false)
         }
         if (verticalMove) coordinator.move(vertical, row, reduceMotion = false, focus = transfer)
-        else {
-            coordinator.cancel()
-            sideways = scope.launch { coordinator.withAutomaticRevealSuppressed { transfer() } }
-        }
+        else { coordinator.cancel(); sideways = scope.launch { coordinator.withAutomaticRevealSuppressed { transfer() } } }
     }
     com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(coordinator) {
-    LazyColumn(modifier.fillMaxWidth(), state = vertical, verticalArrangement = Arrangement.spacedBy(18.dp),
-        contentPadding = PaddingValues(bottom = 18.dp)) {
-        itemsIndexed(sections, key = { _, section -> section.title }) { row, section ->
-            val savedState = rememberLazyListState()
-            val horizontal = horizontalStates.getOrPut(section.title) { savedState }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(section.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                LazyRow(Modifier.fillMaxWidth().focusGroup(), state = horizontal,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(4.dp)) {
-                    itemsIndexed(section.events, key = { _, event -> event.slug }) { index, event ->
-                        val tileModifier = Modifier.width(if (phone) 248.dp else 272.dp)
-                            .then(if (row == 0 && index == 0) Modifier.focusRequester(entry) else Modifier)
-                            .focusRequester(requester("${section.title}:${event.slug}"))
-                            .onPreviewKeyEvent {
-                                if (it.type != KeyEventType.KeyDown) false else when (it.key) {
-                                    Key.DirectionUp -> { focus(row - 1, index, true); true }
-                                    Key.DirectionDown -> { focus(row + 1, index, true); true }
-                                    Key.DirectionLeft -> { if (index > 0) focus(row, index - 1, false); true }
-                                    Key.DirectionRight -> { if (index < section.events.lastIndex) focus(row, index + 1, false); true }
-                                    else -> false
+        LazyColumn(modifier.fillMaxWidth(), state = vertical, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+            itemsIndexed(sections, key = { _, section -> section.title }) { row, section ->
+                val savedState = rememberLazyListState()
+                val horizontal = horizontalStates.getOrPut(section.title) { savedState }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(section.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    LazyRow(Modifier.fillMaxWidth().then(if (row == entryRow) Modifier.focusRequester(entry) else Modifier).focusGroup(), state = horizontal,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(4.dp)) {
+                        itemsIndexed(section.items, key = { _, item -> key(item) }) { index, item ->
+                            val tileModifier = Modifier.width(tileWidth)
+                                .focusRequester(requester("${section.title}:${key(item)}"))
+                                .onPreviewKeyEvent {
+                                    if (it.type != KeyEventType.KeyDown) false else when (it.key) {
+                                        Key.DirectionUp -> { focus(row - 1, index, true); true }
+                                        Key.DirectionDown -> { focus(row + 1, index, true); true }
+                                        Key.DirectionLeft -> { if (index > 0) focus(row, index - 1, false); true }
+                                        Key.DirectionRight -> { if (index < section.items.lastIndex) focus(row, index + 1, false); true }
+                                        else -> false
+                                    }
                                 }
-                            }
-                        tile(event, "${section.title}:${event.slug}", tileModifier)
+                            tile(item, "${section.title}:${key(item)}", tileModifier)
+                        }
                     }
                 }
             }
         }
     }
-    }
+}
+
+/** Landscape phones use the same rows with proportions suited to their shorter viewport. */
+internal fun sportsBrowseTileWidth(phone: Boolean, heightDp: Int) = when {
+    phone -> 220.dp
+    heightDp < 480 -> 208.dp
+    else -> 248.dp
 }

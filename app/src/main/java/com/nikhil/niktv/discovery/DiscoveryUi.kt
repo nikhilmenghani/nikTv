@@ -1787,7 +1787,9 @@ internal fun DiscoveryRail(row: Rail, width: Dp, reduceMotion: Boolean, requeste
 internal fun DiscoveryPosterTile(title: String, artwork: String?, subtitle: String, width: Dp,
     modifier: Modifier = Modifier, aspect: Float = 2f / 3f, reduceMotion: Boolean = false, progress: Float? = null, matchCount: Int? = null,
     onClick: () -> Unit, onLongClick: (() -> Unit)? = null, onFocus: () -> Unit = {}, focusVerticalInset: Dp = 0.dp,
-    source: DiscoveryTileSource? = null, highlightedDraw: (() -> Unit)? = null) {
+    source: DiscoveryTileSource? = null, highlightedDraw: (() -> Unit)? = null,
+    titleMaxLines: Int = Int.MAX_VALUE, subtitleMaxLines: Int = Int.MAX_VALUE,
+    artworkContent: (@Composable BoxScope.() -> Unit)? = null, overlay: (@Composable BoxScope.() -> Unit)? = null) {
     var focused by remember { mutableStateOf(false) }
     var artworkFailed by remember(artwork) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1826,9 +1828,10 @@ internal fun DiscoveryPosterTile(title: String, artwork: String?, subtitle: Stri
         Box(Modifier.padding(vertical = focusVerticalInset).fillMaxWidth().aspectRatio(aspect)
             .then(focusLayer).tileFocusOutline(true, border, shape, Color(0xFF2B303A), 2.dp)
             .clip(shape).background(Color(0xFF1C222C))) {
-            if (posterArtwork) AsyncImage(request,
+            if (artworkContent != null) artworkContent()
+            else if (posterArtwork) AsyncImage(request,
                 null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { artworkFailed = true })
-            if (!posterArtwork || artwork.isNullOrBlank() || artworkFailed) Column(Modifier.align(Alignment.Center).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (artworkContent == null && (!posterArtwork || artwork.isNullOrBlank() || artworkFailed)) Column(Modifier.align(Alignment.Center).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.Movie, null, Modifier.size(28.dp), tint = Color.Gray)
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -1837,12 +1840,13 @@ internal fun DiscoveryPosterTile(title: String, artwork: String?, subtitle: Stri
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .padding(start = 7.dp, end = 7.dp, top = 8.dp, bottom = if (progress != null) 9.dp else 7.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = Color.White, fontSize = (10f * textScale).sp,
+                Text(title, color = Color.White, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis, fontSize = (10f * textScale).sp,
                     lineHeight = (12f * textScale).sp, fontWeight = FontWeight.SemiBold)
-                if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFFCFD1D5),
+                if (subtitle.isNotBlank()) Text(subtitle, color = Color(0xFFCFD1D5), maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis,
                     fontSize = (8.5f * textScale).sp, lineHeight = (10.5f * textScale).sp)
             }
             DiscoveryTileIndicators(source, matchCount, Modifier.align(Alignment.TopCenter))
+            overlay?.invoke(this)
             progress?.let { value -> Canvas(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter)) {
                 drawRect(Color.DarkGray); drawRect(Accent, size = size.copy(width = size.width * value.coerceIn(0f, 1f)))
             } }

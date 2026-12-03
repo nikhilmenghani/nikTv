@@ -10,9 +10,11 @@ Unlock verification continues using a salted PBKDF2 verifier. At the account own
 
 The verifier and copy are updated atomically. Normal profile edits preserve the current pair, legacy resets clear stale copies, and sync only restores a missing copy from a record with the same verifier. Admin validates the copy against the hash before displaying it, without accepting the universal override for this comparison. No PIN values are written to diagnostic logs.
 
-## Release profile discovery and viewing-data sync
+## Profile visibility and viewing-data sync
 
-Release choosers list all existing synced profile records, including profiles newly created through Admin on another device. This does not enable their histories. Opening a registered person opts only that chosen profile into this device's viewing-data sync; other profiles remain unchanged. An explicit empty selection keeps every history disabled until a person is opened. This fallback never creates a new viewing profile. Dev retains its administrator-controlled local profile visibility.
+Dev and release choosers both show only existing profiles enabled on this device. Syncing a new profile record does not automatically show it, and ordinary selection never enables a hidden profile or changes its sync opt-in. Admin can enable the profiles this device should show and sync. An explicitly empty selection stays empty; the chooser directs the user to the administrator instead of offering Add/Delete or an enable shortcut. Previously enabled profiles are preserved.
+
+Profile creation and deletion remain behind authenticated Admin access. The ordinary chooser's save/delete callbacks also require a valid Admin grant. Selecting an enabled profile retains its existing PIN/unlock flow. The Admin screen can list all synced profiles for management, independently of the ordinary chooser's visibility filter.
 
 ## PIN UI
 
@@ -21,3 +23,9 @@ A shared in-app 3-by-4 numeric keypad handles unlock, setup, confirmation, paren
 ## Configuration-only sync
 
 Admin edits request an independent configuration upload, including in Dev pull-only mode. This uploads profile and account configuration without enabling viewing-history upload or changing the device sync mode. A new device checks the private account index before allowing first-time Admin setup.
+
+## Visibility regression validation — 3 December 2026
+
+The release-only discovery bypass was removed. The same enabled-existing-profile filter now serves every build, loading requires an enabled profile, and selection no longer changes sync opt-in. The ordinary chooser's management callbacks additionally require Admin authorization. No existing visibility selections or profile records were rewritten.
+
+39 targeted offline unit tests passed (`AdminProfileAccessTest`, `UserSyncStoreTest`). The isolated `AdminProfilesDeviceTest#enabledChooserDoesNotExposeOtherProfilesOrManagement` passed on tablet and Poco: only enabled profiles appear, D-pad opens the existing profile, long-press exposes no management actions, and an empty enabled set offers no Add action. Samsung stable was observed without replacing its installed release; the corrected behavior needs a future release update there.

@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccountSyncEngineTest {
+    @Test fun sportsSourceConfigurationSyncsForUnloadedProfilesWithoutViewingData() = runBlocking {
+        val source = record("portable_preferences:sports_hub_v1|sources").copy(collection = "preferences", profileId = "disabled")
+        val viewing = record("unloaded-history").copy(profileId = "disabled")
+        val local = Local(source, viewing)
+        val replica = EnabledProfileReplica(local, setOf("person"))
+        assertEquals(listOf(source), replica.pending())
+        val remoteSource = source.copy(revision = 2, mutationId = "another-device")
+        replica.merge(listOf(remoteSource))
+        assertEquals(remoteSource, local.records[source.recordId])
+    }
+
     @Test fun adminConfigurationForDisabledProfilesSyncsInBothDirectionsWithoutViewingData() = runBlocking {
         val outbound = record("portable_preferences:profile_portal_access_v1|hidden").copy(collection = "preferences", profileId = "disabled")
         val incoming = record("portable_preferences:profile_browse_v1|layout").copy(collection = "preferences", profileId = "disabled")
