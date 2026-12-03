@@ -118,10 +118,15 @@ class LanPlaybackServer(address: InetAddress, preferredPort: Int = 0, private va
     val port: Int get() = socket.localPort
     private val clients = java.util.Collections.synchronizedSet(mutableSetOf<Socket>())
     private val workers = ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, ArrayBlockingQueue(4))
-    init {
-        Thread({
+    private val listener = Thread({
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
+                // Explicit on accepted sockets too: address reuse on the listener
+                // alone is not a portable guarantee for connections in TIME_WAIT.
+                if (runCatching { client.reuseAddress = true }.isFailure) {
+                    runCatching { client.close() }
+                    continue
+                }
                 clients.add(client)
                 try { workers.execute {
                     try { client.use { LanWire.exchange(it, server = true, reply = ::accept) } }
@@ -130,7 +135,6 @@ class LanPlaybackServer(address: InetAddress, preferredPort: Int = 0, private va
                 } } catch (_: java.util.concurrent.RejectedExecutionException) { clients.remove(client); client.close() }
             }
         }, "NikTV-LAN").apply { isDaemon = true; start() }
-    }
     private fun accept(command: LanCommand): LanReply {
         if (command.action == "pair") return sessions.pair(command.credential, command.sender, command.senderId)
         if (!sessions.authenticated(command.credential)) return LanReply(false, "Pair again on the receiving device.")
@@ -164,6 +168,11 @@ class LanPlaybackServer(address: InetAddress, preferredPort: Int = 0, private va
     }
     override fun close() {
         socket.close()
+        // Blocking accept can defer the native descriptor's final close until
+        // its thread unwinds. Finish that handoff before a receiver rebinds, and
+        // before taking the final client snapshot. Never wait for player workers.
+        if (Thread.currentThread() !== listener) try { listener.join(1_000) }
+        catch (_: InterruptedException) { Thread.currentThread().interrupt() }
         synchronized(clients) { clients.toList().forEach { runCatching { it.close() } } }
         workers.shutdownNow()
         sessions.clear()

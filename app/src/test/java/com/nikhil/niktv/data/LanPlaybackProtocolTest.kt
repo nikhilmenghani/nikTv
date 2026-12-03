@@ -76,13 +76,14 @@ class LanPlaybackProtocolTest {
         }
     }
     @Test fun receiverRestartsOnItsPreviousPortEvenAfterAClientConnection() {
-        val port = LanPlaybackServer(host) { LanReply(true, "") }.use { first ->
-            assertTrue(send(first, "pair", first.pin).ok)
-            first.port
-        }
-        LanPlaybackServer(host, port) { LanReply(true, "") }.use { restarted ->
-            assertEquals(port, restarted.port)
-            assertTrue(send(restarted, "pair", restarted.pin).ok)
+        var port = 0
+        // Consecutive rebinds exercise accepted-connection cleanup as well as
+        // the accept thread blocked when close() is called. No sleeps/retries.
+        repeat(30) {
+            LanPlaybackServer(host, port) { LanReply(true, "") }.use { receiver ->
+                if (port == 0) port = receiver.port else assertEquals(port, receiver.port)
+                assertTrue(send(receiver, "pair", receiver.pin).ok)
+            }
         }
     }
     @Test fun malformedSocketDoesNotKillListener() {
