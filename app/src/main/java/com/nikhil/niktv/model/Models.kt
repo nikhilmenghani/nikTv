@@ -290,7 +290,7 @@ data class SavedPlaybackCombination(
     val ratio: Float = .5f,
     val swapped: Boolean = false,
     val selectedIndex: Int = 0,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    @EncodeDefault val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
 @Serializable

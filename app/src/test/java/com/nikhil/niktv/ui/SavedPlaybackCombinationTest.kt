@@ -3,6 +3,9 @@ import com.nikhil.niktv.model.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.*
 import org.junit.Test
 class SavedPlaybackCombinationTest {
@@ -19,6 +22,15 @@ class SavedPlaybackCombinationTest {
         assertEquals(120_000L, decoded.combination!!.panes[0].positionMillis)
         assertEquals(0L, decoded.combination!!.panes[1].positionMillis)
         assertFalse(encoded.contains("http")); assertFalse(encoded.contains("token"))
+    }
+    @Test fun snapshotAlwaysIncludesItsOriginalTimestampWithDefaultJsonSettings() {
+        repeat(40) {
+            val snapshot = combination()
+            val encoded = Json.encodeToString(snapshot)
+            val fields = Json.parseToJsonElement(encoded).jsonObject
+            assertEquals(snapshot.updatedAtMillis, requireNotNull(fields["updatedAtMillis"]).jsonPrimitive.long)
+            assertEquals(snapshot, Json.decodeFromString<SavedPlaybackCombination>(encoded))
+        }
     }
     @Test fun disabledCategoryIsIdentifiedBeforePlayback() {
         val issue = combinationCategoryIssue(combination()) { type -> if (type == CatalogType.MOVIES) listOf("movies") else emptyList() }
