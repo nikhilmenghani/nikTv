@@ -1,0 +1,9 @@
+# Opening downloaded torrent files
+
+Enable Torrents for the selected viewing profile. From a file explorer, open or share a `.torrent` file with NikTV. Alternatively use Torrents → menu → Open magnet or torrent → Browse file. The system document picker accepts files even when their file manager supplies an incorrect MIME type. Standard BitTorrent MIME types are registered for Open with and Share; binary `.torrent` paths are also registered for Open with.
+
+The selected content URI is read off the main thread, limited to 8 MB, and validated as torrent metadata before discovery starts. A content-hashed descriptor is retained in private app storage for retries and device-local Continue Watching. URI grants, local paths and the descriptor itself are not synced to GitHub. Arbitrary private file paths are not accepted by the engine; only imported descriptors and explicit regression fixtures can use the local-file path.
+
+Existing streaming behavior is reused: one supported video starts buffering automatically; multiple videos offer the existing file chooser; unsupported or malformed files show an error. Opening another descriptor saves/stops current playback, replaces the previous request and retains profile portal restrictions. Returning from a cancelled document picker keeps the Open torrent dialog mounted and focus on Browse file. Importing does not attach the file to a previously opened TMDB title.
+
+Validation uses an isolated app, synthetic metadata and discovery disabled. The device checks cover Android intent resolution, content-URI import, repeat-import identity, replay after the original file is deleted, native multi-video metadata selection, invalid/oversized input, blocked unowned paths and D-pad entry focus. They do not contact public torrent trackers or IPTV providers.

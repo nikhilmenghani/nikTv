@@ -124,7 +124,7 @@ internal object TorrentLibraryStore {
     suspend fun rememberSource(context: Context, owner: UserScope, entryKey: String, source: String) = withContext(Dispatchers.IO) {
         require(safeKey(entryKey)) { "Invalid Torrent library entry." }
         require(source.toByteArray(Charsets.UTF_8).size <= 64 * 1024 && source.none(Char::isISOControl)) { "This torrent source is too long or invalid." }
-        require(runCatching { URI(source).scheme?.lowercase(Locale.ROOT) in setOf("magnet", "http", "https", "content") }.getOrDefault(false)) { "This torrent source is not supported." }
+        require(TorrentDescriptorStore.owns(context, source) || runCatching { URI(source).scheme?.lowercase(Locale.ROOT) in setOf("magnet", "http", "https", "content") }.getOrDefault(false)) { "This torrent source is not supported." }
         edits.withLock {
             val prefs = context.applicationContext.getSharedPreferences(LOCAL_SOURCES, Context.MODE_PRIVATE)
             val key = localSourceKey(owner, entryKey)

@@ -22,6 +22,53 @@ import org.junit.Test
 
 /** Touch, real remote keys and real catalogue smoke coverage in the isolated package. */
 class SportsHubDeviceTest {
+    @Test fun refreshingEventsKeepsTileBoundsScrollAndDpadFocusStable() {
+        val activity = host()
+        val clock = mutableStateOf(Instant.parse("2026-12-03T12:00:00Z"))
+        val events = (1..12).map { index ->
+            val start = if (index == 1) clock.value.minusSeconds(600) else clock.value.plusSeconds(if (index == 2) 2 else index * 3600L)
+            SportsEvent("event-$index", "Refresh fixture $index", "refresh-$index", "Cricket", "Fixture", "", "A", "B",
+                start, if (index == 1) clock.value.minusSeconds(1) else start.plusSeconds(1800), emptyList())
+        }
+        val state = mutableStateOf(SportsState(events = events, loading = false))
+        fun bounds(): android.graphics.Rect = android.graphics.Rect().also { requireNotNull(find(events.first().title)).getBoundsInScreen(it) }
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                SportsBrowseContent(state.value, clock.value, "All sports", {}, "All events", {}, "", {}, {}, {}, {}, {})
+            } } }
+            await("Event rail mounted") { find(events.first().title) != null }
+            var tile = find(events.first().title)
+            while (tile != null && !tile.isFocusable) tile = tile.parent
+            assertTrue(tile!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("First event focused") { focused(events.first().title) }
+            val original = bounds()
+            for (phase in 0..3) {
+                ins.runOnMainSync {
+                    state.value = state.value.copy(loading = phase == 0 || phase == 2,
+                        error = if (phase == 1) "Fixture refresh failed. Existing events are retained." else null)
+                }
+                ins.waitForIdleSync()
+                repeat(6) {
+                    assertEquals("Refresh status cannot move the first tile (phase $phase)", original, bounds())
+                    assertTrue("Refresh status retains tile focus (phase $phase)", focused(events.first().title))
+                    SystemClock.sleep(35)
+                }
+            }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right still reaches the next event") { focused(events[1].title) }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Original event remains reachable") { focused(events.first().title) }
+            ins.runOnMainSync { clock.value = clock.value.plusSeconds(3) }
+            ins.waitForIdleSync()
+            val reordered = bounds()
+            assertEquals("Live reordering must not jump the vertical viewport", original.top, reordered.top)
+            assertEquals("Live reordering keeps the row height stable", original.height(), reordered.height())
+            assertTrue("Live reordering retains the focused event identity", focused(events.first().title))
+            NavigationAuditEvidence.capture("sports-live-events-refresh-stable")
+        } finally { ins.runOnMainSync { activity.finish() } }
+    }
+
     private val ins get() = InstrumentationRegistry.getInstrumentation()
     private fun await(label: String, timeout: Long = 10_000, condition: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + timeout

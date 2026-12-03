@@ -466,7 +466,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                 } } finally { cancel?.dispose() }
             }
             "file" -> {
-                require(options.allowLocalDescriptor) { "Use a magnet or HTTPS torrent link." }
+                require(options.allowLocalDescriptor || TorrentDescriptorStore.owns(app, source)) { "Choose the torrent using Browse file or your file explorer." }
                 File(requireNotNull(uri.path)).inputStream().use(::boundedRead)
             }
             "content" -> {

@@ -268,9 +268,24 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
 }
 
 @Composable private fun SportsBrowseStatus(state: SportsState, count: Int, noun: String, refresh: () -> Unit) {
-    Text("$count ${if (count == 1) noun else if (noun == "category") "categories" else "${noun}s"}", color = SportsMuted, style = MaterialTheme.typography.labelLarge)
-    if (state.loading) SportsLoading("Loading ${if (noun == "category") "categories" else "${noun}s"}")
-    state.error?.let { SportsFailure(it, refresh) }
+    val plural = if (noun == "category") "categories" else "${noun}s"
+    // Refresh is an in-place status update. Inserting a loading/error row here
+    // changes the rail viewport and makes idle tiles jump on every refresh.
+    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (state.loading && count == 0) "Loading $plural…" else "$count ${if (count == 1) noun else plural}",
+            color = SportsMuted, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (state.error != null && count > 0) Text(state.error, Modifier.weight(1f), color = SportsWarning,
+            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else Spacer(Modifier.weight(1f))
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            if (state.loading) CircularProgressIndicator(Modifier.size(18.dp)
+                .semantics { contentDescription = if (count > 0) "Refreshing $plural" else "Loading $plural" }, strokeWidth = 2.dp)
+            else if (state.error != null && count > 0) Icon(Icons.Default.WarningAmber,
+                contentDescription = "Refresh failed. Use Refresh in the menu to retry.", modifier = Modifier.size(18.dp), tint = SportsWarning)
+        }
+    }
+    if (count == 0) state.error?.let { SportsFailure(it, refresh) }
     if (!state.loading && count == 0 && state.error == null) SportsEmpty("Nothing to show",
         if (state.availabilityFilter != SportsAvailabilityFilter.ALL && (noun != "category")) "Try another availability filter, or hold a channel to change its flag."
         else if (state.favouritesOnly) "Hold a channel or event to add it to Favourites." else "Try another filter or refresh this collection.")

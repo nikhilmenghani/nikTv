@@ -898,6 +898,15 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
             returnFocus = current.selectedSource?.let { source -> "source:${source.infoHash}" }, transferPurpose = TorrentTransferPurpose.STREAM) }
         if (current.sources?.results.isNullOrEmpty()) sources()
     }
+    fun openTorrentFile(uri: android.net.Uri) {
+        exitPlayer()
+        pauseHomeLoading()
+        launch("Reading torrent file…") { token ->
+            val source = TorrentDescriptorStore.import(getApplication(), uri)
+            if (token == generation) manual(source)
+        }
+    }
+
     fun manual(source: String) {
         cancelLibraryMetadata()
         pendingResume = null; libraryPlayback = false

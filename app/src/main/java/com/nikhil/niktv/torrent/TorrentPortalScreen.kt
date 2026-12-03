@@ -1,5 +1,7 @@
 package com.nikhil.niktv.torrent
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.view.KeyEvent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -81,6 +84,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val phone = configuration.usesPhoneLayout(television)
     val short = configuration.usesShortWideLayout(television)
     var manual by remember { mutableStateOf(false) }
+    val torrentFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { manual = false; model.openTorrentFile(uri) }
+    }
     var categories by remember { mutableStateOf(false) }
     var configure by remember { mutableStateOf(false) }
     var browseMenu by remember { mutableStateOf(false) }
@@ -889,17 +895,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             }
         }
     }
-    if (manual) {
-        var source by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { manual = false }, containerColor = Color(0xFF171B24),
-            title = { Text("Open torrent") }, text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Paste a magnet link or a .torrent URL.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .7f))
-                TorrentTextField(source, { source = it }, "Magnet or torrent URL", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Uri) {}
-            } },
-            confirmButton = { TorrentButton("Open", Icons.Default.PlayArrow, Modifier.height(42.dp), primary = true, enabled = source.isNotBlank()) {
-                manual = false; model.manual(source)
-            } }, dismissButton = { TorrentButton("Cancel", null, Modifier.height(42.dp)) { manual = false } })
-    }
+    if (manual) TorrentOpenDialog(close = { manual = false },
+        browse = { torrentFilePicker.launch(arrayOf("*/*")) },
+        open = { source -> manual = false; model.manual(source) })
 }
 
 /** Filters public TMDB collections locally; it never fetches every category. */
@@ -1246,4 +1244,33 @@ internal fun torrentSize(bytes: Long): String = when {
     bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
     bytes > 0 -> "${bytes / 1024} KB"
     else -> "0 KB"
+}
+
+
+/** Same entry on touch and D-pad; opening the dialog never activates the keyboard. */
+@Composable
+internal fun TorrentOpenDialog(close: () -> Unit, browse: () -> Unit, open: (String) -> Unit) {
+    var source by remember { mutableStateOf("") }
+    val browseFocus = remember { FocusRequester() }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.safeDrawingPadding().imePadding().padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()
+            .initialFocusEntry(browseFocus), shape = RoundedCornerShape(16.dp), color = Color(0xF5171B24),
+            contentColor = Color.White, border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Open torrent", style = MaterialTheme.typography.titleMedium)
+                Text("Browse a downloaded .torrent file, or paste a magnet link or torrent URL.",
+                    style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .7f))
+                TorrentButton("Browse file", Icons.Default.FolderOpen,
+                    Modifier.fillMaxWidth().height(44.dp).focusRequester(browseFocus), onClick = browse)
+                TorrentTextField(source, { source = it }, "Magnet or torrent URL", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Uri) {
+                    if (source.isNotBlank()) open(source)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    TorrentButton("Cancel", null, Modifier.height(42.dp), onClick = close)
+                    TorrentButton("Open", Icons.Default.PlayArrow, Modifier.height(42.dp), primary = true,
+                        enabled = source.isNotBlank()) { open(source) }
+                }
+            }
+        }
+    }
 }

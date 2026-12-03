@@ -42,6 +42,7 @@ import com.nikhil.niktv.sports.openPlayfy
 import com.nikhil.niktv.sports.openSports
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private const val EXTRA_PORTAL_FOCUS = "niktv.focus_opened_portal"
 private const val EXTRA_TORRENT_DOWNLOAD = "torrent_download_key"
@@ -56,6 +57,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 NikTvViewModel(application, alternateOnlyProfileKey = "alternate:torrents") as T
         })["torrent-alternate", NikTvViewModel::class.java]
     }
+    private var offlineDownloadKey by mutableStateOf<String?>(null)
+    private var incomingTorrentJob: kotlinx.coroutines.Job? = null
     private var playerActive = false
     override var pipModeListener: ((Boolean) -> Unit)? = null
     private val pipSupported get() = Build.VERSION.SDK_INT >= 26 &&
@@ -98,10 +101,10 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             capturedOwner?.let(store::scoped) ?: store
         }
         lifecycleScope.launch { users.selectedScope.collect { if (it != capturedOwner) finish() } }
-        val offlineDownloadKey = intent.getStringExtra(EXTRA_TORRENT_DOWNLOAD)?.takeIf { it.isNotBlank() }
+        offlineDownloadKey = intent.getStringExtra(EXTRA_TORRENT_DOWNLOAD)?.takeIf { it.isNotBlank() }
         if (savedInstanceState == null) {
-            if (offlineDownloadKey != null) model.openDownload(offlineDownloadKey)
-            else intent.getStringExtra("torrent_source")?.let(model::manual)
+            if (offlineDownloadKey != null) model.openDownload(requireNotNull(offlineDownloadKey))
+            else receiveTorrentFile(intent)
         }
         val focusOpenedPortal = intent.getBooleanExtra(EXTRA_PORTAL_FOCUS, false)
         intent.removeExtra(EXTRA_PORTAL_FOCUS)
@@ -114,7 +117,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             val loadedHidden: Set<String>? by remember(scope) { ProfilePortalAccess.observe(applicationContext, scope) }
                 .collectAsStateWithLifecycle(initialValue = null)
             val hidden = loadedHidden ?: setOf(ProfilePortalAccess.TORRENTS)
-            LaunchedEffect(loadedHidden, scope) {
+            LaunchedEffect(loadedHidden, scope, offlineDownloadKey) {
                 if (offlineDownloadKey == null && loadedHidden != null && ProfilePortalAccess.TORRENTS in hidden)
                     openMain(PortalNavigationRequests.PROFILE_CHOOSER)
             }
@@ -241,6 +244,27 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 ParentalPinPrompt(alternateModel)
             }
         } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveTorrentFile(intent)
+    }
+
+    private fun receiveTorrentFile(incoming: Intent) {
+        val uri = TorrentDescriptorStore.incoming(incoming) ?: return
+        incomingTorrentJob?.cancel()
+        incomingTorrentJob = lifecycleScope.launch {
+            val owner = UserSyncStore.get(applicationContext).selectedScope.value
+            if (owner == null || ProfilePortalAccess.TORRENTS in ProfilePortalAccess.observe(applicationContext, owner).first()) {
+                openMain(PortalNavigationRequests.PROFILE_CHOOSER)
+                return@launch
+            }
+            alternateModel.closePlayer()
+            offlineDownloadKey = null
+            model.openTorrentFile(uri)
+        }
     }
 
     private fun openMain(portal: String, focus: Boolean = false) {
