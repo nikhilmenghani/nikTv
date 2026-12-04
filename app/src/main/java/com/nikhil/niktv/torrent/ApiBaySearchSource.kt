@@ -6,6 +6,7 @@ import kotlinx.serialization.json.*
 
 internal class ApiBaySearchSource : TorrentSearchSource {
     override val provider = TorrentSearchProvider.APIBAY
+    override val directSearchScopes = TorrentSearchScope.entries.toSet()
 
     override fun request(query: String, card: DiscoveryCard?, scope: TorrentSearchScope): Request {
         return torrentSearchRequest("https://apibay.org/q.php", mapOf("q" to query,

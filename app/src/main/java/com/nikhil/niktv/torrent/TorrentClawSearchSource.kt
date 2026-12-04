@@ -6,6 +6,8 @@ import kotlinx.serialization.json.*
 
 internal class TorrentClawSearchSource : TorrentSearchSource {
     override val provider = TorrentSearchProvider.TORRENTCLAW
+    override val supportsSeries = false
+    override val directSearchScopes = emptySet<TorrentSearchScope>()
 
     override fun request(query: String, card: DiscoveryCard?, scope: TorrentSearchScope): Request {
         return torrentSearchRequest("https://torrentclaw.com/api/v1/search", mapOf(

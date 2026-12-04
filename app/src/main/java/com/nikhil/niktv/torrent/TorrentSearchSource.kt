@@ -7,19 +7,29 @@ import okhttp3.Request
 import java.io.IOException
 
 internal enum class TorrentSearchProvider(val label: String) {
-    TORRENTCLAW("TorrentClaw"), APIBAY("The Pirate Bay"), BITSEARCH("Bitsearch"), CSV("Torrents.csv")
+    TORRENTCLAW("TorrentClaw"), APIBAY("The Pirate Bay"), BITSEARCH("Bitsearch"), CSV("Torrents.csv"), LEETX("1337x")
 }
 
 internal data class RawTorrentListing(val title: String, val hash: String?, val size: Long?, val seeds: Int?,
-    val magnet: String? = null, val torrent: String? = null, val category: String? = null)
+    val magnet: String? = null, val torrent: String? = null, val category: String? = null,
+    val detailUrl: String? = null)
 
 internal class TorrentSourceAccessRequired : IOException("This source requires an API key for playback links")
 
 /** A source owns its request contract and parser, not search scheduling or playback. */
 internal interface TorrentSearchSource {
     val provider: TorrentSearchProvider
+    val detailResolver: TorrentDetailResolver? get() = null
+    val requestIntervalMillis: Long get() = 0
+    val supportsSeries: Boolean get() = true
+    val directSearchScopes: Set<TorrentSearchScope> get() = setOf(TorrentSearchScope.ALL)
     fun request(query: String, card: DiscoveryCard? = null, scope: TorrentSearchScope = TorrentSearchScope.ALL): Request
     fun parse(body: String, card: DiscoveryCard? = null): List<RawTorrentListing>
+}
+
+/** Add adapters here; search scheduling and playback use their declared capabilities. */
+internal val defaultTorrentSearchSources: List<TorrentSearchSource> by lazy {
+    listOf(TorrentClawSearchSource(), ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(), LeetxSearchSource())
 }
 
 internal val torrentSourceJson = Json { ignoreUnknownKeys = true }

@@ -41,11 +41,14 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             permitAcquired = true
             currentCoroutineContext().ensureActive()
             TorrentOfflineDownloads.update(applicationContext, jobId, "downloading")
+            // Queued jobs may outlive a signed download URL. Resolve their stable
+            // detail page only when the worker actually starts/retries.
+            val source = TorrentSearchRepository().resolveInput(job.source)
             val testOptions = regressionOptions.takeIf { BuildConfig.DEBUG && applicationContext.packageName.endsWith(".regression") }
             val running = TorrentStreamEngine(applicationContext, (testOptions ?: TorrentEngineOptions(downloadLimitBytesPerSecond = 512 * 1024)).copy(
                 cacheLimitBytes = job.sizeBytes, persistentCacheId = jobId, preserveCacheOnClose = true,
                 allowDownloadFiles = job.genericFile)).also { engine = it }
-            val files = running.prepare(job.source)
+            val files = running.prepare(source)
             val video = files.firstOrNull { it.index == job.fileIndex && it.name == job.fileName && it.sizeBytes == job.sizeBytes }
                 ?: files.singleOrNull { it.name == job.fileName && it.sizeBytes == job.sizeBytes }
                 ?: error("The chosen video is no longer present in this torrent")

@@ -66,6 +66,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
     private var engine: TorrentStreamEngine? = null
     private var lastClosingEngine: TorrentStreamEngine? = null
     private var lastSource: String? = null
+    private var retrySource: String? = null
     private var lastFile: TorrentVideoFile? = null
     private var generation = 0L
     private val homeJobs = mutableMapOf<String, Job>()
@@ -327,7 +328,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         saveProgress(force = true)
         nextPlanJob?.cancel(); stopNextPreparation(); stopTransfer()
         offlineMetadata = metadata
-        lastSource = null
+        lastSource = null; retrySource = null
         lastFile = TorrentVideoFile(-1, metadata.fileName ?: entry.media.title + "." + entry.fileType.lowercase(), metadata.sizeBytes ?: 0L)
         val card = metadata.card
         if (card == null) {
@@ -848,7 +849,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
     fun source(source: TorrentSource) {
         if (!source.kind.media) { download(source); return }
         downloadTarget = null
-        mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.STREAM, returnFocus = "source:${source.infoHash}") }
+        mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.STREAM, returnFocus = "source:${source.key}") }
         val current = mutable.value
         val card = current.title
         if (card == null) {
@@ -878,7 +879,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         cancelLibraryMetadata()
         pendingResume = null
         downloadTarget = TorrentDownloadTarget(card, episode, source)
-        mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.DOWNLOAD, returnFocus = "source:${source.infoHash}") }
+        mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.DOWNLOAD, returnFocus = "source:${source.key}") }
         prepare(source.source)
     }
     fun chooseSource(position: Long) {
@@ -895,7 +896,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         explicitSourceChoice = true
         mutable.update { it.copy(title = card, episode = current.episode, seasons = current.seasons,
             season = current.season, episodes = current.episodes, sources = current.sources,
-            returnFocus = current.selectedSource?.let { source -> "source:${source.infoHash}" }, transferPurpose = TorrentTransferPurpose.STREAM) }
+            returnFocus = current.selectedSource?.let { source -> "source:${source.key}" }, transferPurpose = TorrentTransferPurpose.STREAM) }
         if (current.sources?.results.isNullOrEmpty()) sources()
     }
     fun openTorrentFile(uri: android.net.Uri) {
@@ -925,14 +926,20 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         stopTransfer()
         val closing = lastClosingEngine
         mutable.update { it.copy(transfer = TorrentStreamStatus(stage = "Connecting to torrent…"), files = emptyList(), error = null) }
-        lastSource = source.trim()
+        lastSource = source.trim(); retrySource = source.trim()
         val selected = TorrentStreamEngine(getApplication(), streamOptions().copy(
             allowDownloadFiles = mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD && downloadTarget?.card == null))
         engine = selected
-        observeTransfer(selected)
         launch("Connecting to torrent…") { token ->
+            repository.detailProvider(source.trim())?.let { provider -> mutable.update { it.copy(
+                loading = "Resolving $provider source…", transfer = TorrentStreamStatus(stage = "Resolving $provider source…")) } }
+            val resolved = repository.resolveInput(source.trim())
+            if (token != generation || engine !== selected) return@launch
+            lastSource = resolved
+            mutable.update { it.copy(loading = "Connecting to torrent…") }
             closing?.closeAndAwait()
-            val files = selected.prepare(source.trim())
+            observeTransfer(selected)
+            val files = selected.prepare(resolved)
             if (token != generation || engine !== selected) return@launch
             mutable.update { it.copy(files = files) }
             val episode = mutable.value.episode
@@ -955,6 +962,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         val app = getApplication<Application>()
         val card = target.card
         val metadataHash = selected.sourceInfoHash ?: target.source.infoHash
+        val downloadSource = torrentDownloadInput(target.source, requireNotNull(lastSource))
         val identity = if (card == null) "torrent:raw:$metadataHash:${file.index}" else torrentOfflineMediaId(card, target.episode)
         val existing = mutable.value.downloads.firstOrNull { it.media.id == identity && it.profileKey == TORRENT_OFFLINE_PROFILE }
         val priorFile = if (!file.media) withContext(Dispatchers.IO) {
@@ -987,7 +995,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
                 val title = if (card == null) file.name.substringAfterLast('/')
                     else if (target.episode == null) card.title else "${card.title} · S${target.episode.seasonNumber}:E${target.episode.episodeNumber}"
                 handle = TorrentOfflineDownloads.enqueue(app, identity, title,
-                    target.source.source, file.index, file.name, file.sizeBytes, captured, genericFile = !file.media)
+                    downloadSource, file.index, file.name, file.sizeBytes, captured, genericFile = !file.media)
                 registration = when {
                     !file.media -> null
                     card == null -> TorrentOfflineLibrary.registerRaw(app, captured, handle!!, file, metadataHash)
@@ -1089,7 +1097,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         downloaded.value = null
     }
     fun cancelTransfer() { exitPlayer(); explicitSourceChoice = true }
-    fun retryTransfer() { lastSource?.let(::prepare) }
+    fun retryTransfer() { (retrySource ?: lastSource)?.let(::prepare) }
     private fun stopTransfer() {
         transferJob?.cancel(); transferJob = null
         engine?.let { lastClosingEngine = it; it.close() }; engine = null
@@ -1270,12 +1278,12 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         // bandwidth gate cannot mistake normal handoff for abandoned playback.
         stopTransfer()
         engine = prepared.engine
-        lastFile = prepared.file; lastSource = prepared.source.source
+        lastFile = prepared.file; lastSource = prepared.source.source; retrySource = prepared.source.detailUrl ?: lastSource
         val episode = prepared.target.episode
         mutable.update { it.copy(title = prepared.target.card, episode = episode, season = episode.seasonNumber,
             episodes = episodeCache[prepared.target.card.id to episode.seasonNumber].orEmpty(),
             selectedSource = prepared.source, sources = TorrentSearchSnapshot(listOf(prepared.source)),
-            returnFocus = "source:${prepared.source.infoHash}", transfer = prepared.engine.status.value,
+            returnFocus = "source:${prepared.source.key}", transfer = prepared.engine.status.value,
             nextTarget = null, nextReady = false, nextStatus = null, advanceRequested = false) }
         observeTransfer(prepared.engine)
         val media = episodeMedia(prepared.target).copy(title = "${prepared.target.card.title} · S${episode.seasonNumber}:E${episode.episodeNumber} · ${episode.name.orEmpty()}")

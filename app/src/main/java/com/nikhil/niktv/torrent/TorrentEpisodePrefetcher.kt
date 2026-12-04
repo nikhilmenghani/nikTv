@@ -82,7 +82,7 @@ internal suspend fun prepareTorrentEpisode(
         preferSameQuality = background && foreground?.value != true && torrentPrefetchGate(currentStatus?.value, true) == TorrentPrefetchGate.RUN)
     if (candidates.isEmpty()) throw IOException("No seeded source was found for the next episode.")
     var lastFailure: Throwable? = null
-    for (source in candidates) {
+    for (candidate in candidates) {
         currentCoroutineContext().ensureActive()
         if (background && torrentPrefetchGate(currentStatus?.value, true, foreground?.value == true) == TorrentPrefetchGate.CANCEL)
             throw CurrentTorrentUnavailable()
@@ -93,6 +93,7 @@ internal suspend fun prepareTorrentEpisode(
         val adopted = AtomicBoolean(false)
         var handedOff = false
         try {
+            val source = repository.resolveSource(candidate)
             var paused = background && torrentPrefetchGate(currentStatus?.value, true, foreground?.value == true) != TorrentPrefetchGate.RUN
             engine.setBackgroundPaused(paused)
             if (background) scope.launch {

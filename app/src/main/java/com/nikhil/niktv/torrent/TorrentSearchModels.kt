@@ -52,19 +52,43 @@ internal data class TorrentSource(
     val quality: String?,
     val provider: String,
     val seasonPack: Boolean = false,
-    val kind: TorrentContentKind = TorrentContentKind.VIDEO
+    val kind: TorrentContentKind = TorrentContentKind.VIDEO,
+    val detailUrl: String? = null
 ) {
-    val source: String get() = magnetUri.ifBlank { torrentUrl.orEmpty() }
+    val key: String get() = detailUrl ?: infoHash.ifBlank { torrentUrl.orEmpty() }
+    val source: String get() = magnetUri.ifBlank { torrentUrl ?: detailUrl.orEmpty() }
     val playable: Boolean get() = seeders > 0 && source.isNotBlank()
 }
 
 internal data class TorrentSearchSnapshot(
     val results: List<TorrentSource> = emptyList(),
     val pending: Set<String> = emptySet(),
-    val errors: Map<String, String> = emptyMap()
+    val errors: Map<String, String> = emptyMap(),
+    val searchedProviders: Set<String> = emptySet()
 ) {
     val finished: Boolean get() = pending.isEmpty()
 }
+
+internal fun TorrentSource.offeredBy(provider: String): Boolean = provider in this.provider.split(" · ")
+
+internal fun TorrentSearchSnapshot.filteredByProvider(provider: String?): List<TorrentSource> =
+    if (provider == null) results else results.filter { it.offeredBy(provider) }
+
+internal fun TorrentSearchSnapshot.providerChoices(): List<String> {
+    val present = searchedProviders + pending + errors.keys + results.flatMap { it.provider.split(" · ") }
+    return TorrentSearchProvider.entries.map { it.label }.filter { it in present } +
+        present.filter { name -> TorrentSearchProvider.entries.none { it.label == name } }.sorted()
+}
+
+internal fun TorrentSearchSnapshot.providerStatus(provider: String): String = when {
+    provider in pending -> "Searching…"
+    errors[provider] != null -> errors.getValue(provider)
+    results.any { it.offeredBy(provider) } -> "${results.count { it.offeredBy(provider) }} matching results"
+    else -> "No matching results returned."
+}
+
+internal fun torrentProviderMessage(provider: String, message: String): String =
+    if (message.startsWith("$provider ", true) || message.startsWith("$provider:", true)) message else "$provider: $message"
 
 internal fun torrentTitleKey(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
@@ -153,7 +177,7 @@ internal fun matchingTorrentMagnet(value: String?, hash: String): String? = runC
 internal fun mergeTorrentSources(rows: List<TorrentSource>, requireSeeders: Boolean = true): List<TorrentSource> = rows.filter {
     it.source.isNotBlank() && if (requireSeeders) it.seeders > 0 else it.seeders >= 0
 }
-    .groupBy(TorrentSource::infoHash).values.map { duplicates ->
+    .groupBy(TorrentSource::key).values.map { duplicates ->
         val best = duplicates.maxBy(TorrentSource::seeders)
         best.copy(torrentUrl = best.torrentUrl ?: duplicates.firstNotNullOfOrNull { it.torrentUrl },
             provider = duplicates.flatMap { it.provider.split(" · ") }.distinct().sorted().joinToString(" · "))

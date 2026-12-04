@@ -51,12 +51,12 @@ class TorrentSearchRepositoryTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(body.toResponseBody()).build()
         }.build()
-        val result = TorrentSearchRepository(http = http).searchSources(series, episode)
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchSources(series, episode)
         assertTrue(result.finished)
         assertTrue(result.errors.toString(), result.errors.isEmpty())
-        assertEquals(6, requests.size)
-        assertEquals(setOf("apibay.org", "torrents-csv.com", "bitsearch.eu"), requests.map { it.host }.toSet())
-        assertEquals(setOf("Example Show S02E03", "Example Show S02"), requests.map { it.queryParameter("q") }.toSet())
+        assertEquals(8, requests.size)
+        assertEquals(setOf("apibay.org", "torrents-csv.com", "bitsearch.eu", "1337x.to"), requests.map { it.host }.toSet())
+        assertEquals(setOf("Example Show S02E03", "Example Show S02"), requests.map { if (it.host == "1337x.to") it.pathSegments[1] else it.queryParameter("q") }.toSet())
     }
 
     @Test fun searchScopeFollowsTheActiveTab() {
@@ -105,22 +105,23 @@ class TorrentSearchRepositoryTest {
         assertEquals("A · B", rows.single().provider)
     }
 
-    @Test fun directCategorySearchSendsTheRawQueryAndOnlyUsesCategoryAwareAdapter() = runBlocking {
+    @Test fun directCategorySearchSendsTheRawQueryAndOnlyUsesCategoryAwareAdapters() = runBlocking {
         val requests = Collections.synchronizedList(mutableListOf<okhttp3.HttpUrl>())
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             requests += chain.request().url
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .body("""[{"name":"Unmapped show S01E5000","info_hash":"$hash","size":"1000","seeders":"2","category":"205"}]""".toResponseBody()).build()
+                .body((if (chain.request().url.host == "1337x.to") "<table></table>" else """[{"name":"Unmapped show S01E5000","info_hash":"$hash","size":"1000","seeders":"2","category":"205"}]""").toResponseBody()).build()
         }.build()
-        val result = TorrentSearchRepository(http = http).searchDirect("taarak mehta", TorrentSearchScope.SERIES)
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchDirect("taarak mehta", TorrentSearchScope.SERIES)
         assertTrue(result.finished)
         assertTrue(result.errors.toString(), result.errors.isEmpty())
         assertEquals(1, result.results.size)
         assertEquals("Unmapped show S01E5000", result.results.single().title)
-        assertEquals(1, requests.size)
-        assertEquals("apibay.org", requests.single().host)
-        assertEquals("taarak mehta", requests.single().queryParameter("q"))
-        assertEquals("205,208", requests.single().queryParameter("cat"))
+        assertEquals(2, requests.size)
+        val apibay = requests.single { it.host == "apibay.org" }
+        assertEquals("taarak mehta", apibay.queryParameter("q"))
+        assertEquals("205,208", apibay.queryParameter("cat"))
+        assertEquals(listOf("category-search", "taarak mehta", "TV", "1", ""), requests.single { it.host == "1337x.to" }.pathSegments)
     }
 
     @Test fun allFilesSearchRunsWebsiteAdaptersAndMergesProgressWithoutTmdb() = runBlocking {
@@ -137,9 +138,9 @@ class TorrentSearchRepositoryTest {
                 .body(body.toResponseBody()).build()
         }.build()
         val updates = mutableListOf<TorrentSearchSnapshot>()
-        val result = TorrentSearchRepository(http = http).searchDirect("public domain", TorrentSearchScope.ALL) { updates += it }
-        assertEquals(setOf("apibay.org", "torrents-csv.com", "bitsearch.eu"), hosts)
-        assertEquals(3, updates.first().pending.size)
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchDirect("public domain", TorrentSearchScope.ALL) { updates += it }
+        assertEquals(setOf("apibay.org", "torrents-csv.com", "bitsearch.eu", "1337x.to"), hosts)
+        assertEquals(4, updates.first().pending.size)
         assertTrue(result.finished)
         assertEquals(TorrentContentKind.FILE, result.results.single().kind)
         assertEquals(3, result.results.single().seeders)
