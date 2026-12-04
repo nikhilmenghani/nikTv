@@ -43,6 +43,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import androidx.room.withTransaction
@@ -91,6 +92,7 @@ class ProfileStore @JvmOverloads constructor(
     private val progressKey = stringPreferencesKey("playback_progress")
     private val playbackUrlsKey = stringPreferencesKey("playback_urls")
     private val cacheIntervalKey = intPreferencesKey("catalog_cache_interval_minutes")
+    private val automaticProviderSearchKey = intPreferencesKey("automatic_provider_search")
     private val initialCatalogItemsKey = intPreferencesKey("initial_catalog_items")
     private val playerControlsTimeoutKey = intPreferencesKey("player_controls_timeout_seconds")
     private val keepAwakeOnlyDuringPlaybackKey = intPreferencesKey("keep_awake_only_during_playback")
@@ -220,6 +222,25 @@ class ProfileStore @JvmOverloads constructor(
     val cacheIntervalMinutes: Flow<Int> = this@ProfileStore.preferences.data.map { it[cacheIntervalKey] ?: 60 }
     val initialCatalogItems: Flow<Int> = this@ProfileStore.preferences.data.map { prefs ->
         prefs[initialCatalogItemsKey]?.takeIf { it in INITIAL_CATALOG_OPTIONS } ?: 14
+    }
+    val automaticProviderSearch: Flow<Boolean> = this@ProfileStore.preferences.data.decodedProfilePreference(
+        select = { prefs -> if (captureScope() == null) "legacy:${prefs[automaticProviderSearchKey] ?: 0}"
+            else prefs[stringPreferencesKey("portable_preferences")] ?: "{}" },
+        decode = { raw ->
+            if (raw.startsWith("legacy:")) raw == "legacy:1" else runCatching {
+                val entry = (Json.parseToJsonElement(raw) as JsonObject)["iptv_search|automatic_provider_search"] as? JsonObject
+                entry?.takeIf { it["type"]?.jsonPrimitive?.content == "boolean" }
+                    ?.get("value")?.jsonPrimitive?.booleanOrNull ?: false
+            }.getOrDefault(false)
+        })
+    suspend fun setAutomaticProviderSearch(enabled: Boolean) {
+        val owner = captureScope()
+        if (owner == null) preferences.edit { it[automaticProviderSearchKey] = if (enabled) 1 else 0 }
+        else withContext(kotlinx.coroutines.Dispatchers.IO) {
+            UserProfilePreferences.warm(context, owner)
+            check(UserProfilePreferences.get(context, "iptv_search", owner = owner)
+                .edit().putBoolean("automatic_provider_search", enabled).commit())
+        }
     }
     val playerControlsTimeoutSeconds: Flow<Int> = this@ProfileStore.preferences.data.decodedProfilePreference(
         select = { prefs -> if (captureScope() == null) "legacy:${prefs[playerControlsTimeoutKey] ?: 3}"
@@ -886,7 +907,7 @@ class ProfileStore @JvmOverloads constructor(
         )
         private val BACKUP_INT_KEYS = setOf(
             "catalog_cache_interval_minutes",
-            "initial_catalog_items",
+            "initial_catalog_items", "automatic_provider_search",
             "player_controls_timeout_seconds",
             "automatic_reauthentication",
             "modern_ui_enabled", "keep_awake_only_during_playback"

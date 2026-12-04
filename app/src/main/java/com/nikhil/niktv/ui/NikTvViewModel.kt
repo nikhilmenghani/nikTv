@@ -141,6 +141,7 @@ data class NikTvState(
     val offlineDownloadsOpen: Boolean = false,
     val cacheIntervalMinutes: Int = 60,
     val initialCatalogItems: Int = 14,
+    val automaticProviderSearch: Boolean = false,
     val playerControlsTimeoutSeconds: Int = 3,
     val keepAwakeOnlyDuringPlayback: Boolean = false,
     val automaticReauthentication: Boolean = true,
@@ -456,6 +457,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 _state.update { it.copy(initialCatalogItems = items) }
             }
         }
+        viewModelScope.launch { collectForViewer({ it.automaticProviderSearch }) { enabled -> _state.update { it.copy(automaticProviderSearch = enabled) } } }
         viewModelScope.launch { collectForViewer({ it.playerControlsTimeoutSeconds }) { seconds -> _state.update { it.copy(playerControlsTimeoutSeconds = seconds) } } }
         viewModelScope.launch { store.keepAwakeOnlyDuringPlayback.collect { enabled ->
             _state.update { it.copy(keepAwakeOnlyDuringPlayback = enabled) }
@@ -5633,7 +5635,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             }
 
         val raw =
-            if (cached.isNotEmpty()) {
+            if (cached.isNotEmpty() || !_state.value.automaticProviderSearch) {
                 cached
             } else {
                 runCatching {
@@ -5773,17 +5775,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 } else {
                     current.copy(
                         searchResults = local,
-                        searchLocalLoading = local.isEmpty() && normalizedQuery.length >= 2 &&
+                        searchLocalLoading = current.automaticProviderSearch && local.isEmpty() && normalizedQuery.length >= 2 &&
                             saved?.completeCoverage(searchCoverageScope()) != true,
-                        searchUsedServer = saved != null || (type == SearchContentType.ALL && hasGlobalSearchSession(profileKey, normalizedQuery)),
+                        searchUsedServer = current.automaticProviderSearch && (saved != null || (type == SearchContentType.ALL && hasGlobalSearchSession(profileKey, normalizedQuery))),
                         searchPage = saved?.lastPage ?: 0,
-                        searchHasMore = if (type == SearchContentType.ALL && hasGlobalSearchSession(profileKey, normalizedQuery))
-                            globalSearchPager?.hasMore == true else saved?.hasMore ?: false
+                        searchHasMore = current.automaticProviderSearch && (if (type == SearchContentType.ALL && hasGlobalSearchSession(profileKey, normalizedQuery))
+                            globalSearchPager?.hasMore == true else saved?.hasMore ?: false)
                     )
                 }
             }
             // Avoid a provider call for each keystroke; query/scope changes cancel this job.
-            if (((local.isEmpty() && saved?.completeCoverage(searchCoverageScope()) != true) ||
+            if (_state.value.automaticProviderSearch && ((local.isEmpty() && saved?.completeCoverage(searchCoverageScope()) != true) ||
                     requiresCategorySearch(_state.value.session!!.profile.portalType, type, categoryId,
                         saved?.completeCoverage(searchCoverageScope()) == true)) && normalizedQuery.length >= 2) {
                 delay(SEARCH_PROVIDER_FALLBACK_DELAY_MS)
@@ -5791,6 +5793,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 if (current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
                     current.searchType == type && current.searchCategoryId == categoryId &&
                     current.searchQuery.trim() == normalizedQuery) {
+                    if (!current.automaticProviderSearch) {
+                        _state.update { it.copy(searchLocalLoading = false) }
+                        return@launch
+                    }
                     // The preview already checked every cache. Do not decode them a second time.
                     searchServerJob?.cancel()
                     searchServerJob = launchForViewer launch@ {
@@ -5843,7 +5849,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
             cacheFirstSearch(
                 complete = saved?.completeCoverage(searchCoverageScope()) == true,
-                forceProvider = forceServer || requiresCategorySearch(snapshot.session!!.profile.portalType,
+                forceProvider = forceServer || (!snapshot.automaticProviderSearch && saved?.completeCoverage(searchCoverageScope()) != true) || requiresCategorySearch(snapshot.session!!.profile.portalType,
                     snapshot.searchType, snapshot.searchCategoryId, saved?.completeCoverage(searchCoverageScope()) == true),
                 cached = {
                     (localSearch(
@@ -8621,7 +8627,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             favorites = store.favorites.first(), recentlyPlayed = store.recentlyPlayed.first(),
             playbackProgress = store.playbackProgress.first(), playbackEngine = store.playbackEngine.first(),
             seriesStartSeason = store.seriesStartSeason.first(), cacheIntervalMinutes = store.cacheIntervalMinutes.first(),
-            initialCatalogItems = store.initialCatalogItems.first(), playerControlsTimeoutSeconds = store.playerControlsTimeoutSeconds.first(),
+            initialCatalogItems = store.initialCatalogItems.first(), automaticProviderSearch = store.automaticProviderSearch.first(), playerControlsTimeoutSeconds = store.playerControlsTimeoutSeconds.first(),
             automaticReauthentication = store.automaticReauthentication.first(),
             keepAwakeOnlyDuringPlayback = store.keepAwakeOnlyDuringPlayback.first(),
             backupMessage = "Setup restored. Choose a profile to authenticate; caches will rebuild."

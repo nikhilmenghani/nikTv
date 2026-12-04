@@ -749,7 +749,7 @@ internal fun DiscoverySearchContent(
                         state.searchLocalLoading -> "Checking device cache…"
                         state.searchServerLoading -> "${state.searchResults.size} found so far"
                         state.searchUsedServer -> "${state.searchResults.size} $resultLabel"
-                        else -> "${state.searchResults.size} cached $resultLabel"
+                        else -> "${state.searchResults.size} cached $resultLabel" + if (!state.automaticProviderSearch) " · Press Search for IPTV" else ""
                     },
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
@@ -877,6 +877,7 @@ internal fun DiscoverySearchContent(
                 )
                 Text(
                     when {
+                        easy && !state.searchUsedServer && state.searchProviderMessage == null -> "No cached matches"
                         easy && state.searchProviderMessage == null -> "No matching titles"
                         state.searchProviderMessage != null -> "Search incomplete"
                         state.searchUsedServer && searchingSpecificCategory ->
@@ -890,9 +891,9 @@ internal fun DiscoverySearchContent(
                 )
                 Text(
                     when {
-                        easy -> "Try a different title or channel name."
                         !state.searchUsedServer ->
-                            "Search the provider for titles not yet cached on this device."
+                            "Press Search to check IPTV for titles not cached on this device."
+                        easy -> "Try a different title or channel name."
                         else ->
                             "Try another title or category."
                     },

@@ -741,7 +741,7 @@ internal fun ModernSettingsScreen(
                     preferLocalCatalog = it
                     com.nikhil.niktv.data.CatalogPreferences.setPreferLocal(context, it)
                 })
-                SettingsLinkRow(SettingsPage.BROWSE_REFRESH, "Cache & initial load")
+                SettingsLinkRow(SettingsPage.BROWSE_REFRESH, "Search, cache & initial load")
                 SettingsLinkRow(SettingsPage.STORAGE, "Files & stream cache by profile and portal")
                 SettingsLinkRow(SettingsPage.BACKUPS, "App data & settings")
                 SettingsControlRow("Backup activity", backupEvents.firstOrNull()?.status ?: "No activity", onClick = { backupActivityOpen = true })
@@ -803,6 +803,10 @@ internal fun ModernSettingsScreen(
                 checked = audioFallbackEnabled, onToggle = { audioFallbackEnabled = it; AudioFailurePreferences.setEnabled(context, it) })
         }
         SettingsSection("Storage & refresh") {
+            val searchOwner = LocalViewingOwner.current
+            val searchSettings = remember(connectionStore, searchOwner) { searchOwner?.let(connectionStore::scoped) ?: connectionStore }
+            ProviderSearchSetting(state.automaticProviderSearch,
+                change = { enabled -> scope.launch { searchSettings.setAutomaticProviderSearch(enabled) } })
             if (com.nikhil.niktv.data.NewEpisodeNotifications.supported(context)) {
                 var backgroundEpisodes by remember { mutableStateOf(com.nikhil.niktv.data.NewEpisodeNotificationScheduler.enabled(context)) }
                 SettingsControlRow("Background episode notifications", description = "Check followed series while this device's app is closed. Off by default; Home checks when opened.",
