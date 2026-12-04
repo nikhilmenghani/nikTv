@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -107,6 +110,7 @@ internal class SharedDiscoveryHeader {
 internal val LocalSharedDiscoveryHeader = staticCompositionLocalOf<SharedDiscoveryHeader?> { null }
 internal val LocalInlineSearchQuery = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 internal val LocalInlineSearchClose = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalInlineSearchReady = staticCompositionLocalOf<(() -> Unit)?> { null }
 internal val LocalInlineSearchProgress = staticCompositionLocalOf<Float?> { null }
 
 /** Selection semantics and focus are immediate. Only the small drawn mark animates. */
@@ -176,10 +180,11 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
     val tabs = rememberScrollState()
     val tabTargets = remember { List(trialSurfaces.size + 2) { FocusRequester() } }
     val query = LocalInlineSearchQuery.current.takeIf { searchActive }
-    var menuVisible by remember { mutableStateOf(query == null) }
-    LaunchedEffect(query != null) { menuVisible = query == null }
-    val menuReveal = animateFloatAsState(if (menuVisible) 1f else 0f, tween(180), label = "menuReturnReveal")
     val searchReveal = LocalInlineSearchProgress.current ?: 1f
+    val searchReady = LocalInlineSearchReady.current
+    var menuSurface by remember { mutableStateOf(surface) }
+    var menuLibrary by remember { mutableStateOf(library) }
+    if (query == null) { menuSurface = surface; menuLibrary = library }
     val searchOwner = LocalSharedDiscoveryHeader.current
     val stableSearch = searchOwner?.searchRequester ?: remember { FocusRequester() }
     val backTarget = remember { FocusRequester() }
@@ -208,14 +213,16 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
                 searchOwner?.let { it.searchActivation++ }
                 if (query == null) navigate("Search")
             }
-        if (query != null) {
-            Box(Modifier.weight(1f).portalSearchReveal(searchReveal)) { query() }
-        } else {
+        Box(Modifier.weight(1f, fill = query != null).fillMaxHeight().onPlaced { if (query != null) searchReady?.invoke() }, contentAlignment = Alignment.CenterStart) {
+        Row(Modifier.graphicsLayer { alpha = if (query != null) 1f - searchReveal else 1f }
+            .then(if (query != null) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         StableTileFocusViewport {
-            Row(Modifier.weight(1f, fill = false).graphicsLayer { alpha = menuReveal.value }.horizontalScroll(tabs).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Row(Modifier.weight(1f, fill = false).horizontalScroll(tabs).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 fun tabFocus(index: Int) = Modifier.focusRequester(tabTargets[index])
                     .focusProperties {
+                        canFocus = query == null
                         start = tabTargets.getOrNull(index - 1) ?: stableSearch
                         left = tabTargets.getOrNull(index - 1) ?: stableSearch
                         end = tabTargets.getOrNull(index + 1) ?: optionsTarget
@@ -230,7 +237,7 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
                         } else false
                     }
                 trialSurfaces.forEachIndexed { index, tab ->
-                    val active = !searchActive && library == null && surface == tab
+                    val active = menuLibrary == null && menuSurface == tab
                     val icon = when (tab) {
                         DashboardSurface.HOME -> Icons.Default.Home
                         DashboardSurface.MOVIES -> Icons.Default.Movie
@@ -242,19 +249,21 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
                         modifier = tabFocus(index).discoveryNavigationTab(tab.trialTitle(), active, shared, tabRequester, playRequester),
                         onFocus = headerFocus) { shared?.focusedTab = tab.trialTitle(); if (experiment) navigate(tab.trialTitle()) else select(tab) }
                 }
-                DiscoveryAction("Live TV", Icons.Default.LiveTv, selected = library == DiscoveryLibraryDestination.LIVE_TV, horizontalPadding = 10.dp,
+                DiscoveryAction("Live TV", Icons.Default.LiveTv, selected = menuLibrary == DiscoveryLibraryDestination.LIVE_TV, horizontalPadding = 10.dp,
                     modifier = tabFocus(tabTargets.lastIndex - 1)
                         .discoveryNavigationTab("Live TV", library == DiscoveryLibraryDestination.LIVE_TV, shared, tabRequester, playRequester),
                     onFocus = headerFocus) { shared?.focusedTab = "Live TV"; navigate("Live TV") }
-                DiscoveryAction("My List", Icons.Default.VideoLibrary, selected = library == DiscoveryLibraryDestination.MY_LIST, horizontalPadding = 10.dp,
+                DiscoveryAction("My List", Icons.Default.VideoLibrary, selected = menuLibrary == DiscoveryLibraryDestination.MY_LIST, horizontalPadding = 10.dp,
                     modifier = tabFocus(tabTargets.lastIndex)
                         .discoveryNavigationTab("My List", library == DiscoveryLibraryDestination.MY_LIST, shared, tabRequester, playRequester),
                     onFocus = headerFocus) { shared?.focusedTab = "My List"; navigate("My List") }
             }
         }
         DiscoveryBrowseMenu(menu, changeMenu, surface, navigate, customize,
-            modifier = Modifier.focusRequester(optionsTarget).focusProperties { left = tabTargets.last() },
+            modifier = Modifier.focusRequester(optionsTarget).focusProperties { canFocus = query == null; left = tabTargets.last() },
             onFocus = { searchOwner?.focusedTab = "Options"; headerFocus() })
+        }
+        if (query != null) Box(Modifier.matchParentSize().portalSearchReveal(searchReveal)) { query() }
         }
     }
 }

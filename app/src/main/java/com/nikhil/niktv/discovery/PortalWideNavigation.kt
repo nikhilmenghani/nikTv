@@ -1,8 +1,10 @@
 package com.nikhil.niktv.discovery
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -46,12 +48,21 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     owner.focusTargets["Close search"] = closeTarget
     items.forEachIndexed { index, item -> owner.focusTargets[item.label] = targets[index] }
     val keyboard = LocalSoftwareKeyboardController.current
-    val reveal = animateFloatAsState(if (searchOpen) 1f else 0f, tween(180), label = "portalSearchReveal")
+    val reveal = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(searchOpen) { if (searchOpen) reveal.animateTo(1f, tween(220, easing = LinearEasing)) else reveal.snapTo(0f) }
     fun close() {
+        if (closing) return
+        closing = true
         owner.focusedTab = "Search"
         owner.searchRequester.requestFocus()
         keyboard?.hide()
-        closeSearch()
+        scope.launch {
+            reveal.animateTo(0f, tween(220, easing = LinearEasing))
+            closeSearch()
+            closing = false
+        }
     }
     val imeShown = rememberPortalImeVisibility()
     BackHandler(searchOpen) { if (imeShown) keyboard?.hide() else close() }
@@ -75,28 +86,35 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                 modifier = searchModifier.target("Search", owner.searchRequester,
                     left = backTarget, right = if (searchOpen) queryTarget else targets.firstOrNull()),
                 onClick = openSearch)
-            if (searchOpen && query != null) {
-                query(Modifier.weight(1f).focusRequester(queryTarget)
-                    .onFocusChanged { if (it.isFocused) owner.focusedTab = "Query" }
-                    .focusProperties { left = owner.searchRequester; right = closeTarget }
-                    .portalSearchReveal(reveal.value))
-                DiscoveryAction("Close search", Icons.Default.Close, iconOnly = true, focusHint = false,
-                    modifier = Modifier.target("Close search", closeTarget, left = queryTarget), onClick = ::close)
-            } else {
+            Box(Modifier.weight(1f, fill = searchOpen).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            Row(Modifier.graphicsLayer { alpha = if (searchOpen) 1f - reveal.value else 1f }
+                .then(if (searchOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 StableTileFocusViewport {
-                    Row(Modifier.weight(1f, fill = false).graphicsLayer { alpha = 1f - reveal.value }
-                        .horizontalScroll(rememberScrollState()),
+                    Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                         items.forEachIndexed { index, item ->
                             DiscoveryAction(item.label, item.icon, selected = item.selected,
                                 modifier = item.modifier.target(item.label, targets[index],
                                     left = targets.getOrNull(index - 1) ?: if (openSearch != null) owner.searchRequester else backTarget,
                                     right = targets.getOrNull(index + 1) ?: optionsTarget)
+                                    .focusProperties { canFocus = !searchOpen }
                                     .semantics { contentDescription = item.label; role = Role.Tab; selected = item.selected }, onClick = item.click)
                         }
                     }
                 }
-                options(Modifier.target("Options", optionsTarget, left = targets.lastOrNull() ?: backTarget))
+                options(Modifier.target("Options", optionsTarget, left = targets.lastOrNull() ?: backTarget)
+                    .focusProperties { canFocus = !searchOpen })
+            }
+            if (searchOpen && query != null) Row(Modifier.matchParentSize().portalSearchReveal(reveal.value), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                query(Modifier.weight(1f).focusRequester(queryTarget)
+                    .onFocusChanged { if (it.isFocused) owner.focusedTab = "Query" }
+                    .focusProperties { left = owner.searchRequester; right = closeTarget }
+                    )
+                DiscoveryAction("Close search", Icons.Default.Close, iconOnly = true, focusHint = false,
+                    modifier = Modifier.target("Close search", closeTarget, left = queryTarget), onClick = ::close)
+            }
             }
         }
     }

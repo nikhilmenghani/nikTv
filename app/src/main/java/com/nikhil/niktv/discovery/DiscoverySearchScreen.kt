@@ -3,6 +3,7 @@ package com.nikhil.niktv.discovery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.background
@@ -58,7 +59,10 @@ internal fun DiscoverySearchScreen(
     val reveal = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(200)) }
+    var headerReady by remember { mutableStateOf(false) }
+    LaunchedEffect(headerReady, phone) {
+        if (phone || headerReady) reveal.animateTo(1f, tween(220, easing = LinearEasing))
+    }
     val closeSearch: () -> Unit = {
         if (!closing) {
             closing = true
@@ -66,7 +70,7 @@ internal fun DiscoverySearchScreen(
             shared?.focusedTab = "Search"
             shared?.searchRequester?.let { runCatching { it.requestFocus() } }
             scope.launch {
-                if (!phone) reveal.animateTo(0f, tween(180))
+                if (!phone) reveal.animateTo(0f, tween(220, easing = LinearEasing))
                 back()
             }
         }
@@ -80,7 +84,7 @@ internal fun DiscoverySearchScreen(
     })
     CompositionLocalProvider(LocalDiscoverySearchHeaderFocus provides header, LocalDiscoverySearchQueryFocus provides body,
         LocalDiscoverySearchHeaderFocused provides headerFocused, LocalInlineSearchHeader provides inlineHeader,
-        LocalInlineSearchClose provides closeSearch, LocalInlineSearchProgress provides if (phone) null else reveal.value) {
+        LocalInlineSearchClose provides closeSearch, LocalInlineSearchReady provides { headerReady = true }, LocalInlineSearchProgress provides if (phone) null else reveal.value) {
       Box(Modifier.fillMaxSize().then(if (retainedBackground && !phone) Modifier else Modifier.background(Color(0xFF090B10)))) {
         if (!phone) {
             // The keyboard belongs to the search editor, not the retained browse scene.

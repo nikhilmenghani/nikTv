@@ -116,11 +116,9 @@ internal fun PortalOptionsMenu(expanded: Boolean, close: () -> Unit, modifier: M
         shape = RoundedCornerShape(10.dp), content = content)
 }
 
-/** Reveal within the existing menu slot; no icon or text layout is translated. */
-internal fun Modifier.portalSearchReveal(progress: Float): Modifier = drawWithContent {
-    clipRect(right = size.width * progress.coerceIn(0f, 1f)) {
-        this@drawWithContent.drawContent()
-    }
+/** Fade the incoming editor over the outgoing menu without moving either layer. */
+internal fun Modifier.portalSearchReveal(progress: Float): Modifier = graphicsLayer {
+    alpha = progress.coerceIn(0f, 1f)
 }
 
 /** Shared open-edge outline: query top and results bottom form one connected box. */
