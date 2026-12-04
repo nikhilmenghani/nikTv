@@ -294,7 +294,7 @@ private fun DiscoveryPreviewContent(
         lifecycle.addObserver(observer); onDispose { lifecycle.removeObserver(observer) }
     }
     // The IPTV movie dialog covers this composition without stopping its lifecycle.
-    val presentationActive = foreground && app.providerMovieDetails == null && !parentModalOpen && !LocalSuppressDiscoveryHeader.current
+    val presentationActive = foreground && app.providerMovieDetails == null && !parentModalOpen && !LocalSuppressDiscoveryHeader.current && !LocalSearchSceneObscured.current
     LaunchedEffect(profile, surface) { vm.bind(profile, surface, app.tmdbSectionsBySurface[surface], experiment = experiment) }
     DisposableEffect(vm, profile, surface) {
         vm.resume(profile, surface)

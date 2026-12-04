@@ -230,6 +230,15 @@ internal fun DiscoveryScreenHost(
     val activity = context.findHostActivity()
     val isTv = context.isTvLikeDevice(configuration)
     val phoneExperience = com.nikhil.niktv.discovery.usesDiscoveryPhoneLayout(configuration, isTv)
+    val liveState = state
+    val retainSearch = !phoneExperience && LocalViewerLayout.current != com.nikhil.niktv.data.ViewerLayout.EASY &&
+        usesDiscoverySearchShell(liveState.searchOpen, liveState.settingsOpen, liveState.offlineDownloadsOpen,
+            liveState.movieMatchSelection != null || liveState.seriesMatchSelection != null)
+    val sceneSnapshot = remember(liveState.savedProfile?.cacheKey()) { SearchSceneSnapshot(liveState.copy(searchOpen = false)) }
+    if (!liveState.searchOpen) sceneSnapshot.state = liveState
+    // Keep the actual browse route and its data stable while Search owns live query state.
+    val state = if (retainSearch) sceneSnapshot.state else liveState
+
     var phoneDetailOpen by remember(state.savedProfile?.cacheKey()) { mutableStateOf(false) }
     var exitConfirmationOpen by rememberSaveable { mutableStateOf(false) }
     val exitFocusRequester = remember { FocusRequester() }
@@ -396,7 +405,8 @@ internal fun DiscoveryScreenHost(
 
     // Determine the current content to show in the main pane
     @Composable
-    fun MainContent(modifier: Modifier = Modifier, searchUnderlay: Boolean = false) {
+    fun MainContent(modifier: Modifier = Modifier, searchUnderlay: Boolean = false, contentState: NikTvState = state) {
+        val state = contentState
         Box(modifier) {
             when {
                 state.offlineDownloadsOpen -> {
@@ -565,7 +575,8 @@ internal fun DiscoveryScreenHost(
     @Composable fun LibraryContent(modifier: Modifier = Modifier) {
         CompositionLocalProvider(LocalDiscoveryExperiment provides (LocalDiscoveryExperiment.current ||
             (state.discoveryExperiment && state.modernTmdbSection != null))) {
-        Box(modifier) {
+        RetainedSearchScene(retainSearch, modifier, background = {
+        Box(Modifier.fillMaxSize()) {
             if (discoveryMatches) com.nikhil.niktv.discovery.DiscoveryMatchScreen(
                 state, close = ::closeMatches,
                 selectSurface = { closeMatches(); openTrial(it) },
@@ -583,6 +594,7 @@ internal fun DiscoveryScreenHost(
                 back = { if (libraryBrowseAll) libraryBrowseAll = false else if (state.favoritesOpen) closeFavorites() else if (modernSectionOpen) closeModernSection() else landingHome() },
                 select = openTrial, navigate = navigateDiscovery,
                 presentation = libraryPresentation.takeIf { (!useEstablishedLibrary || state.favoritesOpen) && !modernSectionOpen && !libraryBrowseAll },
+                focusNavigationOnEntry = !retainSearch,
                 atTabRoot = !modernSectionOpen && !libraryBrowseAll) {
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -605,6 +617,12 @@ internal fun DiscoveryScreenHost(
                 }
             else MainContent(Modifier.fillMaxSize())
         }
+        }, overlay = {
+            DiscoverySearchScreen(liveState, back = closeSearch, select = openTrial, navigate = navigateDiscovery,
+                underlay = {}, retainedBackground = true) {
+                MainContent(Modifier.fillMaxSize(), contentState = liveState)
+            }
+        })
         }
     }
     val sharedHeader = remember { SharedDiscoveryHeader() }

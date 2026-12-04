@@ -43,7 +43,7 @@ internal fun DiscoverySearchScreen(
     back: () -> Unit,
     select: (DashboardSurface) -> Unit,
     navigate: (String) -> Unit,
-    underlay: @Composable () -> Unit, content: @Composable () -> Unit
+    underlay: @Composable () -> Unit, retainedBackground: Boolean = false, content: @Composable () -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val phone = usesDiscoveryPhoneLayout(configuration,
@@ -81,11 +81,11 @@ internal fun DiscoverySearchScreen(
     CompositionLocalProvider(LocalDiscoverySearchHeaderFocus provides header, LocalDiscoverySearchQueryFocus provides body,
         LocalDiscoverySearchHeaderFocused provides headerFocused, LocalInlineSearchHeader provides inlineHeader,
         LocalInlineSearchClose provides closeSearch, LocalInlineSearchProgress provides if (phone) null else reveal.value) {
-      Box(Modifier.fillMaxSize().background(Color(0xFF090B10))) {
+      Box(Modifier.fillMaxSize().then(if (retainedBackground && !phone) Modifier else Modifier.background(Color(0xFF090B10)))) {
         if (!phone) {
             // The keyboard belongs to the search editor, not the retained browse scene.
             // Prevent its safeDrawing padding from shrinking/re-cropping the artwork.
-            Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime.exclude(WindowInsets.systemBars))
+            if (!retainedBackground) Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime.exclude(WindowInsets.systemBars))
                 .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()) {
                 CompositionLocalProvider(LocalSuppressDiscoveryHeader provides true) { underlay() }
             }

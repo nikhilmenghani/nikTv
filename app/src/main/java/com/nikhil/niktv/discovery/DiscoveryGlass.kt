@@ -121,6 +121,7 @@ internal fun DiscoveryGlassPanel(modifier: Modifier, artwork: String?, backdropB
     focused: Boolean = false, fitArtwork: Boolean = false, topAligned: Boolean = false, fillWidth: Boolean = false,
     baseColor: Color = Color(0x77171B24), artworkOpacity: Float = .68f, tint: Color = Color(0x71101520),
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(10.dp),
+    drawBorder: Boolean = true,
     content: @Composable BoxScope.() -> Unit) {
     val hasArtwork = !artwork.isNullOrBlank() && artworkOpacity > 0f
     val painter = if (hasArtwork) {
@@ -144,8 +145,8 @@ internal fun DiscoveryGlassPanel(modifier: Modifier, artwork: String?, backdropB
     }
     val placement = if (position != null) Modifier.onGloballyPositioned { position.value = it.positionInWindow() } else Modifier
     Box(modifier.then(placement).clip(shape)
-        .background(baseColor).border(if (focused) 2.dp else 1.dp,
-            if (focused) Color.White else Color(0x777F899B), shape)
+        .background(baseColor).then(if (drawBorder) Modifier.border(if (focused) 2.dp else 1.dp,
+            if (focused) Color.White else Color(0x777F899B), shape) else Modifier)
         .drawBehind {
             if (painter != null && position != null) {
                 val bounds = movingBounds?.invoke() ?: backdropBounds

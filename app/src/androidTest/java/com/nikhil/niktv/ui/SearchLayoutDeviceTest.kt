@@ -129,10 +129,14 @@ class SearchLayoutDeviceTest {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
                     await("Shared menu Left reaches $name") { focused(name) }
                 }
+                val backBefore = bounds(control("Back")!!)
+                val searchBefore = bounds(control("Search")!!)
                 val menuRight = bounds(clickable(control("Options")!!)).right
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Search editor opens in layout $layout") { editor()?.isFocused == true && WindowInsetsVisible(host) }
+                assertEquals("Shared Back stays fixed during search", backBefore, bounds(control("Back")!!))
+                assertEquals("Shared Search stays fixed during search", searchBefore, bounds(control("Search")!!))
                 assertTrue(bounds(clickable(control("Close search")!!)).right <= menuRight + 2)
                 editor()!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "friends")
@@ -167,6 +171,7 @@ class SearchLayoutDeviceTest {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 } else assertTrue(clickable(control("Close search")!!).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 await("X closes and clears query") { !expanded && query.isEmpty() && focused("Search") }
+                assertEquals("Shared Search stays fixed after closing", searchBefore, bounds(control("Search")!!))
             }
         } finally { instrumentation.runOnMainSync { host.finish() }; currentHost = null }
     }
@@ -184,6 +189,9 @@ class SearchLayoutDeviceTest {
         val homeFocus = FocusRequester()
         val queryFocus = AtomicReference<FocusRequester?>()
         val artworkBounds = AtomicReference<androidx.compose.ui.geometry.Rect?>()
+        val sceneMounts = AtomicInteger()
+        val sceneDisposals = AtomicInteger()
+        val browseScroll = androidx.compose.foundation.lazy.LazyListState(7)
         val focusEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
         val movie = MediaItem("movie", "Friends movie fixture", null, null, searchResultType = SearchContentType.MOVIES)
         val series = MediaItem("series", "Friends series fixture", null, null, searchResultType = SearchContentType.SERIES)
@@ -199,25 +207,38 @@ class SearchLayoutDeviceTest {
             instrumentation.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 CompositionLocalProvider(LocalSharedDiscoveryHeader provides shared) {
                     val tab = homeFocus; val body = remember { FocusRequester() }
-                    if (app.value.searchOpen) DiscoverySearchScreen(app.value,
+                    RetainedSearchScene(app.value.searchOpen, Modifier.fillMaxSize(), background = {
+                        DisposableEffect(Unit) { sceneMounts.incrementAndGet(); onDispose { sceneDisposals.incrementAndGet() } }
+                        Column(Modifier.fillMaxSize().safeDrawingPadding()
+                            .onGloballyPositioned { artworkBounds.set(it.boundsInWindow()) }) {
+                            DiscoveryTopNavigation(DashboardSurface.HOME, profile.displayName, tab, body, {}, {},
+                                navigate = { if (it == "Search") app.value = app.value.copy(searchOpen = true) },
+                                headerFocus = {}, menu = false, changeMenu = {}, customize = null, shareAcrossTabs = true)
+                            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), state = browseScroll) {
+                                items(50) { androidx.compose.material3.Text("Browse item $it", Modifier.height(40.dp)) }
+                            }
+                        }
+                    }, overlay = { DiscoverySearchScreen(app.value,
                         back = { app.value = app.value.closeSearchNavigation() }, select = {}, navigate = {},
-                        underlay = { Box(Modifier.fillMaxSize().safeDrawingPadding()
-                            .onGloballyPositioned { artworkBounds.set(it.boundsInWindow()) }) }) {
+                        underlay = {}, retainedBackground = true) {
                         DiscoverySearchContent(app.value, close = { app.value = app.value.closeSearchNavigation() },
                             setType = { app.value = app.value.copy(searchType = it, searchResults = results(it)) }, setCategory = {},
                             setQuery = { app.value = app.value.copy(searchQuery = it, searchResults = results(app.value.searchType)) }, search = {},
                             useRecent = {}, deleteRecent = {}, openResult = {}, loadMore = {}, toggleFavorite = {},
                             headerFocusRequester = LocalDiscoverySearchHeaderFocus.current,
                             queryFocusRequester = LocalDiscoverySearchQueryFocus.current.also { queryFocus.set(it) })
-                    } else Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) { DiscoveryTopNavigation(DashboardSurface.HOME, profile.displayName, tab, body, {}, {},
-                        navigate = { if (it == "Search") app.value = app.value.copy(searchOpen = true) },
-                        headerFocus = {}, menu = false, changeMenu = {}, customize = null, shareAcrossTabs = true) }
+                    } })
                 }
             } } }
             await("IPTV menu is ready") { control("Search") != null }
+            assertEquals(1, sceneMounts.get())
+            val originScroll = browseScroll.firstVisibleItemIndex
+            val originBounds = artworkBounds.get()
             val menuTop = bounds(clickable(control("Search")!!)).top
             val menuRight = bounds(clickable(control("Options")!!)).right
             await("Compact menu width is measured") { shared.menuWidth != null }
+            val backBefore = bounds(control("Back")!!)
+            val searchBefore = bounds(control("Search")!!)
             val menuWidth = shared.menuWidth
             instrumentation.setInTouchMode(false)
             instrumentation.runOnMainSync { homeFocus.requestFocus() }
@@ -241,6 +262,12 @@ class SearchLayoutDeviceTest {
                 queryNode()?.isFocused == true && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
             }
             assertTrue("Editor stays in the menu row: $menuTop / ${bounds(queryNode()!!).top}", kotlin.math.abs(menuTop - bounds(queryNode()!!).top) <= 12)
+            assertEquals("Opening search never remounts the browse scene", 1, sceneMounts.get())
+            assertEquals(0, sceneDisposals.get())
+            assertEquals("Original browse viewport is retained", originScroll, browseScroll.firstVisibleItemIndex)
+            assertEquals("IME does not resize retained browse bounds", originBounds, artworkBounds.get())
+            assertEquals("Back remains in its original slot", backBefore, bounds(control("Back")!!))
+            assertEquals("Search remains in its original slot", searchBefore, bounds(control("Search")!!))
             assertEquals("Opening search preserves the original menu width", menuWidth, shared.menuWidth)
             assertTrue("Search must not grow beyond the original menu", bounds(clickable(control("Close search")!!)).right <= menuRight + 2)
             await("Artwork underlay is measured") { artworkBounds.get() != null }
@@ -289,6 +316,9 @@ class SearchLayoutDeviceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("X closes the populated search") { !app.value.searchOpen }
             await("Search origin receives focus directly") { control("Search")?.let { clickable(it).isFocused } == true }
+            assertEquals("Closing search never remounts browse", 1, sceneMounts.get())
+            assertEquals(0, sceneDisposals.get())
+            assertEquals(originScroll, browseScroll.firstVisibleItemIndex)
             assertFalse("Closing must not focus Back", focusEvents.takeLast(3).any { it == "Back" })
             assertFalse("Closing must not focus Home", focusEvents.takeLast(3).any { it == "Home" })
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)

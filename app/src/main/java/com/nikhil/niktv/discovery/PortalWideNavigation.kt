@@ -67,19 +67,19 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
         PortalWideHeader(profile, openProfile,
             Modifier.discoveryHeaderFocusEntry(if (searchOpen) queryTarget else entry,
                 selectedNow = { owner.entryRequester(if (searchOpen) queryTarget else entry) }), unified = true, attachedSearch = searchOpen) {
-            if (!searchOpen) DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
+            DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
                 focusHint = false, modifier = backModifier.target("Back", backTarget,
-                    right = if (openSearch != null) owner.searchRequester else targets.firstOrNull()), onClick = back)
+                    right = if (openSearch != null) owner.searchRequester else targets.firstOrNull()), onClick = { if (searchOpen) close() else back() })
             if (openSearch != null) DiscoveryAction("Search", Icons.Default.Search, iconOnly = true,
                 selected = searchOpen, focusHint = false,
                 modifier = searchModifier.target("Search", owner.searchRequester,
-                    left = if (searchOpen) null else backTarget, right = if (searchOpen) queryTarget else targets.firstOrNull()),
+                    left = backTarget, right = if (searchOpen) queryTarget else targets.firstOrNull()),
                 onClick = openSearch)
             if (searchOpen && query != null) {
                 query(Modifier.weight(1f).focusRequester(queryTarget)
                     .onFocusChanged { if (it.isFocused) owner.focusedTab = "Query" }
                     .focusProperties { left = owner.searchRequester; right = closeTarget }
-                    .graphicsLayer { alpha = reveal.value; translationX = (1f - reveal.value) * 12.dp.toPx() })
+                    .portalSearchReveal(reveal.value))
                 DiscoveryAction("Close search", Icons.Default.Close, iconOnly = true, focusHint = false,
                     modifier = Modifier.target("Close search", closeTarget, left = queryTarget), onClick = ::close)
             } else {

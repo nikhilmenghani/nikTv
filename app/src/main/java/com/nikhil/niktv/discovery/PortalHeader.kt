@@ -15,7 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -30,8 +34,9 @@ internal val LocalUnifiedPortalMenu = staticCompositionLocalOf { false }
 
 @Composable
 internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier: Modifier = Modifier,
-    unified: Boolean = false, attachedSearch: Boolean = false,
+    unified: Boolean = false, attachedSearch: Boolean = false, connectedResults: Boolean = false,
     content: @Composable RowScope.() -> Unit) {
+    val connectSearch = attachedSearch && connectedResults
     val configuration = LocalConfiguration.current
     val short = configuration.usesShortWideLayout(LocalContext.current.isTvLikeDevice(configuration))
     val fontScale = LocalDensity.current.fontScale
@@ -54,11 +59,12 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
             }
             val maximumMenuWidth = if (unified) (menuWidth - height - 8.dp).coerceAtLeast(0.dp).coerceAtMost(720.dp) else menuWidth
             val searchWidth = (sharedHeader?.menuWidth ?: maximumMenuWidth).coerceAtMost(maximumMenuWidth)
-            DiscoveryGlassPanel(Modifier.then(if (unified && attachedSearch) Modifier.width(searchWidth)
+            DiscoveryGlassPanel(Modifier.then(if (connectSearch) Modifier.portalSearchOutline(top = true) else Modifier).then(if (unified && attachedSearch) Modifier.width(searchWidth)
                 else Modifier.widthIn(max = maximumMenuWidth)).height(height).onSizeChanged { size ->
                     if (unified && !attachedSearch) sharedHeader?.menuWidth = with(density) { size.width.toDp() }
                 }, null, Rect.Zero,
-                shape = if (attachedSearch) RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp) else RoundedCornerShape(10.dp),
+                shape = if (connectSearch) RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp) else RoundedCornerShape(10.dp),
+                drawBorder = !connectSearch,
                 baseColor = if (attachedSearch) Color(0xF2171B24) else Color(0x77171B24)) {
                 CompositionLocalProvider(LocalDiscoveryGlassButtons provides true, LocalDiscoveryHeaderActionSizing provides true,
                     LocalUnifiedPortalMenu provides unified) {
@@ -108,4 +114,41 @@ internal fun PortalOptionsMenu(expanded: Boolean, close: () -> Unit, modifier: M
     content: @Composable ColumnScope.() -> Unit) {
     DropdownMenu(expanded, close, modifier = modifier, containerColor = Color(0xEE171B24),
         shape = RoundedCornerShape(10.dp), content = content)
+}
+
+/** Reveal within the existing menu slot; no icon or text layout is translated. */
+internal fun Modifier.portalSearchReveal(progress: Float): Modifier = drawWithContent {
+    clipRect(right = size.width * progress.coerceIn(0f, 1f)) {
+        this@drawWithContent.drawContent()
+    }
+}
+
+/** Shared open-edge outline: query top and results bottom form one connected box. */
+internal fun Modifier.portalSearchOutline(top: Boolean, progress: Float = 1f): Modifier = drawWithContent {
+    drawContent()
+    val half = .5.dp.toPx()
+    val bottom = if (top) size.height else size.height * progress.coerceIn(0f, 1f)
+    if (bottom <= half) return@drawWithContent
+    val r = minOf(10.dp.toPx(), bottom / 2, size.width / 2)
+    val edge = size.width - half
+    val path = Path().apply {
+        if (top) {
+            moveTo(half, bottom); lineTo(half, r)
+            quadraticBezierTo(half, half, r, half)
+            lineTo(edge - r, half); quadraticBezierTo(edge, half, edge, r)
+            lineTo(edge, bottom)
+        } else {
+            moveTo(half, 0f); lineTo(half, bottom - r)
+            quadraticBezierTo(half, bottom - half, r, bottom - half)
+            lineTo(edge - r, bottom - half); quadraticBezierTo(edge, bottom - half, edge, bottom - r)
+            lineTo(edge, 0f)
+        }
+    }
+    drawPath(path, Color(0x777F899B), style = Stroke(1.dp.toPx()))
+}
+
+internal fun Modifier.portalSearchDropReveal(progress: Float): Modifier = drawWithContent {
+    clipRect(bottom = size.height * progress.coerceIn(0f, 1f)) {
+        this@drawWithContent.drawContent()
+    }
 }

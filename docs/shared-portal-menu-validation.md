@@ -28,3 +28,13 @@ Final Fire TV traversal confirms Open → add → previous → next and the reve
 - Source credential scan and release-pipeline prerequisite checks passed.
 
 The full release CI matrix remains the publication gate. These menu checks do not claim playback, provider availability or unrelated screens were retested.
+
+## Anchored search expansion
+Back and Search remain mounted and keep their icon bounds while the remaining menu area reveals the query. The query and attached IPTV results use clipped reveals instead of translated layers. Attached query/results outlines share open edges to form one outer frame; standalone portal search retains a closed menu outline. Targeted shared-portal and IPTV search layout tests cover fixed icon geometry, original menu width, D-pad and keyboard handling, and direct return focus. Android accessibility-expanded touch bounds are measured separately from visible icon geometry.
+
+Tablet Dev verification: captured before/after screenshots and a 5-second opening recording (menu-fixed-transition.mp4), inspected sampled header frames, and confirmed Back/Search remain anchored while the query reveals. The joined results frame has continuous outer edges. Both targeted SearchLayoutDeviceTest scenarios passed; no provider query was submitted during this visual check.
+
+## Retained background scene
+Wide IPTV Search is now a sibling overlay above the continuously mounted browse scene, rather than a replacement route that reconstructs an underlay. The presentation snapshot is never written back to live application state; closing reveals current live data again. The background retains its original route, remembered image/scroll owners and measured header space, consumes keyboard insets, and is excluded from focus/accessibility while covered. Hero rotation pauses while covered. A provider-free device regression checks one scene mount, zero disposals, retained scroll and bounds across Search/IME opening and closing, plus the existing menu/query D-pad and focus-return paths.
+
+Installed Dev verification on tablet: recorded Search opening over the Live TV category hub (retained-opening.mp4), reviewed before/during/after frames, and compared the uncovered 1000x600 background region. Before/after SSIM was 1.000000; category tiles and controls remained at their original positions while the overlay and keyboard opened. The targeted retained-scene device test passed in 7.997s.

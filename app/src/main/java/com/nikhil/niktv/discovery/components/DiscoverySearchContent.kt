@@ -85,6 +85,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import com.nikhil.niktv.data.artworkRequest
+import com.nikhil.niktv.discovery.portalSearchDropReveal
+import com.nikhil.niktv.discovery.portalSearchOutline
 import com.nikhil.niktv.discovery.DiscoveryAction
 import com.nikhil.niktv.discovery.EasyBrowseEntry
 import com.nikhil.niktv.discovery.EasyMediaAction
@@ -708,8 +710,9 @@ internal fun DiscoverySearchContent(
         val profileWidth = com.nikhil.niktv.discovery.discoveryProfileHeaderWidth(clock = !shortHeader)
         Column((if (inlineHeader != null) Modifier.weight(1f, fill = false).heightIn(max = (configuration.screenHeightDp * .68f).dp.coerceAtMost(560.dp)) else Modifier.weight(1f)).then(if (inlineHeader != null) Modifier
             .padding(start = outerInset + headerHeight + 8.dp, end = outerInset + profileWidth + 12.dp, bottom = 16.dp)
-            .width(com.nikhil.niktv.discovery.LocalSharedDiscoveryHeader.current?.menuWidth ?: 720.dp).graphicsLayer { alpha = inlineProgress; translationY = -(1f - inlineProgress) * 8.dp.toPx() }
-            .background(Color(0xF2171B24), RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).padding(12.dp) else Modifier.fillMaxWidth())) {
+            .width(com.nikhil.niktv.discovery.LocalSharedDiscoveryHeader.current?.menuWidth ?: 720.dp).portalSearchDropReveal(inlineProgress)
+            .background(Color(0xF2171B24), RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
+            .portalSearchOutline(top = false, progress = inlineProgress).padding(12.dp) else Modifier.fillMaxWidth())) {
 
         if (!easy && (inlineHeader == null || state.searchQuery.isNotBlank())) {
             if (inlineHeader == null) Spacer(Modifier.height(6.dp))

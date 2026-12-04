@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -148,13 +149,18 @@ internal fun DiscoveryTopNavigation(surface: DashboardSurface, profile: String,
     categoryPopupChanged: (Boolean) -> Unit = {},
     library: DiscoveryLibraryDestination? = null, searchActive: Boolean = false, shareAcrossTabs: Boolean = false) {
     if (LocalSuppressDiscoveryHeader.current) { Spacer(Modifier.height(80.dp)); return }
+    val density = LocalDensity.current
+    var retainedHeight by remember { mutableStateOf(80.dp) }
+    if (LocalSearchSceneObscured.current) { Spacer(Modifier.height(retainedHeight)); return }
     val shared = LocalSharedDiscoveryHeader.current.takeIf { shareAcrossTabs }
+    Box(Modifier.onSizeChanged { retainedHeight = with(density) { it.height.toDp() } }) {
     if (shared != null) shared.content(DiscoveryHeaderContent(surface, profile, tabRequester, playRequester,
         back, select, navigate, headerFocus, menu, changeMenu, customize,
         categoryManagerOpen, categoriesEnabled, categoryPopupChanged, library, searchActive))
     else DiscoveryTopNavigationLayout(surface, profile, tabRequester, playRequester, back, select, navigate, headerFocus,
         menu, changeMenu, customize, categoryManagerOpen, categoriesEnabled, categoryPopupChanged,
         library, searchActive)
+    }
 }
 
 // Let the prepared scene show through the glass without loading a second copy of the artwork.
@@ -189,13 +195,13 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
     }
     PortalWideHeader(profile, { navigate("Profile") },
         Modifier.discoveryHeaderFocusEntry(if (searchOwner?.focusedTab == "Search") stableSearch else tabRequester,
-            enabled = query == null, selectedNow = { searchOwner?.entryRequester(tabRequester) ?: tabRequester }), unified = true, attachedSearch = query != null) {
-        if (query == null) DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, focusHint = false,
+            enabled = query == null, selectedNow = { searchOwner?.entryRequester(tabRequester) ?: tabRequester }), unified = true, attachedSearch = query != null, connectedResults = true) {
+        DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, focusHint = false,
             modifier = Modifier.focusRequester(backTarget).focusProperties { right = stableSearch },
             onFocus = { searchOwner?.focusedTab = "Back"; headerFocus() }, onClick = back)
         DiscoveryAction("Search", Icons.Default.Search, iconOnly = true, selected = searchActive, horizontalPadding = 10.dp,
             focusHint = false, modifier = Modifier.focusRequester(stableSearch).focusProperties {
-                left = if (query == null) backTarget else FocusRequester.Cancel
+                left = backTarget
                 right = if (query == null) tabTargets.first() else playRequester
             },
             onFocus = { shared?.focusedTab = "Search"; headerFocus() }) {
@@ -203,10 +209,10 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
                 if (query == null) navigate("Search")
             }
         if (query != null) {
-            Box(Modifier.weight(1f).graphicsLayer { alpha = searchReveal; translationX = (1f - searchReveal) * 16.dp.toPx() }) { query() }
+            Box(Modifier.weight(1f).portalSearchReveal(searchReveal)) { query() }
         } else {
         StableTileFocusViewport {
-            Row(Modifier.weight(1f, fill = false).graphicsLayer { alpha = menuReveal.value; translationX = -(1f - menuReveal.value) * 16.dp.toPx() }.horizontalScroll(tabs).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Row(Modifier.weight(1f, fill = false).graphicsLayer { alpha = menuReveal.value }.horizontalScroll(tabs).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 fun tabFocus(index: Int) = Modifier.focusRequester(tabTargets[index])
                     .focusProperties {
