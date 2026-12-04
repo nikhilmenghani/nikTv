@@ -17,25 +17,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
-import org.jsoup.Jsoup
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-
-internal enum class TorrentSearchProvider(val label: String) {
-    TORRENTCLAW("TorrentClaw"), APIBAY("The Pirate Bay"), BITSEARCH("Bitsearch"), CSV("Torrents.csv")
-}
-
-internal data class RawTorrentListing(val title: String, val hash: String?, val size: Long?, val seeds: Int?,
-    val magnet: String? = null, val torrent: String? = null, val category: String? = null)
-
-internal class TorrentSourceAccessRequired : IOException("This source requires an API key for playback links")
 
 /** Metadata comes from TMDB; source discovery is independent of IPTV sessions and user-sync state. */
 internal class TorrentSearchRepository(
@@ -43,7 +31,8 @@ internal class TorrentSearchRepository(
     private val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(7, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val sources = listOf(TorrentClawSearchSource(), ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource())
+        .associateBy { it.provider }
 
     suspend fun titles(query: String, series: Boolean): List<DiscoveryCard> {
         check(tmdb.configured) { "TMDB is not configured. Connect your account and try again." }
@@ -104,12 +93,7 @@ internal class TorrentSearchRepository(
                 if (fetched.all { it.isFailure }) throw requireNotNull(fetched.first().exceptionOrNull())
                 if (fetched.any { it.isFailure }) failure = "Some queries did not complete"
                 withContext(Dispatchers.Default) {
-                    val listings = fetched.mapNotNull { it.getOrNull() }.flatMap { body -> when (provider) {
-                        TorrentSearchProvider.TORRENTCLAW -> parseTorrentClaw(json.parseToJsonElement(body), card)
-                        TorrentSearchProvider.APIBAY -> parseApiBay(json.parseToJsonElement(body))
-                        TorrentSearchProvider.CSV -> parseTorrentsCsv(json.parseToJsonElement(body))
-                        TorrentSearchProvider.BITSEARCH -> parseBitsearch(body)
-                    } }
+                    val listings = fetched.mapNotNull { it.getOrNull() }.flatMap { body -> sources.getValue(provider).parse(body, card) }
                     listings.mapNotNull { sourceFromListing(it, card, episode, provider.label) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -150,12 +134,7 @@ internal class TorrentSearchRepository(
             val results = try {
                 val body = fetch(provider, term, scope = scope)
                 withContext(Dispatchers.Default) {
-                    val rows = when (provider) {
-                        TorrentSearchProvider.APIBAY -> parseApiBay(json.parseToJsonElement(body))
-                        TorrentSearchProvider.CSV -> parseTorrentsCsv(json.parseToJsonElement(body))
-                        TorrentSearchProvider.BITSEARCH -> parseBitsearch(body)
-                        else -> emptyList()
-                    }
+                    val rows = sources.getValue(provider).parse(body)
                     rows.mapNotNull { rawTorrentSource(it, provider.label) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -175,16 +154,8 @@ internal class TorrentSearchRepository(
 
     private suspend fun fetch(provider: TorrentSearchProvider, query: String, card: DiscoveryCard? = null,
         scope: TorrentSearchScope = TorrentSearchScope.ALL): String {
-        val (base, params) = when (provider) {
-            TorrentSearchProvider.TORRENTCLAW -> "https://torrentclaw.com/api/v1/search" to mapOf("q" to requireNotNull(card).title, "contentType" to "movie")
-            TorrentSearchProvider.APIBAY -> "https://apibay.org/q.php" to mapOf("q" to query,
-                "cat" to if (card == null) scope.apiCategory else if (card.series) "205,208" else "200")
-            TorrentSearchProvider.BITSEARCH -> "https://bitsearch.eu/search" to mapOf("q" to query)
-            TorrentSearchProvider.CSV -> "https://torrents-csv.com/service/search" to mapOf("q" to query)
-        }
-        val url = base.toHttpUrl().newBuilder().apply { params.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
-        val request = Request.Builder().url(url).header("User-Agent", "NikTV/1.0")
-            .header("Accept", if (provider == TorrentSearchProvider.BITSEARCH) "text/html" else "application/json").build()
+        val source = sources.getValue(provider)
+        val request = source.request(query, card, scope)
         return suspendCancellableCoroutine { continuation ->
             val call = http.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -248,66 +219,3 @@ private fun validatedListingSource(row: RawTorrentListing, provider: String, req
     }
     return TorrentSource(hash, row.title.take(400), magnet, descriptor, size, seeds, torrentQuality(row.title), provider, seasonPack, kind)
 }
-
-internal fun parseApiBay(root: JsonElement): List<RawTorrentListing> {
-    require(root is JsonArray) { "Expected source result array" }
-    return root.mapNotNull { (it as? JsonObject)?.listing("info_hash", "size") }
-}
-
-internal fun parseTorrentsCsv(root: JsonElement): List<RawTorrentListing> {
-    val array = (root as? JsonObject)?.get("torrents") as? JsonArray ?: error("Expected torrent list")
-    return array.mapNotNull { (it as? JsonObject)?.listing("infohash", "size_bytes") }
-}
-
-internal fun parseTorrentClaw(root: JsonElement, card: DiscoveryCard): List<RawTorrentListing> {
-    val response = root as? JsonObject ?: error("Expected torrent results")
-    val array = response["results"] as? JsonArray ?: error("Expected torrent results")
-    if (response.text("_notice")?.contains("API key", ignoreCase = true) == true &&
-        array.none { movie -> ((movie as? JsonObject)?.get("torrents") as? JsonArray).orEmpty().any {
-            (it as? JsonObject)?.text("infoHash") != null
-        } }) throw TorrentSourceAccessRequired()
-    return array.flatMap { item ->
-        val movie = item as? JsonObject ?: return@flatMap emptyList()
-        if (movie.int("tmdbId") != card.id || movie.text("year") != card.date?.take(4) ||
-            torrentTitleKey(movie.text("title").orEmpty()) != torrentTitleKey(card.title)) return@flatMap emptyList()
-        (movie["torrents"] as? JsonArray).orEmpty().mapNotNull { row ->
-            val torrent = row as? JsonObject ?: return@mapNotNull null
-            RawTorrentListing(torrent.text("rawTitle") ?: "${card.title} ${card.date?.take(4)} ${torrent.text("quality").orEmpty()}",
-                torrent.text("infoHash"), torrent.long("sizeBytes"), torrent.int("seeders"), torrent.text("magnetUrl"), torrent.text("torrentUrl"))
-        }
-    }
-}
-
-internal fun parseBitsearch(html: String): List<RawTorrentListing> {
-    val document = Jsoup.parse(html, "https://bitsearch.eu")
-    check(!Regex("(?i)(just a moment|access denied|verify you are human|captcha)").containsMatchIn(document.title())) {
-        "Source requires an interactive browser"
-    }
-    return document.select(".torrent-result-card").mapNotNull { card ->
-    val title = card.selectFirst("a[href^=/torrent/]")?.text()?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-    val magnet = card.selectFirst("a[href^=magnet:]")?.attr("href")
-    val descriptor = card.selectFirst("a[href^=/download/torrent/]")?.absUrl("href")
-    val hash = Regex("(?i)urn:btih:([a-f0-9]{40})(?:&|$)").find(magnet.orEmpty())?.groupValues?.get(1)
-        ?: Regex("(?i)/download/torrent/([a-f0-9]{40})").find(descriptor.orEmpty())?.groupValues?.get(1)
-    val sizePattern = Regex("(?i)(\\d+(?:\\.\\d+)?)\\s*(B|KB|MB|GB|TB)")
-    // Inline spans need not insert whitespace in Element.text(); parse the
-    // actual size span so a neighbouring title/count cannot eat its boundary.
-    val sizeMatch = card.select("span").firstNotNullOfOrNull { sizePattern.matchEntire(it.text().trim()) }
-        ?: Regex("(?i)\\b(\\d+(?:\\.\\d+)?)\\s*(B|KB|MB|GB|TB)\\b").find(card.text())
-    val size = sizeMatch?.let {
-        val power = listOf("B", "KB", "MB", "GB", "TB").indexOf(it.groupValues[2].uppercase())
-        (it.groupValues[1].toDouble() * Math.pow(1024.0, power.toDouble())).toLong()
-    }
-    val seeds = card.select("span").firstOrNull { it.text().equals("seeders", true) }
-        ?.previousElementSibling()?.text()?.replace(",", "")?.toIntOrNull()
-    RawTorrentListing(title, hash, size, seeds, magnet, descriptor,
-        card.selectFirst("a[href*=/category/], a[href*=/browse/], .category")?.text())
-}
-}
-
-private fun JsonObject.listing(hashKey: String, sizeKey: String) = text("name")?.let {
-    RawTorrentListing(it, text(hashKey), long(sizeKey), int("seeders"), category = text("category"))
-}
-private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
-private fun JsonObject.int(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
-private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull

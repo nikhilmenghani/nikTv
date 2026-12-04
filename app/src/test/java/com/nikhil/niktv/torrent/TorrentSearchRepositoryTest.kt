@@ -21,6 +21,44 @@ class TorrentSearchRepositoryTest {
     private fun listing(title: String = "Big.Buck.Bunny.2008.1080p.WEB-DL", seeds: Int = 12,
         magnet: String? = null) = RawTorrentListing(title, hash, 600_000_000L, seeds, magnet)
 
+    @Test fun sourceClassesKeepTheirRequestContractsAndEncodedQueries() {
+        val adapters = listOf(ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(), TorrentClawSearchSource())
+        assertEquals(4, adapters.map { it.provider }.toSet().size)
+        val query = "public domain & archive"
+        adapters.forEach { source ->
+            val request = source.request(query, if (source is TorrentClawSearchSource) movie else null)
+            assertEquals("NikTV/1.0", request.header("User-Agent"))
+            assertEquals(if (source is BitsearchSearchSource) "text/html" else "application/json", request.header("Accept"))
+            assertEquals(if (source is TorrentClawSearchSource) movie.title else query, request.url.queryParameter("q"))
+        }
+        assertEquals("0", ApiBaySearchSource().request(query).url.queryParameter("cat"))
+        assertEquals("201,207", ApiBaySearchSource().request(query, scope = TorrentSearchScope.MOVIES).url.queryParameter("cat"))
+        assertEquals("205,208", ApiBaySearchSource().request(query, scope = TorrentSearchScope.SERIES).url.queryParameter("cat"))
+        assertEquals("200", ApiBaySearchSource().request(query, movie).url.queryParameter("cat"))
+        assertEquals("205,208", ApiBaySearchSource().request(query, series).url.queryParameter("cat"))
+        assertEquals("movie", TorrentClawSearchSource().request(query, movie).url.queryParameter("contentType"))
+    }
+
+    @Test fun episodeAndSeasonQueriesStillRunForEachSupportedSource() = runBlocking {
+        val requests = Collections.synchronizedList(mutableListOf<okhttp3.HttpUrl>())
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request().url
+            val body = when (chain.request().url.host) {
+                "apibay.org" -> "[]"
+                "torrents-csv.com" -> "{\"torrents\":[]}"
+                else -> "<html><body>No results</body></html>"
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val result = TorrentSearchRepository(http = http).searchSources(series, episode)
+        assertTrue(result.finished)
+        assertTrue(result.errors.toString(), result.errors.isEmpty())
+        assertEquals(6, requests.size)
+        assertEquals(setOf("apibay.org", "torrents-csv.com", "bitsearch.eu"), requests.map { it.host }.toSet())
+        assertEquals(setOf("Example Show S02E03", "Example Show S02"), requests.map { it.queryParameter("q") }.toSet())
+    }
+
     @Test fun searchScopeFollowsTheActiveTab() {
         assertEquals(TorrentSearchScope.MOVIES, torrentSearchScope(DashboardSurface.MOVIES))
         assertEquals(TorrentSearchScope.SERIES, torrentSearchScope(DashboardSurface.SERIES))
@@ -232,32 +270,32 @@ class TorrentSearchRepositoryTest {
 
     @Test fun apiBayParsesStringCountsAndItsNoResultSentinelIsRejected() {
         val body = Json.parseToJsonElement("""[{"name":"Big Buck Bunny 2008 1080p","info_hash":"$hash","size":"600000000","seeders":"20"},{"name":"No results returned","info_hash":"0000000000000000000000000000000000000000","size":"0","seeders":"0"}]""")
-        val results = parseApiBay(body).mapNotNull { sourceFromListing(it, movie, null, "The Pirate Bay") }
+        val results = ApiBaySearchSource().parse(body.toString()).mapNotNull { sourceFromListing(it, movie, null, "The Pirate Bay") }
         assertEquals(1, results.size)
         assertEquals(20, results.single().seeders)
     }
 
     @Test fun csvAcceptsItsDifferentFieldNames() {
         val body = Json.parseToJsonElement("""{"torrents":[{"name":"Big Buck Bunny 2008 720p","infohash":"$hash","size_bytes":1000,"seeders":2}]}""")
-        val row = parseTorrentsCsv(body).single()
+        val row = TorrentsCsvSearchSource().parse(body.toString()).single()
         assertEquals(hash, row.hash)
         assertEquals(1000L, row.size)
     }
 
     @Test fun torrentClawMustAgreeWithTheTmdbIdentity() {
         fun body(id: Int) = Json.parseToJsonElement("""{"results":[{"tmdbId":$id,"title":"Big Buck Bunny","year":2008,"torrents":[{"rawTitle":"Big Buck Bunny 2008 1080p","infoHash":"$hash","sizeBytes":1000,"seeders":3}]}]}""")
-        assertEquals(1, parseTorrentClaw(body(movie.id), movie).size)
-        assertTrue(parseTorrentClaw(body(99), movie).isEmpty())
+        assertEquals(1, TorrentClawSearchSource().parse(body(movie.id).toString(), movie).size)
+        assertTrue(TorrentClawSearchSource().parse(body(99).toString(), movie).isEmpty())
     }
 
     @Test fun metadataOnlyTorrentClawResponseExplainsItsMissingPlaybackLinks() {
         val body = Json.parseToJsonElement("""{"_notice":"Magnet links, info hashes, and torrent downloads require a free API key.","results":[{"tmdbId":10378,"title":"Big Buck Bunny","year":2008,"torrents":[{"rawTitle":"Big Buck Bunny 2008 1080p","sizeBytes":1000,"seeders":3}]}]}""")
-        assertThrows(TorrentSourceAccessRequired::class.java) { parseTorrentClaw(body, movie) }
+        assertThrows(TorrentSourceAccessRequired::class.java) { TorrentClawSearchSource().parse(body.toString(), movie) }
     }
 
     @Test fun bitsearchExtractsDescriptorsWithoutAMagnetAndDecodesHtml() {
         val html = """<div class="torrent-result-card"><a href="/torrent/legal">Big Buck Bunny 2008 &amp; 1080p</a><span>1.25 GB</span><span>1,024</span><span>seeders</span><a href="/download/torrent/$hash">Download</a></div>"""
-        val row = parseBitsearch(html).single()
+        val row = BitsearchSearchSource().parse(html).single()
         assertEquals(1_342_177_280L, row.size)
         assertEquals(1024, row.seeds)
         assertEquals(hash, row.hash)
@@ -266,8 +304,8 @@ class TorrentSearchRepositoryTest {
     }
 
     @Test fun failuresAreNotReportedAsSuccessfulEmptySearches() {
-        assertThrows(IllegalArgumentException::class.java) { parseApiBay(Json.parseToJsonElement("{}")) }
-        assertThrows(IllegalStateException::class.java) { parseTorrentsCsv(Json.parseToJsonElement("{}")) }
+        assertThrows(IllegalArgumentException::class.java) { ApiBaySearchSource().parse("{}") }
+        assertThrows(IllegalStateException::class.java) { TorrentsCsvSearchSource().parse("{}") }
         val snapshot = TorrentSearchSnapshot(errors = mapOf("Fixture" to "Timed out"))
         assertTrue(snapshot.finished)
         assertTrue(snapshot.results.isEmpty())
