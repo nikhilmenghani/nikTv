@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -99,7 +100,14 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
             back, select, navigateFromLibrary, {}, menu, { menu = it }, null, library = navigationLibrary,
             shareAcrossTabs = !trialCollection && destination != DiscoveryLibraryDestination.PROVIDERS)
     }, content = {
-        Box(Modifier.fillMaxSize().focusRequester(body).focusProperties { onEnter = { bodyEntry.requester?.requestFocus() } }.focusGroup()) { content() }
+        Box(Modifier.fillMaxSize().focusRequester(body).focusProperties {
+            onEnter = {
+                // Arrow entry from the menu uses the registered media cursor.
+                // An explicit request (popup opener, search or a remembered tile)
+                // already names its destination and must never be redirected.
+                if (requestedFocusDirection != FocusDirection.Enter) bodyEntry.requester?.requestFocus()
+            }
+        }.focusGroup()) { content() }
     })
     }
     }

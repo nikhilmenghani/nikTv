@@ -109,25 +109,76 @@ class LiveChannelSubcategoryDeviceTest {
                         selected, { selected = it }, {})
                 }
             } } }
-            await("Trigger ready") { action("All subcategories") != null }
-            focus("All subcategories"); key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Trigger ready") { action("Filter channels") != null }
+            focus("Filter channels"); key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("All entry focused") { focused("All enabled subcategories") }
-            repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("News reached by D-pad") { focused("News") }
             screenshot("subcategory-news-focused")
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Returns directly to selected trigger") { find("Filter English") == null && focused("News") }
+            await("Returns directly to selected trigger") { find("Done") == null && focused("Filter channels") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Reopen focuses selected entry") { find("Filter English") != null && focused("News") }
+            await("Reopen focuses selected entry") { find("Done") != null && focused("News") }
             screenshot("subcategory-selected-reopened")
             key(KeyEvent.KEYCODE_BACK)
-            await("Back returns to trigger") { find("Filter English") == null && focused("News") }
+            await("Back returns to trigger") { find("Done") == null && focused("Filter channels") }
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
+    @Test fun programmeUpdatesDoNotResizeOpenActorsFilterOrDropFocus() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        val category = Category("actors-fixture", "ENGLISH | 24x7 ACTORS", CatalogType.LIVE_TV)
+        val rows = mutableStateOf((0 until 400).map { index ->
+            MediaItem("actor-$index", "ACTOR | Performer $index", null, null, portalCategoryId = category.id)
+        })
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                ModernIptvCollection(NikTvState(items = rows.value, loading = false, restoring = false,
+                    rawCategoriesByType = mapOf(CatalogType.LIVE_TV to listOf(category))),
+                    category, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, isTv = false)
+            } } }
+            await("Actors loaded") { find("Performer 0") != null }
+            assertTrue(action("Filter channels")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            await("Actors filter entry") { focused("All channels") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Actors type focused") { focused("Flagged only") }
+            // Sample the actual dialog window on every frame, including the
+            // composition/layout transition rather than only its final state.
+            val sizes = java.util.concurrent.CopyOnWriteArrayList<Int>()
+            val finished = java.util.concurrent.CountDownLatch(1)
+            ins.runOnMainSync {
+                var frame = 0
+                val callback = object : android.view.Choreographer.FrameCallback {
+                    override fun doFrame(time: Long) {
+                        android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .filter { it !== host.window.decorView && it.isShown }
+                            .maxOfOrNull { it.height }?.let(sizes::add)
+                        if (frame % 3 == 0 && frame < 60) {
+                            val now = System.currentTimeMillis()
+                            rows.value = rows.value.map { it.copy(liveProgramme =
+                                LiveProgramme("Programme $frame", now - 60000, now + 600000)) }
+                        }
+                        if (++frame < 72) android.view.Choreographer.getInstance().postFrameCallback(this)
+                        else finished.countDown()
+                    }
+                }
+                android.view.Choreographer.getInstance().postFrameCallback(callback)
+            }
+            assertTrue("Frame capture completed", finished.await(8, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Dialog frames sampled", sizes.size >= 60)
+            assertEquals("Programme updates must not collapse and re-expand the dialog: $sizes", 1, sizes.distinct().size)
+            assertTrue("Loaded filter choice keeps focus through programme updates", focused("Flagged only"))
         } finally { ins.runOnMainSync { host.finish() } }
     }
 
     @Test fun profileChoicesSaveAndCollectionShowsChannelTypesWithCompactPhoneHeader() {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
+        LiveChannelCardStyle.set(context, true)
         val users = UserSyncStore.get(context)
         val account = "99114455"
         val owner = UserScope(account, UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))

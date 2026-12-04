@@ -23,6 +23,7 @@ import com.nikhil.niktv.discovery.components.*
 import com.nikhil.niktv.model.LiveProgramme
 import com.nikhil.niktv.model.MediaItem
 import org.junit.Assert.*
+import kotlin.math.roundToInt
 import org.junit.Test
 
 class CompactLiveProgrammeDeviceTest {
@@ -40,6 +41,11 @@ class CompactLiveProgrammeDeviceTest {
             }
             return find(ins.uiAutomation.rootInActiveWindow)
         }
+        fun switchChecked(): Boolean? {
+            var n = node("Modern cards")
+            while (n != null && !n.isCheckable) n = n.parent
+            return n?.isChecked
+        }
         fun bounds(label: String, clickable: Boolean = false): Rect {
             var n = requireNotNull(node(label)) { label }
             if (clickable) while (!n.isClickable) n = requireNotNull(n.parent)
@@ -50,6 +56,12 @@ class CompactLiveProgrammeDeviceTest {
             while (android.os.SystemClock.uptimeMillis() < until) { if (check()) return; Thread.sleep(30) }
             fail(message)
         }
+        assertNull(liveTileRemainingText(null, 0))
+        assertEquals("Ending", liveTileRemainingText(0, 0))
+        assertEquals("1 min left", liveTileRemainingText(1, 0))
+        assertEquals("10 min left", liveTileRemainingText(600_000, 0))
+        assertEquals("1h 5m left", liveTileRemainingText(65 * 60_000L, 0))
+        assertEquals("2d 3h left", liveTileRemainingText((2 * 1440 + 180) * 60_000L, 0))
         val title = "Aquaman and the Lost Kingdom (2023)"
         val now = System.currentTimeMillis()
         for ((tv, font, phone) in listOf(Triple(true, 1f, false), Triple(false, 1f, false),
@@ -57,6 +69,7 @@ class CompactLiveProgrammeDeviceTest {
             val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
             val hasProgramme = mutableStateOf(false)
+            val clock = mutableLongStateOf(now)
             val first = FocusRequester()
             val design = FocusRequester()
             var focused = -1
@@ -81,7 +94,7 @@ class CompactLiveProgrammeDeviceTest {
                                 repeat(2) { index ->
                                     ModernLiveChannelTile(MediaItem("layout-$index", if (index == 0) "DC (4K)" else "Second channel", null, null,
                                         liveProgramme = if (index == 0 && hasProgramme.value) LiveProgramme(title, now - 600_000, now + 600_000) else null),
-                                        onRefreshProgramme = {}, categoryTitle = "Movies", guideNow = now, programmeLoading = false,
+                                        onRefreshProgramme = {}, categoryTitle = "Movies", guideNow = clock.longValue, programmeLoading = false,
                                         programmeWaitingUntil = null, programmeStatusNow = now, showQualityBadge = true,
                                         isFavorite = false, onFavorite = {}, isPinned = index == 0, onTogglePin = {}, onClick = {},
                                         isTv = tv, compact = true, onFocusChange = { if (it) focused = index },
@@ -94,17 +107,31 @@ class CompactLiveProgrammeDeviceTest {
                 await("Cards attached") { node("DC") != null }
                 val before = bounds("DC", true)
                 val nameOnlyCard = bounds("Second channel", true)
-                assertTrue("Channel without programme is vertically centered",
-                    kotlin.math.abs(bounds("Second channel").centerY() - nameOnlyCard.centerY()) <= 3)
+                assertTrue("Channel without programme stays inside its content inset",
+                    bounds("Second channel").top > nameOnlyCard.top && bounds("Second channel").bottom < nameOnlyCard.bottom)
+                assertEquals("Compact card height", (128 * font).roundToInt(), before.height())
+                assertEquals("No-guide card uses the same height", before.height(), nameOnlyCard.height())
                 assertEquals(bounds("All", true).height(), bounds("Arrange pinned channels", true).height())
                 ins.runOnMainSync { hasProgramme.value = true }
                 await("Programme arrives") { node(title) != null }
                 val after = bounds("DC", true)
                 assertEquals("Guide arrival preserves geometry", before, after)
                 val programme = bounds(title)
-                assertTrue("Long programme wraps to a second line", programme.height() >= 24 * font * 2)
-                assertTrue("Programme uses space beneath the corner badge", programme.width() > after.width() - 48)
-                assertTrue("Programme fits above the progress track", programme.bottom < after.bottom - 14)
+                assertTrue("Text respects the same 10dp inset as the sides", bounds("DC").top >= after.top + 20)
+                val schedule = bounds("10 min left")
+                assertTrue("Programme and remaining time share the second row", kotlin.math.abs(programme.centerY() - schedule.centerY()) <= 3)
+                assertTrue("Programme cannot overlap remaining time", programme.right < schedule.left)
+                assertTrue("Schedule is not vertically clipped: tv=$tv font=$font phone=$phone schedule=$schedule card=$after", schedule.height() >= 20 * font)
+                assertTrue("Schedule stays above the edge progress", schedule.bottom <= after.bottom - 12)
+                assertEquals("Timing is right aligned to the content inset", after.right - 20, schedule.right)
+                val track = bounds("Programme progress")
+                assertEquals("Progress follows the bottom edge inside the focus border", after.bottom - 6, track.bottom)
+                assertEquals("Progress spans the card edge", after.right - 6, track.right)
+                assertTrue("Timing never overlaps progress", schedule.bottom <= track.top - 4)
+                NavigationAuditEvidence.capture("balanced-programme-$tv-$font-$phone")
+                assertTrue("Programme stays on one readable line", programme.height() >= 24 * font && programme.height() < 40 * font)
+                assertTrue("Programme keeps useful width beside time", programme.width() > after.width() / 3)
+                assertTrue("Programme fits above the progress track", programme.bottom < after.bottom - 10)
                 assertTrue("Quality badge stays in the header", bounds("4K").bottom <= programme.top + 1)
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                 ins.runOnMainSync { first.requestFocus() }
@@ -115,13 +142,20 @@ class CompactLiveProgrammeDeviceTest {
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
                 await("Up restores the programme card") { focused == 0 }
                 ins.waitForIdleSync()
+                ins.runOnMainSync { clock.longValue = now + 60_000 }
+                await("Remaining time advances on the local clock") { node("9 min left") != null }
+                assertEquals("Local time updates do not resize cards", after, bounds("DC", true))
+                assertEquals("Clock does not move D-pad focus", 0, focused)
                 NavigationAuditEvidence.capture("compact-programme-$tv-$font-$phone")
                 ins.runOnMainSync { design.requestFocus() }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Switch restores classic card geometry") { bounds("DC", true).height() > after.height() }
+                await("Switch selects and renders classic cards") { !LiveChannelCardStyle.modern.value && switchChecked() == false }
                 assertFalse(context.getSharedPreferences("live_channel_design", 0).getBoolean("modern_cards", true))
+                ins.waitForIdleSync()
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Switch restores modern geometry without losing focus") { bounds("DC", true) == after }
+                await("Switch restores and renders modern style") { LiveChannelCardStyle.modern.value && switchChecked() == true }
+                ins.waitForIdleSync()
+                assertEquals("Switch restores modern card height", after.height(), bounds(title, true).height())
             } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
         }
     }

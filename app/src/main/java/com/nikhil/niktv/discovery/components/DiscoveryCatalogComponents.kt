@@ -145,6 +145,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -1007,7 +1008,12 @@ private fun ModernDestinationHub(
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun ModernHeaderOptionsIcon(label: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun ModernHeaderOptionsIcon(label: String, icon: ImageVector, onClick: () -> Unit) =
+    ModernHeaderOptionsIcon(label, icon, Modifier, onClick)
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ModernHeaderOptionsIcon(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     val tooltip = androidx.compose.material3.rememberTooltipState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val windowWidth = LocalConfiguration.current.screenWidthDp.dp
@@ -1050,7 +1056,7 @@ internal fun ModernHeaderOptionsIcon(label: String, icon: ImageVector, onClick: 
     ) {
         NikTvSecondaryActionButton(
             onClick = onClick,
-            modifier = Modifier.size(48.dp)
+            modifier = modifier.size(48.dp)
                 .semantics { contentDescription = label }
                 .onFocusChanged { focused = it.isFocused },
             contentPadding = PaddingValues(0.dp)
@@ -2397,7 +2403,8 @@ internal fun ModernTileActionsMenu(
     movieForVersionChoice: com.nikhil.niktv.data.TmdbMovie? = null,
     availabilityFlag: IptvChannelFlag? = null,
     toggleAvailability: (() -> Unit)? = null,
-    showFavorite: Boolean = true
+    showFavorite: Boolean = true,
+    programmeInfo: String? = null
 ) {
     val chooseVersion = LocalChooseIptvMovieVersion.current
     val versionItem = trailerItem ?: recommendationItem
@@ -2434,6 +2441,9 @@ internal fun ModernTileActionsMenu(
                 .putExtra("video_key", key).putExtra("title", trailerItem.title))
         }, dismiss = { trailerOpen = false })
     TileActionsDropdown(expanded = expanded, onDismissRequest = dismiss) {
+        programmeInfo?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .75f), maxLines = 3,
+            overflow = TextOverflow.Ellipsis) }
         val alternateItem = alternateSource?.item ?: recommendationItem ?: trailerItem
         playAction?.let { action ->
             NikDropdownMenuItem(text = { Text("Play") },
@@ -3082,9 +3092,6 @@ internal fun ModernIptvCollection(
         providerSourceCategories.filter { it.id in ids }
     }
     val liveVisibility = rememberLiveChannelVisibility(profileKey)
-    var channelSubcategories by remember(state.items, sourceCategoriesById) {
-        mutableStateOf<Map<String, LiveChannelSubcategory>>(emptyMap())
-    }
     val filteredSourceIds = remember(sourceFilter, sources) {
         sourceFilter?.let { filter ->
             if (filter.startsWith("@type:")) null
@@ -3103,13 +3110,16 @@ internal fun ModernIptvCollection(
     var channelSearchExpanded by rememberSaveable(category.id) { mutableStateOf(false) }
     fun closeChannelSearch() {
         // The trigger survives editor removal; transfer focus before collapsing.
-        if (compactPhoneHeader) {
+        if (isLiveTv) {
             collectionControlsOwnNavigation = true
-            channelInputMode.requestInputMode(InputMode.Keyboard)
             channelSearchAction.requestFocus()
         }
         channelSearchEditing = false
         channelSearchExpanded = false
+        if (isLiveTv) {
+            if (state.categoryFindSearching) cancelCategoryFind()
+            channelQuery = ""
+        }
         keyboard?.hide()
     }
     LaunchedEffect(channelSearchEditing) {
@@ -3121,7 +3131,7 @@ internal fun ModernIptvCollection(
         }
     }
     val backFromCollection: () -> Unit = {
-        if (channelSearchEditing || (compactPhoneHeader && channelSearchExpanded)) {
+        if (channelSearchEditing || (isLiveTv && channelSearchExpanded)) {
             closeChannelSearch()
         } else {
             close()
@@ -3171,9 +3181,13 @@ internal fun ModernIptvCollection(
     var collectionProjectionReady by remember(state.items, sourceCategoriesById, pinnedOnly, trimmedChannelQuery, sourceFilter, availabilityToken, liveVisibility.excluded, liveVisibility.ready) {
         mutableStateOf(!isLiveTv)
     }
-    val matchingOccurrences by androidx.compose.runtime.key(pinnedOnly) {
+    // Publish channels and their classifications together. Retain the last completed
+    // projection while EPG/metadata updates run, so an open filter cannot briefly
+    // lose its choices, shrink, drop focus and expand again on every guide update.
+    val collectionProjection by androidx.compose.runtime.key(profileKey, category.id, pinnedOnly) {
         produceState(
-            if (isLiveTv) emptyList() else providerCollectionOccurrences(emptyList(), state.items),
+            (if (isLiveTv) emptyList() else providerCollectionOccurrences(emptyList(), state.items)) to
+                emptyMap<String, LiveChannelSubcategory>(),
             state.items, sourceCategoriesById, pinsForView, pinnedChannelIds, trimmedChannelQuery, sourceFilter, availabilityToken, liveVisibility.excluded, liveVisibility.ready,
             if (trimmedChannelQuery.isEmpty() || !isLiveTv) 0L else guideClock.value
         ) {
@@ -3181,8 +3195,8 @@ internal fun ModernIptvCollection(
             val projection = withContext(Dispatchers.Default) {
                 val now = System.currentTimeMillis()
                 val matchesTitle = CategoryOrganization.titleMatcher(trimmedChannelQuery)
-                val types = if (!isLiveTv) emptyMap() else channelSubcategories.ifEmpty {
-                    state.items.associate { it.id to LiveChannelSubcategories.classify(it, sourceCategoriesById[it.portalCategoryId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() }) }
+                val types = if (!isLiveTv) emptyMap() else state.items.associate {
+                    it.id to LiveChannelSubcategories.classify(it, sourceCategoriesById[it.portalCategoryId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() })
                 }
                 val hiddenBySource = if (!isLiveTv || liveVisibility.excluded.isEmpty()) emptyMap() else
                     state.items.map { it.portalCategoryId }.distinct().associateWith { sourceId ->
@@ -3210,12 +3224,13 @@ internal fun ModernIptvCollection(
                 } else emptyList()
                 providerCollectionOccurrences(pinned, items) to types
             }
-            channelSubcategories = projection.second
-            value = projection.first
+            value = projection
             appliedAvailability = availabilityToken
             collectionProjectionReady = true
         }
     }
+    val matchingOccurrences = collectionProjection.first
+    val channelSubcategories = collectionProjection.second
     var localVisibleCount by rememberSaveable(profileKey, category.id, trimmedChannelQuery, sourceFilter, availability.filter) { mutableIntStateOf(120) }
     val matchingItems = remember(matchingOccurrences) { matchingOccurrences.map { it.media } }
     val visibleChannelCount = remember(matchingItems) { matchingItems.distinctBy { it.id }.size }
@@ -3582,35 +3597,6 @@ internal fun ModernIptvCollection(
         if (state.categoryRefreshing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         else Icon(Icons.Default.RestartAlt, if (wideLiveCollection) null else "Refresh category", Modifier.size(20.dp))
     }
-    val availabilityControl: @Composable () -> Unit = {
-        IptvAvailabilityControl(
-            availability,
-            Modifier.focusRequester(availabilityFocus)
-                .then(when {
-                    compactPhoneHeader -> Modifier.size(40.dp)
-                    wideLiveCollection -> Modifier.height(toolbarHeight)
-                    else -> Modifier
-                })
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) false
-                    else when (event.key) {
-                        Key.DirectionDown -> if (isLiveTv) focusChannelView() else channelSearchRequester.requestFocus()
-                        Key.DirectionLeft -> wideLiveCollection && channelSearchRequester.requestFocus()
-                        Key.DirectionRight -> when {
-                            compactPhoneHeader -> channelSearchAction.requestFocus()
-                            wideLiveCollection -> refreshFocus.requestFocus()
-                            else -> false
-                        }
-                        else -> false
-                    }
-                },
-            compact = wideLiveCollection,
-            iconOnly = compactPhoneHeader
-        ) {
-            collectionControlsOwnNavigation = true
-            availabilityFocusPending = true
-        }
-    }
     val searchLabel = if (isLiveTv) "Find channel or programme" else "Find a title in this collection"
     val collectionSearch: @Composable (Modifier) -> Unit = { fieldModifier ->
         OutlinedTextField(
@@ -3661,75 +3647,80 @@ internal fun ModernIptvCollection(
             })
         )
     }
+    var lastToolbarFocus by remember(category.id) { mutableStateOf(availabilityFocus) }
+    fun ownToolbar(requester: FocusRequester) {
+        collectionControlsOwnNavigation = true
+        lastToolbarFocus = requester
+    }
+    val collectionLibraryTab = com.nikhil.niktv.discovery.LocalLibraryTab.current
+    val collectionSharedHeader = com.nikhil.niktv.discovery.LocalSharedDiscoveryHeader.current
+    val collectionHeaderTarget = collectionLibraryTab?.let { collectionSharedHeader?.entryRequester(it) ?: it }
+    fun toolbarKeys(left: FocusRequester?, right: FocusRequester?) = Modifier.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+            Key.DirectionLeft -> left?.requestFocus() ?: true
+            Key.DirectionRight -> right?.requestFocus() ?: true
+            Key.DirectionDown -> focusChannelView()
+            Key.DirectionUp -> collectionHeaderTarget?.requestFocus() ?: false
+            else -> false
+        }
+    }
     Column(Modifier.fillMaxSize().collectionRemoteBack(backFromCollection)) {
-        if (wideLiveCollection) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = if (shortWide) 3.dp else 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (shortWide) 6.dp else 10.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(category.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        style = if (shortWide) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
-                    Text("${visibleChannelCount} channels loaded", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+        if (isLiveTv) {
+            val configure = com.nikhil.niktv.discovery.LocalConfigureProviderDiscovery.current
+            LiveChannelCollectionHeader(category.title, visibleChannelCount, isPhone, shortWide,
+                Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = if (shortWide) 3.dp else 6.dp)) {
+                if (channelSearchExpanded) {
+                    LiveChannelSearchField(channelQuery, { value ->
+                        if (state.categoryFindSearching) cancelCategoryFind()
+                        channelQuery = value
+                    }, channelSearchEditing, activate = { ownToolbar(channelSearchAction); channelSearchEditing = true },
+                        submit = {
+                            channelSearchEditing = false
+                            channelSearchAction.requestFocus()
+                            keyboard?.hide()
+                            if (canSubmitProgrammeSearch && trimmedChannelQuery.isNotEmpty()) findChannelsInCategory(trimmedChannelQuery)
+                        }, modifier = Modifier.weight(1f).focusRequester(channelSearchRequester)
+                            .onFocusChanged { if (it.isFocused) ownToolbar(channelSearchAction) }
+                            .onPreviewKeyEvent { event ->
+                                // Leaving the editor is navigation, not IME dismissal/Back.
+                                // End editing before focus transfer so the hidden-IME observer
+                                // cannot collapse search while navigating the toolbar.
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                                    channelSearchEditing = false
+                                    channelSearchAction.requestFocus()
+                                    keyboard?.hide()
+                                    true
+                                } else if (channelSearchEditing || event.type != KeyEventType.KeyDown) false else when (event.key) {
+                                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { channelSearchEditing = true; true }
+                                    Key.DirectionDown -> focusChannelView()
+                                    Key.DirectionRight -> channelSearchAction.requestFocus()
+                                    else -> false
+                                }
+                            })
                 }
-                collectionSearch(Modifier.weight(1f))
-                availabilityControl()
-                NikTvSecondaryActionButton(
-                    onClick = refreshCategory,
-                    modifier = Modifier.size(toolbarHeight)
-                        .focusRequester(refreshFocus)
+                NikTvSecondaryActionButton(onClick = {
+                    ownToolbar(channelSearchAction)
+                    if (channelSearchExpanded) closeChannelSearch() else {
+                        channelSearchExpanded = true; channelSearchEditing = true
+                    }
+                }, modifier = Modifier.size(40.dp).focusRequester(channelSearchAction)
+                    .onFocusChanged { if (it.isFocused) ownToolbar(channelSearchAction) }
+                    .semantics { contentDescription = if (channelSearchExpanded) "Close channel search" else "Search channels" }
+                    .then(toolbarKeys(if (channelSearchExpanded) channelSearchRequester else null, availabilityFocus)), shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(0.dp)) {
+                    Icon(if (channelSearchExpanded) Icons.Default.Close else Icons.Default.ManageSearch, null, Modifier.size(20.dp))
+                }
+                LiveChannelCollectionFilters(category, sources, profileKey, channelSubcategories.values.toSet(), sourceFilter,
+                    select = { ownToolbar(availabilityFocus); sourceFilter = it },
+                    configureCategories = { configure(CatalogType.LIVE_TV) },
+                    modifier = Modifier.focusRequester(availabilityFocus).then(toolbarKeys(channelSearchAction, refreshFocus)),
+                    availability = availability, onFocus = { ownToolbar(availabilityFocus) })
+                NikTvSecondaryActionButton(refreshCategory,
+                    Modifier.size(40.dp).focusRequester(refreshFocus)
+                        .onFocusChanged { if (it.isFocused) ownToolbar(refreshFocus) }
                         .semantics { contentDescription = "Refresh category" }
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) false
-                            else when (event.key) {
-                                Key.DirectionDown -> focusChannelView()
-                                Key.DirectionLeft -> availabilityFocus.requestFocus()
-                                else -> false
-                            }
-                        },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    content = { refreshIcon() }
-                )
-            }
-        } else if (compactPhoneHeader) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = 4.dp)) {
-                Text(category.title, color = Color.White, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Live TV · ${visibleChannelCount} channels", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
-                }
-                Box(Modifier.size(40.dp)) { availabilityControl() }
-                NikTvSecondaryActionButton(
-                    onClick = { collectionControlsOwnNavigation = true; channelSearchExpanded = true; channelSearchEditing = true },
-                    modifier = Modifier.size(40.dp).focusRequester(channelSearchAction)
-                        .semantics { contentDescription = "Find channel or programme" }
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
-                                Key.DirectionLeft -> availabilityFocus.requestFocus()
-                                Key.DirectionRight -> refreshFocus.requestFocus()
-                                Key.DirectionDown -> focusChannelView()
-                                else -> false
-                            }
-                        },
-                    shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)
-                ) { Icon(Icons.Default.ManageSearch, null, Modifier.size(20.dp),
-                    tint = if (channelSearchExpanded || channelQuery.isNotBlank()) NikColors.primary else Color.White) }
-                NikTvSecondaryActionButton(onClick = refreshCategory,
-                    modifier = Modifier.size(40.dp).focusRequester(refreshFocus).semantics { contentDescription = "Refresh category" }
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
-                                Key.DirectionLeft -> channelSearchAction.requestFocus()
-                                Key.DirectionDown -> focusChannelView()
-                                else -> false
-                            }
-                        },
-                    shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)) { refreshIcon() }
-            }
+                        .then(toolbarKeys(availabilityFocus, null)), shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(0.dp)) { refreshIcon() }
             }
         } else {
             ModernCollectionHeader(
@@ -3746,68 +3737,34 @@ internal fun ModernIptvCollection(
                 Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = if (shortWide) 2.dp else 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (isLiveTv) {
-                    val configure = com.nikhil.niktv.discovery.LocalConfigureProviderDiscovery.current
-                    LiveChannelCollectionFilters(category, sources, profileKey, channelSubcategories.values.toSet(), sourceFilter,
-                        select = { collectionControlsOwnNavigation = true; sourceFilter = it },
-                        configureCategories = { configure(CatalogType.LIVE_TV) })
-                } else if (sources.isNotEmpty()) CollectionSourceFilter(sources, sourceFilter) { sourceFilter = it }
-                if (compactPhoneHeader && channelSearchExpanded) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        collectionSearch(Modifier.weight(1f).height(48.dp))
-                        NikTvSecondaryActionButton(onClick = {
-                            closeChannelSearch()
-                            if (state.categoryFindSearching) cancelCategoryFind()
-                            channelQuery = ""
-                        }, modifier = Modifier.size(42.dp).semantics { contentDescription = "Close channel search" },
-                            shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)) {
-                            Icon(Icons.Default.Close, null, Modifier.size(20.dp))
-                        }
-                    }
-                } else if (!wideLiveCollection && !compactPhoneHeader) {
-                    if (isLiveTv) availabilityControl()
+                if (!isLiveTv) {
+                    if (sources.isNotEmpty()) CollectionSourceFilter(sources, sourceFilter) { sourceFilter = it }
                     collectionSearch(Modifier.fillMaxWidth())
-                }
-                if (isLiveTv) {
-                    if (compactPhoneHeader) LiveChannelCardDesignSwitch(modernLiveCards) { LiveChannelCardStyle.set(context, it) }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Channels", style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.weight(1f))
-                        if (!compactPhoneHeader) {
-                            LiveChannelCardDesignSwitch(modernLiveCards) { LiveChannelCardStyle.set(context, it) }
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        if (pinnedChannelIds.size > 1) {
-                            LiveChannelViewTab("Arrange pinned channels", false, Modifier, icon = Icons.Default.SwapVert) {
-                                arrangingPins = true
-                            }
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val tabKeys = Modifier.onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) false
-                                else when (event.key) {
-                                    Key.DirectionUp -> if (compactPhoneHeader) channelSearchAction.requestFocus() else channelSearchRequester.requestFocus()
-                                    Key.DirectionDown -> focusFirstChannel()
-                                    else -> false
-                                }
-                            }
-                            LiveChannelViewTab("All", !pinnedOnly, tabKeys.focusRequester(allChannelsFocus)) {
-                                selectChannelView(false, allChannelsFocus)
-                            }
-                            LiveChannelViewTab("Pinned", pinnedOnly, tabKeys.focusRequester(pinnedChannelsFocus)) {
-                                selectChannelView(true, pinnedChannelsFocus)
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val tabKeys = Modifier.onFocusChanged { if (it.isFocused) collectionControlsOwnNavigation = true }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                                Key.DirectionUp -> lastToolbarFocus.requestFocus()
+                                Key.DirectionDown -> { focusFirstChannel(); true }
+                                else -> false
                             }
                         }
+                    LiveChannelUnderlineTab("All", null, !pinnedOnly,
+                        tabKeys.focusRequester(allChannelsFocus).focusProperties { left = FocusRequester.Cancel; right = pinnedChannelsFocus }) {
+                        selectChannelView(false, allChannelsFocus)
+                    }
+                    LiveChannelUnderlineTab("Pinned", pinnedChannelIds.size, pinnedOnly,
+                        tabKeys.focusRequester(pinnedChannelsFocus).focusProperties { left = allChannelsFocus }) {
+                        selectChannelView(true, pinnedChannelsFocus)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (pinnedChannelIds.size > 1) NikTvSecondaryActionButton({ arrangingPins = true },
+                        Modifier.size(40.dp).semantics { contentDescription = "Arrange pinned channels" }.then(tabKeys),
+                        contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Default.SwapVert, null, Modifier.size(18.dp))
                     }
                 }
-                if (isLiveTv && availability.filter != IptvAvailabilityFilter.ALL) Text(
-                    "${matchingItems.distinctBy { it.id }.size} matching loaded channels",
-                    color = Color.White.copy(alpha = .68f), style = MaterialTheme.typography.bodySmall)
                 if (trimmedChannelQuery.isNotEmpty()) {
                     val matchCount = if (isLiveTv && !pinnedOnly) matchingItems.size - pinnedShortcutCount else matchingItems.size
                     val searchIsCurrent = state.categoryFindQuery.equals(trimmedChannelQuery, ignoreCase = true)
@@ -3901,7 +3858,7 @@ internal fun ModernIptvCollection(
                 if (isPhone) com.nikhil.niktv.discovery.LocalPhoneBottomChromeHeight.current else 0.dp
         ),
         verticalArrangement = Arrangement.spacedBy(
-            if (isLiveTv) { if (isTv) 8.dp else 6.dp } else if (isTv) 28.dp else 16.dp
+            if (isLiveTv) 12.dp else if (isTv) 28.dp else 16.dp
         ),
         horizontalArrangement = Arrangement.spacedBy(
             if (isLiveTv && isTv) 12.dp else if (isTv) 20.dp else 12.dp
@@ -4406,12 +4363,7 @@ internal fun ModernLiveChannelTile(
                         compact -> 92f
                         isPhone -> 100f
                         else -> 98f
-                    } else when {
-                        compact && shortWide -> 68f
-                        compact && !isPhone -> 68f
-                        isPhone -> 72f
-                        else -> 68f
-                    }) * configuration.fontScale.coerceAtLeast(1f)).dp)
+                    } else 64f) * configuration.fontScale.coerceAtLeast(1f)).dp)
                 )
                 .onFocusChanged {
                     focused = it.isFocused
@@ -4463,82 +4415,10 @@ internal fun ModernLiveChannelTile(
                         style = Stroke(width = 1.dp.toPx()))
                 }
                 if (modernCards) {
-                val badges: @Composable () -> Unit = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.animation.AnimatedVisibility(pinFeedback != null,
-                            enter = androidx.compose.animation.fadeIn(tween(160)),
-                            exit = androidx.compose.animation.fadeOut(tween(180))) {
-                            Icon(Icons.Default.Check, pinFeedback, Modifier.size(12.dp), tint = ModernBrandAccent)
-                        }
-                        Surface(color = Color.White.copy(alpha = .08f), shape = RoundedCornerShape(5.dp)) {
-                            Text(subcategoryLabel, Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                color = Color(0xFFB9BDD0), style = metadataStyle, maxLines = 1)
-                        }
-                        quality?.takeIf { showQualityBadge || xtream }?.let {
-                            Surface(color = Color.White.copy(alpha = .10f), shape = RoundedCornerShape(5.dp),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = .22f))) {
-                                Text(it, Modifier.padding(horizontal = if (isPhone) 6.dp else 4.dp, vertical = 1.dp),
-                                    color = Color.White.copy(alpha = .85f), style = metadataStyle)
-                            }
-                        }
-                        if (availabilityFlag != null) Icon(Icons.Default.Flag, availabilityFlag.label,
-                            Modifier.size(12.dp), tint = IptvAvailabilityAmber)
-                        if (isPinned) Icon(Icons.Default.PushPin, "Pinned channel", Modifier.size(12.dp), tint = ModernBrandAccent)
-                    }
-                }
-                Column(Modifier.fillMaxSize().padding(
-                    start = if (compact) 10.dp else 12.dp,
-                    end = if (compact) 10.dp else 12.dp,
-                    top = 4.dp,
-                    // Reserve a small, fixed gap above the inset progress track.
-                    bottom = if (currentProgrammeTitle != null) 10.dp else 4.dp),
-                    verticalArrangement = if (currentProgrammeTitle != null) Arrangement.spacedBy(2.dp) else Arrangement.Center) {
-                    if (currentProgrammeTitle != null) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(channelName, Modifier.weight(1f), color = Color.White.copy(alpha = .68f),
-                                style = metadataStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            badges()
-                        }
-                        // Quality/pin indicators occupy only the channel header;
-                        // the programme can wrap across the entire card width.
-                        Text(currentProgrammeTitle, color = Color.White, style = titleStyle,
-                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        // Keep the schedule next to its progress track, regardless
-                        // of whether the programme occupies one or two lines.
-                        Spacer(Modifier.weight(1f))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(5.dp).background(ModernBrandAccent, CircleShape))
-                            Text(scheduleText ?: "Live", color = Color.White.copy(alpha = .72f),
-                                style = metadataStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    } else {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                presentation.context?.takeUnless { compact }?.let {
-                                    Text(it, color = Color(0xFFB9BDD0), style = metadataStyle,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Text(channelName, color = Color.White, style = titleStyle,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (programmeLoading) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp,
-                                            color = Color.White.copy(alpha = .72f))
-                                        Text(providerWaitSeconds?.let { "Waiting for provider · ${it}s" } ?: "Loading programme…",
-                                            color = Color.White.copy(alpha = .68f), style = metadataStyle,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                } else detail?.let {
-                                    Text(it, color = Color.White.copy(alpha = .68f), style = metadataStyle,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            Box(Modifier.align(Alignment.Top)) { badges() }
-                        }
-                    }
-                }
+                    LiveChannelCardContent(channelName, currentProgrammeTitle, liveTileRemainingText(programme?.endTimeMillis, guideNow), presentation.context,
+                        detail, subcategoryLabel.takeUnless { channelSubcategory == LiveChannelSubcategory.OTHER },
+                        quality?.takeIf { showQualityBadge || xtream }, isPinned, availabilityFlag?.label, pinFeedback,
+                        programmeLoading, providerWaitSeconds, titleStyle, metadataStyle, compact)
                 } else {
                 Row(
                     Modifier.fillMaxSize()
@@ -4677,9 +4557,10 @@ internal fun ModernLiveChannelTile(
                     Canvas(
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(start = if (modernCards) 10.dp else 12.dp, end = if (modernCards) 10.dp else 12.dp,
-                                bottom = if (modernCards) 4.dp else 6.dp)
+                            .padding(start = if (modernCards) 3.dp else 12.dp, end = if (modernCards) 3.dp else 12.dp,
+                                bottom = if (modernCards) 3.dp else 6.dp)
                             .height(if (modernCards) 3.dp else 4.dp)
+                            .semantics { contentDescription = "Programme progress" }
                     ) {
                         val radius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
                         drawRoundRect(Color.White.copy(alpha = .28f), cornerRadius = radius)
@@ -4702,6 +4583,7 @@ internal fun ModernLiveChannelTile(
             isPinned = isPinned,
             togglePin = onTogglePin,
             refreshProgramme = onRefreshProgramme,
+            programmeInfo = listOfNotNull(currentProgrammeTitle, scheduleText).joinToString("\n").takeIf { currentProgrammeTitle != null },
             recommendationItem = item,
             recommendationType = CatalogType.LIVE_TV,
             availabilityFlag = availabilityFlag,

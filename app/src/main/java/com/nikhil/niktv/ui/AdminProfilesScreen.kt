@@ -39,6 +39,13 @@ internal object ProfileAdministration {
 internal fun adminProfileAllowed(account: String?, grant: String?) =
     account != null && account == grant
 
+/** Ordinary account users can configure existing people; Admin owns the profile lifecycle. */
+internal fun profileConfigurationAllowed(administrator: Boolean, profileId: String?) = administrator || profileId != null
+
+internal fun profileConfigurationSaveAllowed(administrator: Boolean, profileId: String?, draft: ProfileSetupDraft,
+    registeredProfiles: Set<String>): Boolean = administrator || (profileId != null && draft.existing &&
+        draft.profile.id == profileId && profileId in registeredProfiles)
+
 /** Visibility is device configuration, never an implicit privilege of a release build. */
 internal fun profileChooserIds(profiles: List<UserProfile>, enabled: Set<String>): Set<String> =
     profiles.asSequence().map { it.id }.filter { it in enabled }.toSet()
@@ -55,8 +62,8 @@ internal fun rememberProfileAdministration(): Boolean {
 @Composable
 internal fun AdminManagedProfileNotice(done: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Managed profiles", style = MaterialTheme.typography.titleMedium)
-        Text("Profile settings are managed through the hidden Admin access.", style = MaterialTheme.typography.bodyMedium)
+        Text("Admin access required", style = MaterialTheme.typography.titleMedium)
+        Text("Only Admin can add or delete viewing profiles. Existing profile and portal settings are available in Settings.", style = MaterialTheme.typography.bodyMedium)
         done?.let { NikTvSecondaryActionButton(it) { Text("Done") } }
     }
 }

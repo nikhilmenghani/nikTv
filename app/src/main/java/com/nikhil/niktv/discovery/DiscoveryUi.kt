@@ -956,7 +956,14 @@ private fun DiscoveryPreviewContent(
                         awaitingHeaderFocus = false
                     }
                     if (recycled) RecycledDiscoveryRows(nativeRows, Modifier.fillMaxSize(), playRequester,
-                        up = { restoreNativeSelection = false; runCatching { tabRequester.requestFocus() } }, visible = { nearbyRow = it }, animateFocus = discoveryNativeFocusMotion(scrollVariant, television),
+                        up = {
+                            // The shared menu survives route/dialog replacement;
+                            // use its currently mounted entry instead of a retained tab handle.
+                            val target = sharedHeader?.entryRequester(tabRequester) ?: tabRequester
+                            val moved = runCatching { target.requestFocus() }.getOrDefault(false)
+                            if (moved) restoreNativeSelection = false
+                            navigationTrace?.invoke("hero-menu-transfer focused=$moved surface=$surface")
+                        }, visible = { nearbyRow = it }, animateFocus = discoveryNativeFocusMotion(scrollVariant, television),
                         cacheTileDrawing = discoveryCacheTileDrawing(scrollVariant, television), focusRestorer = nativeFocusRestorer,
                         popupAnchor = { nativePopupAnchor = it },
                         showSkeletons = tileSkeletons,

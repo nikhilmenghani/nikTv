@@ -61,7 +61,7 @@ internal fun liveTvTilePresentation(title: String, category: String, xtream: Boo
         if (language != null && name.startsWith("$language ", true) &&
             wioCategoryPrefix.containsMatchIn(name.drop(language.length).trim()))
             name = name.drop(language.length).trim()
-        if (name.startsWith("ACTOR | ", true) && category.contains("MOVIES", true)) name = name.drop(8).trim()
+        if (name.startsWith("ACTOR | ", true) && (category.contains("MOVIES", true) || category.contains("ACTORS", true))) name = name.drop(8).trim()
         if (category.contains("MOVIES", true) && name.endsWith(" MOVIES", true) && name.length > 7) name = name.dropLast(7).trim()
         return LiveTvTilePresentation(name, quality = quality.find(title)?.groupValues?.get(1)?.uppercase(Locale.ROOT))
     }
@@ -70,6 +70,7 @@ internal fun liveTvTilePresentation(title: String, category: String, xtream: Boo
     val tags = mutableListOf<String>()
     var name = title.trim().replace('_', ' ').replace(Regex("\\s+"), " ")
         .replace("ᶠᴴᴰ", "FHD").replace("ᴴᴰ", "HD").replace("⁴ᵏ", "4K")
+    if (category.contains("ACTORS", true) && name.startsWith("ACTOR | ", true)) name = name.drop(8).trim()
     // Only consume recognized tags; a colon in a programme/event name is not a delimiter.
     repeat(3) {
         val prefix = Regex("^([\\p{L}]+)\\s*[:|\\-▎]+\\s*").find(name)
@@ -147,5 +148,17 @@ internal fun liveTileScheduleText(start: Long?, end: Long?, timeZone: TimeZone =
         "${format("h:mm a", start)}–${format("h:mm a", end)}"
     } else {
         "${format("MMM d", start)}–${format("MMM d", end)}"
+    }
+}
+
+/** Local guide clock only; missing/expired end times never imply a full programme duration. */
+internal fun liveTileRemainingText(end: Long?, now: Long): String? {
+    end ?: return null
+    if (end <= now) return "Ending"
+    val minutes = (end - now - 1) / 60_000L + 1
+    return when {
+        minutes >= 1440 -> "${minutes / 1440}d ${(minutes % 1440) / 60}h left"
+        minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m left"
+        else -> "$minutes min left"
     }
 }

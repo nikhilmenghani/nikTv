@@ -112,7 +112,7 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
             view.onSelected = focused
             view.retainFocusWhileLoading = retainFocusWhileLoading
             view.focusHost = host
-            view.onUp = { view.leave(host, up) }; view.onVisible = visible; view.update(displayedRows)
+            view.onUp = { view.leave(up) }; view.onVisible = visible; view.update(displayedRows)
         })
     }
 }
@@ -577,16 +577,25 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         reveal(row.id, item)
         return false
     }
-    fun leave(host: View, action: () -> Unit) {
+    fun leave(action: () -> Unit) {
         ownsRemoteFocus = false
         touchEntryKeyThrough = Long.MIN_VALUE
         trace("leave")
         if (parkingLoadingFocus) { parkingLoadingFocus = false; descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS }
         epoch++; pending = null
         val policy = descendantFocusability
+        val focusable = isFocusable
+        // The destination FocusRequester transfers Android focus to its own
+        // Compose owner. Clearing first leaves the nested hero visually focused
+        // but without key ownership when a menu target has detached after a modal.
+        // Keep the originating control until that transfer actually succeeds.
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS; isFocusable = false
-        clearFocus(); host.requestFocus(); action()
-        isFocusable = true; descendantFocusability = policy
+        try {
+            action()
+        } finally {
+            isFocusable = focusable; descendantFocusability = policy
+            if (hasFocus()) ownsRemoteFocus = !isInTouchMode
+        }
     }
     private fun abandonPendingFocus() {
         ownsRemoteFocus = false

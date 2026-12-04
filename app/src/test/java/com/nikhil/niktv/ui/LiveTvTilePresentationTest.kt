@@ -59,6 +59,11 @@ class LiveTvTilePresentationTest {
         assertEquals(LiveTvTilePresentation("UK: Cbeebies"), liveTvTilePresentation("UK: Cbeebies", "Kids", xtream = false))
     }
 
+    @Test fun actorCategoryOmitsRedundantActorPrefixForBothPortals() {
+        for (xtream in listOf(false, true)) assertEquals("Denzel Washington",
+            liveTvTilePresentation("ACTOR | Denzel Washington", "ENGLISH | 24x7 ACTORS", xtream).title)
+    }
+
     @Test fun multiDayProviderEntriesShowDatesInsteadOfMisleadingClockTimes() {
         val original = java.util.Locale.getDefault()
         try {

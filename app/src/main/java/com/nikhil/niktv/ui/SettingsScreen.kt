@@ -213,7 +213,6 @@ internal fun ModernSettingsScreen(
     openCategoryManager: (CatalogType) -> Unit
 ) {
     val openUserProfiles = LocalOpenUserProfiles.current
-    val administrationAllowed = rememberProfileAdministration()
     val openAccount = LocalOpenAccountScreen.current
     val selectedUserProfile = LocalSelectedUserProfile.current
     MaterialTheme(shapes = MaterialTheme.shapes.copy(
@@ -717,7 +716,7 @@ internal fun ModernSettingsScreen(
             }
             DeviceProfileSettings { id -> managedViewerId = id; openSettingsPage(SettingsPage.VIEWER_PORTALS) }
             SettingsSection("Portals & access", page = SettingsPage.PROFILES) {
-                if (administrationAllowed) SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "${state.profiles.size} saved")
+                SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "${state.profiles.size} saved")
                 if (profile != null) SettingsLinkRow(SettingsPage.CONNECTION, profile.displayName)
                 SettingsLinkRow(SettingsPage.PRIVATE_CONFIGURATION, if (RemoteCredentials.configured(context)) "Configured" else "Set up")
                 SettingsLinkRow(SettingsPage.PAIRING, "Nearby, remote or file")
@@ -815,7 +814,7 @@ internal fun ModernSettingsScreen(
                 state.initialCatalogItems, setInitialCatalogItems, "How many IPTV items load when a category opens.")
         }
         val knownProfiles = com.nikhil.niktv.data.connectionsWithDefaults(deviceConnections, preconfiguredProfiles)
-        if (administrationAllowed) SettingsSection("Portals") {
+        SettingsSection("Portals") {
             knownProfiles.forEach { entry ->
                 val saved = deviceConnections.any { it.cacheKey() == entry.cacheKey() }
                 SettingsControlRow(entry.displayName,
@@ -825,7 +824,7 @@ internal fun ModernSettingsScreen(
             }
             SettingsControlRow("Configure portal", description = "Stalker / MAG or Xtream Codes", onClick = addProfile)
         }
-        if (administrationAllowed) SettingsSection("Portal details", page = SettingsPage.PROFILE_DETAILS) {
+        SettingsSection("Portal details", page = SettingsPage.PROFILE_DETAILS) {
             val managed = knownProfiles.firstOrNull { it.cacheKey() == managedProfileId }
             if (managed != null) {
                 val saved = deviceConnections.firstOrNull { it.cacheKey() == managed.cacheKey() }
@@ -1922,10 +1921,6 @@ internal fun ModernSettingsScreen(
 
 @Composable
 internal fun DeviceProfileSettings(manage: (String) -> Unit) {
-    if (!rememberProfileAdministration()) {
-        SettingsSection("Profiles on this device", page = SettingsPage.PROFILES) { AdminManagedProfileNotice() }
-        return
-    }
     val context = LocalContext.current
     val store = remember(context) { com.nikhil.niktv.data.UserSyncStore.get(context) }
     val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
@@ -1941,10 +1936,6 @@ internal fun DeviceProfileSettings(manage: (String) -> Unit) {
 
 @Composable
 internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.niktv.model.PortalProfile>) {
-    if (!rememberProfileAdministration()) {
-        SettingsSection("Profile", page = SettingsPage.VIEWER_PORTALS) { AdminManagedProfileNotice() }
-        return
-    }
     val context = LocalContext.current
     val openConfiguredViewer = LocalOpenConfiguredViewer.current
     val activeProfile = LocalSelectedUserProfile.current
@@ -1985,7 +1976,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
     } }
     SettingsSection(profile?.name ?: "Profile", page = SettingsPage.VIEWER_PORTALS) {
         if (profile != null && owner != null) {
-            SettingsControlRow("Manage profile", description = "Name, layout, portals, content, playback and safety in one place.", onClick = { editingProfile = true })
+            SettingsControlRow("Edit profile", description = "Name, layout, portals, content, playback and safety in one place.", onClick = { editingProfile = true })
             SettingsPickerRow("App layout", com.nikhil.niktv.data.ViewerLayout.entries.map { it to it.label }, viewerLayout,
                 onSelect = { layout -> update { com.nikhil.niktv.data.ProfileBrowsePreferences.setLayout(context, owner, layout) } },
                 description = "Easy gives this profile a simpler Home with large, labeled shortcuts for watching IPTV.")

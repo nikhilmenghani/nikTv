@@ -31,6 +31,7 @@ class AdminProfilesDeviceTest {
     private fun await(message: String, check: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 10000
         while (SystemClock.uptimeMillis() < end) { if (check()) return; Thread.sleep(50) }
+        NavigationAuditEvidence.capture("profile-settings-failure-$message")
         fail(message)
     }
     private fun action(label: String): AccessibilityNodeInfo {
@@ -66,6 +67,104 @@ class AdminProfilesDeviceTest {
         await("Fresh enabled action $label") { find(label) != null && action(label).isEnabled }
         assertTrue(action(label).performAction(AccessibilityNodeInfo.ACTION_CLICK)); ins.waitForIdleSync()
     }
+    @Test fun regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin() {
+        val context = ins.targetContext
+        require(context.packageName.endsWith(".regression"))
+        val users = UserSyncStore.get(context)
+        val manager = AccountSyncManager.get(context)
+        val oldAccount = users.selectedAccount.value
+        val oldOwner = users.selectedScope.value
+        val oldPullOnly = manager.manualPullOnly.value
+        val viewer = runBlocking(Dispatchers.IO) {
+            manager.requestManualPullOnly(true).join()
+            users.selectAccount("9912031155")
+            users.createProfile("Configurable viewer")
+        }
+        val owner = UserScope("9912031155", viewer.id)
+        val portal = com.nikhil.niktv.model.PortalProfile("Settings fixture", "https://user-settings.invalid", "00:11:22:33:44:55")
+        runBlocking(Dispatchers.IO) { ProfileStore(context).saveConnection(portal) }
+        ProfileAdministration.lock()
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        fun pick(label: String) {
+            // Android only exposes visible descendants of the scrollable settings pane.
+            // Reveal a lower option instead of treating a scrolled-out row as absent.
+            for (attempt in 0 until 12) {
+                if (find(label) != null) break
+                fun scrollable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                    node ?: return null
+                    val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+                    val width = context.resources.displayMetrics.widthPixels
+                    if (node.isScrollable && bounds.right > width * .6 && bounds.width() > width * .5) return node
+                    for (index in 0 until node.childCount) scrollable(node.getChild(index))?.let { return it }
+                    return null
+                }
+                if (scrollable(ins.uiAutomation.rootInActiveWindow)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) != true) break
+                ins.waitForIdleSync()
+            }
+            await("Available settings action $label") { find(label) != null }
+            action(label).performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            ins.waitForIdleSync()
+            assertTrue("D-pad can focus $label", action(label).performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            ins.waitForIdleSync()
+        }
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
+                val updates = remember { SettingsUpdateStreams(kotlinx.coroutines.flow.MutableStateFlow(com.nikhil.niktv.update.UpdateDownloadState.Idle),
+                    kotlinx.coroutines.flow.MutableStateFlow<com.nikhil.niktv.update.UpdateInfo?>(null), kotlinx.coroutines.flow.MutableStateFlow(false),
+                    kotlinx.coroutines.flow.MutableStateFlow(false), kotlinx.coroutines.flow.MutableStateFlow(com.nikhil.niktv.update.UpdatePackage.AUTO), { null }) }
+                CompositionLocalProvider(LocalSettingsUpdateStreams provides updates,
+                    androidx.compose.material3.LocalContentColor provides NikColors.onBackground) {
+                    ModernSettingsScreen(state = NikTvState(restoring = false, savedProfile = portal, profiles = listOf(portal)), closeSettings = {},
+                        reauthenticate = {}, editProfile = {}, addProfile = {}, exportBackup = {}, importBackup = {}, importBackupContent = {},
+                        switchProfile = {}, removeProfile = {}, setPreconfiguredProfileEnabled = { _, _ -> }, logout = {}, setCacheIntervalMinutes = {},
+                        setInitialCatalogItems = {}, setPlayerControlsTimeoutSeconds = {}, setKeepAwakeOnlyDuringPlayback = {}, setAutomaticReauthentication = {},
+                        setPlaybackEngine = {}, setSeriesStartSeason = {}, setBrowseLayout = {}, openCategoryManager = {})
+                }
+            } } }
+            pick("Profiles & portals")
+            pick("Configurable viewer")
+            await("Regular user sees visibility settings") { find("Show and sync on this device") != null }
+            assertFalse(ProfileAdministration.allowed(owner.accountId))
+            pick("Show and sync on this device")
+            await("User can enable an existing profile") { viewer.id in users.enabledProfileIds(owner.accountId) && action("Show and sync on this device").isChecked }
+            assertTrue("Visibility toggle retains focus", action("Show and sync on this device").isFocused)
+            NavigationAuditEvidence.capture("regular-profile-visibility-focused")
+            pick("Show and sync on this device")
+            await("User can disable the same profile") { viewer.id !in users.enabledProfileIds(owner.accountId) }
+            pick("Sports")
+            await("User can disable profile portal access") { !ProfilePortalAccess.sportsAllowed(ProfilePortalAccess.hidden(context, owner)) }
+            pick("Sports")
+            await("User can enable profile portal access") { ProfilePortalAccess.sportsAllowed(ProfilePortalAccess.hidden(context, owner)) && action("Sports").isChecked }
+            NavigationAuditEvidence.capture("regular-profile-portal-settings-focused")
+            pick("Edit profile")
+            await("Existing profile editor opens without Admin") { find("Display name") != null }
+            assertNull("Existing profile editor hides Delete", find("Delete profile"))
+            assertNull("Editor does not offer profile creation", find("Create & open"))
+            pick("Next")
+            await("Regular user can save existing settings") { find("Save changes") != null }
+            pick("Save changes")
+            await("Save returns to profile settings") { find("Show and sync on this device") != null && find("Save changes") == null }
+            assertEquals("Settings cannot create another profile", setOf(viewer.id), runBlocking { users.profiles.first().mapTo(mutableSetOf()) { it.id } })
+            pick("Portal connections")
+            await("Shared connection settings are available without Admin") { find("Configure portal") != null }
+            assertNull(find("Add profile"))
+            assertFalse(ProfileAdministration.allowed(owner.accountId))
+            NavigationAuditEvidence.capture("regular-portal-connections")
+        } finally {
+            ins.runOnMainSync { host.finish() }
+            runBlocking(Dispatchers.IO) {
+                users.deleteProfile(viewer.id)
+                oldAccount?.let { users.selectAccount(it) }
+                oldOwner?.let { runCatching { users.selectProfile(it.profileId) } }
+                manager.requestManualPullOnly(oldPullOnly).join()
+            }
+            ProfileAdministration.lock()
+        }
+    }
+
     @Test fun enabledChooserDoesNotExposeOtherProfilesOrManagement() {
         val context = ins.targetContext
         require(context.packageName.endsWith(".regression"))
@@ -97,7 +196,7 @@ class AdminProfilesDeviceTest {
             NavigationAuditEvidence.capture("regular-enabled-profile-chooser")
             ins.runOnMainSync { enabled.value = emptySet() }
             await("Disabled viewer disappears") { find("Enabled viewer") == null }
-            assertNotNull(find("Ask the administrator to enable a profile on this device."))
+            assertNotNull(find("Enable a profile in Settings to show it here."))
             assertNull(find("Add profile"))
         } finally { ProfileAdministration.lock(); ins.runOnMainSync { host.finish() } }
     }

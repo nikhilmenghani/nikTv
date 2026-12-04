@@ -10,6 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.data.LiveChannelVisibilityPreferences
@@ -17,76 +21,59 @@ import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.launch
 
-/** Reuses the existing collection filter; visibility is a separate saved choice. */
+/** One content-sized trigger: availability, content, source and quality share a popup. */
 @Composable
 internal fun LiveChannelCollectionFilters(category: Category, sources: List<Category>, connection: String,
     types: Set<LiveChannelSubcategory>, selected: String?, select: (String?) -> Unit,
-    configureCategories: () -> Unit) {
+    configureCategories: () -> Unit, modifier: Modifier = Modifier,
+    availability: IptvAvailabilityState? = null, onFocus: () -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    var providerActions by remember { mutableStateOf(false) }
     val origin = remember { FocusRequester() }
     val visibility = rememberLiveChannelVisibility(connection)
     val hidden = visibility.excluded[LiveChannelSubcategories.scope(category)].orEmpty()
-    val label = when {
-        selected?.startsWith("@type:") == true -> LiveChannelSubcategory.entries.firstOrNull { it.name == selected.substringAfter(':') }?.label ?: "All subcategories"
-        selected?.startsWith("@quality:") == true -> "${selected.substringAfter(':')} channels"
-        selected != null -> sources.firstOrNull { it.id == selected }?.title ?: "All subcategories"
-        hidden.isNotEmpty() -> "${LiveChannelSubcategory.entries.count { it.name !in hidden }} subcategories enabled"
-        else -> "All subcategories"
+    val activeCount = (if (selected != null) 1 else 0) +
+        (if (availability != null && availability.filter != IptvAvailabilityFilter.ALL) 1 else 0)
+    fun close() { onFocus(); origin.requestFocus(); open = false }
+    NikTvSecondaryActionButton({ onFocus(); origin.requestFocus(); open = true },
+        modifier.height(40.dp).focusRequester(origin).onFocusChanged { if (it.isFocused) onFocus() }
+            .semantics { contentDescription = "Filter channels" }, shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
+        Icon(Icons.Default.Tune, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+        Text(if (activeCount == 0) "Filters" else "Filters · $activeCount", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(4.dp)); Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp))
     }
-    fun close() { origin.requestFocus(); open = false }
-    NikTvSecondaryActionButton({ open = true }, Modifier.fillMaxWidth().focusRequester(origin),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-        Icon(Icons.Default.Tune, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Icon(Icons.Default.ExpandMore, "Filter subcategories", Modifier.size(20.dp))
-    }
-    val first = remember { FocusRequester() }
     val availableTypes = LiveChannelSubcategory.entries.filter { it in types && it.name !in hidden }
     val qualities = remember(sources) { sources.flatMap { CategoryOrganization.labels(it, CategoryBrowseMode.QUALITY) }.distinct().sorted() }
-    val typeIndex = availableTypes.indexOfFirst { "@type:${it.name}" == selected }
-    val sourceIndex = sources.indexOfFirst { it.id == selected }.takeIf { sources.size > 1 } ?: -1
-    val qualityIndex = qualities.indexOfFirst { "@quality:$it" == selected }
-    val useAllEntry = selected == null || (typeIndex < 0 && sourceIndex < 0 && qualityIndex < 0)
-    val entryIndex = when {
-        useAllEntry -> 0
-        typeIndex >= 0 -> 2 + typeIndex
-        sourceIndex >= 0 -> 3 + availableTypes.size + sourceIndex
-        else -> 3 + availableTypes.size + (if (sources.size > 1) sources.size + 1 else 0) + qualityIndex
+    val options = buildList {
+        availability?.let { state -> IptvAvailabilityFilter.entries.forEach { value ->
+            add(CollectionGridChoice("@availability:${value.name}", value.title, state.filter == value, "Availability") {
+                state.select(value); close()
+            })
+        } }
+        // A single type/quality cannot narrow this collection. Keep it out of the picker.
+        if (availableTypes.size > 1 || selected != null || sources.size > 1 || qualities.size > 1 || availability == null) {
+            add(CollectionGridChoice("all", "All enabled subcategories", selected == null, "Content") { select(null); close() })
+            availableTypes.forEach { type -> add(CollectionGridChoice("@type:${type.name}", type.label,
+                selected == "@type:${type.name}", "Content") { select("@type:${type.name}"); close() }) }
+        }
+        if (sources.size > 1) sources.forEach { source -> add(CollectionGridChoice(source.id, source.title,
+            selected == source.id, "Provider categories") { select(source.id); close() }) }
+        if (qualities.size > 1 || selected?.startsWith("@quality:") == true) qualities.forEach { quality -> add(CollectionGridChoice("@quality:$quality", quality,
+            selected == "@quality:$quality", "Quality") { select("@quality:$quality"); close() }) }
     }
-    val list = key(open) { rememberLazyListState(initialFirstVisibleItemIndex = entryIndex) }
-    if (open) CollectionDialog("Filter ${category.title}", "Choose a subcategory to show, or configure what this profile keeps.",
-        Icons.Default.Tune, ::close, listState = list, entry = first, actions = {
-            NikTvSecondaryActionButton(::close, Modifier.fillMaxWidth()) { Text("Close") }
-        }) {
-        item("all") { CollectionChoice("All enabled subcategories", selected == null, { select(null); close() }, modifier = if (useAllEntry) Modifier.focusRequester(first) else Modifier) }
-        items(availableTypes, key = { "type:${it.name}" }) { type ->
-            CollectionChoice(type.label, selected == "@type:${type.name}", { select("@type:${type.name}"); close() },
-                modifier = if (selected == "@type:${type.name}") Modifier.focusRequester(first) else Modifier)
-        }
-        if (sources.size > 1) {
-            item("providers-heading") { Text("Provider categories", style = MaterialTheme.typography.labelMedium, color = SettingsMuted) }
-            items(sources, key = { "source:${it.id}" }) { source ->
-                CollectionChoice(source.title, selected == source.id, { select(source.id); close() },
-                    modifier = if (selected == source.id) Modifier.focusRequester(first) else Modifier)
-            }
-        }
-        if (qualities.isNotEmpty()) {
-            item("quality-heading") { Text("Quality", style = MaterialTheme.typography.labelMedium, color = SettingsMuted) }
-            items(qualities, key = { "quality:$it" }) { quality ->
-                CollectionChoice(quality, selected == "@quality:$quality", { select("@quality:$quality"); close() },
-                    modifier = if (selected == "@quality:$quality") Modifier.focusRequester(first) else Modifier)
-            }
-        }
-        item("visibility") {
-            NikTvSecondaryActionButton({ close(); editing = true }, Modifier.fillMaxWidth()) { Text("Choose subcategories to keep") }
-        }
-        item("categories") {
-            NikTvSecondaryActionButton({ close(); configureCategories() }, Modifier.fillMaxWidth()) { Text("Choose provider categories to keep") }
-        }
-    }
+    val initial = selected ?: availability?.let { "@availability:${it.filter.name}" } ?: "all"
+    if (open) CollectionGridDialog("Filter channels", category.title, Icons.Default.Tune, options, initial, ::close,
+        listOf(CollectionGridAction("Manage visibility", click = { open = false; providerActions = true }),
+            CollectionGridAction("Done", click = ::close)))
+    if (providerActions) CollectionGridDialog("Manage visibility", "Saved for this viewing profile", Icons.Default.Tune,
+        listOf(CollectionGridChoice("types", "Channel subcategories", false) { providerActions = false; editing = true },
+            CollectionGridChoice("providers", "Provider categories", false) { providerActions = false; configureCategories() }),
+        "types", { onFocus(); origin.requestFocus(); providerActions = false },
+        listOf(CollectionGridAction("Done") { onFocus(); origin.requestFocus(); providerActions = false }))
     if (editing) LiveChannelSubcategoryDialog(connection, listOf(category), category,
-        close = { origin.requestFocus(); editing = false }) { select(null) }
+        close = { onFocus(); origin.requestFocus(); editing = false }) { select(null) }
 }
 
 /** Profile-owned language -> programme-type choices, also reachable from settings. */
@@ -131,16 +118,20 @@ internal fun LiveChannelSubcategoryDialog(connection: String, groups: List<Categ
         if (!visibility.ready) item("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (groups.isEmpty()) item("empty") { Text("Load IPTV categories to configure their subcategories.", color = SettingsMuted) }
         error?.let { item("error") { Text(it, color = MaterialTheme.colorScheme.error) } }
-        items(groups, key = { "group:${LiveChannelSubcategories.scope(it)}" }) { candidate ->
+        groups.forEach { candidate ->
             val current = LiveChannelSubcategories.scope(candidate)
-            CollectionChoice(candidate.title, selectedScope == current, { group = candidate },
-                modifier = if (current == LiveChannelSubcategories.scope(initial ?: groups.first())) Modifier.focusRequester(entry) else Modifier)
+            item("group:$current") {
+                CollectionChoice(candidate.title, selectedScope == current, { group = candidate },
+                    modifier = if (current == LiveChannelSubcategories.scope(initial ?: groups.first())) Modifier.focusRequester(entry) else Modifier)
+            }
             if (selectedScope == current) {
                 val excluded = choices[current].orEmpty()
-                CollectionChoice("All ${candidate.title} subcategories", excluded.isEmpty(), multiple = true, onClick = {
-                    if (visibility.ready) draft = choices + (current to if (excluded.isEmpty()) LiveChannelSubcategory.entries.map { it.name }.toSet() else emptySet())
-                })
-                LiveChannelSubcategory.entries.forEach { type ->
+                item("all:$current") {
+                    CollectionChoice("All ${candidate.title} subcategories", excluded.isEmpty(), multiple = true, onClick = {
+                        if (visibility.ready) draft = choices + (current to if (excluded.isEmpty()) LiveChannelSubcategory.entries.map { it.name }.toSet() else emptySet())
+                    })
+                }
+                items(LiveChannelSubcategory.entries, key = { "type:$current:${it.name}" }) { type ->
                     CollectionChoice(type.label, type.name !in excluded, { choose(type) }, multiple = true,
                         modifier = Modifier.padding(start = 12.dp))
                 }

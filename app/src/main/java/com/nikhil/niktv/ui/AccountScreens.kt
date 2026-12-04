@@ -535,7 +535,10 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                             }
                         } },
                         onSaveSetup = { draft ->
-                            check(ProfileAdministration.allowed(account.accountId)) { "Admin access is required to manage profiles." }
+                            check(profileConfigurationSaveAllowed(ProfileAdministration.allowed(account.accountId),
+                                draft.profile.id.takeIf { draft.existing }, draft, store.profiles.first().mapTo(mutableSetOf()) { it.id })) {
+                                "Admin access is required to create a profile."
+                            }
                             val saved = ProfileSetupStore.save(context, draft)
                             if (!draft.existing) {
                                 if (saved.pinVerifier != null) ProfilePin.remember(context, requireNotNull(draft.accountId), saved)
@@ -873,9 +876,9 @@ internal fun UserProfilesScreen(
     val managementPickerEntry = remember { FocusRequester() }
     val deleteCancel = remember { FocusRequester() }
     val preferred = entryProfileId?.takeIf { id -> profiles.any { it.id == id } } ?: profiles.firstOrNull()?.id
-    fun edit(profile: UserProfile?) { if (!ProfileAdministration.allowed(adminAccount)) return; editing = profile; editorOpen = true; managing = null; managementPicker = false }
+    fun edit(profile: UserProfile?) { if (!profileConfigurationAllowed(ProfileAdministration.allowed(adminAccount), profile?.id)) return; editing = profile; editorOpen = true; managing = null; managementPicker = false }
 
-    if (editorOpen && ProfileAdministration.allowed(adminAccount)) ProfileSetupEditor(editing, onDismiss = { editorOpen = false }, onSave = { draft ->
+    if (editorOpen && profileConfigurationAllowed(ProfileAdministration.allowed(adminAccount), editing?.id)) ProfileSetupEditor(editing, onDismiss = { editorOpen = false }, onSave = { draft ->
         if (onSaveSetup != null) onSaveSetup(draft)
         else onSave?.invoke(editing, draft.profile.name, draft.profile.type, draft.profile.color, draft.profile.avatar)
         editorOpen = false
@@ -897,7 +900,7 @@ internal fun UserProfilesScreen(
             Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
             Text("Who's watching?", style = if (shortWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             if (profiles.isEmpty()) Text(
-                if (allProfiles.isEmpty()) "Ask the administrator to add a profile." else "Ask the administrator to enable a profile on this device.",
+                if (allProfiles.isEmpty()) "Ask the administrator to add a profile." else "Enable a profile in Settings to show it here.",
                 style = MaterialTheme.typography.bodySmall, color = Color(0xFF9699A2), textAlign = TextAlign.Center)
             if (updateVersion != null && onUpdate != null) {
                 Spacer(Modifier.height(8.dp))

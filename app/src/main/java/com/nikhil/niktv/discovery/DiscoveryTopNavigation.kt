@@ -56,6 +56,8 @@ internal fun DiscoveryBrowseMenu(expanded: Boolean, change: (Boolean) -> Unit,
     val configure = LocalConfigureProviderDiscovery.current
     val isExperiment = LocalDiscoveryExperiment.current
     val options = LocalDiscoveryLibraryOptions.current
+    val cardContext = LocalContext.current
+    val modernLiveCards = com.nikhil.niktv.ui.rememberModernLiveChannelCards()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val phone = usesDiscoveryPhoneLayout(configuration, LocalContext.current.isTvLikeDevice(configuration))
     var categoryTrigger by remember { mutableIntStateOf(0) }
@@ -63,6 +65,13 @@ internal fun DiscoveryBrowseMenu(expanded: Boolean, change: (Boolean) -> Unit,
     Box {
         PortalOptionsButton("Options", modifier, onFocus = onFocus) { change(true) }
         PortalOptionsMenu(expanded, { change(false) }) {
+            if (options?.live == true) NikDropdownMenuItem(text = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Modern cards")
+                    Icon(if (modernLiveCards) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                        if (modernLiveCards) "Enabled" else "Disabled", Modifier.size(18.dp))
+                }
+            }, onClick = { com.nikhil.niktv.ui.LiveChannelCardStyle.set(cardContext, !modernLiveCards); change(false) })
             if (options?.live == true) NikDropdownMenuItem(text = { Text("IPTV categories") },
                 onClick = { change(false); configure(CatalogType.LIVE_TV) })
             if ((phone || isExperiment) && surface != DashboardSurface.HOME && options?.live != true) NikDropdownMenuItem(text = { Text("IPTV categories") },

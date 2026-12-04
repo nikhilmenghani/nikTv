@@ -34,13 +34,17 @@ import com.nikhil.niktv.data.*
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ProfileSetupEditor(profile: UserProfile?, onDismiss: () -> Unit,
     onSave: suspend (ProfileSetupDraft) -> Unit, onDelete: (() -> Unit)?,
     requirePortal: Boolean = false, openAfterSave: Boolean = false,
     load: suspend () -> ProfileSetupDraft = { error("A setup loader is required") }) {
-    if (!rememberProfileAdministration()) { AdminManagedProfileNotice(onDismiss); return }
+    val administrator = rememberProfileAdministration()
+    if (!profileConfigurationAllowed(administrator, profile?.id)) { AdminManagedProfileNotice(onDismiss); return }
+    val context = LocalContext.current
+    val users = remember(context) { UserSyncStore.get(context) }
     var initial by remember(profile?.id) { mutableStateOf<ProfileSetupDraft?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -50,7 +54,15 @@ internal fun ProfileSetupEditor(profile: UserProfile?, onDismiss: () -> Unit,
         catch (_: Exception) { failed = true }
     }
     val ready = initial
-    if (ready != null) ProfileSetupForm(ready, onDismiss, onSave, onDelete, requirePortal, openAfterSave)
+    if (ready != null) ProfileSetupForm(ready, onDismiss, { draft ->
+        val account = users.selectedAccount.value
+        check(account != null && account == ready.accountId && draft.accountId == account) { "The account changed. Reopen profile settings." }
+        check(profileConfigurationSaveAllowed(ProfileAdministration.allowed(account), profile?.id, draft,
+            users.profiles.first().mapTo(mutableSetOf()) { it.id })) { "Admin access is required to create a profile." }
+        onSave(draft)
+    }, onDelete?.takeIf { administrator }?.let { remove -> {
+        if (ProfileAdministration.allowed(users.selectedAccount.value)) remove()
+    } }, requirePortal, openAfterSave)
     else {
         BackHandler(onBack = onDismiss)
         Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10), contentColor = Color.White) {

@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdminProfileAccessTest {
+    @Test fun ordinaryUsersConfigureExistingProfilesButCannotCreateOrResurrectThem() {
+        val profile = com.nikhil.niktv.data.UserProfile("one", "Viewer")
+        val draft = com.nikhil.niktv.data.ProfileSetupDraft(profile, "101", existing = true)
+        assertTrue(profileConfigurationAllowed(false, profile.id))
+        assertFalse(profileConfigurationAllowed(false, null))
+        assertTrue(profileConfigurationSaveAllowed(false, profile.id, draft, setOf(profile.id)))
+        assertFalse(profileConfigurationSaveAllowed(false, null, draft.copy(existing = false), setOf(profile.id)))
+        assertFalse(profileConfigurationSaveAllowed(false, profile.id, draft.copy(existing = false), setOf(profile.id)))
+        assertFalse(profileConfigurationSaveAllowed(false, profile.id, draft.copy(profile = profile.copy(id = "new")), setOf(profile.id)))
+        assertFalse(profileConfigurationSaveAllowed(false, profile.id, draft, emptySet()))
+        assertTrue(profileConfigurationAllowed(true, null))
+        assertTrue(profileConfigurationSaveAllowed(true, null, draft.copy(existing = false), emptySet()))
+    }
+
     @Test fun chooserShowsOnlyEnabledExistingProfilesInEveryBuild() {
         val original = com.nikhil.niktv.data.UserProfile("one", "First")
         val added = com.nikhil.niktv.data.UserProfile("two", "Added remotely")

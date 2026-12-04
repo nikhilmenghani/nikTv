@@ -83,6 +83,7 @@ internal fun CategoryBrowseControls(
     visibleCount: Int? = null, totalCount: Int? = null, arrange: (() -> Unit)? = null
 ) {
     var menu by remember { mutableStateOf(false) }
+    val browseOrigin = remember { FocusRequester() }
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -99,10 +100,11 @@ internal fun CategoryBrowseControls(
         }
     }
     @Composable fun action(label: String, icon: ImageVector, click: () -> Unit) {
-        if (phone) NikTvSecondaryActionButton(click, Modifier.size(40.dp).semantics { contentDescription = label },
+        val origin = if (label == "Browse by") Modifier.focusRequester(browseOrigin) else Modifier
+        if (phone) NikTvSecondaryActionButton(click, origin.size(40.dp).semantics { contentDescription = label },
             shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)) {
             Icon(icon, null, Modifier.size(20.dp))
-        } else ModernHeaderOptionsIcon(label, icon, click)
+        } else ModernHeaderOptionsIcon(label, icon, origin, click)
     }
     Column {
         if (phone) heading(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp))
@@ -116,7 +118,12 @@ internal fun CategoryBrowseControls(
             action("Refresh categories", Icons.Default.Refresh, refresh)
             arrange?.let { action("Arrange categories", Icons.Default.SwapVert, it) }
             if (organized) {
-                action("Browse by", Icons.Default.AccountTree) { menu = true }
+                action("Browse by", Icons.Default.AccountTree) {
+                    // Touch activation must also save the real opener. Otherwise
+                    // the dialog's D-pad return restores the previously focused top tab.
+                    browseOrigin.requestFocus()
+                    menu = true
+                }
                 action("Create collection", Icons.Default.Add) { create() }
             }
         }
@@ -132,58 +139,22 @@ internal fun CategoryBrowseControls(
     LaunchedEffect(searchOpen) {
         if (searchOpen) { withFrameNanos { }; searchFocus.requestFocus(); keyboard?.show() }
     }
-    if (menu) BrowseModeDialog(mode, dismiss = { menu = false }, select = {
-        onMode(it)
+    fun closeBrowse() {
+        browseOrigin.requestFocus()
         menu = false
+    }
+    if (menu) BrowseModeDialog(mode, dismiss = ::closeBrowse, select = {
+        onMode(it)
+        closeBrowse()
     })
 }
 
 @Composable
 private fun BrowseModeDialog(mode: CategoryBrowseMode, dismiss: () -> Unit, select: (CategoryBrowseMode) -> Unit) {
-    val configuration = LocalConfiguration.current
-    val largeDevice = !configuration.usesPhoneLayout(LocalContext.current.isModernTileTv(configuration))
-    val dialogWidth = minOf(680, configuration.screenWidthDp - if (largeDevice) 48 else 32)
-    // Phones need a full row for readable, single-line option labels.
-    val columns = if (largeDevice) 2 else 1
-    val options = CategoryBrowseMode.entries
-    val selectedIndex = options.indexOf(mode).coerceAtLeast(0)
-    val selectedRow = selectedIndex / columns
-    val selectedFocus = remember(columns) { FocusRequester() }
-    var initialFocusRequested by remember(columns) { mutableStateOf(false) }
-    // The description occupies item zero. Compose an offscreen selection before requesting focus.
-    val listState = key(columns) {
-        rememberLazyListState(initialFirstVisibleItemIndex = if (selectedRow == 0) 0 else selectedRow + 1)
-    }
-    CollectionDialog(
-        title = "Browse by", subtitle = "Choose how to organize your IPTV categories.",
-        icon = Icons.Default.AccountTree, dismiss = dismiss, listState = listState,
-        dialogWidth = dialogWidth.dp,
-        actions = { NikTvSecondaryActionButton(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") } }
-    ) {
-        items(options.chunked(columns), key = { it.first().name }) { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { option ->
-                    CollectionChoice(option.label, option == mode, onClick = { select(option) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).fillMaxHeight().then(
-                            if (option == options[selectedIndex]) Modifier.focusRequester(selectedFocus) else Modifier))
-                    if (option == options[selectedIndex]) {
-                        // Read the dialog's window/input mode, not the underlying screen's window.
-                        // Also restore the starting point when a touch user switches to a D-pad.
-                        val windowFocused = LocalWindowInfo.current.isWindowFocused
-                        val inputMode = LocalInputModeManager.current.inputMode
-                        LaunchedEffect(windowFocused, inputMode) {
-                            if (!initialFocusRequested && windowFocused && inputMode == InputMode.Keyboard) {
-                                withFrameNanos { }
-                                initialFocusRequested = selectedFocus.requestFocus()
-                            }
-                        }
-                    }
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
+    CollectionGridDialog("Browse by", "Choose how to organize your IPTV categories.", Icons.Default.AccountTree,
+        CategoryBrowseMode.entries.map { option ->
+            CollectionGridChoice(option.name, option.label, option == mode) { select(option) }
+        }, mode.name, dismiss, listOf(CollectionGridAction("Done", click = dismiss)))
 }
 
 /** Same surface, corner radius and full-row actions as the app's exit/settings dialogs. */

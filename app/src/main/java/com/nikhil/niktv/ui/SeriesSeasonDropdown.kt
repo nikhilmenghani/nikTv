@@ -26,6 +26,14 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
     val selectedEntry = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val host = LocalView.current
+    val inputMode = LocalInputModeManager.current
+    fun open() {
+        // Prepare the surviving origin in the parent window before the popup
+        // switches input ownership. Doing this in the popup focuses Back first.
+        inputMode.requestInputMode(InputMode.Keyboard)
+        requester.requestFocus()
+        expanded = true
+    }
     fun restore() { scope.launch { repeat(30) {
         withFrameNanos { }
         if (host.hasWindowFocus() && runCatching { requester.requestFocus() }.getOrDefault(false)) return@launch
@@ -34,10 +42,10 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
         if (com.nikhil.niktv.discovery.LocalDetailActionGlass.current) {
             CompositionLocalProvider(com.nikhil.niktv.discovery.LocalCollapsingDiscoveryActions provides false) {
                 com.nikhil.niktv.discovery.DiscoveryAction(selected?.let { "Season $it" } ?: "Choose season",
-                    Icons.Default.ExpandMore, modifier = Modifier.focusRequester(requester)) { expanded = true }
+                    Icons.Default.ExpandMore, modifier = Modifier.focusRequester(requester)) { open() }
             }
         } else {
-        NikTvSecondaryActionButton({ expanded = true }, Modifier.focusRequester(requester)) {
+        NikTvSecondaryActionButton({ open() }, Modifier.focusRequester(requester)) {
             Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(selected?.let { "Season $it" } ?: "Choose season", style = MaterialTheme.typography.labelMedium)
@@ -47,11 +55,9 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
             containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp) {
             // The popup owns a different window. Requesting from the parent can
             // succeed before its initial focus pass, which then selects item one.
-            val inputMode = LocalInputModeManager.current
             val revealSelected = remember { BringIntoViewRequester() }
             var selectedFocused by remember { mutableStateOf(false) }
             LaunchedEffect(selected, seasons) {
-                inputMode.requestInputMode(InputMode.Keyboard)
                 repeat(2) { withFrameNanos { } }
                 revealSelected.bringIntoView()
                 var stableFrames = 0
