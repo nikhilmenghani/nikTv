@@ -180,12 +180,22 @@ internal class TorrentSearchRepository(
             resolvedDetails[url]?.let { return@withLock it }
             paceRequest(source)
             val body = fetchRequest(request, source)
-            val resolved = withContext(Dispatchers.Default) { requireNotNull(source.detailResolver).parse(body, url) }
+            val resolver = requireNotNull(source.detailResolver)
+            val resolved = withContext(Dispatchers.Default) {
+                val parsed = resolver.parse(body, url)
+                resolver.enrich(body, url, parsed, fetch = { address ->
+                    paceRequest(source)
+                    fetchRequest(Request.Builder().url(address).header("User-Agent", "NikTV/1.0")
+                        .header("Accept", "text/html").build(), source)
+                }, followRedirects = { address -> followWebSeedRedirects(address, source) })
+            }
             when (resolved.kind) {
                 TorrentDetailLinkKind.MAGNET -> {
                     if (resolved.infoHash == null) throw TorrentSourceUnavailable("${source.provider.label} returned an invalid magnet.")
-                    if (resolvedDetails.size >= 100) resolvedDetails.remove(resolvedDetails.keys.first())
-                    resolvedDetails[url] = resolved
+                    if (resolver.cacheResolvedMagnets) {
+                        if (resolvedDetails.size >= 100) resolvedDetails.remove(resolvedDetails.keys.first())
+                        resolvedDetails[url] = resolved
+                    }
                 }
                 TorrentDetailLinkKind.TORRENT_DOWNLOAD -> {
                     val download = resolved.value.toHttpUrlOrNull()
@@ -262,6 +272,45 @@ internal class TorrentSearchRepository(
                 }
             })
         }
+    }
+
+    /** Inspect redirect headers without downloading a web seed's potentially large file body. */
+    private suspend fun followWebSeedRedirects(address: String, source: TorrentSearchSource): String {
+        var current = address.toHttpUrlOrNull() ?: throw IOException("Invalid web seed URL")
+        val visited = mutableSetOf<String>()
+        repeat(6) {
+            if (current.scheme != "https" || current.username.isNotEmpty() || current.password.isNotEmpty() ||
+                current.port != 443 || !visited.add(current.toString())) throw IOException("Invalid web seed redirect")
+            paceRequest(source)
+            val request = Request.Builder().url(current).header("User-Agent", "NikTV/1.0").build()
+            val location: String? = suspendCancellableCoroutine { continuation ->
+                val call = detailHttp.newCall(request)
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, error: IOException) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+                    override fun onResponse(call: Call, response: Response) {
+                        try {
+                            val next = response.use {
+                                when {
+                                    it.isSuccessful -> null
+                                    it.code in setOf(301, 302, 303, 307, 308) ->
+                                        it.header("Location") ?: throw IOException("Missing web seed redirect")
+                                    else -> throw IOException("Web seed HTTP ${it.code}")
+                                }
+                            }
+                            if (continuation.isActive) continuation.resume(next)
+                        } catch (error: Exception) {
+                            if (continuation.isActive) continuation.resumeWithException(error)
+                        }
+                    }
+                })
+            }
+            if (location == null) return current.toString()
+            current = current.resolve(location) ?: throw IOException("Invalid web seed redirect")
+        }
+        throw IOException("Too many web seed redirects")
     }
 
     private fun artwork(path: String?, size: String = "w500") = path?.takeIf { it.startsWith('/') }?.let { "https://image.tmdb.org/t/p/$size$it" }

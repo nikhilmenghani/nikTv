@@ -15,11 +15,15 @@ internal data class TorrentResolvedLink(val value: String, val kind: TorrentDeta
 
 /** A provider may implement HTML, JSON or another detail contract without changing playback. */
 internal interface TorrentDetailResolver {
+    val cacheResolvedMagnets: Boolean get() = true
     fun detailUrl(value: String?): String?
     fun request(value: String): Request? = detailUrl(value)?.let {
         Request.Builder().url(it).header("User-Agent", "NikTV/1.0").header("Accept", "text/html").build()
     }
     fun parse(body: String, detailUrl: String): TorrentResolvedLink
+    /** Optional provider requests share repository cancellation, pacing and response limits. */
+    suspend fun enrich(body: String, detailUrl: String, resolved: TorrentResolvedLink,
+        fetch: suspend (String) -> String, followRedirects: suspend (String) -> String): TorrentResolvedLink = resolved
 }
 
 /** Rules are ordered: a provider can prefer magnets and fall back to its torrent-file endpoint. */

@@ -7,7 +7,8 @@ import okhttp3.Request
 import java.io.IOException
 
 internal enum class TorrentSearchProvider(val label: String) {
-    TORRENTCLAW("TorrentClaw"), APIBAY("The Pirate Bay"), BITSEARCH("Bitsearch"), CSV("Torrents.csv"), LEETX("1337x")
+    TORRENTCLAW("TorrentClaw"), APIBAY("The Pirate Bay"), BITSEARCH("Bitsearch"), CSV("Torrents.csv"), LEETX("1337x"),
+    MYTORRENTCLUB("MyTorrentClub")
 }
 
 internal data class RawTorrentListing(val title: String, val hash: String?, val size: Long?, val seeds: Int?,
@@ -29,7 +30,8 @@ internal interface TorrentSearchSource {
 
 /** Add adapters here; search scheduling and playback use their declared capabilities. */
 internal val defaultTorrentSearchSources: List<TorrentSearchSource> by lazy {
-    listOf(TorrentClawSearchSource(), ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(), LeetxSearchSource())
+    listOf(TorrentClawSearchSource(), ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(), LeetxSearchSource(),
+        MyTorrentClubSearchSource())
 }
 
 internal val torrentSourceJson = Json { ignoreUnknownKeys = true }
