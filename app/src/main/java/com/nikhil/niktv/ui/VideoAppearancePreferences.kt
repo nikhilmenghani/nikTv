@@ -1,5 +1,8 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
 import com.nikhil.niktv.discovery.components.*
 
 import android.content.Context
@@ -1725,7 +1728,9 @@ internal fun PlayerPictureModeEditor(
     val dimmingRequester = remember { FocusRequester() }
     val cancelRequester = remember { FocusRequester() }
     val saveRequester = remember { FocusRequester() }
-    val profileListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val profileListState = androidx.compose.foundation.lazy.rememberLazyListState(
+        initialFirstVisibleItemIndex = profiles.indexOfFirst { it.id == selected.id }.coerceAtLeast(0))
+    val profileEntry = remember(selected.id) { profileRequesters.getOrPut(selected.id) { FocusRequester() } }
     val profileChipShape =
         androidx.compose.foundation.shape.RoundedCornerShape(
             if (compactMobileEditor) 14.dp else 18.dp
@@ -1734,66 +1739,11 @@ internal fun PlayerPictureModeEditor(
     LaunchedEffect(selected, brightness, warmth, coolness, tint, dimming) {
         onPreview(selected.copy(brightness = brightness, warmth = warmth, coolness = coolness, tint = tint, dimming = dimming))
     }
-    LaunchedEffect(selected.id) {
-        val selectedIndex = profiles.indexOfFirst { it.id == selected.id }
-            .coerceAtLeast(0)
-        profileListState.scrollToItem(selectedIndex)
-        withFrameNanos { }
-        val requester = profileRequesters.getOrPut(selected.id) {
-            FocusRequester()
-        }
-        delay(120L)
-        repeat(6) { attempt ->
-            if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
-                return@LaunchedEffect
-            }
-            delay(50L * (attempt + 1))
-        }
-    }
     BackHandler(onBack = restoreSelectionAndDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .focusGroup()
-            .padding(
-                end = if (compactMobileEditor) 8.dp else 14.dp
-            ),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        /*
-         * COMPACT_MOBILE_PICTURE_EDITOR_V39
-         *
-         * A phone in fullscreen landscape has much less vertical space than
-         * tablet/TV layouts. Keep the same controls and focus graph, but spend
-         * less height on panel chrome, preset chips and slider rows.
-         */
-        // PROFILE_SCREEN_VISUAL_LANGUAGE_V20
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(if (compactMobileEditor) .54f else .42f)
-                .widthIn(
-                    min = if (compactMobileEditor) 300.dp else 340.dp,
-                    max = if (compactMobileEditor) 440.dp else 460.dp
-                ),
-            color = Color(0xF21A1A1A),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                20.dp
-            ),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                Color.White.copy(alpha = 0.10f)
-            ),
-            shadowElevation = 0.dp
-        ) {
-            Column(
-                Modifier.padding(
-                    horizontal = if (compactMobileEditor) 12.dp else 16.dp,
-                    vertical = if (compactMobileEditor) 8.dp else 12.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(
-                    if (compactMobileEditor) 2.dp else 6.dp
-                )
-            ) {
+    NikChoiceSheet(onDismissRequest = restoreSelectionAndDismiss,
+        modifier = Modifier.playerChoiceFocusEntry(profileEntry),
+        sheetMaxWidth = 460.dp,
+        title = { Column {
                 Text(
                     "Picture mode · ${selected.name}",
                     style =
@@ -1814,14 +1764,8 @@ internal fun PlayerPictureModeEditor(
                         },
                     color = Color(0xFF9B9FA8)
                 )
-                /*
-                 * PICTURE_EDITOR_FOCUS_TRAP_V21
-                 *
-                 * The editor is a modal focus island. Every D-pad direction
-                 * from the profile row resolves to another editor target (or
-                 * the same edge chip) so focus cannot fall through to player
-                 * controls composed underneath this overlay.
-                 */
+        } },
+        text = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 androidx.compose.foundation.lazy.LazyRow(
                     state = profileListState,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1962,23 +1906,12 @@ internal fun PlayerPictureModeEditor(
                     PlayerEditorSlider("Dimming", dimming, 0f..1f, dimmingRequester, tintRequester, cancelRequester, compactMobileEditor) { dimming = it }
                 }
 
-                /*
-                 * MOBILE_PICTURE_EDITOR_ACTION_DIVIDER_V39
-                 *
-                 * The action row is visually and spatially independent from
-                 * Dimming so the final slider cannot run into Cancel/Save.
-                 */
-                androidx.compose.material3.HorizontalDivider(
-                    modifier = Modifier.padding(
-                        top = if (compactMobileEditor) 2.dp else 4.dp
-                    ),
-                    thickness = 1.dp,
-                    color = Color(0xFF30343B)
-                )
-
-                Row(
+        } },
+        confirmButton = {
+                androidx.compose.foundation.layout.FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NikTvSecondaryActionButton(
                         onClick = restoreSelectionAndDismiss,
@@ -2105,9 +2038,7 @@ internal fun PlayerPictureModeEditor(
                         )
                     }
                 }
-            }
-        }
-    }
+        })
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)

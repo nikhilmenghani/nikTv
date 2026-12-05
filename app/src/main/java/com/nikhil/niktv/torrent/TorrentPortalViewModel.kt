@@ -813,7 +813,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         }
     }
     fun open(card: DiscoveryCard, originKey: String? = null, preferAlternate: Boolean = true,
-        initialEpisode: TmdbEpisode? = null) {
+        initialEpisode: TmdbEpisode? = null, startPlayback: Boolean = true) {
+        job?.cancel(); generation++
         explicitSourceChoice = !preferAlternate
         detailParents.clear()
         cancelLibraryMetadata()
@@ -821,8 +822,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         pendingResume = null; libraryPlayback = false
         titleOrigin = originKey ?: "title:${card.key}"
         mutable.update { it.copy(title = card, seasons = emptyList(), season = null, episodes = emptyList(), episode = null,
-            sources = null, error = null, returnFocus = null) }
-        if (!card.series) findSources(preferAlternate) else launch("Loading seasons…") { token ->
+            sources = null, loading = null, error = null, returnFocus = null) }
+        if (!card.series) { if (startPlayback) findSources(preferAlternate) } else launch("Loading seasons…") { token ->
             val seasons = repository.seasons(card)
             val selected = initialEpisode?.seasonNumber ?: seasons.firstOrNull()
             if (token == generation) mutable.update { it.copy(seasons = seasons, season = selected) }

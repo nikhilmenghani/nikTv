@@ -155,6 +155,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
     var showSourceOptions by remember(state.request) { mutableStateOf(false) }
     var showUnavailable by remember(state.request) { mutableStateOf(false) }
     var showNotChecked by remember(state.request) { mutableStateOf(false) }
+    val pauseEntry = remember(state.request) { FocusRequester() }
     val optionsEntry = remember { FocusRequester() }
     val entry = remember { FocusRequester() }
     val titleEntry = remember { FocusRequester() }
@@ -186,16 +187,22 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                     }
     }
     TileOptionsSheet(close, maxHeightFraction = .92f,
-        sheetMaxWidth = if (state.automaticPlay && !showDetails) 520.dp else androidx.compose.ui.unit.Dp.Unspecified) {
-        if (showAutomaticControls) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        sheetMaxWidth = if (showAutomaticControls && !showDetails) 520.dp else androidx.compose.ui.unit.Dp.Unspecified) {
+        if (showAutomaticControls) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).initialFocusEntry(pauseEntry),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourcePickerButton(if (state.automaticPlay) "Pause autoplay" else "Autoplay paused",
+                { chooseManually() }, Modifier.weight(1.5f).focusRequester(pauseEntry))
             SourcePickerButton(if (showDetails) "Simple view" else "Details", { showDetails = !showDetails }, Modifier.weight(1f))
             SourcePickerButton("Cancel", close, Modifier.weight(1f))
         }
         Surface(color = Color(0xFF151820), contentColor = Color.White,
             border = BorderStroke(1.dp, Color(0xFF343945)), shape = RoundedCornerShape(16.dp)) {
-            if (state.automaticPlay && !showDetails) {
-                CompactSourceProgress(state)
+            if (showAutomaticControls && !showDetails) {
+                Column {
+                    if (!state.automaticPlay) Text("Autoplay paused · Open Details to choose a source",
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Color.White)
+                    CompactSourceProgress(state)
+                }
                 return@Surface
             }
             Column(Modifier.fillMaxWidth().height((configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp),

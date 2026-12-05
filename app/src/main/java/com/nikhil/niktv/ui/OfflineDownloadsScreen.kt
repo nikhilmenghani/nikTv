@@ -428,7 +428,7 @@ private fun formatRecordingDuration(durationMillis: Long): String {
 }
 
 internal fun MediaItem.displayTitle(series: MediaItem): String {
-    val original = title.trim()
+    val original = com.nikhil.niktv.data.readableEpisodeTitle(title).trim()
     var cleaned = original
 
     val seriesNames = listOf(

@@ -19,7 +19,7 @@ private data class OpenedDiscoveryTrailer(val card: DiscoveryCard, val media: Me
 
 @Composable
 internal fun DiscoveryTrailerAction(card: DiscoveryCard?, iconOnly: Boolean = false, onFocus: () -> Unit = {}, compactLabel: Boolean = false,
-    modifier: Modifier = Modifier, mediaOverride: MediaItem? = null) {
+    modifier: Modifier = Modifier, mediaOverride: MediaItem? = null, sheetAction: Boolean = false) {
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
     val view = LocalView.current
@@ -34,7 +34,10 @@ internal fun DiscoveryTrailerAction(card: DiscoveryCard?, iconOnly: Boolean = fa
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         restore()
     }
-    DiscoveryAction("Watch trailer", Icons.Default.SmartDisplay, iconOnly = iconOnly, visualLabel = if (compactLabel) "Trailer" else "Watch trailer",
+    if (sheetAction) com.nikhil.niktv.ui.TileSheetAction("Watch trailer", Icons.Default.SmartDisplay,
+        modifier.focusRequester(focus), enabled = card != null && !card.adult) {
+        opened = card?.let { OpenedDiscoveryTrailer(it, mediaOverride ?: it.media) }
+    } else DiscoveryAction("Watch trailer", Icons.Default.SmartDisplay, iconOnly = iconOnly, visualLabel = if (compactLabel) "Trailer" else "Watch trailer",
         modifier = modifier.focusRequester(focus), enabled = card != null && !card.adult,
         onFocus = onFocus) { opened = card?.let { OpenedDiscoveryTrailer(it, mediaOverride ?: it.media) } }
     opened?.let { selection ->

@@ -1057,7 +1057,8 @@ internal fun ModernHeaderOptionsIcon(label: String, icon: ImageVector, modifier:
                 Text(label, softWrap = true)
             }
         },
-        state = tooltip
+        state = tooltip,
+        focusable = false
     ) {
         NikTvSecondaryActionButton(
             onClick = onClick,

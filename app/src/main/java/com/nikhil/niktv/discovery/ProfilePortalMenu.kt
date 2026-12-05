@@ -85,7 +85,7 @@ internal fun ProfilePortalMenu(profile: String, modifier: Modifier, backdrop: St
             fun close() { expanded = false }
             val configuration = LocalConfiguration.current
             val availableHeight = (configuration.screenHeightDp.dp - (if (short) 46.dp else 56.dp) - 40.dp).coerceAtLeast(120.dp)
-            PortalOptionsMenu(true, ::close, Modifier.widthIn(min = 200.dp, max = 288.dp).heightIn(max = availableHeight).initialFocusEntry(entry)) {
+            PortalOptionsMenu(true, ::close, Modifier.heightIn(max = availableHeight).initialFocusEntry(entry)) {
                 Text(name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.titleSmall, color = Color.White)
                 actions.forEach { action -> key(action.id) {

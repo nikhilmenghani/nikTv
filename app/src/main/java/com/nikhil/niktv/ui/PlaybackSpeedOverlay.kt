@@ -45,7 +45,7 @@ internal fun PlaybackSpeedOverlay(speed: Float, onSpeed: (Float) -> Unit, onDism
                 .playerChoiceFocusEntry(requesters[active]), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Playback speed · ${playbackSpeedLabel(speed)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).focusRequester(close)
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).focusRequester(close)
                         .focusProperties { down = requesters[active]; left = requesters[active] }) { Icon(Icons.Default.Close, "Close", Modifier.size(18.dp)) }
                 }
                 PLAYBACK_SPEED_PRESETS.chunked(columns).forEachIndexed { row, values ->
@@ -64,16 +64,16 @@ internal fun PlaybackSpeedOverlay(speed: Float, onSpeed: (Float) -> Unit, onDism
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onSpeed(adjustedPlaybackSpeed(speed, -1)) },
-                        modifier = Modifier.size(36.dp).focusRequester(decrease)
+                        modifier = Modifier.size(48.dp).focusRequester(decrease)
                             .focusProperties { right = slider; up = requesters[PLAYBACK_SPEED_PRESETS.size - columns]; down = close }) {
                         Icon(Icons.Default.Remove, "Decrease speed", Modifier.size(18.dp))
                     }
                     Slider(speed, { onSpeed((it * 10).roundToInt() / 10f) }, valueRange = .1f..4f, steps = 38,
-                        modifier = Modifier.weight(1f).height(36.dp).focusRequester(slider)
+                        modifier = Modifier.weight(1f).height(48.dp).focusRequester(slider)
                             .focusProperties { up = requesters[active]; down = close }
                             .semantics { contentDescription = "Playback speed adjustment" })
                     IconButton(onClick = { onSpeed(adjustedPlaybackSpeed(speed, 1)) },
-                        modifier = Modifier.size(36.dp).focusRequester(increase)
+                        modifier = Modifier.size(48.dp).focusRequester(increase)
                             .focusProperties { left = slider; up = requesters.last(); down = close }) {
                         Icon(Icons.Default.Add, "Increase speed", Modifier.size(18.dp))
                     }

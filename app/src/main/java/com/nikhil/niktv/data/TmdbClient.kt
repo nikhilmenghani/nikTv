@@ -382,7 +382,7 @@ class TmdbClient {
             TmdbEpisode(
                 seasonNumber = season,
                 episodeNumber = number,
-                name = episode["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank),
+                name = episode["name"]?.jsonPrimitive?.contentOrNull?.let(::readableEpisodeTitle)?.trim()?.takeIf(String::isNotBlank),
                 overview = episode["overview"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank),
                 airDate = episode["air_date"]?.jsonPrimitive?.contentOrNull,
                 stillUrl = still?.let { "$BACKDROP_BASE_URL$it" }
@@ -404,7 +404,7 @@ class TmdbClient {
             TmdbEpisode(
                 seasonNumber = season,
                 episodeNumber = number,
-                name = episode["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank),
+                name = episode["name"]?.jsonPrimitive?.contentOrNull?.let(::readableEpisodeTitle)?.trim()?.takeIf(String::isNotBlank),
                 overview = episode["overview"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank),
                 airDate = episode["air_date"]?.jsonPrimitive?.contentOrNull,
                 stillUrl = still?.let { "$BACKDROP_BASE_URL$it" }

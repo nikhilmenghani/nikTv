@@ -1114,7 +1114,7 @@ internal fun DiscoverySeriesContent(
                     } else SeriesEpisodeGrid(filteredEpisodes, viewportColumns, episodeRowState, key = { it.id },
                         animateNewItems = !reducedMotion,
                         modifier = Modifier.fillMaxWidth().height(wideEpisodeHeight).episodeViewportFocus(),
-                        visibleRows = if (twoColumnList) 3 else null,
+                        visibleRows = if (twoColumnList) 4 else null,
                         tail = if ((state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) ({
                             NikTvSecondaryActionButton(loadMoreEpisodes, Modifier.fillMaxWidth().focusRequester(moreRequester)
                                 .onPreviewKeyEvent { event ->

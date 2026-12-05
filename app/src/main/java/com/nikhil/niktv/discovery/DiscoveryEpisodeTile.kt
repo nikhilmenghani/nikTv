@@ -88,11 +88,11 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
                     color = Color(0xFFE50925), trackColor = Color(0xFF4B4F58), drawStopIndicator = {})
             }
-        } else if (listView) Row(Modifier.padding(if (shortWide) 5.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(if (shortWide) 8.dp else 10.dp),
+        } else if (listView) Row(Modifier.padding(if (shortWide || compactList) 5.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(if (shortWide) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            image(Modifier.width(if (shortWide) 64.dp else 104.dp))
+            image(Modifier.width(if (shortWide || compactList) 64.dp else 104.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (shortWide || compactList) 2.dp else 4.dp)) {
-                Text(title, Modifier.fillMaxWidth(), color = Color.White, style = if (shortWide || compactList) MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 14.sp) else MaterialTheme.typography.titleSmall,
+                Text(com.nikhil.niktv.data.readableEpisodeTitle(title), Modifier.fillMaxWidth(), color = Color.White, style = if (shortWide || compactList) MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 14.sp) else MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, maxLines = if (shortWide || compactTvList) 1 else 2, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(label.takeIf(String::isNotBlank), metadata.takeIf(String::isNotBlank),
                     overview?.takeIf { shortWide && it.isNotBlank() }).joinToString(" · "),
@@ -104,7 +104,7 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
             Icon(Icons.Default.PlayArrow, null, Modifier.size(if (shortWide) 18.dp else 24.dp), tint = Color.White)
         } else Column {
             image(Modifier.fillMaxWidth())
-            Column(Modifier.padding(if (shortWide) 5.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(if (shortWide) 2.dp else 5.dp)) {
+            Column(Modifier.padding(if (shortWide || compactList) 5.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(if (shortWide) 2.dp else 5.dp)) {
                 Text(label, color = Color(0xFFB9BDC7), style = if (shortWide) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelSmall, maxLines = 1)
                 Text(title, color = Color.White, style = if (shortWide) MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp) else MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)

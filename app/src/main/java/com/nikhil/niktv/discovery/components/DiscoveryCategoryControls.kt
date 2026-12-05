@@ -86,7 +86,16 @@ internal fun CategoryBrowseControls(
     val browseOrigin = remember { FocusRequester() }
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val searchFocus = remember { FocusRequester() }
+    val searchOrigin = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    fun closeSearch() {
+        searchOrigin.requestFocus()
+        keyboard?.hide()
+        searchOpen = false
+        onQuery("")
+    }
+    androidx.activity.compose.BackHandler(enabled = searchOpen, onBack = ::closeSearch)
+    SeriesSearchKeyboardDismiss(searchOpen, ::closeSearch)
     val phone = LocalConfiguration.current.usesPhoneLayout(LocalContext.current.isModernTileTv(LocalConfiguration.current))
     @Composable fun heading(modifier: Modifier) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -100,7 +109,11 @@ internal fun CategoryBrowseControls(
         }
     }
     @Composable fun action(label: String, icon: ImageVector, click: () -> Unit) {
-        val origin = if (label == "Browse by") Modifier.focusRequester(browseOrigin) else Modifier
+        val origin = when (label) {
+            "Browse by" -> Modifier.focusRequester(browseOrigin)
+            "Find a category" -> Modifier.focusRequester(searchOrigin)
+            else -> Modifier
+        }
         if (phone) NikTvSecondaryActionButton(click, origin.size(40.dp).semantics { contentDescription = label },
             shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp)) {
             Icon(icon, null, Modifier.size(20.dp))
@@ -112,8 +125,7 @@ internal fun CategoryBrowseControls(
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!phone) heading(Modifier.weight(1f))
             action("Find a category", Icons.AutoMirrored.Filled.ManageSearch) {
-                searchOpen = !searchOpen
-                if (!searchOpen) { onQuery(""); keyboard?.hide() }
+                if (searchOpen) closeSearch() else searchOpen = true
             }
             action("Refresh categories", Icons.Default.Refresh, refresh)
             arrange?.let { action("Arrange categories", Icons.Default.SwapVert, it) }

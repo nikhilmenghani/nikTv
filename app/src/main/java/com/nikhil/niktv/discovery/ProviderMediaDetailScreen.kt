@@ -53,6 +53,23 @@ internal val LocalProviderSynopsisActions = staticCompositionLocalOf<(@Composabl
 internal val LocalProviderSynopsisPanel = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 
 internal val LocalProviderEpisodeControls = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+internal val LocalProviderArtworkHost = staticCompositionLocalOf<((DiscoveryCard) -> Unit)?> { null }
+
+@Composable
+internal fun ProviderDetailArtwork(card: DiscoveryCard, reduceMotion: Boolean, movie: Boolean = true) {
+    Box(Modifier.fillMaxSize()) {
+        DiscoveryBackdrop(card, reduceMotion, Alignment.TopCenter, shaded = false)
+        if (movie) Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+            0f to Color(0x99090B10), .55f to Color(0x66090B10), 1f to Color.Transparent)))
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+            0f to Color(0x99090B10), .16f to Color(0x33090B10), .36f to Color.Transparent,
+            .64f to Color.Transparent, .84f to Color(0x33090B10), 1f to Color(0x99090B10))))
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Color(0xD9090B10), .3f to Color.Transparent,
+            .6f to Color(0x33090B10), .84f to Color(0x99090B10), 1f to Color(0xFF090B10))))
+    }
+}
+
 internal val LocalProviderMoreInfo = staticCompositionLocalOf<(() -> Unit)?> { null }
 internal val LocalProviderInfoFocus = staticCompositionLocalOf<FocusRequester?> { null }
 
@@ -256,10 +273,12 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
             seriesArtwork = metadata.card.backdrop ?: metadata.card.poster.takeIf { !loading }
         }
     }
+    val externalArtworkHost = LocalProviderArtworkHost.current
+    SideEffect { externalArtworkHost?.invoke(metadata.card) }
     val artworkHeight = detailDiscoveryHeroHeight(phone, television)
     val heroHeight = if (compactSeries && phone)
         (configuration.screenHeightDp * .30f).dp.coerceAtLeast(220.dp)
-        else if (tabletSeriesOverlay) (configuration.screenHeightDp * .40f).dp else artworkHeight
+        else if (tabletSeriesOverlay) (configuration.screenHeightDp * .32f).dp else artworkHeight
     var compactInfoOpen by remember(item.id) { mutableStateOf(false) }
     val compactInfoRequester = remember(item.id) { FocusRequester() }
     if (compactInfoOpen) FullDescriptionDialog(metadata.card.title,
@@ -386,20 +405,10 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
             }
             LocalProviderSynopsisPanel.current?.invoke()
         } else {
-        Column(Modifier.fillMaxWidth().then(if (tabletSeriesOverlay) Modifier else Modifier.background(Color(0xFF090B10)))) {
+        Column(Modifier.fillMaxWidth().then(if (tabletSeriesOverlay || externalArtworkHost != null) Modifier else Modifier.background(Color(0xFF090B10)))) {
             Box(Modifier.fillMaxWidth()) {
-            if (!phone && !tabletSeriesOverlay) Box(Modifier.matchParentSize()) {
-                // This screen owns the readability gradients. Applying the feed's
-                // pre-shaded bitmap as well would hide the artwork under actions.
-                DiscoveryBackdrop(metadata.card, reduceMotion, Alignment.TopCenter, shaded = false)
-                if (type == CatalogType.MOVIES) Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-                    0f to Color(0x99090B10), .55f to Color(0x66090B10), 1f to Color.Transparent)))
-                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-                    0f to Color(0x99090B10), .16f to Color(0x33090B10), .36f to Color.Transparent,
-                    .64f to Color.Transparent, .84f to Color(0x33090B10), 1f to Color(0x99090B10))))
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color(0xD9090B10), .3f to Color.Transparent,
-                    .6f to Color(0x33090B10), .84f to Color(0x99090B10), 1f to Color(0xFF090B10))))
+            if (!phone && !tabletSeriesOverlay && externalArtworkHost == null) Box(Modifier.matchParentSize()) {
+                ProviderDetailArtwork(metadata.card, reduceMotion, movie = type == CatalogType.MOVIES)
             }
             Column {
             if (!phone) toolbar()

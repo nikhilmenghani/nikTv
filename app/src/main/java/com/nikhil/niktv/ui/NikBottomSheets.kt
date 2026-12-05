@@ -79,10 +79,11 @@ internal fun NikMenuSheet(
     title: String = "Options",
     initialFocus: androidx.compose.ui.focus.FocusRequester? = null,
     scrollContent: Boolean = true,
+    sheetWidth: Dp = tileActionSheetWidth(),
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!expanded) return
-    TileOptionsSheet(onDismissRequest, maxHeightFraction = .92f, sheetMaxWidth = tileActionSheetWidth(),
+    TileOptionsSheet(onDismissRequest, maxHeightFraction = .92f, sheetMaxWidth = sheetWidth,
         scrollContent = false, modifier = modifier.then(initialFocus?.let { Modifier.initialFocusEntry(it) } ?: Modifier)) {
         CompositionLocalProvider(LocalNikBottomSheet provides true) {
             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
