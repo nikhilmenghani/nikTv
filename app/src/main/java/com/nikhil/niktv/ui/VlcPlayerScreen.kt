@@ -1602,9 +1602,11 @@ internal fun VlcPlayerScreen(
             appearance = subtitleAppearance,
             modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
         )
+        // Keep the video focus target mounted while controls are visible.
+        // Back must transfer ownership before removing the focused controls;
+        // otherwise a score badge or another overlay becomes the fallback.
         if (
             !embeddedMode &&
-            !controlsVisible &&
             !queueVisible &&
             !pictureEditorVisible &&
             (!playerOptionsOpen || cricketScores.badgeHasFocus) &&

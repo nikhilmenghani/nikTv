@@ -1,0 +1,143 @@
+package com.nikhil.niktv.ui
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.data.UserScope
+import com.nikhil.niktv.model.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Real player choice surfaces in a fullscreen dock; local data, no provider traffic. */
+class PlayerSheetLayoutDeviceTest {
+    private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private fun node(label: String): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun walk(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            n ?: return null
+            if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
+            for (i in 0 until n.childCount) walk(n.getChild(i))?.let { return it }
+            return null
+        }
+        return walk(ins.uiAutomation.rootInActiveWindow)
+    }
+    private fun button(label: String): AccessibilityNodeInfo? {
+        var n = node(label)
+        while (n != null && !n.isClickable) n = n.parent
+        return n
+    }
+    private fun bounds(label: String) = Rect().also { requireNotNull(button(label)).getBoundsInScreen(it) }
+    private fun await(message: String, condition: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 8000
+        while (!condition() && SystemClock.uptimeMillis() < end) Thread.sleep(40)
+        assertTrue(message, condition())
+    }
+    @Test fun playerChoicesDoNotMoveTheFullscreenDock() = exercise(false)
+    @Test fun shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable() = exercise(true)
+
+    private fun exercise(short: Boolean) {
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val dock = CopyOnWriteArrayList<Rect>()
+        val failures = mutableListOf<String>()
+        var choose: ((String?) -> Unit)? = null
+        val labels = linkedMapOf("resize" to "Video resize", "picture" to "Picture mode", "engine" to "Choose player",
+            "sports-picture" to "Picture mode", "quality" to "Source and quality",
+            "speed" to "Playback speed \u00b7 1\u00d7", "decoder" to "Video decoder", "audio" to "Audio language",
+            "subtitles" to "Subtitles", "gestures" to "Gestures", "info" to "Playback information",
+            "intro" to "Intro timing", "programme" to "Programme information is unavailable.", "guide" to "Programme guide")
+        try {
+            ins.runOnMainSync {
+                if (short) host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                host.enableEdgeToEdge()
+                WindowCompat.getInsetsController(host.window, host.window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+                host.setContent { MaterialTheme(colorScheme = NikColors) {
+                    var option by remember { mutableStateOf<String?>(null) }
+                    choose = { option = it }
+                    val origin = remember { FocusRequester() }
+                    val close = { origin.requestFocus(); option = null }
+                    val profiles = remember { VideoAppearancePreferences.profiles(ins.targetContext) }
+                    val scope = rememberCoroutineScope()
+                    val intro = remember { IntroSkipSettings(IntroTarget("fixture", "season", "This episode", "Season 1"),
+                        IntroTimingStore { ins.targetContext.getSharedPreferences("sheet-fixture", 0) }, scope) }
+                    Box(Modifier.fillMaxSize()) {
+                        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(12.dp),
+                            horizontalArrangement = Arrangement.End) {
+                            NikTvSecondaryActionButton({}, Modifier.focusRequester(origin).onGloballyPositioned {
+                                val at = it.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
+                                dock.add(Rect(at.x.toInt(), at.y.toInt(), at.x.toInt() + it.size.width, at.y.toInt() + it.size.height))
+                            }) { Text("Dock anchor") }
+                        }
+                        when (option) {
+                            "resize" -> VideoResizeQuickOverlay(VideoResizeMode.FIT, {}, {}, close)
+                            "picture" -> PictureModeQuickOverlay(profiles, profiles.first(), false, {}, {}, {}, close)
+                            "sports-picture" -> com.nikhil.niktv.sports.player.PictureModeQuickOverlay(profiles, profiles.first(), false, {}, {}, {}, close)
+                            "quality" -> PortalQualityDialog(PortalQualityPickerState(PlayingMedia(
+                                MediaItem("fixture", "Local movie", null, null), "file:///local.mp4", CatalogType.MOVIES,
+                                portalQuality = PortalPlaybackResolution("file:///local.mp4", listOf(
+                                    PortalPlaybackVariant("1080", "1080p", 1080, "en", ""),
+                                    PortalPlaybackVariant("720", "720p", 720, "en", "")), "1080")), 0L), close, {})
+                            "engine" -> PlayerEngineQuickOverlay(PlaybackEngine.MEDIA3, {}, close)
+                            "speed" -> PlaybackSpeedOverlay(1f, {}, close)
+                            "decoder" -> VideoDecoderQuickOverlay(VideoDecoderMode.AUTO, null, {}, close)
+                            "audio" -> PlayerAudioTrackDialog((1..18).map { PlayerAudioTrackOption("$it", "Audio track $it", it == 12) }, {}, close)
+                            "subtitles" -> SubtitleSelectionDialog((1..18).map { SubtitleTrackOption("$it", "Subtitle track $it", it == 12) }, 0, {}, {}, close)
+                            "gestures" -> PlayerGestureControlsDialog(UserScope("sheet-fixture", "viewer"), close)
+                            "info" -> PlayerMoreOptionsDialog((1..30).map { "Stream detail $it" }, close)
+                            "intro" -> IntroTimingDialog(intro, 120000, { 10000 }, close)
+                            "programme" -> PlayerLiveScheduleSummary(MediaItem("live", "Local channel", null, null), short, {}, close)
+                            "guide" -> PlayerLiveScheduleOverlay(MediaItem("live", "Local channel", null, null), close)
+                        }
+                    }
+                } }
+            }
+            await("Fullscreen dock attached") { dock.isNotEmpty() }
+            Thread.sleep(400)
+            val anchor = dock.last()
+            for ((option, label) in labels) {
+                dock.clear()
+                ins.runOnMainSync { choose!!(option) }
+                await("$option sheet opens") { node(label) != null }
+                Thread.sleep(400)
+                NavigationAuditEvidence.capture("player-sheet-${if (short) "short" else "wide"}-$option")
+                if (dock.any { it != anchor }) failures += "$option moved dock: $anchor -> ${dock.distinct()}"
+                if (option == "resize") {
+                    val fit = bounds("Fit"); val fill = bounds("Fill")
+                    if (Rect.intersects(fit, fill)) failures += "Resize choices overlap: $fit / $fill"
+                }
+                // Exercise actual remote movement and Back through the focused sheet.
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("$option closes without a second Back") { node(label) == null }
+                await("Origin returns") { button("Dock anchor")?.isFocused == true }
+                if (dock.any { it != anchor }) failures += "$option close moved dock"
+            }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+}

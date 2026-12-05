@@ -191,3 +191,7 @@ Line numbers below refer to the pre-migration v0.6.61 source, allowing each orig
 | `PlayerEngineQuickOverlay.kt:60` | Choose player (`PlayerEngineQuickOverlay`) | Bottom sheet (shared) |
 | `PlayerScreen.kt:3819` | Picture mode (`PictureModeQuickOverlay`) | Bottom sheet (shared) |
 | `PlayerScreen.kt:3921` | Playback information (`PlayerMoreOptionsDialog`) | Bottom sheet (shared) |
+
+## Player sheet follow-up
+
+Player choices inherit the owning window's immersive system-bar policy, so opening a sheet does not move the playback dock. Focus chrome stays inside measured choice bounds without zooming into adjacent buttons. Sports delegates to the same player focus implementation. See [player sheet layout validation](player-sheet-layout.md) for the reproduced causes and device checks.

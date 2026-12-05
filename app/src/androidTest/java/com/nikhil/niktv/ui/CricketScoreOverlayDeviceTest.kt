@@ -308,10 +308,13 @@ class CricketScoreOverlayDeviceTest {
             key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Refresh is reachable by remote") { focused("Refresh live score") }
             key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down returns focus to player") { !focused("Live cricket score.", true) }
+            await("Down returns directly to player transport") { focused("Pause") || focused("Play") }
             // Hide playback chrome; Up must enter directly from the video too.
             key(android.view.KeyEvent.KEYCODE_BACK)
-            Thread.sleep(600) // Let the playback chrome's exit animation release its focus.
+            await("Back hides transport without focusing the badge") {
+                node("Pause") == null && node("Play") == null && !focused("Live cricket score.", true)
+            }
+            Thread.sleep(250) // Complete the controls' fade before recording geometry.
             screenshot("before-video-up-$sports-$engine")
             key(android.view.KeyEvent.KEYCODE_DPAD_UP)
             screenshot("after-video-up-$sports-$engine")

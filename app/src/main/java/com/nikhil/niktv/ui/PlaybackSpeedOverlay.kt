@@ -53,7 +53,7 @@ internal fun PlaybackSpeedOverlay(speed: Float, onSpeed: (Float) -> Unit, onDism
                         values.forEachIndexed { column, value ->
                             val index = row * columns + column
                             PlayerVisualChoiceButton(playbackSpeedLabel(value), speed == value,
-                                Modifier.weight(1f).height(40.dp).focusRequester(requesters[index]).focusProperties {
+                                Modifier.weight(1f).height(48.dp).focusRequester(requesters[index]).focusProperties {
                                     left = requesters.getOrNull(index - 1).takeIf { column > 0 } ?: FocusRequester.Cancel
                                     right = requesters.getOrNull(index + 1).takeIf { column < columns - 1 } ?: FocusRequester.Cancel
                                     up = requesters.getOrNull(index - columns) ?: FocusRequester.Cancel

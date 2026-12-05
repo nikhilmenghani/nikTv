@@ -1,5 +1,7 @@
 package com.nikhil.niktv.sports.player
 
+import com.nikhil.niktv.ui.playerControlFocus as sharedPlayerControlFocus
+
 import com.nikhil.niktv.ui.playerSeriesSubtitle
 import com.nikhil.niktv.ui.rememberPinchToZoomEnabled
 import com.nikhil.niktv.ui.rememberPlayerGestureOwner
@@ -2246,9 +2248,11 @@ fun PlayerScreen(
             appearance = subtitleAppearance,
             modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
         )
+        // Keep the video focus target mounted while controls are visible.
+        // Back must transfer ownership before removing the focused controls;
+        // otherwise a score badge or another overlay becomes the fallback.
         if (
             !embeddedMode &&
-            !controlsVisible &&
             !queueVisible &&
             !pictureEditorVisible &&
             (!playerOptionsOpen || cricketScores.badgeHasFocus) &&
@@ -3997,43 +4001,8 @@ internal fun Modifier.playerControlFocus(
     shape: Shape = RoundedCornerShape(12.dp),
     scaleOnFocus: Boolean = true,
     onFocused: (Boolean) -> Unit = {}
-): Modifier {
-    var focused by remember { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val context = LocalContext.current
-    val isTv = rememberPlayerTvDevice()
-    val directionalInput = playerUsesDirectionalInput()
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val showFocus = focused && directionalInput && windowFocused
-    LaunchedEffect(showFocus) { onFocused(showFocus) }
-    val minimumSize = when {
-        isTv -> 56.dp
-        configuration.usesPhoneLayout() -> 44.dp
-        else -> 48.dp
-    }
-    return this
-        .requiredSizeIn(minWidth = minimumSize, minHeight = minimumSize)
-        .onFocusChanged {
-            focused = it.isFocused
+): Modifier = sharedPlayerControlFocus(shape, scaleOnFocus, onFocused = onFocused)
 
-        }
-        .then(
-            if (showFocus) {
-                Modifier
-                    .zIndex(2f)
-                    .then(
-                        if (scaleOnFocus) Modifier.graphicsLayer {
-                            scaleX = 1.10f
-                            scaleY = 1.10f
-                        } else Modifier
-                    )
-                    .border(2.5.dp, Color.White, shape)
-                    .background(Color.White.copy(alpha = 0.15f), shape)
-            } else {
-                Modifier
-            }
-        )
-}
 
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

@@ -74,6 +74,15 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit) {
     val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val ownerView = androidx.compose.ui.platform.LocalView.current
+    // A sheet is a new Window. Preserve the owner's immersive policy before its
+    // first layout, otherwise Android reveals system bars and moves the dock.
+    val hiddenOwnerBars = remember(ownerView) {
+        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(ownerView)
+        listOf(androidx.core.view.WindowInsetsCompat.Type.statusBars(),
+            androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+            .filter { insets != null && !insets.isVisible(it) }.fold(0) { mask, type -> mask or type }
+    }
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = close, sheetState = sheetState,
         containerColor = Color(0xF51D222D), contentColor = Color.White,
@@ -91,7 +100,17 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
         // The native sheet dialog handles Escape before Compose's focused content.
         // Route it through the same dismissal callback as Back and the Close row.
         val view = androidx.compose.ui.platform.LocalView.current
-        val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.callback as? androidx.activity.ComponentDialog
+        val dialogWindow = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val dialog = dialogWindow?.callback as? androidx.activity.ComponentDialog
+        DisposableEffect(dialogWindow, hiddenOwnerBars) {
+            if (hiddenOwnerBars != 0 && dialogWindow != null) {
+                androidx.core.view.WindowCompat.getInsetsController(dialogWindow, dialogWindow.decorView).apply {
+                    systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(hiddenOwnerBars)
+                }
+            }
+            onDispose { /* The owner retains its own system-bar policy. */ }
+        }
         val dismiss by rememberUpdatedState(close)
         DisposableEffect(dialog, properties.dismissOnBackPress) {
             // Material's default Back hides first and calls onDismiss afterwards.

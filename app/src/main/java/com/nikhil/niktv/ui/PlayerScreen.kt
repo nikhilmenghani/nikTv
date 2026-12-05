@@ -2316,9 +2316,11 @@ fun PlayerScreen(
             appearance = subtitleAppearance,
             modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
         )
+        // Keep the video focus target mounted while controls are visible.
+        // Back must transfer ownership before removing the focused controls;
+        // otherwise a score badge or another overlay becomes the fallback.
         if (
             !embeddedMode &&
-            !controlsVisible &&
             !queueVisible &&
             !pictureEditorVisible &&
             (!playerOptionsOpen || cricketScores.badgeHasFocus) &&
@@ -4325,6 +4327,7 @@ internal fun Modifier.playerControlFocus(
     val isTv = rememberPlayerTvDevice()
     val directionalInput = playerUsesDirectionalInput()
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val inSheet = LocalNikBottomSheet.current
     val showFocus = focused && directionalInput && windowFocused
     LaunchedEffect(showFocus) { onFocused(showFocus) }
     val minimumSize = minimumTargetSize ?: when {
@@ -4333,7 +4336,10 @@ internal fun Modifier.playerControlFocus(
         else -> 48.dp
     }
     return this
-        .requiredSizeIn(minWidth = minimumSize, minHeight = minimumSize)
+        // Choice rows own their measured bounds. A required minimum or scaled
+        // focus frame must not paint over an adjacent sheet option.
+        .then(if (inSheet) Modifier.sizeIn(minWidth = minimumSize, minHeight = minimumSize)
+            else Modifier.requiredSizeIn(minWidth = minimumSize, minHeight = minimumSize))
         .onFocusChanged {
             focused = it.isFocused
 
@@ -4343,7 +4349,7 @@ internal fun Modifier.playerControlFocus(
                 Modifier
                     .zIndex(2f)
                     .then(
-                        if (scaleOnFocus) Modifier.graphicsLayer {
+                        if (scaleOnFocus && !inSheet) Modifier.graphicsLayer {
                             scaleX = 1.10f
                             scaleY = 1.10f
                         } else Modifier
