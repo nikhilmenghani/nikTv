@@ -2617,6 +2617,9 @@ private fun TvCollectionInitialFocus(
     restoreIndex: () -> Int = { 0 },
     moveFocus: (Int) -> Unit
 ) {
+    val currentFocusedIndex by rememberUpdatedState(focusedIndex)
+    val currentRestoreIndex by rememberUpdatedState(restoreIndex)
+    val currentMoveFocus by rememberUpdatedState(moveFocus)
     var seenWithItems by rememberSaveable(focusKey) {
         mutableStateOf(false)
     }
@@ -2630,8 +2633,8 @@ private fun TvCollectionInitialFocus(
         } else {
             delay(80L)
         }
-        if (focusedIndex() < 0) {
-            moveFocus(restoreIndex().coerceAtLeast(0))
+        if (currentFocusedIndex() < 0) {
+            currentMoveFocus(currentRestoreIndex().coerceAtLeast(0))
         }
     }
 }
@@ -2649,7 +2652,7 @@ internal fun ModernTmdbCollection(
     enrichFocusedMetadata: suspend (MediaItem, CatalogType) -> Unit,
     isTv: Boolean,
     configureBrowse: (TmdbBrowseOptions) -> Unit
-) {
+) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val configuration = LocalConfiguration.current
     val trialCollection = LocalDiscoveryExperiment.current
     val remoteNavigationActive = isTv || LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -2670,7 +2673,12 @@ internal fun ModernTmdbCollection(
             state.modernTmdbSeries.map { it.tmdb.discovery() }.browse(state.modernTmdbBrowse).mapNotNull { byId[it.id] }
         }
     }
-    val columns = modernCollectionPosterColumns(configuration, isTv)
+    val posterWidth = com.nikhil.niktv.discovery.nativePosterGeometry(
+        configuration.screenWidthDp.toFloat(), configuration.screenHeightDp.toFloat(),
+        androidx.compose.ui.platform.LocalDensity.current.fontScale, configuration.usesPhoneLayout(isTv)).width.dp.coerceAtMost(maxWidth)
+    val columns = com.nikhil.niktv.discovery.discoveryCollectionColumns(
+        maxWidth.value, posterWidth.value,
+        horizontalPadding = if (isTv) 48f else 36f, gap = if (isTv) 20f else 12f)
     val fullSpan:
         androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() ->
             GridItemSpan = {
@@ -2718,21 +2726,17 @@ internal fun ModernTmdbCollection(
         }
 
     PrefetchCatalogPage(
-        scope = "tmdb:${section.name}",
+        scope = "tmdb:${section.name}:${state.modernTmdbBrowse}",
         ids = focusIds,
         enabled = state.modernTmdbHasMore && !state.modernTmdbLoading,
         loading = state.modernTmdbLoading,
         grid = gridState,
         loadMore = loadMore
     )
-    val appendPage = rememberCollectionPagination(
-        focusIds,
-        state.modernTmdbLoading,
-        gridState,
-        itemFocusRequesters,
-        loadMore,
-        itemOffset = 0
-    )
+    val appendPage = androidx.compose.runtime.key(section, state.modernTmdbBrowse) {
+        rememberCollectionPagination(focusIds, state.modernTmdbLoading, gridState,
+            itemFocusRequesters, loadMore, itemOffset = 0, mayTransferFocus = { footerFocused }, preserveAnchorIdentity = true)
+    }
     val focusScope = rememberCoroutineScope()
     val collectionMotion = remember(focusScope) { com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(focusScope) }
     val motionContext = LocalContext.current
@@ -2758,7 +2762,7 @@ internal fun ModernTmdbCollection(
         hasItems = focusIds.isNotEmpty(),
         focusedIndex = { focusedPosterIndex },
         restoreIndex = { gridState.firstVisibleItemIndex },
-        moveFocus = moveFocusToIndex
+        moveFocus = { index -> if (!browseInteracted) moveFocusToIndex(index) }
     )
     com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(collectionMotion) {
     Column(Modifier.fillMaxSize().collectionRemoteBack(close)) {
@@ -2775,7 +2779,14 @@ internal fun ModernTmdbCollection(
             trailingAction = {
                 CollectionBrowseControls(state.modernTmdbBrowse, configureBrowse, compact = true,
                     localOnly = spec.localOnly, more = state.modernTmdbHasMore, fixedLanguage = spec.fixedLanguage,
-                    activated = { browseInteracted = true })
+                    activated = {
+                        browseInteracted = true
+                        // Initial entry launches its own scroll/focus job. Retire
+                        // that job as soon as the user reaches the toolbar.
+                        collectionMotion.cancel()
+                        focusMoveJob?.cancel()
+                        focusMoveJob = null
+                    })
             },
             modifier = Modifier.padding(
                 start = if (isTv) 24.dp else 18.dp,
@@ -2785,7 +2796,7 @@ internal fun ModernTmdbCollection(
         )
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
+        columns = GridCells.FixedSize(posterWidth),
         state = gridState,
         modifier = Modifier
             .weight(1f)
@@ -2807,7 +2818,7 @@ internal fun ModernTmdbCollection(
             if (isTv) 28.dp else 16.dp
         ),
         horizontalArrangement = Arrangement.spacedBy(
-            if (isTv) 20.dp else 12.dp
+            if (isTv) 20.dp else 12.dp, Alignment.CenterHorizontally
         )
     ) {
         if (section.series) {

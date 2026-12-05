@@ -12,8 +12,8 @@ internal fun discoveryPosterWidth(width: Float, height: Float): Float = minOf(
     ((height - 224f) / 3f).coerceIn(88f, 132f)
 )
 
-internal fun discoveryCollectionColumns(available: Float, tile: Float): Int =
-    ((available - 24f + 12f) / (tile + 12f)).toInt().coerceAtLeast(1)
+internal fun discoveryCollectionColumns(available: Float, tile: Float, horizontalPadding: Float = 24f, gap: Float = 12f): Int =
+    ((available - horizontalPadding + gap) / (tile + gap)).toInt().coerceAtLeast(1)
 
 internal fun discoveryGridTarget(index: Int, delta: Int, columns: Int, count: Int): Int? {
     if (index !in 0 until count) return null

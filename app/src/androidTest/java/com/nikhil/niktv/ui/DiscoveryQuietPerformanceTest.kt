@@ -912,7 +912,7 @@ class DiscoveryQuietPerformanceTest {
         if (view is ViewGroup) for (index in 0 until view.childCount) silence(view.getChildAt(index))
     }
 
-    private inner class QuietDisplay : AutoCloseable {
+    internal inner class QuietDisplay : AutoCloseable {
         private val context = instrumentation.targetContext
         private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         private val handlerThread = HandlerThread("quiet-image-consumer").apply { start() }
@@ -1003,7 +1003,9 @@ class DiscoveryQuietPerformanceTest {
 
         /** One generated-fixture screenshot, outside measured input/frame intervals. */
         fun capturePreview(fileName: String = "quiet-discovery-preview.png"): File? {
-            val directory = context.getExternalFilesDir(null) ?: return null
+            // Fire OS can deny shell/run-as reads of scoped external files.
+            // Internal test artifacts remain retrievable through the debug UID.
+            val directory = context.filesDir
             require(File(fileName).name == fileName)
             val destination = File(directory, fileName)
             capturedPreview.set(null)
@@ -1040,7 +1042,7 @@ class DiscoveryQuietPerformanceTest {
     }
 
     /** Isolated lifecycle/input ownership; never creates or resumes an Android Activity. */
-    private class QuietPresentation(context: Context, display: Display) :
+    internal class QuietPresentation(context: Context, display: Display) :
         Presentation(context, display, android.R.style.Theme_Material_NoActionBar),
         LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner,
         HasDefaultViewModelProviderFactory, ActivityResultRegistryOwner {
@@ -1121,9 +1123,13 @@ class DiscoveryQuietPerformanceTest {
             registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
 
-        fun setContent(body: @Composable () -> Unit) = content.setContent {
+        fun setContent(useLocalReadiness: Boolean = true, body: @Composable () -> Unit) = content.setContent {
+            // AndroidView interop requires the real Compose Owner as LocalView.
+            // Such fixtures keep native window-focus readiness false; they must
+            // exercise local input explicitly instead of simulating OS entry.
+            val composeOwner = LocalView.current
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides this@QuietPresentation,
-                LocalView provides readinessView) { body() }
+                LocalView provides if (useLocalReadiness) readinessView else composeOwner) { body() }
         }
 
         fun dispatchLocalKey(event: KeyEvent): Boolean {

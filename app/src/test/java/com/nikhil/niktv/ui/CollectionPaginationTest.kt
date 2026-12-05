@@ -23,4 +23,9 @@ class CollectionPaginationTest {
     @Test fun `empty catalog does not create a detached requester`() {
         assertEquals(null, appendedFocusRequesterKey(emptyList(), emptyList(), emptyList()))
     }
+    @org.junit.Test fun onlyNewIdentitiesCanReceiveAnAppendHandoff() {
+        org.junit.Assert.assertEquals(-1, firstNewCollectionItemIndex(listOf("a", "b"), listOf("a", "b")))
+        org.junit.Assert.assertEquals(-1, firstNewCollectionItemIndex(listOf("a", "b"), listOf("b", "a")))
+        org.junit.Assert.assertEquals(0, firstNewCollectionItemIndex(listOf("b", "c"), listOf("a", "b", "c")))
+    }
 }

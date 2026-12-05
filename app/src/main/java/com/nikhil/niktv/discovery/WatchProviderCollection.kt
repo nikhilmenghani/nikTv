@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.nikhil.niktv.ui.*
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Same posters, grid navigation and search control as the existing full collections. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -46,35 +45,51 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     val footer = remember { FocusRequester() }
     var footerFocused by remember { mutableStateOf(false) }
-    var requestedIndex by remember { mutableIntStateOf(0) }
+    var requestedIds by remember { mutableStateOf(emptyList<String>()) }
+    var anchorIndex by remember { mutableIntStateOf(0) }
+    var anchorOffset by remember { mutableIntStateOf(0) }
     var requestedPage by remember { mutableIntStateOf(-1) }
     var focusNew by remember { mutableStateOf(false) }
-    var autoCount by remember { mutableIntStateOf(-1) }
     val currentLoad by rememberUpdatedState(load)
     fun request(more: Boolean, explicit: Boolean) {
-        requestedIndex = shown.size; requestedPage = if (more) row.page + 1 else 1
-        focusNew = explicit || footerFocused; autoCount = row.cards.size
+        requestedIds = shown.map { it.key }; requestedPage = if (more) row.page + 1 else 1
+        anchorIndex = grid.firstVisibleItemIndex; anchorOffset = grid.firstVisibleItemScrollOffset
+        focusNew = explicit || footerFocused
         currentLoad(more)
     }
-    LaunchedEffect(metadataActive) { if (metadataActive) { autoCount = -1; currentLoad(false) } else cancel() }
+    LaunchedEffect(metadataActive) { if (metadataActive) { currentLoad(false) } else cancel() }
     DisposableEffect(Unit) { onDispose { cancel() } }
     DisposableEffect(coordinator) { onDispose { coordinator.cancel() } }
-    LaunchedEffect(query, queryKey) { coordinator.cancel(); grid.scrollToItem(0); selected = null; autoCount = -1 }
-    val canLoad = metadataActive && query.isBlank() && row.more && !row.loading && row.error == null && row.cards.isNotEmpty()
-    LaunchedEffect(grid, canLoad, row.cards.size, row.page) {
-        if (canLoad) snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .distinctUntilChanged().collect { last ->
-                if (last >= row.cards.size - 8 && autoCount != row.cards.size) request(true, false)
+    LaunchedEffect(query, queryKey) {
+        focusNew = false; requestedPage = -1; requestedIds = emptyList()
+        coordinator.cancel(); grid.scrollToItem(0); selected = null
+    }
+    PrefetchCatalogPage("provider:$provider:$queryKey", shown.map { it.key },
+        enabled = metadataActive && query.isBlank() && row.more && row.error == null,
+        loading = row.loading, grid = grid, loadMore = { request(true, false) })
+    LaunchedEffect(grid, focusNew, requestedIds, shown) {
+        if (!focusNew || shown.map { it.key } != requestedIds) return@LaunchedEffect
+        var wasScrolling = false
+        snapshotFlow { Triple(grid.isScrollInProgress, grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset) }
+            .collect { (scrolling, index, offset) ->
+                if (scrolling || wasScrolling) { anchorIndex = index; anchorOffset = offset }
+                wasScrolling = scrolling
             }
     }
     LaunchedEffect(requestedPage, row.page, row.loading, row.error, focusNew) {
         if (focusNew && requestedPage >= 0 && !row.loading && (row.page >= requestedPage || row.error != null)) {
             coordinator.cancel()
-            val index = requestedIndex.coerceAtMost(shown.lastIndex)
-            if (row.error == null && index >= 0) {
-                grid.scrollToItem(index); selected = shown[index].key
+            val index = firstNewCollectionItemIndex(requestedIds, shown.map { it.key })
+            val anchorId = requestedIds.getOrNull(anchorIndex)
+            val retained = shown.indexOfFirst { it.key == anchorId }.takeIf { it >= 0 } ?: anchorIndex
+            grid.scrollToItem(retained, anchorOffset)
+            if (row.error == null && index >= 0 && remote && footerFocused) {
+                withFrameNanos { }
+                if (grid.layoutInfo.visibleItemsInfo.none { it.index == index })
+                    grid.scrollToItem(index, -(grid.layoutInfo.viewportSize.height * 2 / 3))
+                selected = shown[index].key
                 repeat(30) { withFrameNanos { }; if (runCatching { requesters[shown[index].key]?.requestFocus() ?: false }.getOrDefault(false)) { focusNew = false; return@LaunchedEffect } }
-            } else repeat(8) { withFrameNanos { }; if (runCatching { footer.requestFocus() }.getOrDefault(false)) return@repeat }
+            }
             focusNew = false
         }
     }
@@ -82,7 +97,14 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
         if (!entered && metadataActive && row.cards.isNotEmpty()) {
             grid.scrollToItem(0)
             if (!remote) entered = true
-            else repeat(30) { withFrameNanos { }; if (host.hasWindowFocus() && runCatching { requesters[row.cards.first().key]?.requestFocus() ?: false }.getOrDefault(false)) { entered = true; return@LaunchedEffect } }
+            else repeat(30) {
+                if (entered) return@LaunchedEffect
+                withFrameNanos { }
+                if (entered) return@LaunchedEffect
+                if (host.hasWindowFocus() && runCatching { requesters[row.cards.first().key]?.requestFocus() ?: false }.getOrDefault(false)) {
+                    entered = true; return@LaunchedEffect
+                }
+            }
         }
     }
     BackHandler(onBack = close)
@@ -93,7 +115,7 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
                 browseControls?.invoke({ entered = true }, true)
                 DiscoveryCollectionSearch(query, { query = it }, compact = phone, onActivate = { entered = true })
                 DiscoveryAction(refreshLabel, Icons.Default.Refresh, iconOnly = true) {
-                    coordinator.cancel(); selected = null; autoCount = -1; refresh()
+                    coordinator.cancel(); selected = null; refresh()
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -130,10 +152,10 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
             // Reserve progress space so tile positions do not shift on each page request.
             Box(Modifier.fillMaxWidth().height(4.dp)) { if (row.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val columns = discoveryCollectionColumns(maxWidth.value,
-                    if (phone) phoneDiscoveryPosterWidth(configuration.screenWidthDp)
-                    else discoveryPosterWidth(configuration.screenWidthDp.toFloat(), configuration.screenHeightDp.toFloat()))
-                LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
+                val posterWidth = nativePosterGeometry(configuration.screenWidthDp.toFloat(),
+                    configuration.screenHeightDp.toFloat(), LocalDensity.current.fontScale, phone).width.dp.coerceAtMost(maxWidth)
+                val columns = discoveryCollectionColumns(maxWidth.value, posterWidth.value)
+                LazyVerticalGrid(GridCells.FixedSize(posterWidth), state = grid,
                     modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
                         val index = shown.indexOfFirst { it.key == selected }
                         val delta = when (event.key) { Key.DirectionUp -> -columns; Key.DirectionDown -> columns; Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
@@ -145,7 +167,7 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
                             }; true
                         }
                     }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(shown, key = { it.key }) { card ->
                         val requester = remember(card.key) { FocusRequester().also { requesters[card.key] = it; focusRegistry?.set(card.key, it) } }
                         DisposableEffect(card.key) { onDispose { requesters.remove(card.key); if (focusRegistry?.get(card.key) === requester) focusRegistry?.remove(card.key) } }

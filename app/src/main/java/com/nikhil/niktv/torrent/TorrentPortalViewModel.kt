@@ -462,6 +462,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     fun homeShelf(section: TmdbHomeSection) {
+        // Injected collection fixtures must not race the real Home metadata loader.
+        if (collectionSource != null) return
         if (section !in mutable.value.discoveryConfiguration.sections) return
         val key = "feed:${section.name}"
         val shelf = mutable.value.homeData.shelves.firstOrNull { it.section == section } ?: return
@@ -485,6 +487,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     fun homeGenres() {
+        // Injected collection fixtures must not race the real Home metadata loader.
+        if (collectionSource != null) return
         val current = mutable.value.homeData
         if (homeJobs["genres"]?.isActive == true || (current.genresLoaded && current.genresError == null)) return
         updateHome { it.copy(genresLoading = true, genresError = null) }
@@ -497,6 +501,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     fun homeProviders() {
+        // Injected collection fixtures must not race the real Home metadata loader.
+        if (collectionSource != null) return
         val current = mutable.value.homeData
         if (homeJobs["providers"]?.isActive == true || (current.providersLoaded && current.providersError == null)) return
         updateHome { it.copy(providersLoading = true, providersError = null) }
@@ -509,6 +515,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     fun homeGenreArtwork(key: GenreArtworkKey) {
+        // Injected collection fixtures must not race the real Home metadata loader.
+        if (collectionSource != null) return
         if (key in mutable.value.homeData.genreArtwork || homeJobs["art:$key"]?.isActive == true) return
         homeJobs["art:$key"] = viewModelScope.launch {
             try { val artwork = homeRepository.genreArtwork(key); updateHome { it.copy(genreArtwork = it.genreArtwork + (key to artwork)) } }

@@ -266,8 +266,20 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     }
     val collectionAppend = key(state.homeCollection?.key ?: state.query, browseOptions) {
         rememberCollectionPagination(displayedTitles.map { it.key }, state.loading != null, titlesScroll, requesters,
-            model::loadMoreHome, itemOffset = 0, focusKeys = displayedTitles.map { "title:${it.key}" })
+            model::loadMoreHome, itemOffset = 0, focusKeys = displayedTitles.map { "title:${it.key}" },
+            mayTransferFocus = { collectionFooterFocused }, preserveAnchorIdentity = true)
     }
+    // Prefetch from the collection viewport just like the other TMDB grids.
+    // This is deliberately separate from the explicit footer handoff: appending
+    // in the background must never move focus or reveal a different tile.
+    PrefetchCatalogPage(
+        scope = "torrent-collection:${state.homeCollection?.key}:$browseOptions",
+        ids = displayedTitles.map { it.key },
+        enabled = state.title == null && state.homeCollection != null && state.playing == null &&
+            !state.downloadsOpen && state.libraryPage == null && state.directSources == null && !transferOpen &&
+            state.collectionHasMore && state.error == null && !collectionAppend.pending,
+        loading = state.loading != null, grid = titlesScroll, loadMore = model::loadMoreHome,
+        itemOffset = 0)
     val searchResults = state.titles.takeIf { state.homeCollection == null }
     LaunchedEffect(state.homeCollection?.key, searchResults, browseOptions) {
         // A collection appends pages to the same grid. Only a new destination
@@ -631,19 +643,22 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 } else if (displayedTitles.isEmpty() && state.loading == null && state.error == null) Text(
                     if (state.advancedSearch) "Enter a query to search torrent websites." else if (browseOptions.active)
                         "No titles match these filters." else "No titles found. Try another title or year.", color = Color.White.copy(alpha = .7f))
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val posterColumns = when {
-                    phone -> 2
-                    short -> {
-                        val maxPosterWidth = (maxHeight - 16.dp).coerceAtLeast(72.dp) * 2f / 3f
-                        kotlin.math.ceil(((maxWidth + 10.dp) / (maxPosterWidth + 10.dp)).toDouble()).toInt().coerceIn(4, 12)
-                    }
-                    else -> 7
+                // Keep page-loading status visible without changing the grid's
+                // measured viewport when a new batch starts or completes.
+                if (state.homeCollection != null) Box(Modifier.fillMaxWidth().height(4.dp)) {
+                    if (pagingCollection && state.loading != null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                val skeletonWidth = (maxWidth - 10.dp * (posterColumns - 1)) / posterColumns
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val posterWidth = nativePosterGeometry(configuration.screenWidthDp.toFloat(),
+                    configuration.screenHeightDp.toFloat(), LocalDensity.current.fontScale, phone).width.dp.coerceAtMost(maxWidth)
+                val posterColumns = discoveryCollectionColumns(maxWidth.value, posterWidth.value,
+                    horizontalPadding = 0f, gap = 10f)
+                val skeletonWidth = posterWidth.coerceAtMost((maxWidth - 10.dp * (posterColumns - 1)) / posterColumns)
                 val skeletonWidthPx = with(LocalDensity.current) { skeletonWidth.roundToPx() }
-                LazyVerticalGrid(GridCells.Fixed(posterColumns), Modifier.fillMaxSize().focusRestorer(), state = titlesScroll,
-                    contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) bottomChrome + 20.dp else if (short) 12.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyVerticalGrid(GridCells.FixedSize(posterWidth), Modifier.fillMaxSize().focusRestorer(), state = titlesScroll,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) bottomChrome + 20.dp else if (short) 12.dp else 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (state.titles.isEmpty() && state.loading != null) {
                         items(2, key = { "titles-loading:$it" }, span = { GridItemSpan(maxLineSpan) }) {
                             key(skeletonWidthPx) {
@@ -661,10 +676,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             val focused = { focusedTitle = card.key }
                             val modifier = entryModifier("title:${card.key}")
                             val options = { alternateOptions = torrentAlternateRequest(card) to "title:${card.key}" }
-                            if (phone) DiscoveryPhoneMediaCard(card.title, card.poster, subtitle, maxWidth, wide = false,
-                                modifier = modifier, onClick = open, onLongClick = options, onFocus = focused)
-                            else DiscoveryPosterTile(card.title, card.poster, subtitle, width = maxWidth,
-                                modifier = modifier, reduceMotion = true, onFocus = focused, onClick = open, onLongClick = options)
+                            DiscoveryPosterTile(card.title, card.poster, subtitle, width = maxWidth,
+                                modifier = modifier, reduceMotion = true, onFocus = focused, onClick = open, onLongClick = options,
+                                source = DiscoveryTileSource.TMDB, titleMaxLines = 2, subtitleMaxLines = 1)
                         }
                     }
                     if (state.homeCollection != null && (state.collectionHasMore || state.loading != null || state.error != null || collectionAppend.pending || collectionFooterFocused)) item(span = { GridItemSpan(maxLineSpan) }, key = "collection-more") {
@@ -678,7 +692,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             TorrentButton(label, Icons.Default.ExpandMore,
                                 Modifier.size(164.dp, 40.dp).onFocusChanged { collectionFooterFocused = it.hasFocus },
                                 onClick = { if (state.collectionHasMore || state.error != null) collectionAppend.load() })
-                            state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            Text(state.error.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                                minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                 }
