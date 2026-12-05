@@ -3457,16 +3457,12 @@ private fun MyTorrentClubUrlSettings() {
     }
     fun save(reset: Boolean) {
         if (saving || !ready) return
-        // Validate before launching, and capture the values being saved.
+        // Capture the entered text without enforcing a URL format.
         val submittedBase = base
         val submittedBackup = backup
         val defaults = com.nikhil.niktv.torrent.MyTorrentClubUrls()
-        val values = try {
-            com.nikhil.niktv.torrent.MyTorrentClubPreferences.normalize(
-                if (reset) defaults.baseUrl else submittedBase, if (reset) defaults.backupUrl else submittedBackup)
-        } catch (error: IllegalArgumentException) {
-            failed = true; message = error.message; return
-        }
+        val values = if (reset) defaults else
+            com.nikhil.niktv.torrent.MyTorrentClubUrls(submittedBase, submittedBackup)
         saving = true
         scope.launch {
             try {
@@ -3489,9 +3485,9 @@ private fun MyTorrentClubUrlSettings() {
                 autoCorrectEnabled = false,
                 imeAction = androidx.compose.ui.text.input.ImeAction.Done, showKeyboardOnFocus = false)
             SettingsTextEditRow("Base URL", base, { base = it; message = null },
-                "Enter the full HTTPS website address used for searches and torrent details.", keyboardOptions = urlKeyboard)
+                "Address used for searches and torrent details. Saved exactly as entered.", keyboardOptions = urlKeyboard)
             SettingsTextEditRow("Backup URL", backup, { backup = it; message = null },
-                "Enter the full HTTPS website address used for optional web seeds.", keyboardOptions = urlKeyboard)
+                "Address used for optional web seeds. Can be left empty; saved exactly as entered.", keyboardOptions = urlKeyboard)
         }
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {

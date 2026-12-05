@@ -39,9 +39,10 @@ internal class HtmlTorrentDetailResolver(
     origin: String,
     private val detailPath: Regex,
     private val rules: List<TorrentDetailLinkRule>,
-    private val allowDetailQuery: Boolean = false
+    private val allowDetailQuery: Boolean = false,
+    allowHttpOrigin: Boolean = false
 ) : TorrentDetailResolver {
-    private val origin = origin.toHttpUrl().also { require(it.scheme == "https") }
+    private val origin = origin.toHttpUrl().also { require(allowHttpOrigin || it.scheme == "https") }
 
     override fun detailUrl(value: String?): String? = value?.toHttpUrlOrNull()?.takeIf {
         it.scheme == origin.scheme && it.host == origin.host && it.port == origin.port &&

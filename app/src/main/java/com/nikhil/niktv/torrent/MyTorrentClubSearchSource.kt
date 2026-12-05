@@ -79,24 +79,29 @@ internal class MyTorrentClubSearchSource : TorrentSearchSource {
 internal class MyTorrentClubDetailResolver(
     private val urls: MyTorrentClubUrls = MyTorrentClubPreferences.current
 ) : TorrentDetailResolver {
-    private val backupHost = urls.backupUrl.toHttpUrl().host
-    private val backupRegex = Regex(
-        """(?:https?://|//)?${Regex.escape(backupHost)}/[^\s"'<>]*post[^\s"'<>]*\.html(?:\?[^\s"'<>]*)?""",
-        RegexOption.IGNORE_CASE)
+    private val backupOrigin = urls.backupUrl.toHttpUrlOrNull()
+    private val backupRegex = backupOrigin?.let { origin -> Regex(
+        """(?:https?://|//)?${Regex.escape(origin.host)}(?::${origin.port})?/[^\s"'<>]*post[^\s"'<>]*\.html(?:\?[^\s"'<>]*)?""",
+        RegexOption.IGNORE_CASE) }
     // Accept same-origin content pages, including search context query parameters.
-    private val primary = HtmlTorrentDetailResolver("MyTorrentClub", urls.baseUrl,
-        Regex("/(?!s(?:/|$))[^/]+(?:/[^/]+)*/?"),
-        listOf(TorrentDetailLinkRule("a[href]", TorrentDetailLinkKind.MAGNET)),
-        allowDetailQuery = true)
+    private val primary = urls.baseUrl.toHttpUrlOrNull()?.let { origin ->
+        HtmlTorrentDetailResolver("MyTorrentClub", origin.toString(),
+            Regex("/(?!s(?:/|$))[^/]+(?:/[^/]+)*/?"),
+            listOf(TorrentDetailLinkRule("a[href]", TorrentDetailLinkKind.MAGNET)),
+            allowDetailQuery = true, allowHttpOrigin = true)
+    }
 
     // Backup tokens and redirected URLs can expire; resolve them again on selection.
     override val cacheResolvedMagnets = false
-    override fun detailUrl(value: String?): String? = primary.detailUrl(value)
-    override fun parse(body: String, detailUrl: String): TorrentResolvedLink = primary.parse(body, detailUrl)
+    override fun detailUrl(value: String?): String? = primary?.detailUrl(value)
+    override fun parse(body: String, detailUrl: String): TorrentResolvedLink = primary?.parse(body, detailUrl)
+        ?: throw TorrentSourceUnavailable("MyTorrentClub search address cannot be used for HTTP requests.")
 
     override suspend fun enrich(body: String, detailUrl: String, resolved: TorrentResolvedLink,
         fetch: suspend (String) -> String, followRedirects: suspend (String) -> String): TorrentResolvedLink {
         if (resolved.kind != TorrentDetailLinkKind.MAGNET) return resolved
+        val origin = backupOrigin ?: return resolved
+        val backupHost = origin.host
         val seeds = try {
             val backup = backupPage(body, detailUrl) ?: return resolved
             val page = Jsoup.parse(fetch(backup), backup)
@@ -113,7 +118,9 @@ internal class MyTorrentClubDetailResolver(
                 .replace('+', '-').replace('/', '_').replace('=', '.')
             parts[1] += "8/$token"
             parts[5] = Math.subtractExact(Math.subtractExact(number, a.toLong()), b.toLong()).toString()
-            val finalUrl = urls.backupUrl + parts.joinToString("/").trimStart('/')
+            val finalUrl = origin.newBuilder()
+                .encodedPath(origin.encodedPath.trimEnd('/') + "/" + parts.joinToString("/").trimStart('/'))
+                .fragment(null).build().toString()
             // Retain the reconstructed source even when redirect probing fails.
             val redirected = try {
                 followRedirects(finalUrl)
@@ -129,15 +136,17 @@ internal class MyTorrentClubDetailResolver(
     }
 
     private fun backupPage(body: String, detailUrl: String): String? {
+        val origin = backupOrigin ?: return null
+        val backupHost = origin.host
         val normalized = body.replace("\\/", "/")
         fun validate(value: String): String? {
             val address = when {
-                value.startsWith("//") -> "https:$value"
-                value.startsWith(backupHost, ignoreCase = true) -> "https://$value"
+                value.startsWith("//") -> "${origin.scheme}:$value"
+                value.startsWith(backupHost, ignoreCase = true) -> "${origin.scheme}://$value"
                 else -> value
             }.toHttpUrlOrNull() ?: return null
             return address.takeIf {
-                it.scheme == "https" && it.host == backupHost && it.port == 443 &&
+                it.scheme == origin.scheme && it.host == backupHost && it.port == origin.port &&
                     it.username.isEmpty() && it.password.isEmpty() && it.fragment == null &&
                     it.encodedPath.contains("post", ignoreCase = true) &&
                     it.encodedPath.endsWith(".html", ignoreCase = true)
@@ -147,7 +156,7 @@ internal class MyTorrentClubDetailResolver(
         for (link in document.select("a[href]")) {
             validate(link.attr("href"))?.let { return it }
         }
-        return backupRegex.findAll(normalized).firstNotNullOfOrNull { validate(it.value) }
+        return backupRegex?.findAll(normalized)?.firstNotNullOfOrNull { validate(it.value) }
     }
 
 }
