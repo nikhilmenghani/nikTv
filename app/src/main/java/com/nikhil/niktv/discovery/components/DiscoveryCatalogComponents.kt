@@ -2,6 +2,11 @@ package com.nikhil.niktv.discovery.components
 
 import com.nikhil.niktv.ui.*
 import com.nikhil.niktv.discovery.LocalDiscoveryExperiment
+import com.nikhil.niktv.discovery.TmdbCollectionSpec
+import com.nikhil.niktv.discovery.CollectionBrowseControls
+import com.nikhil.niktv.discovery.browse
+import com.nikhil.niktv.discovery.discovery
+import com.nikhil.niktv.model.TmdbBrowseOptions
 import com.nikhil.niktv.discovery.providerCollectionOccurrences
 import com.nikhil.niktv.discovery.providerCollectionRestoreIndex
 
@@ -288,6 +293,7 @@ internal fun DiscoveryCatalogContent(
     configureIptv: (CatalogType) -> Unit,
     removeIptvCategory: (CatalogType, String) -> Unit,
     resetSurface: () -> Unit,
+    configureTmdbBrowse: (TmdbBrowseOptions) -> Unit = {},
     playInContext: ((MediaItem, List<MediaItem>, com.nikhil.niktv.model.PlaybackQueueFilter) -> Unit)? = null
 ) {
     val configuration = LocalConfiguration.current
@@ -319,6 +325,7 @@ internal fun DiscoveryCatalogContent(
                         openSeries = openTmdbSeries,
                         toggleFavorite = toggleFavorite,
                         loadMore = loadMoreTmdb,
+                        configureBrowse = configureTmdbBrowse,
                         enrichFocusedMetadata = enrichFocusedCatalogMetadata,
                         isTv = isTv
                     )
@@ -2630,7 +2637,7 @@ private fun TvCollectionInitialFocus(
 }
 
 @Composable
-private fun ModernTmdbCollection(
+internal fun ModernTmdbCollection(
     state: NikTvState,
     refreshMatches: (Int, CatalogType) -> Unit,
     section: TmdbHomeSection,
@@ -2640,7 +2647,8 @@ private fun ModernTmdbCollection(
     toggleFavorite: (FavoriteItem) -> Unit,
     loadMore: () -> Unit,
     enrichFocusedMetadata: suspend (MediaItem, CatalogType) -> Unit,
-    isTv: Boolean
+    isTv: Boolean,
+    configureBrowse: (TmdbBrowseOptions) -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val trialCollection = LocalDiscoveryExperiment.current
@@ -2648,6 +2656,20 @@ private fun ModernTmdbCollection(
     // Own Back in the visible destination, including after its saved state is
     // restored on older TV Android versions. Popup handlers still take priority.
     BackHandler(onBack = close)
+    var browseInteracted by remember(section) { mutableStateOf(false) }
+    val spec = remember(section) { TmdbCollectionSpec(section.series, section = section) }
+    val shownMovies = remember(state.modernTmdbMovies, state.modernTmdbBrowse) {
+        if (!spec.localOnly) state.modernTmdbMovies else {
+            val byId = state.modernTmdbMovies.associateBy { it.tmdb.id }
+            state.modernTmdbMovies.map { it.tmdb.discovery() }.browse(state.modernTmdbBrowse).mapNotNull { byId[it.id] }
+        }
+    }
+    val shownSeries = remember(state.modernTmdbSeries, state.modernTmdbBrowse) {
+        if (!spec.localOnly) state.modernTmdbSeries else {
+            val byId = state.modernTmdbSeries.associateBy { it.tmdb.id }
+            state.modernTmdbSeries.map { it.tmdb.discovery() }.browse(state.modernTmdbBrowse).mapNotNull { byId[it.id] }
+        }
+    }
     val columns = modernCollectionPosterColumns(configuration, isTv)
     val fullSpan:
         androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() ->
@@ -2656,21 +2678,21 @@ private fun ModernTmdbCollection(
     }
     val focusIds =
         if (section.series) {
-            state.modernTmdbSeries.map {
+            shownSeries.map {
                 it.tmdb.asMediaItem().id
             }
         } else {
-            state.modernTmdbMovies.map {
+            shownMovies.map {
                 it.tmdb.asMediaItem().id
             }
         }
+    var footerFocused by remember(section) { mutableStateOf(false) }
     val count = focusIds.size
-    var focusedPosterIndex by remember(section) {
-        mutableIntStateOf(-1)
-    }
+    var focusedPosterId by remember(section) { mutableStateOf<String?>(null) }
+    val focusedPosterIndex = focusIds.indexOf(focusedPosterId)
     val currentTmdbFocusItems by rememberUpdatedState(
-        if (section.series) state.modernTmdbSeries.map { it.tmdb.asMediaItem() }
-        else state.modernTmdbMovies.map { it.tmdb.asMediaItem() })
+        if (section.series) shownSeries.map { it.tmdb.asMediaItem() }
+        else shownMovies.map { it.tmdb.asMediaItem() })
     val currentEnrichTmdbFocus by rememberUpdatedState(enrichFocusedMetadata)
     LaunchedEffect(section, trialCollection) {
         // Trial collections keep supplementary cast/description work explicit.
@@ -2689,6 +2711,7 @@ private fun ModernTmdbCollection(
     // The destination's saveable scope retains the viewport across playback
     // and details; each tile remembers whether it launched the next screen.
     val gridState = rememberLazyGridState()
+    LaunchedEffect(state.modernTmdbBrowse) { gridState.scrollToItem(0) }
     val itemFocusRequesters =
         remember(section) {
             mutableMapOf<String, FocusRequester>()
@@ -2720,7 +2743,7 @@ private fun ModernTmdbCollection(
     val moveFocusToIndex: (Int) -> Unit = { targetIndex ->
         focusIds.getOrNull(targetIndex)?.let { targetId ->
             val requester = itemFocusRequesters.getOrPut(targetId) { FocusRequester() }
-            focusedPosterIndex = targetIndex
+            focusedPosterId = targetId
             collectionMotion.cancelOther(focusMoveJob)
             focusMoveJob = collectionMotion.moveGrid(gridState, targetIndex, columns,
                 alignRow = false, reduceMotion = reduceMotion) {
@@ -2730,7 +2753,7 @@ private fun ModernTmdbCollection(
     }
 
     TvCollectionInitialFocus(
-        enabled = remoteNavigationActive,
+        enabled = remoteNavigationActive && !browseInteracted,
         focusKey = "tmdb:${section.name}",
         hasItems = focusIds.isNotEmpty(),
         focusedIndex = { focusedPosterIndex },
@@ -2749,6 +2772,11 @@ private fun ModernTmdbCollection(
                         "Movies · $count loaded"
                     },
             close = close,
+            trailingAction = {
+                CollectionBrowseControls(state.modernTmdbBrowse, configureBrowse, compact = true,
+                    localOnly = spec.localOnly, more = state.modernTmdbHasMore, fixedLanguage = spec.fixedLanguage,
+                    activated = { browseInteracted = true })
+            },
             modifier = Modifier.padding(
                 start = if (isTv) 24.dp else 18.dp,
                 end = if (isTv) 24.dp else 18.dp,
@@ -2784,7 +2812,7 @@ private fun ModernTmdbCollection(
     ) {
         if (section.series) {
             gridItemsIndexed(
-                items = state.modernTmdbSeries,
+                items = shownSeries,
                 key = { _, entry ->
                     "modern-tmdb-series-${entry.tmdb.id}"
                 }
@@ -2806,7 +2834,7 @@ private fun ModernTmdbCollection(
                     refreshIptvMatches = { refreshMatches(entry.tmdb.id, CatalogType.SERIES) },
                     modifier = Modifier
                         .onFocusChanged {
-                            if (it.hasFocus) focusedPosterIndex = index
+                            if (it.hasFocus) focusedPosterId = media.id
                         }
                         .focusRequester(
                             remember(itemFocusRequesters, media.id) {
@@ -2850,7 +2878,7 @@ private fun ModernTmdbCollection(
             }
         } else {
             gridItemsIndexed(
-                items = state.modernTmdbMovies,
+                items = shownMovies,
                 key = { _, entry ->
                     "modern-tmdb-movie-${entry.tmdb.id}"
                 }
@@ -2877,7 +2905,7 @@ private fun ModernTmdbCollection(
                     offlineRevision = state.offlineDownloadRevision,
                     modifier = Modifier
                         .onFocusChanged {
-                            if (it.hasFocus) focusedPosterIndex = index
+                            if (it.hasFocus) focusedPosterId = media.id
                         }
                         .focusRequester(
                             remember(itemFocusRequesters, media.id) {
@@ -2947,13 +2975,14 @@ private fun ModernTmdbCollection(
             }
         }
 
-        if (!(state.modernTmdbLoading && count == 0) &&
-            (state.modernTmdbHasMore || state.modernTmdbLoading || appendPage.pending)) {
+        if ((!(state.modernTmdbLoading && count == 0) || footerFocused) &&
+            (state.modernTmdbHasMore || state.modernTmdbLoading || state.modernTmdbError != null || appendPage.pending || footerFocused)) {
             item("tmdb-load-more", span = fullSpan) {
                 ModernLoadMoreButton(
-                    label = "Load 20 more",
+                    label = if (state.modernTmdbError != null) "Retry titles" else if (state.modernTmdbHasMore) "Load 20 more" else "No more titles",
                     loading = state.modernTmdbLoading || appendPage.pending,
-                    onClick = appendPage.load
+                    focusChanged = { footerFocused = it },
+                    onClick = { if (state.modernTmdbHasMore || state.modernTmdbError != null) appendPage.load() }
                 )
             }
         }
@@ -4879,7 +4908,8 @@ private fun ModernCollectionLoading(
 private fun ModernLoadMoreButton(
     label: String,
     loading: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    focusChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val remoteNavigationActive =
@@ -4905,7 +4935,7 @@ private fun ModernLoadMoreButton(
                     scaleX = focusScale
                     scaleY = focusScale
                 }
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged { focused = it.isFocused; focusChanged(it.isFocused) },
             // Retain focus while pagination is running. Disabling this
             // button removes it from the TV focus graph and lets focus jump
             // to the navigation rail before the new tiles are composed.

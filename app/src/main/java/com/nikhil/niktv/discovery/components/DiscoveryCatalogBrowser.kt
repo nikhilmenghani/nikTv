@@ -45,6 +45,7 @@ internal fun DiscoveryCatalogBrowser(
     refreshTmdbMatches: (Int, CatalogType) -> Unit,
     findChannelsInCategory: (String) -> Unit,
     cancelCategoryFind: () -> Unit,
+    configureTmdbBrowse: (TmdbBrowseOptions) -> Unit = {},
     playInContext: ((MediaItem, List<MediaItem>, com.nikhil.niktv.model.PlaybackQueueFilter) -> Unit)? = null
 ) {
     val home = state.homeOpen
@@ -85,6 +86,7 @@ internal fun DiscoveryCatalogBrowser(
         openIptvItem = play,
         toggleFavorite = toggleFavoriteEntry,
         loadMoreTmdb = loadMoreModernTmdbSection,
+        configureTmdbBrowse = configureTmdbBrowse,
         loadMoreIptv = loadMoreCatalog,
         refreshIptv = refreshCatalog,
         enrichFocusedCatalogMetadata = enrichFocusedCatalogMetadata,

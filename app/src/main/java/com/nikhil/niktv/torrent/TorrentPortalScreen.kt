@@ -1,5 +1,7 @@
 package com.nikhil.niktv.torrent
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.KeyEvent
@@ -128,6 +130,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     // The lists keep their own state across title/source/modal changes, and the
     // activity's saveable owner retains it while the player covers this screen.
     val titlesScroll = rememberLazyGridState()
+    var collectionFooterFocused by remember(state.homeCollection?.key) { mutableStateOf(false) }
     val libraryScroll = rememberLazyGridState()
     val homeSavedState = rememberSaveableStateHolder()
     val episodesScroll = rememberLazyGridState()
@@ -253,8 +256,20 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         state.notice?.let { snackbar.showSnackbar(it, duration = SnackbarDuration.Short); model.dismissNotice() }
     }
     BackHandler(onBack = ::back)
+    var resultOptions by rememberSaveable(state.query, state.surface, stateSaver = TmdbBrowseOptionsSaver) {
+        mutableStateOf(com.nikhil.niktv.model.TmdbBrowseOptions())
+    }
+    val browseOptions = if (state.homeCollection != null) state.collectionOptions else resultOptions
+    val displayedTitles = remember(state.titles, state.homeCollection, browseOptions) {
+        if (state.homeCollection?.browseSpec()?.localOnly == false) state.titles
+        else state.titles.browse(browseOptions)
+    }
+    val collectionAppend = key(state.homeCollection?.key ?: state.query, browseOptions) {
+        rememberCollectionPagination(displayedTitles.map { it.key }, state.loading != null, titlesScroll, requesters,
+            model::loadMoreHome, itemOffset = 0, focusKeys = displayedTitles.map { "title:${it.key}" })
+    }
     val searchResults = state.titles.takeIf { state.homeCollection == null }
-    LaunchedEffect(state.homeCollection?.key, searchResults) {
+    LaunchedEffect(state.homeCollection?.key, searchResults, browseOptions) {
         // A collection appends pages to the same grid. Only a new destination
         // or a replacement set of search results should reset its scroll.
         if (state.title == null && state.returnFocus == null) titlesScroll.requestScrollToItem(0)
@@ -275,7 +290,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             key.startsWith("source:") -> (if (state.title == null) state.directSources else state.sources)?.filteredByProvider(sourceProviderFilter)?.indexOfFirst { "source:${it.key}" == key }
                 ?.takeIf { it >= 0 }?.plus(if (state.title == null) 0 else if (state.title?.series == false || phone) 1 else 0) ?: -1
             key.startsWith("episode:") -> state.episodes.indexOfFirst { "episode:${it.seasonNumber}:${it.episodeNumber}" == key }
-            key.startsWith("title:") -> state.titles.indexOfFirst { "title:${it.key}" == key }
+            key.startsWith("title:") -> displayedTitles.indexOfFirst { "title:${it.key}" == key }
             key.startsWith("library:") -> libraryEntries.indexOfFirst { "library:${state.libraryPage?.name}:${it.key}" == key }
                 .let { if (it >= 0 && phone && myListSelected) it + 2 else it }
             key.startsWith("download:") -> state.downloads.indexOfFirst { "download:${it.key}" == key }
@@ -582,15 +597,40 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack,
                             Modifier.size(40.dp).then(entryModifier("collection-back")), iconOnly = true, onClick = ::back)
-                        Text(collection.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f)) {
+                            Text(collection.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(browseOptions.sort.label, style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
+                        }
+                        CollectionBrowseControls(browseOptions, model::configureCollection, compact = true,
+                            localOnly = collection.browseSpec().localOnly, more = state.collectionHasMore,
+                            fixedLanguage = collection.browseSpec().fixedLanguage)
                     }
+                }
+                if (state.homeCollection == null && !state.advancedSearch) {
+                    CollectionBrowseControls(browseOptions,
+                        apply = { if (state.homeCollection != null) model.configureCollection(it) else resultOptions = it },
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        localOnly = state.homeCollection?.browseSpec()?.localOnly ?: true,
+                        more = state.collectionHasMore,
+                        fixedLanguage = state.homeCollection?.browseSpec()?.fixedLanguage,
+                        mixed = state.homeCollection == null && state.surface == DashboardSurface.HOME)
                 }
                 val pagingCollection = state.homeCollection != null && state.collectionPage > 0
                 if (state.loading != null && !transferOpen && !pagingCollection) TorrentLoading(state.loading!!)
                 if (!transferOpen && !pagingCollection) state.error?.let {
                     TorrentError(it, if (state.homeCollection != null) model::retryHomeCollection else model::search)
                 }
-                if (state.titles.isEmpty() && state.loading == null && state.error == null) Text(if (state.advancedSearch) "Enter a query to search torrent websites." else "No titles found. Try another title or year.", color = Color.White.copy(alpha = .7f))
+                if (displayedTitles.isEmpty() && pagingCollection) Box(Modifier.heightIn(min = 40.dp)) {
+                    Text(when {
+                        state.error != null -> "Could not load more titles. Retry below."
+                        state.loading != null -> "Checking more titles…"
+                        browseOptions.active -> "No titles match these filters."
+                        else -> "No titles found."
+                    }, color = Color.White.copy(alpha = .7f))
+                } else if (displayedTitles.isEmpty() && state.loading == null && state.error == null) Text(
+                    if (state.advancedSearch) "Enter a query to search torrent websites." else if (browseOptions.active)
+                        "No titles match these filters." else "No titles found. Try another title or year.", color = Color.White.copy(alpha = .7f))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val posterColumns = when {
                     phone -> 2
@@ -614,7 +654,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             }
                         }
                     }
-                    items(state.titles, key = { it.key }) { card ->
+                    items(displayedTitles, key = { it.key }) { card ->
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val subtitle = listOfNotNull(if (card.series) "Series" else "Movie", card.date?.take(4)).joinToString(" · ")
                             val open = { navigate { model.open(card) } }
@@ -627,15 +667,17 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 modifier = modifier, reduceMotion = true, onFocus = focused, onClick = open, onLongClick = options)
                         }
                     }
-                    if (state.homeCollection != null && state.collectionHasMore) item(span = { GridItemSpan(maxLineSpan) }, key = "collection-more") {
+                    if (state.homeCollection != null && (state.collectionHasMore || state.loading != null || state.error != null || collectionAppend.pending || collectionFooterFocused)) item(span = { GridItemSpan(maxLineSpan) }, key = "collection-more") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val label = when {
                                 state.loading != null -> "Loading more…"
                                 state.error != null -> "Retry load more"
-                                else -> "Load more"
+                                state.collectionHasMore -> "Load more"
+                                else -> "No more titles"
                             }
-                            TorrentButton(label, Icons.Default.ExpandMore, Modifier.size(164.dp, 40.dp),
-                                onClick = model::loadMoreHome)
+                            TorrentButton(label, Icons.Default.ExpandMore,
+                                Modifier.size(164.dp, 40.dp).onFocusChanged { collectionFooterFocused = it.hasFocus },
+                                onClick = { if (state.collectionHasMore || state.error != null) collectionAppend.load() })
                             state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
@@ -803,7 +845,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         if (phone && state.title == null) Column(Modifier.align(Alignment.BottomCenter)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .onSizeChanged { bottomChrome = with(chromeDensity) { it.height.toDp() } }) {
-            val preferred = state.titles.firstOrNull { it.key == focusedTitle } ?: state.titles.firstOrNull()
+            val preferred = displayedTitles.firstOrNull { it.key == focusedTitle } ?: displayedTitles.firstOrNull()
             TorrentPhoneDock(browseTab, myListSelected, { openRoot(DashboardSurface.HOME) },
                 { openRoot(if (it) DashboardSurface.SERIES else DashboardSurface.MOVIES) }, ::openMyList, portalEntryFocus,
                 if (state.downloadsOpen) requester("downloads-back")

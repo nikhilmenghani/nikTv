@@ -88,8 +88,9 @@ internal fun WatchProvidersScreen(app: NikTvState, back: () -> Unit, select: (Da
         focusNavigationOnEntry = !genres) {
         val provider = collection
         if (provider != null) key(profile, state.region, state.series, provider.id) {
-            WatchProviderCollection(provider, if (genres) genreMarket?.label ?: "Popular" else state.region, state.series, state.rows[provider.id] ?: WatchProviderRow(loading = true),
-                load = { more -> model.load(provider.id, more) }, refresh = { model.refreshProvider(provider.id) },
+            FilteredTmdbCollection(provider, if (genres) genreMarket?.label ?: "Popular" else state.region,
+                TmdbCollectionSpec(state.series, genre = provider.id.takeIf { genres }, market = genreMarket,
+                    provider = provider.id.takeUnless { genres }, region = state.region),
                 close = ::closeCollection, metadataActive = selected == null,
                 controls = if (initialProvider == null || genres) null else ({
                     DiscoveryAction(if (state.series) "Show movies" else "Show series",
@@ -98,8 +99,8 @@ internal fun WatchProvidersScreen(app: NikTvState, back: () -> Unit, select: (Da
                     }
                     if (!genres) DiscoveryAction("Choose region", Icons.Default.Public, iconOnly = true,
                         modifier = Modifier.focusRequester(regionFocus)) { regions = true }
-                }), refreshLabel = if (genres) "Refresh genre titles" else "Refresh provider titles",
-                open = { card, requester -> originKey = card.key; originFocus = requester; selected = card }, focusRegistry = gridRequesters, cancel = { model.leave(provider.id) })
+                }),
+                open = { card, requester -> originKey = card.key; originFocus = requester; selected = card }, focusRegistry = gridRequesters)
         } else pages.SaveableStateProvider("provider-rows") { WatchProviderRows(state, model::load, model::leave, query, search, { query = it }, searchFocus,
             regionFocus, { regions = true }, { search = !search; if (!search) query = "" },
             { series -> if (!genres) preferences.edit().putBoolean("series", series).apply(); model.select(series = series) },

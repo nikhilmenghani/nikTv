@@ -2005,21 +2005,33 @@ private fun DiscoveryActivityCollection(row: Rail, reduceMotion: Boolean, close:
     val back = remember { FocusRequester() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var entered by remember { mutableStateOf(false) }
+    var options by rememberSaveable(row.key, stateSaver = TmdbBrowseOptionsSaver) { mutableStateOf(com.nikhil.niktv.model.TmdbBrowseOptions()) }
+    val tmdbOnly = row.entries.isNotEmpty() && row.entries.all { it.card != null }
+    val entries = remember(row.entries, options) {
+        if (!tmdbOnly) row.entries else {
+            val byKey = row.entries.associateBy { it.card!!.key }
+            row.entries.mapNotNull { it.card }.browse(options).mapNotNull { byKey[it.key] }
+        }
+    }
+    LaunchedEffect(options) { grid.scrollToItem(0) }
     BackHandler(onBack = close)
     Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, modifier = Modifier.focusRequester(back), onClick = close)
             Text(row.title, style = MaterialTheme.typography.titleLarge, color = Color.White, modifier = Modifier.weight(1f))
-            Text("${row.entries.size} titles", color = Color.LightGray)
+            Text("${entries.size} titles", color = Color.LightGray)
         }
+        if (tmdbOnly) CollectionBrowseControls(options, { options = it }, Modifier.padding(horizontal = 16.dp),
+            localOnly = true, mixed = true, activated = { entered = true })
+        if (entries.isEmpty()) Text("No matching titles. Adjust filters.", Modifier.padding(16.dp), color = Color.LightGray)
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
             if (phone) androidx.compose.foundation.lazy.grid.GridCells.Adaptive(width.dp)
             else androidx.compose.foundation.lazy.grid.GridCells.FixedSize(width.dp),
             Modifier.weight(1f).fillMaxWidth(), state = grid, contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.entries.size, key = { row.entries[it].key }) { index ->
-                val entry = row.entries[index]
+            items(entries.size, key = { entries[it].key }) { index ->
+                val entry = entries[index]
                 val requester = remember(entry.key) { requesters.getOrPut(entry.key) { FocusRequester() } }
                 DisposableEffect(requester) { onDispose { requesters.remove(entry.key) } }
                 var popup by remember { mutableStateOf(false) }
@@ -2036,13 +2048,13 @@ private fun DiscoveryActivityCollection(row: Rail, reduceMotion: Boolean, close:
             }
         }
     }
-    LaunchedEffect(remote, row.entries.isNotEmpty()) {
+    LaunchedEffect(remote, entries.isNotEmpty()) {
         if (remote && !entered) repeat(12) {
             withFrameNanos { }
             // A nonempty collection must wait for its media holder, never focus
             // Back transiently while the lazy grid is attaching its first item.
-            val target = if (row.entries.isEmpty()) back
-                else requesters[selected ?: row.entries.first().key] ?: return@repeat
+            val target = if (entries.isEmpty()) back
+                else requesters[selected ?: entries.first().key] ?: return@repeat
             if (runCatching { target.requestFocus() }.getOrDefault(false)) {
                 entered = true; return@LaunchedEffect
             }

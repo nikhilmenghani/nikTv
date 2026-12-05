@@ -43,6 +43,8 @@ internal data class TorrentHomeCollection(
     val market: GenreMarket? = null, val provider: WatchProvider? = null, val region: String = "IN"
 )
 
+internal fun TorrentHomeCollection.browseSpec() = TmdbCollectionSpec(series, section, genre?.id, market, provider?.id, region)
+
 internal fun TorrentHomeCollection.validate() {
     require(listOfNotNull(section, genre, provider).size == 1) { "Choose one collection to browse." }
     require(section == null || section.series == series) { "This collection has a different media type." }
@@ -64,15 +66,13 @@ internal class TorrentHomeRepository(context: Context) {
     suspend fun genreArtwork(key: GenreArtworkKey): String? = discovery.genreWallpaper(key.series, key.genre, key.market)
 
     suspend fun collection(target: TorrentHomeCollection, page: Int,
-        stale: (WatchProviderPage) -> Unit = {}, refresh: Boolean = false): WatchProviderPage {
+        stale: (WatchProviderPage) -> Unit = {}, refresh: Boolean = false,
+        options: com.nikhil.niktv.model.TmdbBrowseOptions = com.nikhil.niktv.model.TmdbBrowseOptions()): WatchProviderPage {
         target.validate()
         require(page in 1..500) { "This collection has no further pages." }
         val publish: (WatchProviderPage) -> Unit = { stale(publishedTorrentPage(it)) }
-        return when {
-            target.section != null -> discovery.feedPage(target.section, page, publish, refresh)
-            target.genre != null -> discovery.genreTitles(target.series, target.genre.id, page, publish, refresh, target.market)
-            else -> discovery.titles(target.region, target.series, requireNotNull(target.provider).id, page, publish, refresh)
-        }.let { publishedTorrentPage(it) }
+        return discovery.collectionPage(target.browseSpec(), options, page, publish, refresh)
+            .let { publishedTorrentPage(it) }
     }
 
 }

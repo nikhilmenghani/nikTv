@@ -23,12 +23,13 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Same posters, grid navigation and search control as the existing full collections. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WatchProviderCollection(provider: WatchProvider, region: String, series: Boolean,
     row: WatchProviderRow, load: (Boolean) -> Unit, refresh: () -> Unit, close: () -> Unit,
     metadataActive: Boolean, open: (DiscoveryCard, FocusRequester) -> Unit,
     focusRegistry: MutableMap<String, FocusRequester>? = null, cancel: () -> Unit = {}, controls: (@Composable () -> Unit)? = null,
-    refreshLabel: String = "Refresh provider titles") {
+    refreshLabel: String = "Refresh provider titles", browseControls: (@Composable (() -> Unit, Boolean) -> Unit)? = null, queryKey: Any? = null, scopeLimited: Boolean = false, sourceCount: Int = row.cards.size) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val phone = usesDiscoveryPhoneLayout(configuration, context.isTvLikeDevice(configuration))
@@ -58,7 +59,7 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
     LaunchedEffect(metadataActive) { if (metadataActive) { autoCount = -1; currentLoad(false) } else cancel() }
     DisposableEffect(Unit) { onDispose { cancel() } }
     DisposableEffect(coordinator) { onDispose { coordinator.cancel() } }
-    LaunchedEffect(query) { coordinator.cancel(); grid.scrollToItem(0); selected = null }
+    LaunchedEffect(query, queryKey) { coordinator.cancel(); grid.scrollToItem(0); selected = null; autoCount = -1 }
     val canLoad = metadataActive && query.isBlank() && row.more && !row.loading && row.error == null && row.cards.isNotEmpty()
     LaunchedEffect(grid, canLoad, row.cards.size, row.page) {
         if (canLoad) snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
@@ -87,23 +88,45 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
     BackHandler(onBack = close)
     DiscoveryVerticalFocusViewport(coordinator) {
         Column(Modifier.fillMaxSize().background(Color(0xFF090B10))) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                provider.logo?.let { AsyncImage(it, null, Modifier.size(32.dp)) }
-                Column(Modifier.weight(1f)) {
-                    Text(provider.name, color = Color.White, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold, maxLines = 2)
-                    Text("${if (series) "Series" else "Movies"} · $region", color = Color.LightGray, style = MaterialTheme.typography.labelMedium)
-                }
+            @Composable fun HeaderActions() {
                 controls?.invoke()
+                browseControls?.invoke({ entered = true }, true)
                 DiscoveryCollectionSearch(query, { query = it }, compact = phone, onActivate = { entered = true })
                 DiscoveryAction(refreshLabel, Icons.Default.Refresh, iconOnly = true) {
-                    coordinator.cancel(); entered = false; selected = null; autoCount = -1; refresh()
+                    coordinator.cancel(); selected = null; autoCount = -1; refresh()
                 }
             }
-            Text(if (query.isBlank()) "${row.cards.size} titles loaded${if (row.more) " · More load as you scroll" else ""}"
-                else "${shown.size} matches in ${row.cards.size} loaded titles", color = Color.LightGray,
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    provider.logo?.let { AsyncImage(it, null, Modifier.size(32.dp)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(provider.name, color = Color.White, style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("${if (series) "Series" else "Movies"} · $region", color = Color.LightGray,
+                            style = MaterialTheme.typography.labelMedium, maxLines = 2)
+                    }
+                    if (!phone) HeaderActions()
+                }
+                if (phone) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) { HeaderActions() }
+            }
+            val appliedOptions = queryKey as? com.nikhil.niktv.model.TmdbBrowseOptions
+            Text(buildList {
+                add(if (query.isBlank() && scopeLimited && appliedOptions?.active == true)
+                    "${row.cards.size} matches in $sourceCount loaded titles" else if (query.isBlank()) "${row.cards.size} titles loaded" else "${shown.size} matches in ${row.cards.size} loaded titles")
+                if (appliedOptions?.active == true) {
+                    add(appliedOptions.sort.label)
+                    if (appliedOptions.filterCount > 0) add("${appliedOptions.filterCount} ${if (appliedOptions.filterCount == 1) "filter" else "filters"}")
+                }
+                if (scopeLimited && appliedOptions?.active == true) add("Loaded titles only")
+                if (row.more) add("More load as you scroll")
+            }.joinToString(" · "), color = Color.LightGray, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 32.dp))
             // Reserve progress space so tile positions do not shift on each page request.
             Box(Modifier.fillMaxWidth().height(4.dp)) { if (row.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -135,13 +158,13 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
                     }
                     item(key = "provider-page-footer", span = { GridItemSpan(maxLineSpan) }) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (shown.isEmpty() && !row.loading) Text(if (row.error != null) "Could not load titles" else if (query.isNotBlank()) "No matching loaded titles" else "No released titles available", color = Color.LightGray)
-                            if (row.more || row.loading || row.error != null) DiscoveryAction(
-                                if (row.loading) "Loading…" else if (row.error != null) "Retry titles" else "Load more titles",
-                                modifier = Modifier.focusRequester(footer).onFocusChanged {
+                            if (shown.isEmpty() && !row.loading) Text(if (row.error != null) "Could not load titles" else if (query.isNotBlank()) "No matching loaded titles" else if (appliedOptions?.active == true) "No titles match these filters" else "No released titles available", color = Color.LightGray)
+                            if (row.more || row.loading || row.error != null || focusNew || footerFocused) DiscoveryAction(
+                                if (row.loading) "Loading…" else if (row.error != null) "Retry titles" else if (row.more) "Load more titles" else "No more titles",
+                                modifier = Modifier.widthIn(min = 180.dp).focusRequester(footer).onFocusChanged {
                                     footerFocused = it.hasFocus
                                     if (it.hasFocus && row.loading && requestedPage >= 0) focusNew = true
-                                }) { if (!row.loading) request(row.page > 0, true) }
+                                }) { if (!row.loading && (row.more || row.error != null)) request(row.page > 0, true) }
                         }
                     }
                 }

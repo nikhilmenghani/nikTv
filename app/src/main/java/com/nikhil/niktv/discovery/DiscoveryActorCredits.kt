@@ -16,8 +16,10 @@ internal fun discoveryActorCredits(root: JsonObject, today: String = currentDisc
                 field("backdrop_path")?.let { "https://image.tmdb.org/t/p/w1280$it" },
                 field(if (series) "first_air_date" else "release_date"),
                 credit["vote_average"]?.jsonPrimitive?.doubleOrNull,
-                adult = credit["adult"]?.jsonPrimitive?.booleanOrNull == true)
-        }.filter { it.released(today) }.distinctBy { it.key }.take(60)
+                adult = credit["adult"]?.jsonPrimitive?.booleanOrNull == true,
+                originalLanguage = field("original_language"),
+                originalTitle = field(if (series) "original_name" else "original_title"))
+        }.filter { it.released(today) }.distinctBy { it.key }
 
 internal fun adjacentDiscoveryRow(current: Int, delta: Int, rows: List<Int>): Int? =
     if (delta > 0) rows.firstOrNull { it > current } else rows.lastOrNull { it < current }

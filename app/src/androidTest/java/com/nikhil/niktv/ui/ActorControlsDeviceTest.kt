@@ -76,35 +76,18 @@ class ActorControlsDeviceTest {
                     load={_,_->cards}, close={}, reduceMotion=true,
                     loadInfo={ infoCalls++; DiscoveryActorInfo("Fixture actor",biography="Public biography\n" + (1..100).joinToString("\n") { "Biography line $it" },birthday="1980-01-01",birthplace="Fixture city",department="Acting") },open={})
             } } }
-            await("Credits start newest first") { focused("Newer") && node("Sort: Year: newest")!=null }
-            val creditsBounds = Rect().also { requireNotNull(node("Actor credits")).getBoundsInScreen(it) }
-            val display = Rect().also { requireNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(it) }
-            assertEquals("Credits use the whole screen width", display.width(), creditsBounds.width())
-            assertEquals("Credits use the whole screen height", display.height(), creditsBounds.height())
-            var yearControl = node("Year")
-            while (yearControl != null && !yearControl.isClickable) yearControl = yearControl.parent
-            val yearBounds = Rect().also { requireNotNull(yearControl).getBoundsInScreen(it) }
-            val density = test.targetContext.resources.displayMetrics.density
-            val fontScale = test.targetContext.resources.configuration.fontScale.coerceAtLeast(1f)
-            // Material accessibility bounds preserve the 48dp touch target around
-            // the compact 44dp surface; use that target and the caption's width.
-            assertTrue("Quick sort touch height stays compact: $yearBounds density=$density", yearBounds.height() <= 50 * density)
-            assertTrue("Year control uses a compact caption: $yearBounds density=$density", yearBounds.width() <= 88 * density * fontScale)
-            assertEquals(0,infoCalls)
-            action("TMDB order",AccessibilityNodeInfo.ACTION_CLICK)
-            await("TMDB quick action restores the source order") { node("Sort: TMDB order")!=null && focused("Older") }
-            action("Year",AccessibilityNodeInfo.ACTION_CLICK)
-            await("Year after source order starts newest first") { node("Sort: Year: newest")!=null && focused("Newer") }
-            action("Year",AccessibilityNodeInfo.ACTION_CLICK)
-            await("Ascending year and menu agree") { node("Sort: Year: oldest")!=null && focused("Older") }
-            action("Rating",AccessibilityNodeInfo.ACTION_CLICK)
-            await("Descending rating") { node("Sort: Rating: highest")!=null && focused("Older") }
-            action("Rating",AccessibilityNodeInfo.ACTION_CLICK)
-            await("Ascending rating") { node("Sort: Rating: lowest")!=null && focused("Newer") }
-            action("Sort: Rating: lowest",AccessibilityNodeInfo.ACTION_CLICK)
-            await("Sort menu is open") { node("Year: newest")!=null }
-            action("Year: newest",AccessibilityNodeInfo.ACTION_CLICK)
-            await("Menu changes shared sorting") { node("Sort: Year: newest")!=null && focused("Newer") }
+            await("Credits start newest first") { focused("Newer") && node("Newest first") != null }
+            assertEquals(0, infoCalls)
+            action("Sort & filter", AccessibilityNodeInfo.ACTION_CLICK)
+            await("Shared controls open") { focused("Sort titles") }
+            action("Sort titles", AccessibilityNodeInfo.ACTION_CLICK)
+            await("Selected sort is focused") { focused("Newest first") }
+            action("TMDB order", AccessibilityNodeInfo.ACTION_CLICK)
+            await("Nested picker returns to its control") { focused("Sort titles") }
+            action("Apply", AccessibilityNodeInfo.ACTION_CLICK)
+            await("Apply retains its trigger instead of jumping into credits") { focused("Sort & filter") && node("TMDB order") != null }
+            NavigationAuditEvidence.capture("actor-shared-sort-filter-controls")
+            assertEquals("Sorting does not fetch a biography", 0, infoCalls)
             action("About Fixture actor",AccessibilityNodeInfo.ACTION_CLICK)
             await("Information loaded") { node("Public biography")!=null && focused("Close") }
             NavigationAuditEvidence.capture("actor-information-organized-close-focused")

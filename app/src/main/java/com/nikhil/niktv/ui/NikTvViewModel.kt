@@ -148,6 +148,7 @@ data class NikTvState(
     val keepAwakeOnlyDuringPlayback: Boolean = false,
     val automaticReauthentication: Boolean = true,
     val modernTmdbSection: TmdbHomeSection? = null,
+    val modernTmdbBrowse: TmdbBrowseOptions = TmdbBrowseOptions(),
     val modernTmdbSectionOpenId: Long = 0,
     val modernIptvCategory: Category? = null,
     val modernIptvCategoryOpenId: Long = 0,
@@ -4028,16 +4029,31 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
     }
 
+    private var modernTmdbBrowseJob: Job? = null
+    private var modernTmdbBrowseGeneration = 0L
+
+    fun configureModernTmdbBrowse(options: TmdbBrowseOptions) {
+        val current = _state.value
+        val section = current.modernTmdbSection ?: return
+        if (current.modernTmdbBrowse == options) return
+        modernTmdbBrowseJob?.cancel(); modernTmdbBrowseGeneration++
+        _state.update { it.copy(modernTmdbBrowse = options, modernTmdbMovies = emptyList(), modernTmdbSeries = emptyList(),
+            modernTmdbPage = 0, modernTmdbHasMore = true, modernTmdbLoading = false, modernTmdbError = null) }
+        loadModernTmdbPage(section, 1, replace = true)
+    }
+
     fun openModernTmdbSection(section: TmdbHomeSection) {
+        modernTmdbBrowseJob?.cancel(); modernTmdbBrowseGeneration++
         searchSeriesReturn = null
         tmdbAvailabilityJob?.cancel()
         cancelPendingPlayback()
         val snapshot = _state.value
-        if (snapshot.session == null) return
+        if (snapshot.session == null && snapshot.savedProfile == null) return
 
         _state.update { current ->
             current.copy(
                 modernTmdbSection = section,
+                modernTmdbBrowse = TmdbBrowseOptions(),
                 modernTmdbSectionOpenId = current.modernTmdbSectionOpenId + 1,
                 modernIptvCategory = null,
                 modernSectionOriginHome = current.homeOpen,
@@ -4148,142 +4164,42 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         )
     }
 
-    private fun loadModernTmdbPage(
-        section: TmdbHomeSection,
-        page: Int,
-        replace: Boolean
-    ) {
+    private fun loadModernTmdbPage(section: TmdbHomeSection, page: Int, replace: Boolean) {
         val snapshot = _state.value
-        val session = snapshot.session ?: return
-        if (!tmdb.configured || page !in 1..MODERN_TMDB_MAX_PAGES) return
-        val profileKey = session.profile.cacheKey()
-
-        launchForViewer launch@ {
-            _state.update { current ->
-                if (current.modernTmdbSection != section) current
-                else current.copy(
-                    modernTmdbLoading = true,
-                    modernTmdbError = null
-                )
-            }
-
-            if (section.series) {
-                runCatching {
-                    val requested = page * MODERN_TMDB_PAGE_SIZE
-                    val rawPageItems = tmdb.homeSeries(section, requested)
-                        .drop((page - 1) * MODERN_TMDB_PAGE_SIZE)
-                        .take(MODERN_TMDB_PAGE_SIZE)
-                    val pageItems = rawPageItems.filter { it.isReleased() }
-                    val cachedMatches = tmdbAvailability.read(profileKey, CatalogType.SERIES).entries
-                    val savedMappings = store.tmdbMappings.first()
-                        .filter {
-                            it.profileKey == profileKey &&
-                                it.type == CatalogType.SERIES
-                        }
-                        .associateBy { it.tmdbId }
-                    val rows = withContext(Dispatchers.Default) {
-                        pageItems.map { series ->
-                            TrendingSeries(
-                                tmdb = series,
-                                iptv = savedMappings[series.id]?.media
-                                    ?: cachedMatches[series.id]?.matches?.firstOrNull()
-                            )
-                        }
-                    }
-                    rows to (rawPageItems.size == MODERN_TMDB_PAGE_SIZE)
-                }.onSuccess { (rows, rawPageWasFull) ->
-                    _state.update { current ->
-                        if (current.modernTmdbSection != section ||
-                            current.session?.profile?.cacheKey() != profileKey
-                        ) current
-                        else {
-                            val merged = if (replace) rows else {
-                                (current.modernTmdbSeries + rows)
-                                    .distinctBy { it.tmdb.id }
-                            }
-                            current.copy(
-                                modernTmdbSeries = merged,
-                                modernTmdbMovies = emptyList(),
-                                modernTmdbLoading = false,
-                                modernTmdbPage = page,
-                                modernTmdbHasMore =
-                                    rawPageWasFull &&
-                                        page < MODERN_TMDB_MAX_PAGES,
-                                modernTmdbError = null
-                            )
-                        }
-                    }
-                    updateModernTmdbAvailability(session, CatalogType.SERIES)
-                }.onFailure { error ->
-                    _state.update { current ->
-                        if (current.modernTmdbSection != section) current
-                        else current.copy(
-                            modernTmdbLoading = false,
-                            modernTmdbHasMore = false,
-                            modernTmdbError =
-                                error.message ?: "Could not load ${section.title}"
-                        )
-                    }
+        val session = snapshot.session
+        val profile = session?.profile ?: snapshot.savedProfile ?: return
+        if (!tmdb.configured || page !in 1..MODERN_TMDB_MAX_PAGES || snapshot.modernTmdbLoading) return
+        val profileKey = profile.cacheKey()
+        val options = snapshot.modernTmdbBrowse
+        val token = modernTmdbBrowseGeneration
+        fun accepts(current: NikTvState) = token == modernTmdbBrowseGeneration && current.modernTmdbSection == section &&
+            current.modernTmdbBrowse == options && (current.session?.profile ?: current.savedProfile)?.cacheKey() == profileKey
+        _state.update { if (accepts(it)) it.copy(modernTmdbLoading = true, modernTmdbError = null) else it }
+        modernTmdbBrowseJob = launchForViewer {
+            try {
+                val result = com.nikhil.niktv.discovery.DiscoveryRepository(getApplication(), tmdb)
+                    .collectionPage(com.nikhil.niktv.discovery.TmdbCollectionSpec(section.series, section = section), options, page)
+                val type = if (section.series) CatalogType.SERIES else CatalogType.MOVIES
+                val matches = tmdbAvailability.read(profileKey, type).entries
+                val mappings = store.tmdbMappings.first().filter { it.profileKey == profileKey && it.type == type }.associateBy { it.tmdbId }
+                val rows = result.cards
+                _state.update { current ->
+                    if (!accepts(current)) current else current.copy(
+                        modernTmdbSeries = if (!section.series) emptyList() else {
+                            val next = rows.map { card -> TrendingSeries(card.show(), mappings[card.id]?.media ?: matches[card.id]?.matches?.firstOrNull()) }
+                            (if (replace) next else current.modernTmdbSeries + next).distinctBy { it.tmdb.id }
+                        },
+                        modernTmdbMovies = if (section.series) emptyList() else {
+                            val next = rows.map { card -> TrendingMovie(card.movie(), mappings[card.id]?.media ?: matches[card.id]?.matches?.firstOrNull()) }
+                            (if (replace) next else current.modernTmdbMovies + next).distinctBy { it.tmdb.id }
+                        }, modernTmdbLoading = false, modernTmdbPage = result.page,
+                        modernTmdbHasMore = result.page < result.totalPages && result.page < MODERN_TMDB_MAX_PAGES,
+                        modernTmdbError = null)
                 }
-            } else {
-                runCatching {
-                    val requested = page * MODERN_TMDB_PAGE_SIZE
-                    val rawPageItems = tmdb.homeMovies(section, requested)
-                        .drop((page - 1) * MODERN_TMDB_PAGE_SIZE)
-                        .take(MODERN_TMDB_PAGE_SIZE)
-                    val pageItems = rawPageItems.filter { it.isReleased() }
-                    val cachedMatches = tmdbAvailability.read(profileKey, CatalogType.MOVIES).entries
-                    val savedMappings = store.tmdbMappings.first()
-                        .filter {
-                            it.profileKey == profileKey &&
-                                it.type == CatalogType.MOVIES
-                        }
-                        .associateBy { it.tmdbId }
-                    val rows = withContext(Dispatchers.Default) {
-                        pageItems.map { movie ->
-                            TrendingMovie(
-                                tmdb = movie,
-                                iptv = savedMappings[movie.id]?.media
-                                    ?: cachedMatches[movie.id]?.matches?.firstOrNull()
-                            )
-                        }
-                    }
-                    rows to (rawPageItems.size == MODERN_TMDB_PAGE_SIZE)
-                }.onSuccess { (rows, rawPageWasFull) ->
-                    _state.update { current ->
-                        if (current.modernTmdbSection != section ||
-                            current.session?.profile?.cacheKey() != profileKey
-                        ) current
-                        else {
-                            val merged = if (replace) rows else {
-                                (current.modernTmdbMovies + rows)
-                                    .distinctBy { it.tmdb.id }
-                            }
-                            current.copy(
-                                modernTmdbMovies = merged,
-                                modernTmdbSeries = emptyList(),
-                                modernTmdbLoading = false,
-                                modernTmdbPage = page,
-                                modernTmdbHasMore =
-                                    rawPageWasFull &&
-                                        page < MODERN_TMDB_MAX_PAGES,
-                                modernTmdbError = null
-                            )
-                        }
-                    }
-                    updateModernTmdbAvailability(session, CatalogType.MOVIES)
-                }.onFailure { error ->
-                    _state.update { current ->
-                        if (current.modernTmdbSection != section) current
-                        else current.copy(
-                            modernTmdbLoading = false,
-                            modernTmdbHasMore = false,
-                            modernTmdbError =
-                                error.message ?: "Could not load ${section.title}"
-                        )
-                    }
-                }
-            }
+                if (accepts(_state.value) && session != null) updateModernTmdbAvailability(session, type)
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (error: Exception) { _state.update { if (accepts(it)) it.copy(modernTmdbLoading = false,
+                modernTmdbError = error.message ?: "Could not load ${section.title}") else it } }
         }
     }
 
@@ -9791,11 +9707,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         private const val MAX_RECENT_ITEMS = 100
         private const val MAX_PROGRESS_ITEMS = 200
         private const val MAX_PLAYBACK_URLS = 500
-        private const val MODERN_TMDB_PAGE_SIZE = 20
         private const val EPISODE_METADATA_VERSION = 4
         private const val SEASON_DISCOVERY_RECHECK_MILLIS = 5 * 60_000L
         private const val WATCHED_SERIES_REFRESH_MILLIS = 15 * 60_000L
-        private const val MODERN_TMDB_MAX_PAGES = 5
+        private const val MODERN_TMDB_MAX_PAGES = 500
         private const val STALKER_SECTION_PAGE_SIZE = 14
         private val INITIAL_CATALOG_OPTIONS = setOf(14, 28, 42, 56)
         private const val INITIAL_EPISODE_BATCH_LIMIT = 30

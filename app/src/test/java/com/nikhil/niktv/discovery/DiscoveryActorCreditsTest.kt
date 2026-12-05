@@ -28,9 +28,9 @@ class DiscoveryActorCreditsTest {
         val person = Json.decodeFromString<DiscoveryPerson>("""{"name":"Actor","role":"Role"}""")
         assertNull(person.id)
     }
-    @Test fun actorResultsAreBounded() {
+    @Test fun fullCreditsRemainAvailableForLocalFiltersWithoutAnotherRequest() {
         val entries = (1..100).joinToString(",") { """{"id":$it,"media_type":"movie","title":"Movie $it","release_date":"2020-01-01"}""" }
         val root = Json.parseToJsonElement("""{"cast":[$entries]}""").jsonObject
-        assertEquals(60, discoveryActorCredits(root, "2026-10-19").size)
+        assertEquals(100, discoveryActorCredits(root, "2026-10-19").size)
     }
 }

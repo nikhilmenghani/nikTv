@@ -796,6 +796,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     ,openModernIptvCategory = vm::openModernIptvCategory
                     ,closeModernSection = vm::closeModernSection
                     ,loadMoreModernTmdbSection = vm::loadMoreModernTmdbSection
+                    ,configureTmdbBrowse = vm::configureModernTmdbBrowse
                     ,enrichFocusedCatalogMetadata = vm::enrichFocusedCatalogMetadata
                     ,enrichVisibleLiveGuides = vm::enrichVisibleLiveGuides
                     ,refreshLiveProgramme = vm::refreshLiveProgramme

@@ -41,6 +41,26 @@ internal class DiscoveryRepository(context: Context, private val tmdb: TmdbClien
                 (root["total_pages"]?.jsonPrimitive?.intOrNull ?: page).coerceAtMost(500))
         }
     private fun GenreMarket?.cacheSuffix() = this?.let { ":${it.name}" }.orEmpty()
+    suspend fun collectionPage(spec: TmdbCollectionSpec, options: com.nikhil.niktv.model.TmdbBrowseOptions,
+        page: Int, stale: (WatchProviderPage) -> Unit = {}, refresh: Boolean = false): WatchProviderPage {
+        require(page in 1..500)
+        if (!options.active || spec.localOnly) return when {
+            spec.section != null -> feedPage(spec.section, page, stale, refresh)
+            spec.genre != null -> genreTitles(spec.series, spec.genre, page, stale, refresh, spec.market)
+            else -> titles(spec.region, spec.series, requireNotNull(spec.provider), page, stale, refresh)
+        }
+        val (path, query) = spec.request(page, options)
+        val cacheKey = "filtered-collection-v1:${spec.key}:" + query.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" }
+        fun safe(value: WatchProviderPage) = value.copy(cards = value.cards.filter {
+            it.released() && (spec.fixedLanguage == null || it.originalLanguage == spec.fixedLanguage)
+        })
+        return cached(cacheKey, if (refresh) 0L else DiscoveryCache.FEED_TTL, WatchProviderPage.serializer(),
+            { stale(safe(it)) }) {
+            val root = tmdb.discoveryJson(path, query)
+            WatchProviderPage(cards(root, spec.series), root["page"]?.jsonPrimitive?.intOrNull ?: page,
+                (root["total_pages"]?.jsonPrimitive?.intOrNull ?: page).coerceIn(page, 500))
+        }.let(::safe)
+    }
     private suspend fun <T> cached(key: String, ttl: Long, serializer: kotlinx.serialization.KSerializer<T>,
         stale: (T) -> Unit = {}, load: suspend () -> T): T {
         return cache.load(key, ttl, serializer, stale) { slots.withPermit { load() } }
@@ -134,11 +154,11 @@ internal class DiscoveryRepository(context: Context, private val tmdb: TmdbClien
                     c["id"]?.jsonPrimitive?.intOrNull?.let { DiscoveryCollection(it, c.string("name").orEmpty(), c.string("backdrop_path")?.let { p -> image(p, "w780") }) }
                 })
         }
-    override suspend fun related(card: DiscoveryCard): List<DiscoveryCard> = cached("related-v2:${card.key}", DiscoveryCache.DETAIL_TTL,
+    override suspend fun related(card: DiscoveryCard): List<DiscoveryCard> = cached("related-v3:${card.key}", DiscoveryCache.DETAIL_TTL,
         ListSerializer(DiscoveryCard.serializer())) {
         cards(tmdb.discoveryJson("/${if (card.series) "tv" else "movie"}/${card.id}/recommendations"), card.series)
     }.filter { it.released() }
-    override suspend fun collection(id: Int): List<DiscoveryCard> = cached("collection-v1:$id", DiscoveryCache.DETAIL_TTL,
+    override suspend fun collection(id: Int): List<DiscoveryCard> = cached("collection-v2:$id", DiscoveryCache.DETAIL_TTL,
         ListSerializer(DiscoveryCard.serializer())) {
         val root = tmdb.discoveryJson("/collection/$id")
         cards(root, false, "parts")
@@ -165,8 +185,8 @@ internal class DiscoveryRepository(context: Context, private val tmdb: TmdbClien
             o.string("poster_path")?.let { p -> image(p, "w342") }, o.string("backdrop_path")?.let { p -> image(p, "w1280") },
             o.string(if (series) "first_air_date" else "release_date"), o["vote_average"]?.jsonPrimitive?.doubleOrNull,
             genres = with(tmdb) { o.discoveryGenreNames() }, adult = o["adult"]?.jsonPrimitive?.booleanOrNull == true,
-            originalLanguage = o.string("original_language")) }
-    }.filter { it.title.isNotBlank() && it.released() }.take(30)
+            originalLanguage = o.string("original_language"), originalTitle = o.string(if (series) "original_name" else "original_title")) }
+    }.filter { it.title.isNotBlank() && it.released() }
     override suspend fun actorInfo(person: DiscoveryPerson): DiscoveryActorInfo {
         val id = person.id?.takeIf { it > 0 } ?: return DiscoveryActorInfo(person.name, person.portrait)
         return cached("actor-info-v1:$id", DiscoveryCache.DETAIL_TTL, DiscoveryActorInfo.serializer()) {
@@ -175,7 +195,7 @@ internal class DiscoveryRepository(context: Context, private val tmdb: TmdbClien
     }
     override suspend fun actorCredits(person: DiscoveryPerson, stale: (List<DiscoveryCard>) -> Unit): List<DiscoveryCard> {
         val id = person.id?.takeIf { it > 0 } ?: return emptyList()
-        return cached("actor-credits-v1:$id", DiscoveryCache.DETAIL_TTL, ListSerializer(DiscoveryCard.serializer()), stale) {
+        return cached("actor-credits-v2:$id", DiscoveryCache.DETAIL_TTL, ListSerializer(DiscoveryCard.serializer()), stale) {
             discoveryActorCredits(tmdb.discoveryJson("/person/$id/combined_credits"))
         }.filter { it.released() }
     }

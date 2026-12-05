@@ -62,9 +62,10 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
     var failed by remember(person.id) { mutableStateOf(false) }
     var retry by remember(person.id) { mutableIntStateOf(0) }
     var selected by rememberSaveable(person.id) { mutableStateOf<String?>(null) }
-    var sort by rememberSaveable(person.id) { mutableStateOf("Year: newest") }
-    var sorting by remember { mutableStateOf(false) }
-    var sortRevision by remember(person.id) { mutableIntStateOf(0) }
+    var options by rememberSaveable(person.id, stateSaver = TmdbBrowseOptionsSaver) {
+        mutableStateOf(com.nikhil.niktv.model.TmdbBrowseOptions(sort = com.nikhil.niktv.model.TmdbBrowseSort.NEWEST))
+    }
+    var entered by remember(person.id) { mutableStateOf(false) }
     var information by remember(person.id) { mutableStateOf(false) }
     val infoRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -72,10 +73,11 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
     fun dismissInfo() { information = false; scope.launch {
         repeat(30) { withFrameNanos { }; if (actorView?.hasWindowFocus() == true && runCatching { infoRequester.requestFocus() }.getOrDefault(false)) return@launch }
     } }
-    val shown = remember(cards, sort) { sortActorCards(cards, sort) }
+    val shown = remember(cards, options) { cards.browse(options) }
     val requesters = remember(person.id) { mutableMapOf<String, FocusRequester>() }
     val closeRequester = remember { FocusRequester() }
     val grid = rememberLazyGridState()
+    LaunchedEffect(options) { grid.scrollToItem(0) }
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val phone = usesDiscoveryPhoneLayout(configuration, context.isTvLikeDevice(configuration))
@@ -110,35 +112,11 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
                         }
                         ActorControl("About ${person.name}", Icons.Default.Info, modifier = Modifier.focusRequester(infoRequester), iconOnly = true) { information = true }
                     }
-                    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box {
-                        com.nikhil.niktv.ui.NikTvSecondaryActionButton(onClick = { sorting = true },
-                            modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                            Icon(Icons.Default.Sort, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                            Text("Sort: $sort", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                        NikMenuSheet(sorting,
-                            { sorting = false }, title = "Sort titles") {
-                            listOf("TMDB order", "Year: newest", "Year: oldest", "Rating: highest", "Rating: lowest").forEach { option ->
-                                NikDropdownMenuItem(text = { Text(option, style = MaterialTheme.typography.labelMedium) }, onClick = { sort = option; sorting = false; sortRevision++ })
-                            }
-                        }
-                    }
-                    ActorControl("TMDB order", Icons.Default.FormatListNumbered, active = sort == "TMDB order") {
-                        sort = "TMDB order"; sortRevision++
-                    }
-                    ActorControl("Year", if (sort == "Year: oldest") Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                        active = sort.startsWith("Year:"), direction = if (sort == "Year: oldest") "Ascending" else "Descending") {
-                        sort = toggleActorSort(sort, true); sortRevision++
-                    }
-                    ActorControl("Rating", if (sort == "Rating: lowest") Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                        active = sort.startsWith("Rating:"), direction = if (sort == "Rating: lowest") "Ascending" else "Descending") {
-                        sort = toggleActorSort(sort, false); sortRevision++
-                    }
-                    }
+                    CollectionBrowseControls(options, { options = it }, Modifier.padding(top = 8.dp),
+                        localOnly = true, mixed = true, activated = { entered = true })
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                     if (failed) Button(onClick = { retry++ }) { Text("Could not update titles. Retry") }
-                    if (!loading && cards.isEmpty() && !failed) Text("No released titles available", color = Color.LightGray)
+                    if (!loading && shown.isEmpty() && !failed) Text("No released titles available", color = Color.LightGray)
                     LazyVerticalGrid(GridCells.Adaptive(posterWidth), Modifier.weight(1f).fillMaxWidth(), state = grid,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -163,18 +141,21 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
         }
         // The effect must use one immutable presentation snapshot. A fast cached
         // response can update cards before this composition's shown list changes.
-        LaunchedEffect(shown.isNotEmpty(), sortRevision) {
+        LaunchedEffect(cards.isNotEmpty(), loading) {
+            if (loading && cards.isEmpty()) return@LaunchedEffect
+            if (entered) return@LaunchedEffect
             if (shown.isEmpty()) {
                 withFrameNanos { }; if (actorView?.hasWindowFocus() == true) runCatching { closeRequester.requestFocus() }
             } else {
-                val index = if (sortRevision > 0) 0 else shown.indexOfFirst { it.key == selected }.coerceAtLeast(0)
+                val index = shown.indexOfFirst { it.key == selected }.coerceAtLeast(0)
                 val target = shown.getOrNull(index)?.key ?: return@LaunchedEffect
                 selected = target
                 grid.scrollToItem(index)
-                if (sortRevision > 0) kotlinx.coroutines.delay(100L)
                 repeat(24) {
                     withFrameNanos { }
-                    if (actorView?.hasWindowFocus() == true && runCatching { requesters[target]?.requestFocus() == true }.getOrDefault(false)) return@LaunchedEffect
+                    if (actorView?.hasWindowFocus() == true && runCatching { requesters[target]?.requestFocus() == true }.getOrDefault(false)) {
+                        entered = true; return@LaunchedEffect
+                    }
                 }
             }
         }

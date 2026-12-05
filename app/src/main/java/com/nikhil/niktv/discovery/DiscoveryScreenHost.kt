@@ -224,6 +224,7 @@ internal fun DiscoveryScreenHost(
     playEasyTitle: (MediaItem) -> Unit = play,
     openEasyFavorite: (FavoriteItem) -> Unit = openFavorite,
     openEasySearchResult: (MediaItem) -> Unit = openSearchResult,
+    configureTmdbBrowse: (TmdbBrowseOptions) -> Unit = {},
 ) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -560,6 +561,7 @@ internal fun DiscoveryScreenHost(
                     openModernIptvCategory = openModernIptvCategory,
                     closeModernSection = closeModernSection,
                     loadMoreModernTmdbSection = loadMoreModernTmdbSection,
+                    configureTmdbBrowse = configureTmdbBrowse,
                     enrichFocusedCatalogMetadata = enrichFocusedCatalogMetadata,
                     enrichVisibleLiveGuides = enrichVisibleLiveGuides,
                     refreshLiveProgramme = refreshLiveProgramme,

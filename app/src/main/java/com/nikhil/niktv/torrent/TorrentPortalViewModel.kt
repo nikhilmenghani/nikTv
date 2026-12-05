@@ -25,6 +25,7 @@ internal data class TorrentPortalState(
     val rootSurface: DashboardSurface = DashboardSurface.HOME,
     val home: Boolean = true, val homeData: TorrentHomeState = TorrentHomeState(),
     val homeCollection: TorrentHomeCollection? = null,
+    val collectionOptions: TmdbBrowseOptions = TmdbBrowseOptions(),
     val collectionPage: Int = 0, val collectionHasMore: Boolean = false,
     val library: TorrentLibraryState = TorrentLibraryState(), val libraryPage: TorrentLibraryPage? = null,
     val discoveryConfiguration: TorrentDiscoveryConfiguration = TorrentDiscoveryPreferences.defaults(DashboardSurface.HOME),
@@ -54,7 +55,9 @@ private data class TorrentDownloadTarget(val card: DiscoveryCard?, val episode: 
 
 /** Torrent URLs live only in this playback owner; IPTV mappings and sync stay untouched. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) {
+internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application,
+    private val collectionSource: (suspend (TorrentHomeCollection, TmdbBrowseOptions, Int, (WatchProviderPage) -> Unit) -> WatchProviderPage)? = null
+) : AndroidViewModel(app) {
     private val repository = TorrentSearchRepository()
     private val homeRepository = TorrentHomeRepository(app)
     private val mutable = MutableStateFlow(TorrentPortalState())
@@ -519,12 +522,13 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
             mutable.update { it.copy(error = error.message ?: "Choose another collection.") }; return
         }
         cancelLibraryMetadata()
+        collectionRetry = null
         pendingResume = null; libraryPlayback = false
         collectionOrigin = originKey
         collectionOriginSurface = mutable.value.surface
         pauseHomeLoading()
         mutable.update { it.copy(directSources = null, home = false, homeCollection = target, libraryPage = null, downloadsOpen = false, series = target.series, title = null,
-            titles = emptyList(), sources = null, query = "", collectionPage = 0, collectionHasMore = false,
+            titles = emptyList(), sources = null, query = "", collectionOptions = TmdbBrowseOptions(), collectionPage = 0, collectionHasMore = false,
             returnFocus = null, error = null) }
         loadHomeCollection(target, 1)
     }
@@ -532,25 +536,44 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
     fun loadMoreHome() {
         val current = mutable.value
         val target = current.homeCollection ?: return
-        if (current.loading != null || !current.collectionHasMore) return
-        loadHomeCollection(target, current.collectionPage + 1)
+        if (current.loading != null || (!current.collectionHasMore && collectionRetry == null)) return
+        loadHomeCollection(target, collectionRetry?.first ?: (current.collectionPage + 1))
+    }
+
+    private var collectionRetry: Pair<Int, List<DiscoveryCard>>? = null
+
+    fun configureCollection(options: TmdbBrowseOptions) {
+        val current = mutable.value
+        val target = current.homeCollection ?: return
+        if (current.collectionOptions == options) return
+        job?.cancel(); generation++; collectionRetry = null
+        mutable.update { it.copy(collectionOptions = options, titles = emptyList(), collectionPage = 0,
+            collectionHasMore = true, loading = null, error = null, returnFocus = null) }
+        loadHomeCollection(target, 1)
     }
 
     fun retryHomeCollection() {
         val target = mutable.value.homeCollection ?: return
-        loadHomeCollection(target, 1)
+        loadHomeCollection(target, collectionRetry?.first ?: 1)
     }
 
     private fun loadHomeCollection(target: TorrentHomeCollection, page: Int) {
-        val previous = if (page == 1) emptyList() else mutable.value.titles
+        val previous = collectionRetry?.takeIf { it.first == page }?.second
+            ?: if (page == 1) emptyList() else mutable.value.titles
+        val options = mutable.value.collectionOptions
         launch(if (page == 1) "Loading ${target.title}…" else "Loading more titles…") { token ->
             fun publish(result: WatchProviderPage) {
-                if (token == generation && mutable.value.homeCollection == target) mutable.update {
+                if (token == generation && mutable.value.homeCollection == target && mutable.value.collectionOptions == options) mutable.update {
                     it.copy(titles = (previous + result.cards).distinctBy(DiscoveryCard::key), collectionPage = page,
                         collectionHasMore = page < result.totalPages && page < 500)
                 }
             }
-            publish(homeRepository.collection(target, page, ::publish))
+            try {
+                publish(collectionSource?.invoke(target, options, page, ::publish)
+                    ?: homeRepository.collection(target, page, ::publish, options = options))
+                if (token == generation) collectionRetry = null
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (error: Exception) { if (token == generation) collectionRetry = page to previous; throw error }
         }
     }
 
