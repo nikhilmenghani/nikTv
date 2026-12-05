@@ -89,13 +89,15 @@ internal fun CollectionGridDialog(title: String, subtitle: String, icon: ImageVe
     val entry = selected?.let(targets::get) ?: footers.firstOrNull()
     NikChoiceSheet(onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.width(minOf(720, config.screenWidthDp - 32).dp)
-            .then(if (entry != null) Modifier.initialFocusEntry(entry) else Modifier),
+        // Size the actual sheet, not only its inner Column. A legacy dialog
+        // width here can leave a wider modal surface empty on the right.
+        sheetMaxWidth = tileActionSheetWidth(), scrollBody = false,
+        modifier = if (entry != null) Modifier.initialFocusEntry(entry) else Modifier,
         title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Text(title, style = MaterialTheme.typography.titleLarge)
         } },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        text = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(subtitle, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = (config.screenHeightDp * .50f).dp), state = list,
                 contentPadding = PaddingValues(2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,5 +153,5 @@ internal fun CollectionGridDialog(title: String, subtitle: String, icon: ImageVe
                 if (action.primary) NikTvPrimaryActionButton(action.click, modifier, enabled = action.enabled) { Text(action.label) }
                 else NikTvSecondaryActionButton(action.click, modifier, enabled = action.enabled) { Text(action.label) }
             }
-        } }, scrollBody = false, sheetMaxWidth = 1120.dp)
+        } })
 }
