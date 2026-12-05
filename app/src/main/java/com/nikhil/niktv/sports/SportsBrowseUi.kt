@@ -192,12 +192,10 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                     state.events.filter { sportsEventMatches(it, sport, status, activeQuery, now) && state.availabilityFilter.includes(state.channelFlags[it.slug]) }
                         .sortedWith(compareByDescending<SportsEvent> { it.isHot }.thenBy { if (it.status(now) == SportsStatus.LIVE) 0 else 1 }.thenBy { it.start })
                 }
-                val sections = remember(visible, state.filters, sport, status, state.unified) { sportsEventSections(visible, state.filters, sport).map {
-                    if (state.unified && it.title == "All sports") it.copy(title = when (status) {
-                        "Now & next" -> "Live & upcoming"; "Live" -> "Live events"; "Upcoming" -> "Upcoming events"
-                        "Recent", "Finished" -> "Recent events"; else -> "All events"
-                    }) else it
-                } }
+                val sections = remember(visible, state.filters, sport, state.unified) {
+                    if (state.unified) sportsProviderEventSections(visible)
+                    else sportsEventSections(visible, state.filters, sport)
+                }
                 SportsBrowseStatus(state, visible.size, "event", refresh)
                 SportsEventRows(sections, Modifier.weight(1f), compact, contentUp,
                     entry = gridEntry, requester = { tileRequester(it) }) { event, rowKey, modifier ->

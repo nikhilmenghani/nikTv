@@ -16,6 +16,13 @@ import kotlinx.coroutines.launch
 
 internal data class SportsEventSection(val title: String, val events: List<SportsEvent>)
 
+/** Unified events retain their provider identity even when they cover the same match. */
+internal fun sportsProviderEventSections(events: List<SportsEvent>): List<SportsEventSection> =
+    SportsCatalogueSource.entries.mapNotNull { source ->
+        events.filter { sportsOrigin(it.catalogue, it.slug) == source }.takeIf { it.isNotEmpty() }
+            ?.let { SportsEventSection(source.label(), it) }
+    }
+
 internal fun sportsEventSections(events: List<SportsEvent>, filters: List<SportsEventFilter>, sport: String = "All sports"): List<SportsEventSection> {
     if (sport !in setOf("All sports", "All")) return listOf(SportsEventSection(sport, events.filter {
         it.sport.equals(sport, true) || it.eventName.equals(sport, true) || it.teamA.equals(sport, true) || it.teamB.equals(sport, true)
@@ -37,8 +44,33 @@ internal data class SportsRowSection<T>(val title: String, val items: List<T>)
 @Composable
 internal fun SportsEventRows(sections: List<SportsEventSection>, modifier: Modifier, phone: Boolean,
     above: FocusRequester, entry: FocusRequester, requester: (String) -> FocusRequester,
-    tile: @Composable (SportsEvent, String, Modifier) -> Unit) = SportsBrowseRows(
-        sections.map { SportsRowSection(it.title, it.events) }, modifier, phone, above, entry, requester, { it.slug }, tile)
+    tile: @Composable (SportsEvent, String, Modifier) -> Unit) {
+    if (!phone) {
+        SportsBrowseRows(sections.map { SportsRowSection(it.title, it.events) }, modifier,
+            phone, above, entry, requester, { it.slug }, tile)
+        return
+    }
+    // Each card is a lazy item, so all phone results are reachable by vertical scrolling.
+    val first = sections.firstOrNull()?.let { section ->
+        section.events.firstOrNull()?.let { "${section.title}:${it.slug}" }
+    }
+    LazyColumn(modifier.fillMaxWidth().focusRequester(entry).focusGroup(),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        sections.forEach { section ->
+            item(key = "heading:${section.title}") {
+                Text(section.title, color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            }
+            items(section.events, key = { "event:${section.title}:${it.slug}" }) { event ->
+                val rowKey = "${section.title}:${event.slug}"
+                tile(event, rowKey, Modifier.fillMaxWidth().focusRequester(requester(rowKey)).focusProperties {
+                    if (rowKey == first) up = above
+                })
+            }
+        }
+    }
+}
 
 /** Same viewport and remote movement for event, channel and category rails. */
 @Composable

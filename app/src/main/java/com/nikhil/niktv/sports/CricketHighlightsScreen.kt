@@ -127,9 +127,8 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
     val tabFocus = remember { SportsTab.entries.associateWith { FocusRequester() } }
     val header = tabFocus.getValue(SportsTab.HIGHLIGHTS)
     val entry = remember { FocusRequester() }
-    val versionFocus = remember { FocusRequester() }
-    val regionFocus = remember { FocusRequester() }
-    var lastFilterFocus by remember { mutableStateOf(versionFocus) }
+    var versionOpen by remember { mutableStateOf(false) }
+    var regionOpen by remember { mutableStateOf(false) }
     val search = remember { FocusRequester() }
     val more = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
@@ -174,14 +173,16 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
                 searchVisible = !searchVisible; if (!searchVisible) query = ""
             })
             add(SportsHeaderAction("Refresh highlights", Icons.Default.Refresh, onClick = refresh))
+            add(SportsHeaderAction("Version: ${state.appVersion}", Icons.Default.Category) { versionOpen = true })
+            add(SportsHeaderAction("Region: ${if (state.region == "IN") "India" else "Canada"}", Icons.Default.Category) { regionOpen = true })
             add(SportsHeaderAction("Cricbuzz configuration", Icons.Default.Key, onClick = importConfiguration))
         }
         SportsHeader(title, { if (state.collectionId != null) selectCollection(null) else onClose() },
-            headerActions, backFocus, menuFocus, downFocus = versionFocus, sourceUpFocus = if (compact) menuFocus else header,
+            headerActions, backFocus, menuFocus, downFocus = entry, sourceUpFocus = if (compact) menuFocus else header,
             menuItems = sportsMainTabs.map { tab ->
                 com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(SportsCatalogueSource.CRICFY), tab.navigationIcon, tab == SportsTab.HIGHLIGHTS,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) (hub.selectedSourceTabFocus() ?: versionFocus).requestFocus() else false
+                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) (hub.selectedSourceTabFocus() ?: entry).requestFocus() else false
                     }) { selectTab(tab) }
             }, query = query, setQuery = { query = it }, searchFocus = search,
             closeSearch = { searchVisible = false; query = "" }, searchPlaceholder = "Find a team or video")
@@ -189,23 +190,6 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
           verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!compact && state.collectionId != null) Text(title, color = Color.White,
             style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        fun Modifier.filterNavigation(requester: FocusRequester): Modifier = focusRequester(requester)
-            .onFocusChanged { if (it.isFocused) lastFilterFocus = requester }
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) false else when (event.key) {
-                    Key.DirectionUp -> if (!compact || hub.selectedSourceTabFocus() != null) contentUp.requestFocus() else false
-                    Key.DirectionDown -> runCatching {
-                        (if (searchVisible) search else entry).requestFocus()
-                    }.getOrDefault(false)
-                    else -> false
-                }
-            }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SportsDropdown("Version", state.appVersion, listOf("16.11.01", "6.16.04").map { it to it },
-                selectAppVersion, Modifier.weight(1f).filterNavigation(versionFocus))
-            SportsDropdown("Region", if (state.region == "IN") "India" else "Canada",
-                listOf("CA" to "Canada", "IN" to "India"), selectRegion, Modifier.weight(1f).filterNavigation(regionFocus))
-        }
         if (!state.configured) {
             SportsEmpty("Connect Cricbuzz", "Import your Cricbuzz API configuration to load videos directly.")
             NikTvSecondaryActionButton(importConfiguration) { Text("Import Cricbuzz configuration") }
@@ -221,12 +205,12 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
             if (state.collectionId == null) {
                 if (!state.loading && state.error == null && sections.isEmpty()) SportsEmpty("No matching videos", "Try another team or refresh the catalogue.")
                 key(state.region, state.appVersion) { CricketVideoRows(sections, state.preparingId, Modifier.weight(1f), compact,
-                    if (searchVisible) search else lastFilterFocus, entry, requesters,
+                    if (searchVisible) search else if (compact) menuFocus else contentUp, entry, requesters,
                     onFocused = { lastFocusKey = it }, selectCollection = selectCollection, play = play) }
             } else {
                 if (!state.loading && state.error == null && visible.isEmpty()) SportsEmpty("No matching videos", "Try another team or refresh this category.")
                 SportsGrid(visible, { it.id }, scroll, gridMinWidth, Modifier.weight(1f),
-                    if (searchVisible) search else lastFilterFocus,
+                    if (searchVisible) search else if (compact) menuFocus else contentUp,
                     below = more.takeIf { state.hasMore }, entry = entry,
                     requester = { index -> requesters.getOrPut("grid:${visible[index].id}") { FocusRequester() } }) { video, _, modifier ->
                     CricketHighlightTile(video, state.preparingId == video.id, modifier.onFocusChanged {
@@ -242,6 +226,11 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
       if (compact) SportsBottomNavigation(SportsTab.HIGHLIGHTS, selectTab, tabFocus,
           content = entry.takeIf { state.configured && (visible.isNotEmpty() || sections.isNotEmpty()) })
     }
+    fun closeFilter() { runCatching { menuFocus.requestFocus() }; versionOpen = false; regionOpen = false }
+    if (versionOpen) SportsBrowseChoiceDialog("Cricbuzz version", state.appVersion,
+        listOf("16.11.01", "6.16.04"), { closeFilter(); selectAppVersion(it) }, ::closeFilter)
+    if (regionOpen) SportsBrowseChoiceDialog("Cricbuzz region", if (state.region == "IN") "India" else "Canada",
+        listOf("Canada", "India"), { closeFilter(); selectRegion(if (it == "India") "IN" else "CA") }, ::closeFilter)
     if (state.selected != null && state.error != null) AlertDialog(onDismissRequest = dismissPlayback,
         containerColor = SportsSurface, title = { Text("Highlight unavailable") }, text = { Text(state.error) },
         confirmButton = { TextButton(onClick = retryPlayback) { Text("Refresh and retry") } },
@@ -252,6 +241,32 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
 private fun CricketVideoRows(sections: List<CricketVideoSection>, preparingId: String?, modifier: Modifier,
     compact: Boolean, header: FocusRequester, entry: FocusRequester, requesters: MutableMap<String, FocusRequester>,
     onFocused: (String) -> Unit, selectCollection: (Int?) -> Unit, play: (String) -> Unit) {
+    if (compact) {
+        val firstKey = sections.firstOrNull()?.let { section -> section.videos.firstOrNull()?.let { "${section.id}:${it.id}" } }
+        LazyColumn(modifier.fillMaxWidth().focusRequester(entry).focusGroup(),
+            contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            sections.forEach { section ->
+                item(key = "heading:${section.id}") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(section.title, color = Color.White, fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium)
+                        if (section.id != null && section.hasMore) DiscoveryAction("View all ${section.title}", Icons.Default.ChevronRight,
+                            visualLabel = "View all", onClick = { selectCollection(section.id) })
+                    }
+                }
+                items(section.videos, key = { "${section.id}:${it.id}" }) { video ->
+                    val key = "${section.id}:${video.id}"
+                    CricketHighlightTile(video, preparingId == video.id, Modifier.fillMaxWidth()
+                        .focusRequester(remember(key) { requesters.getOrPut(key) { FocusRequester() } })
+                        .onFocusChanged { if (it.isFocused) onFocused(key) }
+                        .focusProperties { if (key == firstKey) up = header }, preparingId == null, true) {
+                        onFocused(key); play(video.id)
+                    }
+                }
+            }
+        }
+        return
+    }
     val configuration = LocalConfiguration.current
     val tileWidth = sportsBrowseTileWidth(compact, configuration.screenHeightDp)
     val vertical = rememberLazyListState()
@@ -337,6 +352,29 @@ private fun CricketVideoRows(sections: List<CricketVideoSection>, preparingId: S
 @Composable
 private fun CricketHighlightTile(video: CricketHighlight, preparing: Boolean, modifier: Modifier,
     enabled: Boolean, compact: Boolean, play: () -> Unit) {
+    if (compact) {
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+        Surface(onClick = play, enabled = enabled, modifier = modifier.remoteFocusFrame(shape),
+            shape = shape, color = SportsSurface, contentColor = Color.White,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = .15f))) {
+            Column {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                    AsyncImage(video.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (video.duration.isNotBlank()) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        color = Color(0xAA000000), shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)) {
+                        Text(video.duration, Modifier.padding(horizontal = 5.dp, vertical = 3.dp), color = Color.White,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (preparing) CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), strokeWidth = 2.dp)
+                }
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(video.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Cricbuzz · Highlights", style = MaterialTheme.typography.bodySmall, color = SportsMuted)
+                }
+            }
+        }
+        return
+    }
     BoxWithConstraints(modifier) {
         com.nikhil.niktv.discovery.DiscoveryPosterTile(video.title, video.image, "Cricbuzz · Highlights", maxWidth,
             aspect = 16f / 10f, reduceMotion = true, titleMaxLines = 2, subtitleMaxLines = 1,
