@@ -1,0 +1,193 @@
+# Popup presentation audit
+
+This audit covers every app-owned `AlertDialog`, `Dialog`, dropdown, popup and bottom-sheet host at the start of the migration (release commit `5805b4f2`, v0.6.61). Shared wrappers can expose many screens from one host. Android permission screens, the system keyboard and system file pickers remain owned by Android.
+
+The inventory contains **128 original host sites**: **81 migrated interactive popups**, **one existing mobile search sheet consolidated into the shared host**, **43 retained centered/full-page dialogs**, **two passive hints**, and **the existing tile action-sheet host**.
+
+## Decisions
+
+Use bottom sheets for actions, selectors, filters, compact editors and player choices. They reuse the Continue Watching action-sheet surface, rounded focus frames, colors and shared dismissal host. Rich selectors retain a larger tablet/TV width. Mobile landscape uses the same host with bounded height.
+
+Keep PIN/password entry and confirmations centered: they are deliberate, short decisions rather than browsing surfaces. Keep compact preparation/progress and recoverable-error dialogs centered. Preserve page-sized cast/related/provider browsers, profile/connection setup and trailer playback so they retain their viewport and navigation context. Passive hover labels stay non-modal.
+
+### Converted to shared bottom sheets
+
+| Area | Popups |
+| --- | --- |
+| Navigation and tile actions | Main/overflow menu; portal selectors; Easy media actions; category pin/remove; recent-channel actions; series extra actions; actor-credit sort |
+| Seasons and episodes | Standard and Easy season selection; episode sorting/view/jump options; Go to episode; new-episode list; full descriptions |
+| Categories and filters | IPTV categories/subcategories; TMDB section/category configuration; search category picker; collection chooser; availability flags; Torrent provider filter and category settings; provider region; Sports source, group, compatibility and availability selectors |
+| Player | Audio; subtitles/online subtitle search; playback speed; gestures; playback engine; video decoder; video sizing; picture mode; more options; quality/source selection; intro timing; programme schedule/summary; app orientation/settings; brightness |
+| Multi-View | Pane settings; channel/category picker; current media list |
+| Profiles and settings | Profile/portal chooser; profile actions/tools; portal mappings; settings pickers; single-field settings editor; update settings |
+| Library and tools | Backup activity; catalog diagnostics/database pages; catalog portal/checkpoint chooser; category/pinned-item reordering; TMDB metadata lookup; remote connection/controls; Torrent open-file/link editor; Sports add-playlist and server selector; cricket match/scorecard picker; actor information; programme guide |
+
+### Retained presentations
+
+| Area | Presentation and reason |
+| --- | --- |
+| Profile/admin/parental PIN and password reveal | Centered keypad or password dialog; deliberate identity/security interaction |
+| Destructive/import/restore/exit confirmations | Centered confirmation, including profile deletion, My List removal, downloads/recordings, storage cleanup, playlist removal, catalog merge, GitHub restore and exit |
+| Playback/import/backup/error notices | Compact centered recovery dialog, including missing IPTV match, expired authorization/portal diagnostics, unavailable streams/highlights and external-player failure |
+| Stream/episode preparation | Existing compact centered Torrent preparation/file selector, alternate-episode progress and Go to episode loading/retry |
+| Updates and still-watching | Existing centered update decision, mandatory update flow and time-sensitive still-watching confirmation |
+| Page-sized flows | Full-screen actor credits, related/movie details, providers/genres, profile/connection setup and trailer/video surfaces |
+| Focus hints and Android UI | Two passive hover/caption hints remain non-modal. Android owns permission, keyboard and file-picker windows. |
+| Continue Watching/media long press | Existing bottom-sheet action hosts retained as the visual reference |
+
+## Focus and dismissal contract
+
+- A selector enters at its selected option; the season list starts with the selected lazy item in the viewport.
+- The host does not schedule a second root focus request that can override the caller's selection.
+- Header/footer stay fixed while the body scrolls. Remote focus scrolling cannot drag the sheet.
+- Back is dispatched to the sheet owner before hiding, so a nested editor or selector can unwind one level and remain usable.
+- Outside/swipe dismissal is disabled during nested editing, reordering or a protected save. Back/Close retain the caller's rules.
+- Escape and Back share the owner callback. Origin controls remain mounted for direct focus return.
+- Subtitle editor activations have separate IME sessions so a rapid Back-to-touch reopen cannot reuse a previous keyboard-hide observation.
+
+## Validation
+
+Validation uses the isolated `com.nikhil.niktv.regression` package and local media/synthetic data. No content-provider playback/search is needed for these checks. Fire TV remains untouched and tablet media volume is zero.
+
+- Tablet: 15 targeted device cases passed across menu/season entry, fixed-header/footer scrolling, nested Back, settings, quality, captions, audio/speed/seek, gesture switches, category filters and Multi-View settings/media lists.
+- Poco: 13 affected cases passed across D-pad, touch, phone/landscape caption layouts, quality, settings, Sports gestures and the Torrent provider picker (phone, short landscape, tablet and TV configurations). The caption Back-to-touch reopen was additionally repeated three times successfully after fixing its IME-session race.
+- The retained profile PIN setup flow passed its existing device check.
+- All 16 targeted focus/viewport/menu-position unit checks passed with the loopback-only network guard and Gradle offline mode. Debug lint and both isolated APK builds passed.
+- Short recordings and screenshots were inspected for selected-season entry, scroll stability, origin return and matching rounded focus borders. Device validation covers the shared presentation families with fixtures; provider-dependent screens were reviewed in code.
+
+The long-description sheet also passed on both devices: Close receives entry focus, Up enters the text, only the text scrolls, and Back restores the trigger. Device fixtures exercise the shared tablet/TV layout and mobile portrait/landscape presentations. The review build uses the existing NikTV Dev package.
+
+## Complete host inventory
+
+Line numbers below refer to the pre-migration v0.6.61 source, allowing each original popup to be accounted for even after its code moved.
+
+| Original source | Popup/function | Result |
+| --- | --- | --- |
+| `ExternalVideoActivity.kt:77` | Could not open video (`onCreate`) | Centered dialog (unchanged) |
+| `DiscoveryActorDialog.kt:92` | DiscoveryActorDialog (`DiscoveryActorDialog`) | Full-page flow (unchanged) |
+| `DiscoveryActorDialog.kt:115` | DiscoveryActorDialog (`DiscoveryActorDialog`) | Bottom sheet (shared) |
+| `DiscoveryActorDialog.kt:217` | ActorInformationDialog (`ActorInformationDialog`) | Bottom sheet (shared) |
+| `DiscoveryLibraryFeed.kt:347` | DiscoveryLibraryFeed (`DiscoveryLibraryFeed`) | Bottom sheet (shared) |
+| `DiscoveryLibraryFeed.kt:391` | Remove from My List? (`LibraryRemoveDialog`) | Centered dialog (unchanged) |
+| `DiscoveryPhoneUi.kt:169` | DiscoveryPhoneBottomNavigation (`DiscoveryPhoneBottomNavigation`) | Bottom sheet (shared) |
+| `DiscoveryScreenHost.kt:791` | Exit NikTV? (`PhoneBottomBar`) | Centered dialog (unchanged) |
+| `DiscoveryTopNavigation.kt:338` | IPTV categories (`DiscoveryCategoryAccess`) | Bottom sheet (shared) |
+| `DiscoveryUi.kt:634` | ${surface.trialTitle()} display options (`DiscoveryPreviewContent`) | Bottom sheet (shared) |
+| `DiscoveryUi.kt:687` | DiscoveryPreviewContent (`DiscoveryPreviewContent`) | Full-page flow (unchanged) |
+| `DiscoveryUi.kt:1417` | TMDB categories (`DiscoveryPreviewContent`) | Bottom sheet (shared) |
+| `DiscoveryUi.kt:1972` | DiscoveryActionHint (`DiscoveryActionHint`) | Passive hint (unchanged) |
+| `EasyBrowseScreen.kt:309` | EasyMediaTile (`EasyMediaTile`) | Bottom sheet (shared) |
+| `EasyBrowseScreen.kt:626` | EasySeasonPicker (`EasySeasonPicker`) | Bottom sheet (shared) |
+| `PortalHeader.kt:115` | PortalOptionsMenu (`PortalOptionsMenu`) | Bottom sheet (shared) |
+| `ProviderMediaDetailScreen.kt:560` | ProviderDetailHeader (`ProviderDetailHeader`) | Full-page flow (unchanged) |
+| `ProviderMediaDetailScreen.kt:606` | ProviderMovieDetailDialog (`ProviderMovieDetailDialog`) | Full-page flow (unchanged) |
+| `WatchProvidersScreen.kt:122` | WatchProvidersScreen (`WatchProvidersScreen`) | Full-page flow (unchanged) |
+| `WatchProvidersScreen.kt:322` | Provider region (`WatchRegionDialog`) | Bottom sheet (shared) |
+| `CricketHighlightsScreen.kt:234` | Highlight unavailable (`CricketHighlightsContent`) | Centered dialog (unchanged) |
+| `SportsBrowseUi.kt:284` | Unable to update playlists (`SportsBrowseContent`) | Centered dialog (unchanged) |
+| `SportsDialogs.kt:21` | SportsBrowseChoiceDialog (`SportsBrowseChoiceDialog`) | Bottom sheet (shared) |
+| `SportsDialogs.kt:37` | Stream compatibility (`SportsResolverModeDialog`) | Bottom sheet (shared) |
+| `SportsDialogs.kt:57` | SportsItemDialog (`SportsItemDialog`) | Bottom sheet (shared) |
+| `SportsDialogs.kt:75` | Channel availability (`SportsAvailabilityFilterDialog`) | Bottom sheet (shared) |
+| `SportsDialogs.kt:93` | Playlist groups (`SportsGroupDialog`) | Bottom sheet (shared) |
+| `SportsDialogs.kt:111` | Add playlist (`SportsAddPlaylistDialog`) | Bottom sheet (shared) |
+| `SportsDialogs.kt:126` | SportsRemovePlaylistDialog (`SportsRemovePlaylistDialog`) | Centered dialog (unchanged) |
+| `SportsDialogs.kt:135` | SportsPlaybackErrorDialog (`SportsPlaybackErrorDialog`) | Centered dialog (unchanged) |
+| `SportsNavigation.kt:193` | SportsPortalMenu (`SportsPortalMenu`) | Bottom sheet (shared) |
+| `SportsNavigation.kt:235` | SportsDropdown (`SportsDropdown`) | Bottom sheet (shared) |
+| `SportsPlayer.kt:69` | Unable to play this stream (`SportsPlayer`) | Centered dialog (unchanged) |
+| `SportsServersDialog.kt:42` | SportsServersDialog (`SportsServersDialog`) | Bottom sheet (shared) |
+| `SportsUnifiedBrowse.kt:39` | SportsSourceFilter (`SportsSourceFilter`) | Bottom sheet (shared) |
+| `TorrentPortalScreen.kt:939` | TorrentCategoriesDialog (`TorrentCategoriesDialog`) | Bottom sheet (shared) |
+| `TorrentPortalScreen.kt:995` | TorrentConfigurationDialog (`TorrentConfigurationDialog`) | Bottom sheet (shared) |
+| `TorrentPortalScreen.kt:1279` | TorrentOpenDialog (`TorrentOpenDialog`) | Bottom sheet (shared) |
+| `TorrentPreparationDialog.kt:69` | TorrentPreparationDialog (`TorrentPreparationDialog`) | Compact preparation dialog (unchanged) |
+| `TorrentProviderFilter.kt:56` | TorrentProviderFilter (`TorrentProviderFilter`) | Bottom sheet (shared) |
+| `AccountScreens.kt:586` | AccountProfileGate (`AccountProfileGate`) | Centered dialog (unchanged) |
+| `AccountScreens.kt:966` | Manage profiles (`UserProfilesScreen`) | Bottom sheet (shared) |
+| `AccountScreens.kt:978` | Offline downloads (`UserProfilesScreen`) | Bottom sheet (shared) |
+| `AccountScreens.kt:991` | UserProfilesScreen (`UserProfilesScreen`) | Bottom sheet (shared) |
+| `AccountScreens.kt:1008` | Tools for ${profile.name} (`UserProfilesScreen`) | Bottom sheet (shared) |
+| `AccountScreens.kt:1014` | Delete ${profile.name} across devices? (`UserProfilesScreen`) | Centered dialog (unchanged) |
+| `AccountScreens.kt:1019` | Import into ${profile.name}? (`UserProfilesScreen`) | Centered dialog (unchanged) |
+| `AccountScreens.kt:1150` | Portals for $name (`PortalMappingsDialog`) | Bottom sheet (shared) |
+| `AdminProfilesScreen.kt:146` | Password for ${profile.name} (`AdminProfilesScreen`) | Centered PIN/password dialog (unchanged) |
+| `AdminProfilesScreen.kt:165` | Delete ${profile.name}? (`AdminProfilesScreen`) | Centered dialog (unchanged) |
+| `AlternateEpisodeProgress.kt:20` | AlternateEpisodeProgress (`AlternateEpisodeProgress`) | Compact preparation dialog (unchanged) |
+| `AnchoredTileMenu.kt:75` | TileOptionsSheet (`TileOptionsSheet`) | Existing reference sheet |
+| `AppBrightnessPreferences.kt:191` | AppBrightnessControl (`AppBrightnessControl`) | Bottom sheet (shared) |
+| `AudioTrackControls.kt:32` | Audio language (`PlayerAudioTrackDialog`) | Bottom sheet (shared) |
+| `BackupActivityDialog.kt:26` | BackupActivityDialog (`BackupActivityDialog`) | Bottom sheet (shared) |
+| `CatalogDialogs.kt:132` | TmdbHomeSectionsDialog (`TmdbHomeSectionsDialog`) | Bottom sheet (shared) |
+| `CatalogDialogs.kt:231` | ProjectCardConfirmationDialog (`ProjectCardConfirmationDialog`) | Centered dialog (unchanged) |
+| `CatalogDialogs.kt:285` | SeriesHeroActionIcon (`SeriesHeroActionIcon`) | Passive hint (unchanged) |
+| `CatalogOperationPanels.kt:324` | CatalogOperationPanel (`CatalogOperationPanel`) | Bottom sheet (shared) |
+| `CatalogOperationPanels.kt:661` | ${type.title} · newest records ${offset + 1}–${offset + (rows?.size ?: 0)} (`CatalogDatabasePanel`) | Bottom sheet (shared) |
+| `CatalogProfileSettings.kt:75` | Choose catalog portal (`CatalogProfileSettings`) | Bottom sheet (shared) |
+| `CatalogProfileSettings.kt:139` | Restore ${profile.displayName} (`CatalogProfileSettings`) | Bottom sheet (shared) |
+| `CatalogProfileSettings.kt:148` | Merge catalog checkpoint? (`CatalogProfileSettings`) | Centered dialog (unchanged) |
+| `CategoryPickerUi.kt:121` | CategoryManagerDialog (`CategoryManagerDialog`) | Bottom sheet (shared) |
+| `CompactSettingsUi.kt:197` | SettingsPickerRow (`SettingsPickerRow`) | Bottom sheet (shared) |
+| `CompactSettingsUi.kt:269` | SettingsTextEditRow (`SettingsTextEditRow`) | Bottom sheet (shared) |
+| `CricketScoreOverlay.kt:519` | CricketMatchPicker (`CricketMatchPicker`) | Bottom sheet (shared) |
+| `EasyPlayerQueue.kt:55` | EasyPlayerQueue (`EasyPlayerQueue`) | Bottom sheet (shared) |
+| `EpisodeDestinationDialog.kt:29` | Go to episode (`EpisodeNumberDialog`) | Bottom sheet (shared) |
+| `EpisodeDestinationDialog.kt:57` | EpisodeDestinationDialog (`EpisodeDestinationDialog`) | Centered dialog (unchanged) |
+| `IntroSkipControls.kt:169` | Intro timing (`IntroTimingDialog`) | Bottom sheet (shared) |
+| `IptvChannelAvailability.kt:163` | Channel availability (`IptvAvailabilityControl`) | Bottom sheet (shared) |
+| `LanPlaybackDialog.kt:258` | LanPlaybackDialog (`LanPlaybackDialog`) | Bottom sheet (shared) |
+| `ModernProfileSwitchDialog.kt:43` | Portals (`ModernProfileSwitchDialog`) | Bottom sheet (shared) |
+| `MultiPlaybackChannelPicker.kt:61` | MultiPlaybackChannelPicker (`MultiPlaybackChannelPicker`) | Bottom sheet (shared) |
+| `MultiPlaybackControls.kt:64` | MultiPlaybackSettings (`MultiPlaybackSettings`) | Bottom sheet (shared) |
+| `MultiPlaybackScreen.kt:306` | MultiPlaybackScreen (`MultiPlaybackScreen`) | Bottom sheet (shared) |
+| `NewEpisodesSection.kt:84` | NewEpisodesSection (`NewEpisodesSection`) | Bottom sheet (shared) |
+| `NikTvApp.kt:830` | Remove offline download? (`NikTvAppContent`) | Centered dialog (unchanged) |
+| `NikTvApp.kt:880` | Not found on IPTV (`NikTvAppContent`) | Centered dialog (unchanged) |
+| `NikTvApp.kt:903` | NikTvAppContent (`NikTvAppContent`) | Centered dialog (unchanged) |
+| `NikTvApp.kt:951` | NikTV backup (`NikTvAppContent`) | Centered dialog (unchanged) |
+| `NikTvUpdateScreen.kt:307` | Update settings (`MandatoryNikTvUpdateScreen`) | Bottom sheet (shared) |
+| `OfflineDownloadsScreen.kt:295` | Import device recordings? (`OfflineDownloadsScreen`) | Centered dialog (unchanged) |
+| `OfflineDownloadsScreen.kt:309` | OfflineDownloadsScreen (`OfflineDownloadsScreen`) | Centered dialog (unchanged) |
+| `OfflineDownloadsScreen.kt:318` | Delete recording? (`OfflineDownloadsScreen`) | Centered dialog (unchanged) |
+| `ParentalControlsUi.kt:203` | ParentalPinDialog (`ParentalPinDialog`) | Centered PIN/password dialog (unchanged) |
+| `PlaybackSpeedOverlay.kt:43` | PlaybackSpeedOverlay (`PlaybackSpeedOverlay`) | Bottom sheet (shared) |
+| `PlayerEngineQuickOverlay.kt:53` | Choose player (`PlayerEngineQuickOverlay`) | Bottom sheet (shared) |
+| `PlayerGestureControlsDialog.kt:42` | PlayerGestureControlsDialog (`PlayerGestureControlsDialog`) | Bottom sheet (shared) |
+| `PlayerLiveSchedule.kt:59` | PlayerLiveScheduleSummary (`PlayerLiveScheduleSummary`) | Bottom sheet (shared) |
+| `PlayerLiveSchedule.kt:146` | Programme guide (`PlayerLiveScheduleOverlay`) | Bottom sheet (shared) |
+| `PlayerScreen.kt:3968` | Picture mode (`PictureModeQuickOverlay`) | Bottom sheet (shared) |
+| `PlayerScreen.kt:4070` | Playback information (`PlayerMoreOptionsDialog`) | Bottom sheet (shared) |
+| `PortalQualityDialog.kt:25` | Source and quality (`PortalQualityDialog`) | Bottom sheet (shared) |
+| `ProfileSetupEditor.kt:314` | ProfileSetupFormContent (`ProfileSetupFormContent`) | Full-page flow (unchanged) |
+| `ProfileStorageSettings.kt:139` | ProfileStorageSettings (`ProfileStorageSettings`) | Centered dialog (unchanged) |
+| `ProviderMetadataLookup.kt:66` | ProviderMetadataLookupDialog (`ProviderMetadataLookupDialog`) | Bottom sheet (shared) |
+| `ReorderItemsDialog.kt:91` | ReorderItemsDialog (`ReorderItemsDialog`) | Bottom sheet (shared) |
+| `SeriesEpisodeToolbar.kt:153` | SeriesEpisodeToolbar (`SeriesEpisodeToolbar`) | Bottom sheet (shared) |
+| `SeriesSeasonDropdown.kt:54` | SeriesSeasonDropdown (`SeriesSeasonDropdown`) | Bottom sheet (shared) |
+| `SettingsScreen.kt:256` | ModernSettingsScreen (`ModernSettingsScreen`) | Full-page flow (unchanged) |
+| `SettingsScreen.kt:1227` | Restore GitHub backup (`ModernSettingsScreen`) | Centered dialog (unchanged) |
+| `SettingsScreen.kt:1869` | ModernSettingsScreen (`ModernSettingsScreen`) | Centered dialog (unchanged) |
+| `SettingsScreen.kt:2055` | ViewerProfileSettings (`ViewerProfileSettings`) | Full-page flow (unchanged) |
+| `SettingsScreen.kt:2064` | ViewerProfileSettings (`ViewerProfileSettings`) | Full-page flow (unchanged) |
+| `SubtitleControls.kt:297` | SubtitleSelectionDialog (`SubtitleSelectionDialog`) | Bottom sheet (shared) |
+| `TrailerDialog.kt:44` | TrailerDialog (`TrailerDialog`) | Centered dialog (unchanged) |
+| `TrailerDialog.kt:71` | TrailerDialog (`TrailerDialog`) | Centered dialog (unchanged) |
+| `UiOrientationPreferences.kt:204` | App settings (`OrientationSettingsDialog`) | Bottom sheet (shared) |
+| `VideoDecoderQuickOverlay.kt:22` | Video decoder (`VideoDecoderQuickOverlay`) | Bottom sheet (shared) |
+| `VideoResizeQuickOverlay.kt:60` | Video resize (`VideoResizeQuickOverlay`) | Bottom sheet (shared) |
+| `WatchingControls.kt:135` | StillWatchingPrompt (`StillWatchingPrompt`) | Centered dialog (unchanged) |
+| `CollectionGridDialog.kt:90` | CollectionGridDialog (`CollectionGridDialog`) | Bottom sheet (shared) |
+| `DiscoveryCatalogComponents.kt:1256` | Customize Home (`ModernCustomizeHomeDialog`) | Bottom sheet (shared) |
+| `DiscoveryCatalogComponents.kt:1353` | $screenTitle options (`ModernBrowseOptionsDialog`) | Bottom sheet (shared) |
+| `DiscoveryCatalogComponents.kt:1488` | ModernQuickActionCell (`ModernQuickActionCell`) | Bottom sheet (shared) |
+| `DiscoveryCatalogComponents.kt:1874` | ModernDestinationTile (`ModernDestinationTile`) | Bottom sheet (shared) |
+| `DiscoveryCatalogComponents.kt:4095` | Description and cast (`FullDescriptionDialog`) | Bottom sheet (shared) |
+| `DiscoveryCategoryControls.kt:171` | CollectionDialog (`CollectionDialog`) | Bottom sheet (shared) |
+| `DiscoveryFavoritesContent.kt:320` | Remove from My List? (`ModernFavoriteCard`) | Centered dialog (unchanged) |
+| `DiscoverySearchContent.kt:1209` | SearchCategoryPicker (`SearchCategoryPicker`) | Bottom sheet (shared) |
+| `DiscoverySearchContent.kt:1221` | SearchCategoryPicker (`SearchCategoryPicker`) | Bottom sheet (shared) |
+| `DiscoverySeriesContent.kt:747` | DiscoverySeriesContent (`DiscoverySeriesContent`) | Bottom sheet (shared) |
+| `DiscoverySeriesContent.kt:1539` | ModernEpisodeCard (`ModernEpisodeCard`) | Centered dialog (unchanged) |
+| `PlayerEngineQuickOverlay.kt:60` | Choose player (`PlayerEngineQuickOverlay`) | Bottom sheet (shared) |
+| `PlayerScreen.kt:3819` | Picture mode (`PictureModeQuickOverlay`) | Bottom sheet (shared) |
+| `PlayerScreen.kt:3921` | Playback information (`PlayerMoreOptionsDialog`) | Bottom sheet (shared) |

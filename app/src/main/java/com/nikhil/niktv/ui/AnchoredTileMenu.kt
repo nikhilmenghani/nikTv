@@ -68,8 +68,11 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f, sheetMaxWidth: Dp = Dp.Unspecified, scrollContent: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    val entry = remember { FocusRequester() }
+internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f, sheetMaxWidth: Dp = Dp.Unspecified,
+    scrollContent: Boolean = true, modifier: Modifier = Modifier,
+    properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    content: @Composable ColumnScope.() -> Unit) {
     val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = close, sheetState = sheetState,
@@ -77,34 +80,48 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         // D-pad focus scrolling must not drag the sheet through its nested-scroll
         // connection. Touch users can still swipe the sheet normally.
-        sheetMaxWidth = sheetMaxWidth, dragHandle = null, sheetGesturesEnabled = !remote) {
+        sheetMaxWidth = sheetMaxWidth, dragHandle = null,
+        sheetGesturesEnabled = !remote && properties.dismissOnClickOutside,
+        properties = androidx.compose.material3.ModalBottomSheetProperties(
+            securePolicy = properties.securePolicy,
+            shouldDismissOnBackPress = properties.dismissOnBackPress,
+            shouldDismissOnClickOutside = properties.dismissOnClickOutside)) {
         StableTileFocusViewport {
         MobileLandscapeTypography {
         // The native sheet dialog handles Escape before Compose's focused content.
         // Route it through the same dismissal callback as Back and the Close row.
         val view = androidx.compose.ui.platform.LocalView.current
-        val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.callback as? android.app.Dialog
+        val dialog = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.callback as? androidx.activity.ComponentDialog
         val dismiss by rememberUpdatedState(close)
-        DisposableEffect(dialog) {
+        DisposableEffect(dialog, properties.dismissOnBackPress) {
+            // Material's default Back hides first and calls onDismiss afterwards.
+            // Editors and nested selectors may only unwind one step, so let the
+            // owner decide whether the sheet should actually leave composition.
+            val back = object : androidx.activity.OnBackPressedCallback(properties.dismissOnBackPress) {
+                override fun handleOnBackPressed() { dismiss() }
+            }
+            dialog?.onBackPressedDispatcher?.addCallback(back)
             dialog?.setOnKeyListener { _, code, event ->
                 if (code == android.view.KeyEvent.KEYCODE_ESCAPE) {
-                    if (event.action == android.view.KeyEvent.ACTION_UP) dismiss()
+                    if (event.action == android.view.KeyEvent.ACTION_UP && properties.dismissOnBackPress) dismiss()
                     true
                 } else false
             }
-            onDispose { dialog?.setOnKeyListener(null) }
+            onDispose { back.remove(); dialog?.setOnKeyListener(null) }
         }
-        Column(Modifier.fillMaxWidth()
+        Column(modifier.fillMaxWidth()
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Escape) {
-                    if (event.type == KeyEventType.KeyUp) close()
+                    if (event.type == KeyEventType.KeyUp && properties.dismissOnBackPress) close()
                     true
                 } else false
             }
-            .focusRequester(entry).initialFocusEntry(entry)
+            // Callers own selected-item/editor entry. A second root request here
+            // would replace it with the first visible item a frame later.
+            .focusGroup()
             .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * maxHeightFraction)
             .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+            .padding(contentPadding), content = content)
         }
         }
     }

@@ -36,7 +36,7 @@ internal fun sportsChannelSections(categories: List<SportsCategory>, favourites:
 internal fun SportsSourceFilter(state: SportsState, close: () -> Unit, select: (Set<SportsCatalogueSource>) -> Unit) {
     val initial = remember { FocusRequester() }
     val selectedSource = state.selectedSources.singleOrNull()?.takeIf { it in state.allowedSources }
-    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+    NikContentSheet(onDismissRequest = close, sheetMaxWidth = 720.dp) {
         NikPopupSurface(Modifier.fillMaxWidth().initialFocusEntry(initial)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Sources", style = MaterialTheme.typography.titleMedium)

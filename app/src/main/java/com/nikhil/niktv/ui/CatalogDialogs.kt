@@ -129,18 +129,14 @@ internal fun TmdbHomeSectionsDialog(
     var choices by remember(selected) { mutableStateOf(selected.toSet()) }
     var arranging by remember { mutableStateOf(false) }
     val available = remember(surface) { tmdbSectionsForSurface(surface) }
-    Dialog(
-        onDismissRequest = close,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF181818),
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 760.dp) {
+        Surface(color = Color.Transparent,
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .fillMaxHeight(0.9f)
-                .widthIn(max = 760.dp)
-        ) {
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .widthIn(max = 760.dp),
+            contentColor = Color.White) {
             Column {
                 Column(Modifier.weight(1f).padding(24.dp)) {
                     Text("${surface.displayTitle()} · TMDB sections", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

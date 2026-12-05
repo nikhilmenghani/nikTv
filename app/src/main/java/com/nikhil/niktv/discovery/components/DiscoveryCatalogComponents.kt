@@ -101,12 +101,10 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -1253,15 +1251,8 @@ private fun ModernCustomizeHomeDialog(
         configuration.screenWidthDp > configuration.screenHeightDp
     val bodyMaxHeight =
         (configuration.screenHeightDp * if (compactLandscape) .55f else .68f).dp
-    AlertDialog(
-        onDismissRequest = dismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = dismiss,
         title = {
-            val dialogView = LocalView.current
-            SideEffect {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setGravity(Gravity.END)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Customize Home", color = Color.White)
                 Text(
@@ -1273,7 +1264,7 @@ private fun ModernCustomizeHomeDialog(
         },
         text = {
             Column(
-                Modifier.widthIn(max = 520.dp)
+                Modifier.fillMaxWidth()
                     .heightIn(max = bodyMaxHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1303,8 +1294,7 @@ private fun ModernCustomizeHomeDialog(
             NikTvTextActionButton(
                 onClick = dismiss
             ) { Text("Done") }
-        }
-    )
+        }, scrollBody = false)
     LaunchedEffect(Unit) {
         withFrameNanos { }
         firstAction.requestFocus()
@@ -1350,15 +1340,8 @@ private fun ModernBrowseOptionsDialog(
         add("Restore $screenTitle defaults" to resetSurface)
     }
 
-    AlertDialog(
-        onDismissRequest = dismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = dismiss,
         title = {
-            val dialogView = LocalView.current
-            SideEffect {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setGravity(Gravity.END)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("$screenTitle options", color = Color.White)
                 Text(
@@ -1370,7 +1353,7 @@ private fun ModernBrowseOptionsDialog(
         },
         text = {
             Column(
-                Modifier.widthIn(max = 520.dp)
+                Modifier.fillMaxWidth()
                     .heightIn(max = bodyMaxHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1391,8 +1374,7 @@ private fun ModernBrowseOptionsDialog(
         },
         confirmButton = {
             NikTvTextActionButton(onClick = dismiss) { Text("Done") }
-        }
-    )
+        }, scrollBody = false)
     LaunchedEffect(Unit) {
         withFrameNanos { }
         firstAction.requestFocus()
@@ -1485,12 +1467,8 @@ private fun ModernQuickActionCell(action: ModernQuickAction, isTv: Boolean, modi
             onClick = action.onClick,
             onLongClick = action.onClear?.let { { menuOpen = true } }
         )
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            containerColor = Color(0xFF202020),
-            shape = RoundedCornerShape(12.dp)
-        ) {
+        NikMenuSheet(expanded = menuOpen,
+            onDismissRequest = { menuOpen = false }, title = action.title) {
             action.onClear?.let { clear ->
                 NikDropdownMenuItem(
                     text = { Text("Clear recently played channels") },
@@ -1871,12 +1849,8 @@ private fun ModernDestinationTile(
         }
         }
         if (onTogglePin != null || onRemove != null) {
-            DropdownMenu(
-                expanded = pinMenuOpen,
-                onDismissRequest = { pinMenuOpen = false },
-                containerColor = Color(0xFF202020),
-                shape = RoundedCornerShape(12.dp)
-            ) {
+            NikMenuSheet(expanded = pinMenuOpen,
+                onDismissRequest = { pinMenuOpen = false }, title = "Category options") {
                 onTogglePin?.let { togglePin ->
                     NikDropdownMenuItem(
                         text = { Text(if (pinned) "Unpin category" else "Pin category to top") },
@@ -4087,13 +4061,8 @@ internal fun FullDescriptionDialog(
     val closeFocusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(title) {
-        withFrameNanos { }
-        runCatching { closeFocusRequester.requestFocus() }
-    }
-
-    AlertDialog(
-        onDismissRequest = dismiss,
+    NikChoiceSheet(onDismissRequest = dismiss,
+        modifier = Modifier.initialFocusEntry(closeFocusRequester),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -4114,6 +4083,8 @@ internal fun FullDescriptionDialog(
                     .heightIn(max = 420.dp)
                     .verticalScroll(scrollState)
                     .focusRequester(scrollFocusRequester)
+                    .focusProperties { up = closeFocusRequester; down = closeFocusRequester }
+                    .semantics { contentDescription = "Description" }
                     .focusable()
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -4159,14 +4130,11 @@ internal fun FullDescriptionDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(closeFocusRequester)
+                    .focusProperties { up = scrollFocusRequester; down = scrollFocusRequester }
             ) {
                 Text("Close")
             }
-        },
-        containerColor = Color(0xFF17191F),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFD5D7DC)
-    )
+        }, scrollBody = false)
 }
 
 @Composable

@@ -36,7 +36,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -255,14 +254,15 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
             } else Text("Select a device, then enter the code shown on its screen.", style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(12.dp), contentAlignment = Alignment.Center) {
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), sheetMaxWidth = 920.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.BottomCenter) {
             val wide = maxWidth >= 600.dp
             Surface(Modifier.widthIn(max = 920.dp).fillMaxWidth().heightIn(max = maxHeight)
                 .semantics { paneTitle = "NikTV remote" }
                 .initialFocusEntry(doneFocus, enabled = focusActionsOnOpen),
-                shape = RoundedCornerShape(18.dp), color = NikColors.background, contentColor = Color.White,
-                border = BorderStroke(1.dp, Color.White.copy(alpha = .14f))) {
+            color = Color.Transparent,
+            contentColor = Color.White) {
                 Column(Modifier.padding(if (wide) 16.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(shape = RoundedCornerShape(10.dp), color = NikColors.primary.copy(alpha = .16f)) {

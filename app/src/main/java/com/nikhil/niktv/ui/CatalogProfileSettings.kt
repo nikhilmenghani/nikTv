@@ -72,8 +72,8 @@ internal fun CatalogProfileSettings(
     var confirmRefreshAll by remember(id) { mutableStateOf(false) }
     BackupSettingsActionRow(Icons.Default.AccountCircle, "Portal · ${profile.displayName}",
         "All catalog actions below apply to this portal until you change it.", onClick = { chooseProfile = true })
-    if (chooseProfile) AlertDialog(
-        onDismissRequest = { chooseProfile = false }, title = { Text("Choose catalog portal") },
+    if (chooseProfile) NikChoiceSheet(onDismissRequest = { chooseProfile = false },
+        title = { Text("Choose catalog portal") },
         text = { LazyColumn { items(profiles) { entry ->
             NikTvTextActionButton(onClick = {
                 selectedId = CatalogScanPreferences.id(entry)
@@ -81,7 +81,8 @@ internal fun CatalogProfileSettings(
                 onProfileSelected(entry)
                 chooseProfile = false
             }, modifier = Modifier.fillMaxWidth()) { Text(entry.name) }
-        } } }, confirmButton = { NikTvTextActionButton(onClick = { chooseProfile = false }) { Text("Close") } })
+        } } },
+        confirmButton = { NikTvTextActionButton(onClick = { chooseProfile = false }) { Text("Close") } }, scrollBody = false)
     if (confirmRefreshAll) ProjectCardConfirmationDialog(
         title = "Refresh all ${profile.displayName} media?",
         message = "Refresh all starts again with Live TV and revisits every provider page for Live TV, Movies and Series. Existing records remain available while it runs. Use a media-type Resume action when you only want to continue saved progress.",
@@ -136,13 +137,15 @@ internal fun CatalogProfileSettings(
         })
     message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
     checkpoints?.takeIf { it.isNotEmpty() }?.let { entries ->
-        AlertDialog(onDismissRequest = { checkpoints = null }, title = { Text("Restore ${profile.displayName}") },
+        NikChoiceSheet(onDismissRequest = { checkpoints = null },
+            title = { Text("Restore ${profile.displayName}") },
             text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(entries) { entry ->
                 NikTvTextActionButton(onClick = { selectedCheckpoint = entry; checkpoints = null },
                     modifier = Modifier.fillMaxWidth()) {
                     Text("${DateFormat.getDateTimeInstance().format(Date(entry.timestamp))} · device ${entry.device}")
                 }
-            } } }, confirmButton = { NikTvTextActionButton(onClick = { checkpoints = null }) { Text("Close") } })
+            } } },
+            confirmButton = { NikTvTextActionButton(onClick = { checkpoints = null }) { Text("Close") } }, scrollBody = false)
     }
     selectedCheckpoint?.let { entry ->
         AlertDialog(onDismissRequest = { selectedCheckpoint = null }, title = { Text("Merge catalog checkpoint?") },

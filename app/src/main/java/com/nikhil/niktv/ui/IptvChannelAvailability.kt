@@ -160,9 +160,9 @@ internal fun IptvAvailabilityControl(
         DiscoveryAction("Availability: ${state.filter.title}", Icons.Default.Flag,
             selected = state.filter != IptvAvailabilityFilter.ALL, modifier = modifier.focusRequester(action), onClick = openPicker)
     }
-    if (open) AlertDialog(onDismissRequest = { open = false; restore = true },
-        containerColor = Color(0xFF181D26), shape = RoundedCornerShape(10.dp),
-        title = { Text("Channel availability") }, text = {
+    if (open) NikChoiceSheet(onDismissRequest = { open = false; restore = true },
+        title = { Text("Channel availability") },
+        text = {
             Column(Modifier.initialFocusEntry(optionFocus.getValue(state.filter)),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Flags remember a previous playback failure or your own report in this profile. Unflagged channels have not necessarily been tested.", color = Color(0xFFB5BBC7))
@@ -177,7 +177,8 @@ internal fun IptvAvailabilityControl(
                     }
                 }
             }
-        }, confirmButton = {
+        },
+        confirmButton = {
             NikTvSecondaryActionButton({ open = false; restore = true }, Modifier.fillMaxWidth().focusRequester(closeFocus)
                 .focusProperties { up = optionFocus.getValue(options.last()) }) { Text("Close") }
         })

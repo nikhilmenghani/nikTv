@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.discovery.DiscoveryAction
 
 internal val LocalSettingsPage = staticCompositionLocalOf { SettingsPage.PLAYBACK }
@@ -194,7 +193,7 @@ internal fun <T> SettingsPickerRow(
     }
     SettingsControlRow(title, options.firstOrNull { it.first == selected }?.second.orEmpty(),
         modifier = modifier.focusRequester(rowFocus), onClick = { open = true })
-    if (open) Dialog(onDismissRequest = ::dismiss) {
+    if (open) NikContentSheet(onDismissRequest = ::dismiss) {
         NikPopupSurface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight)) {
             Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.heightIn(max = dialogHeight * .3f).verticalScroll(rememberScrollState()),
@@ -210,13 +209,12 @@ internal fun <T> SettingsPickerRow(
                     itemsIndexed(options) { index, (value, label) ->
                         val isSelected = value == selected
                         Surface(onClick = { onSelect(value); dismiss() },
-                            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth()
                                 .semantics { role = Role.RadioButton; this.selected = isSelected }
                                 .then(if (index == initial) Modifier.focusRequester(selectedFocus) else Modifier)
                                 .remoteFocusFrame(RoundedCornerShape(8.dp)),
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) Color(0xFF39151E) else Color(0xFF1B2028),
-                            border = if (isSelected) BorderStroke(1.dp, Color(0xFFE50930)) else null) {
+            color = Color.Transparent,
+            contentColor = Color.White) {
                             Row(Modifier.heightIn(min = 52.dp).padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text(label, Modifier.weight(1f), color = Color.White)
@@ -266,9 +264,10 @@ internal fun SettingsTextEditRow(title: String, value: String, onValueChange: (S
     }
     SettingsControlRow(title, if (value.isBlank()) placeholder ?: "Not set" else if (password) "••••••••" else value,
         modifier = modifier.focusRequester(row), onClick = { draft = value; open = true })
-    if (open) Dialog(onDismissRequest = { dismiss(false) }) {
-        Surface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight), shape = RoundedCornerShape(10.dp),
-            color = SettingsSurface, contentColor = Color.White, border = BorderStroke(1.dp, SettingsOutline)) {
+    if (open) NikContentSheet(onDismissRequest = { dismiss(false) }) {
+        Surface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight),
+            color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 Text(description, color = SettingsMuted)

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -201,14 +200,12 @@ fun OrientationSettingsSection(
 fun OrientationSettingsDialog(
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    NikChoiceSheet(onDismissRequest = onDismiss,
         title = { Text("App settings") },
         text = { OrientationSettingsSection() },
         confirmButton = {
             NikTvTextActionButton(onClick = onDismiss) {
                 Text("Done")
             }
-        }
-    )
+        })
 }

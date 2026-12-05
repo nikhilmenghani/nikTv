@@ -56,15 +56,10 @@ internal fun PlayerLiveScheduleSummary(
         runCatching { expandRequester.requestFocus() }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    NikChoiceSheet(onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(min = if (compact) 250.dp else 310.dp, max = if (compact) 310.dp else 400.dp),
-        shape = RoundedCornerShape(18.dp),
-        containerColor = Color(0xF21A1A1A),
         properties = DialogProperties(usePlatformDefaultWidth = true),
         title = {
-            val dialogView = LocalView.current
-            SideEffect { (dialogView.parent as? DialogWindowProvider)?.window?.setGravity(Gravity.END) }
             Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
         },
         text = {
@@ -114,8 +109,7 @@ internal fun PlayerLiveScheduleSummary(
                     .playerControlFocus(RoundedCornerShape(12.dp)) {},
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Close") }
-        }
-    )
+        })
 }
 
 /** Compact guide rendered from the playing channel's already-fetched metadata. */
@@ -143,17 +137,10 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
         runCatching { (requesters.firstOrNull() ?: closeRequester).requestFocus() }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    NikChoiceSheet(onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(min = 300.dp, max = 430.dp),
-        shape = RoundedCornerShape(22.dp),
-        containerColor = Color(0xF21A1A1A),
         properties = DialogProperties(usePlatformDefaultWidth = true),
         title = {
-            val dialogView = LocalView.current
-            SideEffect {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setGravity(Gravity.END)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     item.title,
@@ -258,6 +245,5 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
                 modifier = Modifier.focusRequester(closeRequester).playerControlFocus(RoundedCornerShape(12.dp)) {},
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Back") }
-        }
-    )
+        }, scrollBody = false)
 }

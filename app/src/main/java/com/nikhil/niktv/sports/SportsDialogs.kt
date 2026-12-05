@@ -18,8 +18,10 @@ import com.nikhil.niktv.ui.*
     val entry = remember { FocusRequester() }
     val selectedIndex = choices.indexOf(selected).coerceAtLeast(0)
     val scroll = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex)
-    AlertDialog(onDismissRequest = close, containerColor = SportsSurface, shape = SportsShape,
-        modifier = Modifier.initialFocusEntry(entry), title = { Text(title) }, text = {
+    NikChoiceSheet(onDismissRequest = close,
+        modifier = Modifier.initialFocusEntry(entry),
+        title = { Text(title) },
+        text = {
             LazyColumn(Modifier.heightIn(max = 320.dp), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(choices, key = { _, value -> value }) { index, value ->
                     NikTvSecondaryActionButton({ choose(value) }, Modifier.fillMaxWidth()
@@ -29,13 +31,16 @@ import com.nikhil.niktv.ui.*
                     }
                 }
             }
-        }, confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+        },
+        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } }, scrollBody = false)
 }
 
 @Composable internal fun SportsResolverModeDialog(selected: SportsResolverMode, choose: (SportsResolverMode) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = close, containerColor = SportsSurface, shape = SportsShape,
-        modifier = Modifier.initialFocusEntry(first), title = { Text("Stream compatibility") }, text = {
+    NikChoiceSheet(onDismissRequest = close,
+        modifier = Modifier.initialFocusEntry(first),
+        title = { Text("Stream compatibility") },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Applies to Sports web-player sources. Reopen the same source after switching to compare. Your current stream stays unchanged.", color = SportsMuted)
                 SportsResolverMode.entries.forEach { mode ->
@@ -48,14 +53,17 @@ import com.nikhil.niktv.ui.*
                 Text(if (selected == SportsResolverMode.TOKEN_AWARE) "Renews supported Edge playlist tokens during playback using ExoPlayer or Flow. Other web players use the token-aware handoff."
                     else "Uses the previous early URL extraction behavior.", color = SportsMuted)
             }
-        }, confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+        },
+        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
 }
 
 @Composable internal fun SportsItemDialog(channel: SportsChannel, favourite: Boolean, toggle: () -> Unit, close: () -> Unit,
     flag: SportsChannelFlag? = null, toggleFlag: () -> Unit = {}) {
     val first = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = close, containerColor = SportsSurface, shape = SportsShape, modifier = Modifier.initialFocusEntry(first),
-        title = { Text(channel.title) }, text = {
+    NikChoiceSheet(onDismissRequest = close,
+        modifier = Modifier.initialFocusEntry(first),
+        title = { Text(channel.title) },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (flag != null) Text(sportsFlagDescription(flag), color = SportsMuted)
                 NikTvSecondaryActionButton(toggle, Modifier.fillMaxWidth().focusRequester(first)) {
@@ -67,13 +75,16 @@ import com.nikhil.niktv.ui.*
                     Spacer(Modifier.width(10.dp)); Text(if (flag == null) "Flag as unavailable" else "Remove flag")
                 }
             }
-        }, confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+        },
+        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
 }
 
 @Composable internal fun SportsAvailabilityFilterDialog(selected: SportsAvailabilityFilter, choose: (SportsAvailabilityFilter) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = close, containerColor = SportsSurface, shape = SportsShape, modifier = Modifier.initialFocusEntry(first),
-        title = { Text("Channel availability") }, text = {
+    NikChoiceSheet(onDismissRequest = close,
+        modifier = Modifier.initialFocusEntry(first),
+        title = { Text("Channel availability") },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Flags remember a previous playback failure or your own report. Unflagged channels have not necessarily been tested.", color = SportsMuted)
                 SportsAvailabilityFilter.entries.forEach { filter ->
@@ -83,15 +94,18 @@ import com.nikhil.niktv.ui.*
                     }
                 }
             }
-        }, confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+        },
+        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
 }
 
 @Composable internal fun SportsGroupDialog(groups: List<String>, selected: String, choose: (String) -> Unit, close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val first = remember { FocusRequester() }
     val rows = remember(groups, query) { groups.filter { it.contains(query.trim(), true) } }
-    AlertDialog(onDismissRequest = close, containerColor = SportsSurface, shape = SportsShape, modifier = Modifier.initialFocusEntry(first),
-        title = { Text("Playlist groups") }, text = {
+    NikChoiceSheet(onDismissRequest = close,
+        modifier = Modifier.initialFocusEntry(first),
+        title = { Text("Playlist groups") },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(query, { query = it }, label = { Text("Find a group") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -102,14 +116,19 @@ import com.nikhil.niktv.ui.*
                     } }
                 }
             }
-        }, confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+        },
+        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } }, scrollBody = false)
 }
 
 @Composable internal fun SportsAddPlaylistDialog(error: String?, importing: Boolean, add: (String, String) -> Unit, file: (String) -> Unit, close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }; var url by rememberSaveable { mutableStateOf("") }
     val first = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = { if (!importing) close() }, containerColor = SportsSurface, shape = SportsShape, modifier = Modifier.initialFocusEntry(first),
-        title = { Text("Add playlist") }, text = {
+    NikChoiceSheet(onDismissRequest = { if (!importing) close() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = !importing, dismissOnClickOutside = !importing),
+        modifier = Modifier.initialFocusEntry(first),
+        title = { Text("Add playlist") },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Playlist name") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(first), enabled = !importing)
                 OutlinedTextField(url, { url = it }, label = { Text("Playlist URL") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !importing)
@@ -117,7 +136,8 @@ import com.nikhil.niktv.ui.*
                 if (importing) SportsLoading("Importing playlist")
                 NikTvSecondaryActionButton({ file(name) }, Modifier.fillMaxWidth(), enabled = !importing) { Icon(Icons.Default.FolderOpen, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Select file") }
             }
-        }, confirmButton = { NikTvPrimaryActionButton({ add(name, url) }, Modifier.fillMaxWidth(), enabled = !importing && url.isNotBlank()) { Text("Add playlist") } },
+        },
+        confirmButton = { NikTvPrimaryActionButton({ add(name, url) }, Modifier.fillMaxWidth(), enabled = !importing && url.isNotBlank()) { Text("Add playlist") } },
         dismissButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth(), enabled = !importing) { Text("Cancel") } })
 }
 

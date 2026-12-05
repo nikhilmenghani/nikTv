@@ -168,13 +168,10 @@ internal fun CollectionDialog(
 ) {
     val configuration = LocalConfiguration.current
     val bodyHeight = (configuration.screenHeightDp * .52f).dp
-    AlertDialog(
-        modifier = (if (dialogWidth != null) Modifier.width(dialogWidth) else Modifier)
+    NikChoiceSheet(modifier = (if (dialogWidth != null) Modifier.width(dialogWidth) else Modifier)
             .then(if (entry != null) Modifier.initialFocusEntry(entry) else Modifier),
         properties = DialogProperties(usePlatformDefaultWidth = dialogWidth == null),
-        onDismissRequest = dismiss, shape = RoundedCornerShape(24.dp),
-        containerColor = Color(0xFF181818), titleContentColor = Color.White,
-        textContentColor = Color.LightGray,
+        onDismissRequest = dismiss,
         icon = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text(title, fontWeight = FontWeight.SemiBold) },
         text = {
@@ -188,8 +185,7 @@ internal fun CollectionDialog(
                 content()
             }
         },
-        confirmButton = actions
-    )
+        confirmButton = actions, scrollBody = false, sheetMaxWidth = 1120.dp)
 }
 
 @Composable

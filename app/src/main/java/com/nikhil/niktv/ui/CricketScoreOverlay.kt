@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
@@ -516,18 +515,18 @@ private fun CricketMatchPicker(controller: CricketScoreController) {
             if (returnToBadge && !controller.moving && controller.selected != null) controller.focusBadge()
         }
     }
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp), contentAlignment = Alignment.Center) {
+    NikContentSheet(onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = details == null),
+        sheetMaxWidth = 860.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.BottomCenter) {
             val wide = maxWidth > 580.dp && maxWidth > maxHeight
             val match = details
             val matchEntry = scorecardFocus[returnToMatch]?.takeIf {
                 controller.matches.any { it.id == returnToMatch }
             } ?: entry
             Surface(Modifier.widthIn(max = 860.dp).fillMaxWidth().heightIn(max = maxHeight.coerceAtMost(560.dp)),
-                shape = RoundedCornerShape(24.dp),
-                color = Color.Transparent, contentColor = Color.White,
-                border = androidx.compose.foundation.BorderStroke(1.dp,
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = .28f), Color.White.copy(alpha = .06f))))) {
+            color = Color.Transparent,
+            contentColor = Color.White) {
                 Column(Modifier.background(Brush.linearGradient(listOf(Color(0xF02A3039), Color(0xF0111721)))).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (match != null) {

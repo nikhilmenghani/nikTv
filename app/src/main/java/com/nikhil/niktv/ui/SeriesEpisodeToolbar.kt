@@ -89,10 +89,6 @@ internal fun SeriesEpisodeToolbar(
         if (sortOpen) {
             hadSortPopup = true
             sortSelected = false
-            repeat(12) {
-                withFrameNanos { }
-                if (runCatching { selectedSort.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-            }
         } else if (hadSortPopup) {
             hadSortPopup = false
             repeat(30) {
@@ -150,8 +146,9 @@ internal fun SeriesEpisodeToolbar(
                 EpisodeToolbarIcon(Icons.AutoMirrored.Filled.Sort,
                     "Episode options", sortOpen,
                     Modifier.focusRequester(sortRequester).focusRequester(layoutRequester)) { beforeAction(); sortOpen = true }
-                DropdownMenu(sortOpen, ::dismissSort, modifier = Modifier.width(220.dp),
-                    containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp) {
+                NikMenuSheet(sortOpen,
+                    ::dismissSort,
+                    title = "Episode options", initialFocus = selectedSort) {
                     EpisodeSortMenuGroup {
                     listOf(true to "Latest first", false to "Earliest first").forEach { (descending, label) ->
                         EpisodeSortMenuItem(label, if (descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,

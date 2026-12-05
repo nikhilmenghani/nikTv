@@ -13,7 +13,6 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.window.Dialog
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import kotlinx.coroutines.delay
@@ -61,7 +60,7 @@ internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onMute: (() -> Unit)
     var captionsOpen by remember { mutableStateOf(false) }
     var tracks by remember(player) { mutableStateOf(player?.currentTracks) }
     LaunchedEffect(player) { while (true) { tracks = player?.currentTracks; delay(500) } }
-    Dialog(onDismissRequest = onDismiss) {
+    NikContentSheet(onDismissRequest = onDismiss) {
         NikPopupSurface(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             LazyColumn(Modifier.padding(12.dp).playerChoiceFocusEntry(close), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item { MultiPlaybackAction("Close pane settings", Icons.Default.Close, Modifier.focusRequester(close), onDismiss) }

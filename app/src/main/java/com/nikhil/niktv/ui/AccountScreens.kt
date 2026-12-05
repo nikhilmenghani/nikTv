@@ -963,7 +963,7 @@ internal fun UserProfilesScreen(
             }
         }
     }
-    if (managementPicker) AlertDialog(modifier = Modifier.initialFocusEntry(managementPickerEntry, remote),
+    if (managementPicker) NikChoiceSheet(modifier = Modifier.initialFocusEntry(managementPickerEntry, remote),
         onDismissRequest = { managementPicker = false },
         title = { Text("Manage profiles", style = MaterialTheme.typography.titleLarge) },
         text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -974,9 +974,9 @@ internal fun UserProfilesScreen(
                     if (profiles.none { it.id == profile.id }) Text("Not shown on this device", style = MaterialTheme.typography.labelSmall)
                 }
             } }
-        } }, confirmButton = { NikTvTextActionButton(onClick = { managementPicker = false }) { Text("Done") } })
-    if (offlinePicker && onOfflineDownloads != null) AlertDialog(
-        modifier = Modifier.initialFocusEntry(offlineEntry, remote),
+        } },
+        confirmButton = { NikTvTextActionButton(onClick = { managementPicker = false }) { Text("Done") } }, scrollBody = false)
+    if (offlinePicker && onOfflineDownloads != null) NikChoiceSheet(modifier = Modifier.initialFocusEntry(offlineEntry, remote),
         onDismissRequest = { offlinePicker = false },
         title = { Text("Offline downloads", style = MaterialTheme.typography.titleLarge) },
         text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -987,9 +987,9 @@ internal fun UserProfilesScreen(
             }, modifier = Modifier.fillMaxWidth()
                 .then(if (profile.id == preferred) Modifier.focusRequester(offlineEntry) else Modifier)
                 .semantics { contentDescription = "Offline downloads for ${profile.name}" }) { Text(profile.name) } }
-        } }, confirmButton = { NikTvTextActionButton(onClick = { offlinePicker = false }) { Text("Cancel") } })
-    managing?.let { profile -> AlertDialog(
-        // The dialog receives the rest of the key gesture that opened it.
+        } },
+        confirmButton = { NikTvTextActionButton(onClick = { offlinePicker = false }) { Text("Cancel") } }, scrollBody = false)
+    managing?.let { profile -> NikChoiceSheet(// The dialog receives the rest of the key gesture that opened it.
         // Swallow its repeats and release, but accept the next deliberate OK.
         modifier = Modifier.initialFocusEntry(managementEntry, remote).onPreviewKeyEvent { event ->
             val native = event.nativeKeyEvent
@@ -998,19 +998,22 @@ internal fun UserProfilesScreen(
                 android.view.KeyEvent.KEYCODE_NUMPAD_ENTER, android.view.KeyEvent.KEYCODE_MENU)
             if (openingGesture && event.type == KeyEventType.KeyUp) managementKeyTime = null
             openingGesture
-        }, onDismissRequest = { managing = null },
+        },
+        onDismissRequest = { managing = null },
         title = { Text(profile.name, style = MaterialTheme.typography.titleLarge) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             NikTvSecondaryActionButton(onClick = { edit(profile) }, modifier = Modifier.fillMaxWidth().focusRequester(managementEntry)) { Text("Manage profile") }
             onChangePin?.let { change -> NikTvSecondaryActionButton(onClick = { managing = null; change(profile) }, modifier = Modifier.fillMaxWidth()) { Text("Profile PIN") } }
             if (onImportLegacy != null || onManagePortals != null) NikTvTextActionButton(onClick = { managing = null; tools = profile }, modifier = Modifier.fillMaxWidth()) { Text("Profile tools") }
-        } }, confirmButton = { NikTvTextActionButton(onClick = { managing = null }) { Text("Cancel") } }) }
-    tools?.let { profile -> AlertDialog(onDismissRequest = { tools = null },
+        } },
+        confirmButton = { NikTvTextActionButton(onClick = { managing = null }) { Text("Cancel") } }) }
+    tools?.let { profile -> NikChoiceSheet(onDismissRequest = { tools = null },
         title = { Text("Tools for ${profile.name}", style = MaterialTheme.typography.titleLarge) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             onImportLegacy?.let { NikTvSecondaryActionButton(onClick = { tools = null; importing = profile }, modifier = Modifier.fillMaxWidth()) { Text("Import existing device viewing data") } }
             onManagePortals?.let { NikTvSecondaryActionButton(onClick = { tools = null; it(profile) }, modifier = Modifier.fillMaxWidth()) { Text("Map portals on this device") } }
-        } }, confirmButton = { NikTvTextActionButton(onClick = { tools = null }) { Text("Done") } }) }
+        } },
+        confirmButton = { NikTvTextActionButton(onClick = { tools = null }) { Text("Done") } }) }
     deleting?.let { profile -> AlertDialog(modifier = Modifier.initialFocusEntry(deleteCancel, remote),
         onDismissRequest = { deleting = null }, title = { Text("Delete ${profile.name} across devices?") },
         text = { Text("This removes this user profile and its viewing data from the account after the next sync. Local downloaded media files remain on their device.") },
@@ -1147,7 +1150,8 @@ private fun PortalMappingsDialog(owner: UserScope, name: String, store: UserSync
             message = if (remote.isEmpty()) "No synced portal associations. Select this user profile and configure a portal first." else "Match each synced portal to the same provider connection on this device. Viewing data is kept until a portal is mapped."
         }.onFailure { message = "Could not load portals. Retry after syncing." }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Portals for $name") },
+    NikChoiceSheet(onDismissRequest = onDismiss,
+        title = { Text("Portals for $name") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(message)
             remote.forEach { portal ->
@@ -1163,5 +1167,5 @@ private fun PortalMappingsDialog(owner: UserScope, name: String, store: UserSync
                 }
             }
         } },
-        confirmButton = { NikTvTextActionButton(onClick = onDismiss) { Text("Done") } })
+        confirmButton = { NikTvTextActionButton(onClick = onDismiss) { Text("Done") } }, scrollBody = false)
 }

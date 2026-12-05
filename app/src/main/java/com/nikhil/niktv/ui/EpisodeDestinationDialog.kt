@@ -26,7 +26,7 @@ internal fun EpisodeNumberDialog(onGo: (Int) -> Unit, dismiss: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     fun activate() { editing = true; scope.launch { withFrameNanos { }; field.requestFocus(); keyboard?.show() } }
-    AlertDialog(onDismissRequest = dismiss, containerColor = Color(0xF21A1A1A), shape = RoundedCornerShape(16.dp),
+    NikChoiceSheet(onDismissRequest = dismiss,
         title = { Text("Go to episode") },
         text = { Column(Modifier.playerChoiceFocusEntry(field), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Enter an episode number in the selected season. Missing pages will load automatically.")

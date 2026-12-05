@@ -319,7 +319,8 @@ internal fun WatchRegionDialog(regions: List<WatchRegion>, selected: String, dis
     LaunchedEffect(regions, selected) {
         repeat(8) { withFrameNanos { }; if (runCatching { (if (regions.any { it.code == selected }) current else close).requestFocus() }.getOrDefault(false)) return@LaunchedEffect }
     }
-    AlertDialog(onDismissRequest = dismiss, containerColor = Color(0xFF15171D), title = { Text("Provider region") },
+    NikChoiceSheet(onDismissRequest = dismiss,
+        title = { Text("Provider region") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 WatchProviderFilterField(filter, { filter = it }, "Filter countries", Modifier.fillMaxWidth())
@@ -331,5 +332,6 @@ internal fun WatchRegionDialog(regions: List<WatchRegion>, selected: String, dis
                 }
                 if (regions.isEmpty()) Text("Country list is unavailable. Retry to refresh.")
             }
-        }, confirmButton = { NikTvSecondaryActionButton(onClick = dismiss, modifier = Modifier.focusRequester(close)) { Text("Close") } })
+        },
+        confirmButton = { NikTvSecondaryActionButton(onClick = dismiss, modifier = Modifier.focusRequester(close)) { Text("Close") } }, scrollBody = false)
 }

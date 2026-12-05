@@ -40,8 +40,10 @@ internal fun ModernProfileSwitchDialog(profiles: List<PortalProfile>, current: P
     val entry = remember { FocusRequester() }
     val selected = profiles.indexOfFirst { it.cacheKey() == current?.cacheKey() }.coerceAtLeast(0)
     val closeFocus = remember { FocusRequester() }
-    AlertDialog(modifier = Modifier.initialFocusEntry(if (profiles.isEmpty()) closeFocus else entry), onDismissRequest = close, containerColor = Color(0xFF181B22),
-        title = { Text("Portals") }, text = {
+    NikChoiceSheet(modifier = Modifier.initialFocusEntry(if (profiles.isEmpty()) closeFocus else entry),
+        onDismissRequest = close,
+        title = { Text("Portals") },
+        text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 profiles.forEachIndexed { index, profile ->
@@ -81,7 +83,8 @@ internal fun ModernProfileSwitchDialog(profiles: List<PortalProfile>, current: P
                     Text("Torrents")
                 }
             }
-        }, confirmButton = {
+        },
+        confirmButton = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NikTvSecondaryActionButton(openChooser, Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Icon(Icons.Default.People, null, Modifier.size(20.dp))
@@ -92,5 +95,5 @@ internal fun ModernProfileSwitchDialog(profiles: List<PortalProfile>, current: P
                     Icon(Icons.Default.Close, "Close", Modifier.size(22.dp))
                 }
             }
-        })
+        }, scrollBody = false)
 }

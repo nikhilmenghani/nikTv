@@ -6,7 +6,6 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -57,19 +56,8 @@ internal fun VideoResizeQuickOverlay(
     val requesters = remember { VideoResizeMode.entries.map { FocusRequester() } }
     val skipRequester = remember { FocusRequester() }
     val saveRequester = remember { FocusRequester() }
-    AlertDialog(
-        onDismissRequest = onSkip,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = onSkip,
         title = {
-            val view = LocalView.current
-            SideEffect {
-                (view.parent as? DialogWindowProvider)?.window?.apply {
-                    setGravity(Gravity.END)
-                    setDimAmount(0f)
-                    clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                }
-            }
             Column {
                 Text("Video resize", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("Preview: ${preview.label}  •  Save to keep", style = MaterialTheme.typography.labelSmall,
@@ -79,7 +67,7 @@ internal fun VideoResizeQuickOverlay(
         text = {
             Column(
                 Modifier.playerChoiceFocusEntry(requesters[preview.ordinal])
-                    .then(if (compactPhone) Modifier.widthIn(min = 260.dp, max = 330.dp) else Modifier.fillMaxWidth()),
+                    .then(if (compactPhone) Modifier else Modifier.fillMaxWidth()),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 VideoResizeMode.entries.chunked(columns).forEachIndexed { row, modes ->
@@ -111,6 +99,5 @@ internal fun VideoResizeQuickOverlay(
                     modifier = Modifier.width(96.dp).height(44.dp).focusRequester(saveRequester)
                         .focusProperties { left = skipRequester; up = requesters[preview.ordinal] })
             }
-        }
-    )
+        })
 }

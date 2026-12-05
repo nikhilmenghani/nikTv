@@ -1,6 +1,9 @@
 package com.nikhil.niktv.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
@@ -51,30 +54,19 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
             Text(selected?.let { "Season $it" } ?: "Choose season", style = MaterialTheme.typography.labelMedium)
         }
         }
-        DropdownMenu(expanded, { expanded = false; restore() }, modifier = Modifier.width(220.dp),
-            containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp) {
-            // The popup owns a different window. Requesting from the parent can
-            // succeed before its initial focus pass, which then selects item one.
-            val revealSelected = remember { BringIntoViewRequester() }
-            var selectedFocused by remember { mutableStateOf(false) }
-            LaunchedEffect(selected, seasons) {
-                repeat(2) { withFrameNanos { } }
-                revealSelected.bringIntoView()
-                var stableFrames = 0
-                repeat(30) {
-                    withFrameNanos { }
-                    if (selectedFocused) stableFrames++ else {
-                        stableFrames = 0
-                        runCatching { selectedEntry.requestFocus() }
-                    }
-                    if (stableFrames >= 4) return@LaunchedEffect
-                }
-            }
-            if (seasons.isNotEmpty() || selected != null) EpisodeSortMenuGroup(scrollable = true) {
-                (seasons + listOfNotNull(selected)).distinct().sorted().forEach { season ->
+        NikMenuSheet(expanded,
+            { expanded = false; restore() },
+            title = "Choose season", initialFocus = if (selected != null || seasons.isNotEmpty()) selectedEntry else null,
+            scrollContent = false) {
+            val choices = remember(seasons, selected) { (seasons + listOfNotNull(selected)).distinct().sorted() }
+            val initial = choices.indexOf(selected).coerceAtLeast(0)
+            val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+            if (choices.isNotEmpty()) LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * .56f).dp),
+                state = list, contentPadding = PaddingValues(2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(choices, key = { it }) { season ->
                     EpisodeSortMenuItem("Season $season", Icons.Default.Tv, selected = season == selected,
-                        modifier = if (season == selected) Modifier.focusRequester(selectedEntry)
-                            .bringIntoViewRequester(revealSelected).onFocusChanged { selectedFocused = it.hasFocus } else Modifier) {
+                        modifier = if (season == (selected ?: choices.first())) Modifier.focusRequester(selectedEntry) else Modifier) {
                         expanded = false
                         runCatching { requester.requestFocus() }
                         choose(season)

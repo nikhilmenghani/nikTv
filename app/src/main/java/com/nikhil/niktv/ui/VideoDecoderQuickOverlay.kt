@@ -19,8 +19,7 @@ internal fun VideoDecoderQuickOverlay(mode: VideoDecoderMode, active: ActiveVide
     onSelect: (VideoDecoderMode) -> Unit, onDismiss: () -> Unit) {
     val requesters = remember { VideoDecoderMode.entries.map { FocusRequester() } }
     val close = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(20.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = onDismiss,
         title = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Video decoder", style = MaterialTheme.typography.titleMedium, color = Color.White)
             Text("Current: ${active?.description ?: "No active video decoder"}",

@@ -58,7 +58,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.nikhil.niktv.data.TmdbEpisode
@@ -936,12 +935,14 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val initialFocus = remember { FocusRequester() }
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = TmdbHomeSection.entries.indexOf(initial))
     val keyboardVisible = WindowInsets.isImeVisible
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp),
-            contentAlignment = Alignment.Center) {
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 680.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp),
+            contentAlignment = Alignment.BottomCenter) {
             Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().height((maxHeight * if (keyboardVisible) 1f else .86f).coerceAtMost(600.dp))
-                .initialFocusEntry(initialFocus), shape = RoundedCornerShape(16.dp),
-                color = Color(0xF5171B24), border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+                .initialFocusEntry(initialFocus),
+            color = Color.Transparent,
+            contentColor = Color.White) {
                 Column(Modifier.padding(if (keyboardVisible) 8.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(if (keyboardVisible) 6.dp else 8.dp)) {
                     if (!keyboardVisible) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("TMDB categories", Modifier.weight(1f), fontSize = 18.sp, lineHeight = 22.sp,
@@ -992,10 +993,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     var providers by remember { mutableStateOf(initial.providers) }
     val pairs = remember(surface) { tmdbCategoryPairs(surface) }
     val closeFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.safeDrawingPadding().padding(16.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(.9f)
-            .initialFocusEntry(closeFocus), shape = RoundedCornerShape(16.dp), color = Color(0xF5171B24),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 680.dp) {
+        Surface(Modifier.padding(16.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight()
+            .initialFocusEntry(closeFocus),
+            color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${surface.displayTitle()} · Torrent categories", fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text("Only this Torrent screen is affected.", fontSize = 12.sp, color = Color.LightGray)
@@ -1276,10 +1279,12 @@ internal fun torrentSize(bytes: Long): String = when {
 internal fun TorrentOpenDialog(close: () -> Unit, browse: () -> Unit, open: (String) -> Unit) {
     var source by remember { mutableStateOf("") }
     val browseFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.safeDrawingPadding().imePadding().padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()
-            .initialFocusEntry(browseFocus), shape = RoundedCornerShape(16.dp), color = Color(0xF5171B24),
-            contentColor = Color.White, border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 680.dp) {
+        Surface(Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()
+            .initialFocusEntry(browseFocus),
+            color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Open torrent", style = MaterialTheme.typography.titleMedium)
                 Text("Browse a downloaded .torrent file, or paste a magnet link or torrent URL.",

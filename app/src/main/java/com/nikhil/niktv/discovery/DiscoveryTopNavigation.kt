@@ -1,5 +1,7 @@
 package com.nikhil.niktv.discovery
 
+import com.nikhil.niktv.ui.NikChoiceSheet
+
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -335,8 +337,8 @@ internal fun DiscoveryCategoryAccess(surface: DashboardSurface, managerOpen: Boo
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { withFrameNanos { }; first.requestFocus() }
         fun dismiss() { chooseType = false; restore() }
-        AlertDialog(onDismissRequest = ::dismiss, containerColor = Color(0xFF15171D),
-            shape = RoundedCornerShape(16.dp), title = { Text("IPTV categories") },
+        NikChoiceSheet(onDismissRequest = ::dismiss,
+            title = { Text("IPTV categories") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Choose which categories appear on your screens.", color = Color.LightGray)
@@ -348,6 +350,7 @@ internal fun DiscoveryCategoryAccess(surface: DashboardSurface, managerOpen: Boo
                         }
                     }
                 }
-            }, confirmButton = { NikTvSecondaryActionButton(onClick = ::dismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") } })
+            },
+            confirmButton = { NikTvSecondaryActionButton(onClick = ::dismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") } })
     }
 }

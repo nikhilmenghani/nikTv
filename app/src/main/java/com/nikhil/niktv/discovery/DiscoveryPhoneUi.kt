@@ -1,5 +1,7 @@
 package com.nikhil.niktv.discovery
 
+import com.nikhil.niktv.ui.NikMenuSheet
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -166,10 +168,9 @@ internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?
                         autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = .5.sp))
                 }
             }
-            if (destination == DiscoveryPhoneDestination.PROVIDERS) DropdownMenu(
-                expanded = portalsOpen, onDismissRequest = ::closePortals,
-                modifier = if (portalTrigger != null) Modifier.initialFocusEntry(selectedPortal) else Modifier,
-                containerColor = Color(0xEE171B24), shape = RoundedCornerShape(10.dp)) {
+            if (destination == DiscoveryPhoneDestination.PROVIDERS) NikMenuSheet(expanded = portalsOpen,
+                onDismissRequest = ::closePortals, title = "Portals",
+                modifier = if (portalTrigger != null) Modifier.initialFocusEntry(selectedPortal) else Modifier) {
                 portals.forEach { portal ->
                     com.nikhil.niktv.ui.NikDropdownMenuItem(
                         text = { Text(portal.name) },

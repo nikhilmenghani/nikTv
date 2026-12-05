@@ -22,10 +22,10 @@ internal fun PortalQualityDialog(state: PortalQualityPickerState, close: () -> U
     val quality = state.playing.portalQuality ?: return
     val entry = remember { FocusRequester() }
     val current = quality.variants.firstOrNull { it.id == quality.selectedId }
-    AlertDialog(onDismissRequest = close,
-        containerColor = MaterialTheme.colorScheme.surface, title = { Text("Source and quality") },
+    NikChoiceSheet(onDismissRequest = close,
+        title = { Text("Source and quality") },
         text = {
-            Column(Modifier.initialFocusEntry(entry).widthIn(max = 440.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth().initialFocusEntry(entry).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 current?.let { Text("Playing ${it.label}", style = MaterialTheme.typography.bodyMedium) }
                 val best = quality.preferredHeight == 0
@@ -47,5 +47,6 @@ internal fun PortalQualityDialog(state: PortalQualityPickerState, close: () -> U
                     else state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             }
-        }, confirmButton = { NikTvTextActionButton(onClick = close) { Text("Close") } })
+        },
+        confirmButton = { NikTvTextActionButton(onClick = close) { Text("Close") } }, scrollBody = false)
 }

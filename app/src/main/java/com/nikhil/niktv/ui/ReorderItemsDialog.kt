@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
@@ -88,8 +87,9 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
         }
     }
     fun dismiss() { if (!saving) close() }
-    Dialog(onDismissRequest = { if (moving != null) finishMoving() else dismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    NikContentSheet(onDismissRequest = { if (moving != null) finishMoving() else dismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = moving == null && !saving),
+        sheetMaxWidth = 760.dp) {
         // Observe the dialog's window: never request focus while the background owns it.
         val dialogFocused = LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(dialogFocused, inputMode) {
@@ -99,8 +99,9 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
             }
         }
         BackHandler(moving != null) { finishMoving() }
-        Surface(Modifier.widthIn(max = 660.dp).fillMaxWidth(.94f).heightIn(max = maxHeight),
-            shape = RoundedCornerShape(22.dp), color = SettingsSurface) {
+        Surface(Modifier.widthIn(max = 660.dp).fillMaxWidth().heightIn(max = maxHeight),
+            color = Color.Transparent,
+            contentColor = Color.White) {
             // Lazy rows may be disposed as their indices cross the viewport. This
             // continuously mounted target owns keyboard focus for the entire move.
             Column(Modifier.padding(16.dp).focusRequester(moveFocus)

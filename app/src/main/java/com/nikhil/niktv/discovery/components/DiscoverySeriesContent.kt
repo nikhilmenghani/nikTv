@@ -101,7 +101,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -744,7 +743,8 @@ internal fun DiscoverySeriesContent(
                     iconOnly = true, modifier = Modifier.semantics { selected = isWatched }, onClick = toggleSeriesWatch)
                 Box {
                     com.nikhil.niktv.discovery.DiscoveryAction("Series options", Icons.Default.Settings, iconOnly = true) { moreActionsExpanded = true }
-                    DropdownMenu(moreActionsExpanded, { moreActionsExpanded = false }) {
+                    NikMenuSheet(moreActionsExpanded,
+                        { moreActionsExpanded = false }, title = "Series options") {
                         ProviderMetadataLookupMenuItem(series, CatalogType.SERIES) { moreActionsExpanded = false }
                         NikDropdownMenuItem(text = { Text("Refresh episodes") }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
                             onClick = { moreActionsExpanded = false; refreshCatalog() })

@@ -1,5 +1,7 @@
 package com.nikhil.niktv.discovery
 
+import com.nikhil.niktv.ui.NikMenuSheet
+
 import androidx.compose.foundation.Image
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -9,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,8 +113,11 @@ internal fun PortalOptionsButton(label: String, modifier: Modifier = Modifier, s
 @Composable
 internal fun PortalOptionsMenu(expanded: Boolean, close: () -> Unit, modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(expanded, close, modifier = modifier, containerColor = Color(0xEE171B24),
-        shape = RoundedCornerShape(10.dp), content = content)
+    NikMenuSheet(expanded,
+        close,
+        modifier = modifier,
+        title = "Menu",
+        content = content)
 }
 
 /** Fade the incoming editor over the outgoing menu without moving either layer. */

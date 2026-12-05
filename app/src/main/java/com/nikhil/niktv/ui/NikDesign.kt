@@ -27,6 +27,9 @@ internal object NikDesign {
 /** A passive surface: callers retain their existing focus, dismissal and scroll behavior. */
 @Composable
 internal fun NikPopupSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(modifier, shape = NikDesign.popupShape, color = NikDesign.popupColor,
-        border = NikDesign.popupBorder, shadowElevation = 6.dp, content = content)
+    val inSheet = LocalNikBottomSheet.current
+    Surface(modifier, shape = if (inSheet) androidx.compose.ui.graphics.RectangleShape else NikDesign.popupShape,
+        color = if (inSheet) Color.Transparent else NikDesign.popupColor,
+        border = if (inSheet) null else NikDesign.popupBorder,
+        shadowElevation = if (inSheet) 0.dp else 6.dp, content = content)
 }

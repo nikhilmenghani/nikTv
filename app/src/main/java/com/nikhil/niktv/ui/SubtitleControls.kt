@@ -42,7 +42,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nikhil.niktv.data.OnlineSubtitle
 import com.nikhil.niktv.data.OpenSubtitlesClient
@@ -234,6 +233,16 @@ internal fun SubtitleSelectionDialog(
         editing = null
     }
 
+    // A rapid Back → touch can coalesce the closed and reopened editor into one
+    // frame. Give each activation its own IME observer so the previous keyboard's
+    // hide event cannot immediately close the newly opened editor.
+    var keyboardSession by remember { mutableIntStateOf(0) }
+    fun startEditing(destination: SubtitleSearchEditor) {
+        navigationJob?.cancel()
+        keyboardSession++
+        editing = destination
+    }
+
     fun showSearch(show: Boolean) {
         // This toolbar target survives both layouts. Focus it before removing a
         // focused field/result/track so no unrelated control receives interim focus.
@@ -294,10 +303,12 @@ internal fun SubtitleSelectionDialog(
         }
     }
 
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    NikContentSheet(onDismissRequest = ::back,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = editing == null && !searchMode),
+        sheetMaxWidth = 720.dp) {
         // The dialog has its own text-input owner and keyboard controller.
         val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(editing) {
+        LaunchedEffect(editing, keyboardSession) {
             val destination = when (editing) {
                 SubtitleSearchEditor.QUERY -> queryFocusRequester
                 SubtitleSearchEditor.LANGUAGE -> languageFocusRequester
@@ -307,12 +318,11 @@ internal fun SubtitleSelectionDialog(
             if (runCatching { destination.requestFocus() }.getOrDefault(false)) keyboard?.show()
         }
         // Observe the dialog's IME insets, including Back consumed by the keyboard.
-        SeriesSearchKeyboardDismiss(editing != null, ::stopEditing)
+        key(keyboardSession) { SeriesSearchKeyboardDismiss(editing != null, ::stopEditing) }
         BackHandler(enabled = editing != null || searchMode, onBack = ::back)
         Box(
             Modifier
-                .fillMaxSize()
-                .imePadding()
+                .fillMaxWidth()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -335,18 +345,14 @@ internal fun SubtitleSelectionDialog(
                         Key.DirectionDown -> focusResult((focusedResultIndex + 1).coerceAtMost(results.lastIndex))
                         else -> { navigationJob?.cancel(); false }
                     } else false
-                }
-                .padding(end = if (compact) 8.dp else 24.dp, bottom = if (compact) 8.dp else 20.dp),
-            contentAlignment = Alignment.BottomEnd
+                },
+            contentAlignment = Alignment.BottomCenter
         ) {
             Surface(
-                modifier = Modifier.fillMaxWidth(panelWidthFraction).widthIn(max = panelMaxWidth)
+                modifier = Modifier.fillMaxWidth()
                     .heightIn(max = (configuration.screenHeightDp - if (compact) 12 else 32).coerceAtLeast(220).dp),
-                color = Color(0xF2111317),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(if (compact) 16.dp else 22.dp),
-                border = BorderStroke(1.dp, Color(0xFF30343B)),
-                shadowElevation = if (compact) 8.dp else 14.dp
+                color = Color.Transparent,
+                contentColor = Color.White
             ) {
                 Column(
                     Modifier.initialFocusEntry(initialTrackRequester)
@@ -414,7 +420,7 @@ internal fun SubtitleSelectionDialog(
                             value = query, onValueChange = { query = it },
                             label = if (internetSearch?.seasonNumber != null || internetSearch?.episodeNumber != null) "Series title" else "Movie title",
                             editing = editing == SubtitleSearchEditor.QUERY,
-                            activate = { navigationJob?.cancel(); editing = SubtitleSearchEditor.QUERY },
+                            activate = { startEditing(SubtitleSearchEditor.QUERY) },
                             stopEditing = ::stopEditing,
                             onFocusLost = { if (editing == SubtitleSearchEditor.QUERY) { editing = null; keyboard?.hide() } },
                             modifier = Modifier.fillMaxWidth().focusRequester(queryFocusRequester).focusProperties {
@@ -438,7 +444,7 @@ internal fun SubtitleSelectionDialog(
                             SubtitleSearchInput(
                                 value = language, onValueChange = { language = it.take(12) }, label = "Languages",
                                 editing = editing == SubtitleSearchEditor.LANGUAGE,
-                                activate = { navigationJob?.cancel(); editing = SubtitleSearchEditor.LANGUAGE }, stopEditing = ::stopEditing,
+                                activate = { startEditing(SubtitleSearchEditor.LANGUAGE) }, stopEditing = ::stopEditing,
                                 onFocusLost = { if (editing == SubtitleSearchEditor.LANGUAGE) { editing = null; keyboard?.hide() } },
                                 modifier = Modifier.weight(1f).focusRequester(languageFocusRequester).focusProperties {
                                     canFocus = true

@@ -88,7 +88,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -304,8 +303,7 @@ internal fun MandatoryNikTvUpdateScreen(
         }
     }
     if (settingsOpen) {
-        AlertDialog(
-            onDismissRequest = { settingsOpen = false },
+        NikChoiceSheet(onDismissRequest = { settingsOpen = false },
             title = { Text("Update settings") },
             text = {
                 ListItem(
@@ -326,7 +324,6 @@ internal fun MandatoryNikTvUpdateScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
             },
-            confirmButton = { NikTvTextActionButton(onClick = { settingsOpen = false }) { Text("Done") } }
-        )
+            confirmButton = { NikTvTextActionButton(onClick = { settingsOpen = false }) { Text("Done") } })
     }
 }

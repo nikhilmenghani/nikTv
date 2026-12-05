@@ -118,17 +118,18 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
     DisposableEffect(Unit) { onDispose { focusJob?.cancel() } }
     BackHandler(editing) { editing = false; keyboard?.hide(); search.requestFocus() }
 
-    Dialog(onDismissRequest = { if (editing) { editing = false; keyboard?.hide() } else close() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    NikContentSheet(onDismissRequest = { if (editing) { editing = false; keyboard?.hide() } else close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = !editing),
+        sheetMaxWidth = 1280.dp) {
         val view = LocalView.current
         DisposableEffect(view) {
             val window = (view.parent as? DialogWindowProvider)?.window
             window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             onDispose { window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED) }
         }
-        Surface(modifier = if (compact) Modifier.fillMaxSize() else Modifier.widthIn(max = 1280.dp).fillMaxWidth(.97f).fillMaxHeight(.96f),
-            color = Color(0xFF101217), shape = RoundedCornerShape(if (compact) 0.dp else 16.dp),
-            border = if (compact) null else BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+        Surface(modifier = Modifier.fillMaxSize(),
+            color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.fillMaxSize().focusProperties {
                 onEnter = {
                     if (!initialFocusHandled && television) {

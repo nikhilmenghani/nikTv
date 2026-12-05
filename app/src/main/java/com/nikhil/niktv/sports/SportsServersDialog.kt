@@ -1,5 +1,7 @@
 package com.nikhil.niktv.sports
 
+import com.nikhil.niktv.ui.NikChoiceSheet
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,10 +41,11 @@ internal fun SportsServersDialog(state: SportsServersState, check: () -> Unit, c
             Text(if (state.checking) "Checking servers…" else "Check servers")
         }
     }
-    AlertDialog(onDismissRequest = close, containerColor = SportsSurface, shape = SportsShape,
+    NikChoiceSheet(onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(.92f).initialFocusEntry(entry),
-        title = { Text(title) }, text = {
+        title = { Text(title) },
+        text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (shortWide) "Choose a catalogue server. Other servers are tried if it fails."
                     else "Choose a preferred catalogue server. If it stops working, another known server will be tried.", color = SportsMuted)
@@ -61,14 +64,16 @@ internal fun SportsServersDialog(state: SportsServersState, check: () -> Unit, c
                     }
                 }
             }
-        }, confirmButton = {
+        },
+        confirmButton = {
             if (shortWide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 checkButton(Modifier.weight(1f))
                 NikTvSecondaryActionButton(close, Modifier.weight(1f)) { Text("Close") }
             } else NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") }
-        }, dismissButton = {
+        },
+        dismissButton = {
             if (!shortWide) checkButton(Modifier.fillMaxWidth())
-        })
+        }, scrollBody = false)
 }
 
 @Composable

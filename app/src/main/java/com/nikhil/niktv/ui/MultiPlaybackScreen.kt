@@ -303,7 +303,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 picker = false; controller.add(item)
             }
         })
-    if (queueOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { change.requestFocus(); queueOpen = false }) {
+    if (queueOpen) NikContentSheet(onDismissRequest = { change.requestFocus(); queueOpen = false }) {
         val currentIndex = selected.media.episodeQueue.indexOfFirst { it.id == selected.media.media.id }
         val queueState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex + 1).coerceAtLeast(0))
         LaunchedEffect(Unit) {

@@ -1,5 +1,7 @@
 package com.nikhil.niktv.torrent
 
+import com.nikhil.niktv.ui.NikMenuSheet
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -53,8 +55,9 @@ internal fun TorrentProviderFilter(snapshot: TorrentSearchSnapshot, provider: St
                         color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Default.ExpandMore, null, Modifier.size(17.dp))
                 }
-                DropdownMenu(expanded, ::close, Modifier.width(250.dp).initialFocusEntry(selectedOption),
-                    containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp) {
+                NikMenuSheet(expanded,
+                    ::close,
+                    title = "Torrent providers", initialFocus = selectedOption) {
                     EpisodeSortMenuGroup {
                         val choices = listOf<String?>(null) + snapshot.providerChoices()
                         choices.forEach { choice ->

@@ -1,5 +1,7 @@
 package com.nikhil.niktv.sports
 
+import com.nikhil.niktv.ui.NikMenuSheet
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -190,7 +192,8 @@ private fun SportsPortalMenu(modifier: Modifier, entryFocus: FocusRequester?) {
                 Text("Portals", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB1B1B9), fontWeight = FontWeight.Medium)
             }
         }
-        DropdownMenu(expanded, ::close, containerColor = Color(0xEE171B24), shape = RoundedCornerShape(10.dp),
+        NikMenuSheet(expanded,
+            ::close, title = "Portals",
             modifier = Modifier.initialFocusEntry(selectedItem)) {
             portals.forEach { portal -> key(portal.id) { NikDropdownMenuItem(text = { Text(portal.name) },
                 leadingIcon = { Icon(portal.icon, null) },
@@ -232,11 +235,12 @@ internal fun SportsDropdown(label: String, value: String, options: List<Pair<Str
                 Icon(Icons.Default.ExpandMore, null, Modifier.size(20.dp))
             }
         }
-        DropdownMenu(expanded, { close() }, containerColor = SportsSurface,
+        NikMenuSheet(expanded,
+            { close() }, title = label,
             modifier = if (expanded) Modifier.initialFocusEntry(selectedItem) else Modifier) {
             options.forEach { (key, title) ->
                 val active = key == value || title == value
-                DropdownMenuItem(text = { Text(title, color = Color.White) },
+                NikDropdownMenuItem(text = { Text(title, color = Color.White) },
                     modifier = Modifier.then(if (key == selectedKey) Modifier.focusRequester(selectedItem) else Modifier)
                         .semantics { selected = active },
                     trailingIcon = { if (active) Icon(Icons.Default.Check, null, tint = Color.White) },

@@ -631,7 +631,7 @@ private fun DiscoveryPreviewContent(
         return
     }
     fun closeExperimentSettings() { experimentSettingsReturn?.invoke(); experimentSettings = false }
-    if (experimentSettings && experiment) AlertDialog(onDismissRequest = ::closeExperimentSettings,
+    if (experimentSettings && experiment) NikChoiceSheet(onDismissRequest = ::closeExperimentSettings,
         title = { Text("${surface.trialTitle()} display options") },
         text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
             Text("Home stays unchanged. Compare each stage with the preceding stage using the same content and input pattern.", style = MaterialTheme.typography.bodySmall)
@@ -681,7 +681,7 @@ private fun DiscoveryPreviewContent(
                     onClick = { selectExperimentVariant(variant) })
             }
         } },
-        confirmButton = { NikTvSecondaryActionButton(::closeExperimentSettings) { Text("Close") } })
+        confirmButton = { NikTvSecondaryActionButton(::closeExperimentSettings) { Text("Close") } }, scrollBody = false)
     vm.genreBrowser?.let { destination ->
         fun closeGenres() { vm.genreBrowser = null }
         androidx.compose.ui.window.Dialog(onDismissRequest = ::closeGenres,
@@ -1414,7 +1414,8 @@ private fun DiscoveryPreviewContent(
     }
     }
     }
-    if (configure) AlertDialog(onDismissRequest = { configure = false }, title = { Text("TMDB categories") },
+    if (configure) NikChoiceSheet(onDismissRequest = { configure = false },
+        title = { Text("TMDB categories") },
         text = {
             LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item("arrange-tmdb") {
@@ -1455,7 +1456,8 @@ private fun DiscoveryPreviewContent(
                     }
                 }
             }
-        }, confirmButton = { NikTvSecondaryActionButton({ configure = false }) { Text("Close") } }, containerColor = Color(0xFF181B22))
+        },
+        confirmButton = { NikTvSecondaryActionButton({ configure = false }) { Text("Close") } }, scrollBody = false)
     if (arrangingTmdb) TmdbOrderDialog(profile, surface, state.sections) { arrangingTmdb = false }
 
 }

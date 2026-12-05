@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.model.Category
 import com.nikhil.niktv.model.MediaItem
 import com.nikhil.niktv.model.PortalCatalogPage
@@ -58,7 +57,8 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
         catch (failure: Exception) { error = "Could not load channels. Check portal diagnostics before retrying." }
         finally { loading = false }
     }
-    Dialog(onDismissRequest = { if (category != null) { category = null; channels = emptyList(); page = 1 } else onDismiss() }) {
+    NikContentSheet(onDismissRequest = { if (category != null) { category = null; channels = emptyList(); page = 1 } else onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = category == null), sheetMaxWidth = 760.dp) {
         LaunchedEffect(Unit) { withFrameNanos { }; if (initialItem != null && category != null) current.requestFocus() else close.requestFocus() }
         NikPopupSurface(Modifier.widthIn(max = 760.dp).fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .85f).dp)) {
             Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {

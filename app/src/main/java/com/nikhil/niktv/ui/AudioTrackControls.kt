@@ -29,14 +29,9 @@ internal fun PlayerAudioTrackDialog(
 ) {
     val requesters = remember(tracks.map { it.id }) { tracks.map { FocusRequester() } }
     val entry = requesters.getOrNull(tracks.indexOfFirst { it.selected }.coerceAtLeast(0))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(22.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = true),
         title = {
-            val view = LocalView.current
-            SideEffect { (view.parent as? DialogWindowProvider)?.window?.setGravity(Gravity.END) }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Audio language")
                 Text("Choose an audio track for this video", color = Color.White.copy(alpha = .62f),
@@ -45,7 +40,7 @@ internal fun PlayerAudioTrackDialog(
         },
         text = {
             Column(
-                Modifier.widthIn(min = 280.dp, max = 440.dp).verticalScroll(rememberScrollState())
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                     .then(entry?.let { Modifier.playerChoiceFocusEntry(it) } ?: Modifier),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
@@ -66,6 +61,5 @@ internal fun PlayerAudioTrackDialog(
         },
         confirmButton = {
             NikTvTextActionButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp)) { Text("Close") }
-        }
-    )
+        }, scrollBody = false)
 }

@@ -80,7 +80,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
@@ -1205,23 +1204,10 @@ private fun SearchCategoryPicker(
             }
         }
     }
-    if (isTv) {
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.84f).widthIn(max = 760.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = SearchBackground,
-                tonalElevation = 8.dp,
-                border = BorderStroke(1.dp, SearchOutline)
-            ) {
-                SearchCategoryPickerContent(options, selectedCategoryId, contentType, true, true, onSelect, close)
-            }
-        }
-    } else {
-        ModalBottomSheet(onDismissRequest = close, containerColor = SearchBackground, dragHandle = { BottomSheetDefaults.DragHandle() }) {
-            Box(Modifier.fillMaxWidth().heightIn(max = 680.dp).navigationBarsPadding()) {
-                SearchCategoryPickerContent(options, selectedCategoryId, contentType, false, remoteNavigationActive, onSelect, close)
-            }
+    NikContentSheet(onDismissRequest = close, sheetMaxWidth = 760.dp) {
+        Box(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .88f).dp)) {
+            SearchCategoryPickerContent(options, selectedCategoryId, contentType, isTv,
+                remoteNavigationActive, onSelect, close)
         }
     }
 }

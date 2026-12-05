@@ -1,5 +1,7 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
@@ -23,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -188,19 +189,10 @@ internal fun AppBrightnessControl(
 
     Box {
         trigger { expanded = true }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            properties = PopupProperties(focusable = true),
-            containerColor = androidx.compose.ui.graphics.Color(0xFF202020),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            LaunchedEffect(followsSystem) {
-                withFrameNanos { }
-                switchFocus.requestFocus()
-            }
+        NikMenuSheet(expanded = expanded,
+            onDismissRequest = { expanded = false }, title = "Brightness", initialFocus = switchFocus) {
             Column(
-                Modifier.width(260.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {

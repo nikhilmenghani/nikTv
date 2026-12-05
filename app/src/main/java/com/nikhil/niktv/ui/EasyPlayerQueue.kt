@@ -1,5 +1,7 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -19,7 +21,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.discovery.EasyBrowseEntry
 import com.nikhil.niktv.discovery.EasyMediaTile
 import com.nikhil.niktv.discovery.easySaveAction
@@ -52,8 +53,9 @@ internal fun EasyPlayerQueue(items: List<MediaItem>, type: CatalogType?, playing
     val keys = remember(items) { queueOccurrences(items.map(MediaItem::id)) }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * .66f).dp
     var requestedMore by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = dismiss) {
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.background) {
+    NikContentSheet(onDismissRequest = dismiss) {
+        Surface(color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.fillMaxWidth().padding(12.dp).initialFocusEntry(entry),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

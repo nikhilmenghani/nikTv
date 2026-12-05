@@ -3816,20 +3816,9 @@ internal fun PictureModeQuickOverlay(
     val applyRequester = remember { FocusRequester() }
     val entry = if (focusSettingsOnEnter) settingsRequester
         else modeRequesters.getOrNull(profiles.indexOfFirst { it.id == preview.id }.coerceAtLeast(0)) ?: settingsRequester
-    AlertDialog(
-        onDismissRequest = onSkip,
+    NikChoiceSheet(onDismissRequest = onSkip,
         modifier = Modifier.playerChoiceFocusEntry(entry),
-        shape = RoundedCornerShape(20.dp),
-        containerColor = Color(0xF21A1A1A),
         title = {
-            val dialogView = LocalView.current
-            SideEffect {
-                (dialogView.parent as? DialogWindowProvider)?.window?.apply {
-                    setGravity(Gravity.END)
-                    setDimAmount(0f)
-                    clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                }
-            }
             Column {
                 Text("Picture mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("Preview: ${preview.name}  •  Apply to save", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -3839,7 +3828,7 @@ internal fun PictureModeQuickOverlay(
             Column(
                 Modifier.then(
                     if (compactPhone) {
-                        Modifier.widthIn(min = 260.dp, max = 330.dp)
+                        Modifier
                     } else {
                         // Match the mode grid to the dialog/action width on
                         // tablets and TVs. A fixed 420dp grid left an empty
@@ -3897,8 +3886,7 @@ internal fun PictureModeQuickOverlay(
                     onClick = onApply
                 )
             }
-        }
-    )
+        })
 }
 
 
@@ -3918,15 +3906,8 @@ internal fun PlayerMoreOptionsDialog(
         runCatching { closeRequester.requestFocus() }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = onDismiss,
         title = {
-            val dialogView = LocalView.current
-            SideEffect {
-                (dialogView.parent as? DialogWindowProvider)?.window?.setGravity(Gravity.END)
-            }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Playback information", color = Color.White)
                 Text(
@@ -3938,8 +3919,8 @@ internal fun PlayerMoreOptionsDialog(
         },
         text = {
             Column(
-                Modifier
-                    .widthIn(min = 300.dp, max = 520.dp)
+                Modifier.fillMaxWidth()
+
                     .heightIn(max = optionsBodyMaxHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -3976,8 +3957,7 @@ internal fun PlayerMoreOptionsDialog(
             ) {
                 Text("Close")
             }
-        }
-    )
+        }, scrollBody = false)
 }
 
 /**

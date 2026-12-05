@@ -166,9 +166,9 @@ internal fun IntroTimingDialog(settings: IntroSkipSettings, durationMillis: Long
     val range = if (start != null && end != null) IntroRange(start, end) else null
     val valid = range?.validFor(durationMillis) == true
     val selectedSaved = if (settings.editScope == IntroScope.SEASON) settings.timings.season else settings.timings.episode
-    AlertDialog(onDismissRequest = { if (!settings.saving) onDismiss() },
-        shape = RoundedCornerShape(20.dp), containerColor = Color(0xF21A1A1A),
-        titleContentColor = Color.White, textContentColor = Color.White,
+    NikChoiceSheet(onDismissRequest = { if (!settings.saving) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = !settings.saving, dismissOnClickOutside = !settings.saving),
         title = { Text("Intro timing", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(Modifier.fillMaxWidth().playerChoiceFocusEntry(markStart).verticalScroll(rememberScrollState()),
@@ -218,7 +218,7 @@ internal fun IntroTimingDialog(settings: IntroSkipSettings, durationMillis: Long
                     enabled = valid && !settings.saving, modifier = Modifier.weight(1f).height(44.dp),
                     onClick = { range?.takeIf { it.validFor(durationMillis) }?.let { settings.write(it, onDismiss) } })
             }
-        })
+        }, scrollBody = false)
 }
 
 @Composable

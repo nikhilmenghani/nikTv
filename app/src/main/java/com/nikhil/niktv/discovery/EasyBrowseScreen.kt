@@ -1,5 +1,10 @@
 package com.nikhil.niktv.discovery
 
+import androidx.compose.ui.graphics.Color
+
+import com.nikhil.niktv.ui.NikContentSheet
+import com.nikhil.niktv.ui.NikMenuSheet
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,7 +41,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.discovery.components.modernVisibleIptvCategories
 import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.Category
@@ -306,8 +310,8 @@ internal fun EasyMediaTile(entry: EasyBrowseEntry, open: () -> Unit, actions: Li
     }
     Box {
         EasyBrowseTile(entry, open, modifier, onHold = { menuOpen = true })
-        DropdownMenu(menuOpen, { menuOpen = false }, shape = RoundedCornerShape(12.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        NikMenuSheet(menuOpen,
+            { menuOpen = false }, title = "Media options",
             modifier = Modifier.initialFocusEntry(menuItem)) {
             actions.forEachIndexed { index, action ->
                 NikDropdownMenuItem(text = { Text(action.label) },
@@ -623,13 +627,14 @@ private fun EasySeasonPicker(seasons: List<Int>, current: Int?, counts: Map<Int,
         Spacer(Modifier.width(6.dp))
         Text(current?.let { "Season $it" } ?: "Choose season")
     }
-    if (open) Dialog(onDismissRequest = { open = false }) {
+    if (open) NikContentSheet(onDismissRequest = { open = false }) {
         val options = (seasons + listOfNotNull(current)).distinct().sorted()
         val index = options.indexOf(current).coerceAtLeast(0)
         val list = rememberLazyListState(initialFirstVisibleItemIndex = index)
         val entry = remember { FocusRequester() }
         val height = (LocalConfiguration.current.screenHeightDp * .65f).dp
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.background) {
+        Surface(color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.fillMaxWidth().padding(12.dp).initialFocusEntry(entry),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Choose season", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleLarge)

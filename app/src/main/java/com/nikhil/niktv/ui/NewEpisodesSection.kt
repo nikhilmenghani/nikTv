@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.delay
@@ -81,13 +80,13 @@ internal fun NewEpisodesSection(
             delay(100)
             runCatching { firstFocus.requestFocus() }
         }
-        Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(
-                modifier = Modifier.padding(16.dp).widthIn(max = 720.dp).fillMaxWidth()
+        NikContentSheet(onDismissRequest = ::back,
+            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = selectedKey == null || !showAll),
+            sheetMaxWidth = 720.dp) {
+            Surface(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
                     .heightIn(max = (configuration.screenHeightDp * .88f).dp),
-                shape = RoundedCornerShape(24.dp), color = Color(0xFF101116),
-                border = BorderStroke(1.dp, EpisodeOutline)
-            ) {
+            color = Color.Transparent,
+            contentColor = Color.White) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(selected?.watched?.series?.title ?: "New Episodes", color = Color.White,
                         style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)

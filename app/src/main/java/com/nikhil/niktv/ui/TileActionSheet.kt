@@ -112,15 +112,21 @@ internal fun TileSheetHeader(close: () -> Unit, title: String? = null) {
             if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        var focused by remember { mutableStateOf(false) }
-        val shape = RoundedCornerShape(10.dp)
-        Surface(onClick = close, shape = shape,
-            modifier = Modifier.size(48.dp).onFocusChanged { focused = it.isFocused },
-            color = if (focused) Color(0xFF354052) else Color(0xFF272D39),
-            border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF414B5D))) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Close, "Close tile options", Modifier.size(22.dp), tint = Color.White)
-            }
+        TileSheetCloseButton(close)
+    }
+}
+
+@Composable
+internal fun TileSheetCloseButton(close: () -> Unit, modifier: Modifier = Modifier,
+    label: String = "Close tile options", size: androidx.compose.ui.unit.Dp = 48.dp) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Surface(onClick = close, shape = shape,
+        modifier = modifier.size(size).onFocusChanged { focused = it.isFocused },
+        color = if (focused) Color(0xFF354052) else Color(0xFF272D39),
+        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF414B5D))) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Close, label, Modifier.size(22.dp), tint = Color.White)
         }
     }
 }

@@ -344,16 +344,18 @@ internal fun DiscoveryLibraryFeed(state: NikTvState, destination: DiscoveryLibra
     guide?.let { channel ->
         val guideClose = remember(channel.id) { FocusRequester() }
         LaunchedEffect(channel.id) { withFrameNanos { }; runCatching { guideClose.requestFocus() } }
-        AlertDialog(onDismissRequest = ::closeGuide, containerColor = Color(0xFF181B22),
-            title = { Text(channel.title) }, text = { Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+        NikChoiceSheet(onDismissRequest = ::closeGuide,
+            title = { Text(channel.title) },
+            text = { Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                 val cached = state.withCachedLiveGuide(profile, channel)
                 val schedule = cached.liveSchedule.ifEmpty { listOfNotNull(cached.currentLiveProgramme(now)) }
                 if (schedule.isEmpty()) Text("No cached programme information. You can fetch an update below.")
                 schedule.forEach { Text(liveProgrammeSummary(it), Modifier.padding(vertical = 8.dp)) }
-            } }, confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            } },
+            confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DiscoveryAction("Fetch programme") { refreshProgramme(channel) }
                 DiscoveryAction("Close", modifier = Modifier.focusRequester(guideClose), onClick = ::closeGuide)
-            } })
+            } }, scrollBody = false)
     }
 }
 

@@ -1,5 +1,10 @@
 package com.nikhil.niktv.discovery
 
+import com.nikhil.niktv.ui.NikDropdownMenuItem
+
+import com.nikhil.niktv.ui.NikContentSheet
+import com.nikhil.niktv.ui.NikMenuSheet
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.border
@@ -112,9 +117,10 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
                             Icon(Icons.Default.Sort, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                             Text("Sort: $sort", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
-                        DropdownMenu(sorting, { sorting = false }) {
+                        NikMenuSheet(sorting,
+                            { sorting = false }, title = "Sort titles") {
                             listOf("TMDB order", "Year: newest", "Year: oldest", "Rating: highest", "Rating: lowest").forEach { option ->
-                                DropdownMenuItem(text = { Text(option, style = MaterialTheme.typography.labelMedium) }, onClick = { sort = option; sorting = false; sortRevision++ })
+                                NikDropdownMenuItem(text = { Text(option, style = MaterialTheme.typography.labelMedium) }, onClick = { sort = option; sorting = false; sortRevision++ })
                             }
                         }
                     }
@@ -214,13 +220,16 @@ internal fun ActorInformationDialog(person: DiscoveryPerson, load: suspend (Disc
         try { info = load(person) } catch (c: CancellationException) { throw c } catch (_: Exception) { failed = true }
         finally { loading = false }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), sheetMaxWidth = 920.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             val wide = maxWidth >= 650.dp
             val maximumHeight = maxHeight * .92f
-            Surface(Modifier.widthIn(max = 920.dp).fillMaxWidth(.96f).heightIn(max = maximumHeight)
+            Surface(Modifier.widthIn(max = 920.dp).fillMaxWidth().heightIn(max = maximumHeight)
                 .semantics { paneTitle = "Actor information"; contentDescription = "Actor details popup" }
-                .initialFocusEntry(closeFocus), shape = RoundedCornerShape(16.dp), color = Color(0xFF10131A)) {
+                .initialFocusEntry(closeFocus),
+            color = Color.Transparent,
+            contentColor = Color.White) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

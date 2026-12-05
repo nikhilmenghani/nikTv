@@ -1,5 +1,7 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,7 +18,6 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.nikhil.niktv.data.providerTmdbTitle
 import com.nikhil.niktv.data.providerSeriesTmdbTitle
 import com.nikhil.niktv.discovery.DiscoveryCard
@@ -63,9 +64,10 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
         finally { busy = false }
     }
     LaunchedEffect(Unit) { fetch(); withFrameNanos { }; runCatching { search.requestFocus() } }
-    Dialog(onDismissRequest = close) {
-        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = NikColors.surface,
-            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp - 48).dp)) {
+    NikContentSheet(onDismissRequest = close, sheetMaxWidth = 620.dp) {
+        Surface(color = Color.Transparent,
+            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp - 48).dp),
+            contentColor = Color.White) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Find TMDB details", style = MaterialTheme.typography.titleLarge)
                 Text("Choose the correct title and year.", style = MaterialTheme.typography.bodySmall)

@@ -39,14 +39,8 @@ internal fun PlayerGestureControlsDialog(owner: UserScope, onDismiss: () -> Unit
     val close = remember(owner) { FocusRequester() }
     var saving by remember(owner) { mutableStateOf<PlayerSwipeGesture?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
-    Popup(alignment = Alignment.BottomEnd, onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)) {
-        Surface(Modifier.padding(12.dp).widthIn(max = 400.dp)
-            .width((configuration.screenWidthDp - 24).coerceAtLeast(180).dp)
-            .heightIn(max = (configuration.screenHeightDp - 24).coerceAtLeast(180).dp),
-            shape = RoundedCornerShape(12.dp), color = Color(0xED171A20), contentColor = Color.White,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = .12f)), shadowElevation = 8.dp) {
-            Column(Modifier.padding(10.dp).verticalScroll(rememberScrollState())
+    NikContentSheet(onDismissRequest = onDismiss) {
+            Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())
                 .playerChoiceFocusEntry(requesters.getValue(PlayerSwipeGesture.CHANNELS)),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -83,6 +77,5 @@ internal fun PlayerGestureControlsDialog(owner: UserScope, onDismiss: () -> Unit
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-        }
     }
 }

@@ -57,19 +57,8 @@ internal fun PlayerEngineQuickOverlay(
     val requesters = remember(options) { options.map { FocusRequester() } }
     val closeRequester = remember { FocusRequester() }
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = Color(0xF21A1A1A),
+    NikChoiceSheet(onDismissRequest = onDismiss,
         title = {
-            val view = LocalView.current
-            SideEffect {
-                (view.parent as? DialogWindowProvider)?.window?.apply {
-                    setGravity(Gravity.END)
-                    setDimAmount(0f)
-                    clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                }
-            }
             Column {
                 Text("Choose player", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("Current: ${selected.playerChoiceLabel()}", style = MaterialTheme.typography.labelSmall,
@@ -81,7 +70,7 @@ internal fun PlayerEngineQuickOverlay(
         text = {
             Column(
                 Modifier.playerChoiceFocusEntry(requesters[selectedIndex])
-                    .then(if (compactPhone) Modifier.widthIn(min = 260.dp, max = 330.dp) else Modifier.fillMaxWidth()),
+                    .then(if (compactPhone) Modifier else Modifier.fillMaxWidth()),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 options.chunked(columns).forEachIndexed { row, engines ->
@@ -122,6 +111,5 @@ internal fun PlayerEngineQuickOverlay(
         confirmButton = {
             NikTvActionButton("Close", modifier = Modifier.width(96.dp).height(44.dp)
                 .focusRequester(closeRequester).focusProperties { up = requesters[selectedIndex] }, onClick = onDismiss)
-        }
-    )
+        })
 }

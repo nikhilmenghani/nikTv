@@ -1,5 +1,7 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -11,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nikhil.niktv.data.BackupActivityLog
 import java.text.DateFormat
@@ -23,13 +24,11 @@ internal fun BackupActivityDialog(close: () -> Unit) {
     val context = LocalContext.current
     val events by remember(context) { BackupActivityLog.observe(context) }.collectAsState(initial = BackupActivityLog.read(context))
     val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM) }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(0.94f),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
+    NikContentSheet(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 720.dp) {
+        Surface(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+            color = Color.Transparent,
+            contentColor = Color.White) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Backup and restore activity", style = MaterialTheme.typography.titleLarge)
                 Text("Latest 100 events on this device · ${TimeZone.getDefault().displayName}",
