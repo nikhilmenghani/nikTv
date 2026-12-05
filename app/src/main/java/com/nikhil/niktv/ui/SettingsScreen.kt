@@ -1766,6 +1766,7 @@ internal fun ModernSettingsScreen(
         if (activePage == SettingsPage.APP) {
             SettingsLinkRow(SettingsPage.UPDATE_PREFERENCES, "Package & enforcement")
             SettingsLinkRow(SettingsPage.RESET, "Disconnect or delete a user profile explicitly")
+            MyTorrentClubUrlSettings()
         }
         TmdbCredentialSettingsSection()
         SettingsSection("Data & reset") {
@@ -3453,6 +3454,74 @@ internal fun RowScope.ExpressiveBottomNavigationItem(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MyTorrentClubUrlSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var base by rememberSaveable { mutableStateOf("") }
+    var backup by rememberSaveable { mutableStateOf("") }
+    var ready by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        try {
+            com.nikhil.niktv.torrent.MyTorrentClubPreferences.load(context)
+            val saved = com.nikhil.niktv.torrent.MyTorrentClubPreferences.current
+            if (base.isEmpty()) base = saved.baseUrl
+            if (backup.isEmpty()) backup = saved.backupUrl
+            ready = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true; message = "Could not load MyTorrentClub URLs." }
+    }
+    fun save(reset: Boolean) {
+        if (saving || !ready) return
+        // Validate before launching, and capture the values being saved.
+        val submittedBase = base
+        val submittedBackup = backup
+        val defaults = com.nikhil.niktv.torrent.MyTorrentClubUrls()
+        val values = try {
+            com.nikhil.niktv.torrent.MyTorrentClubPreferences.normalize(
+                if (reset) defaults.baseUrl else submittedBase, if (reset) defaults.backupUrl else submittedBackup)
+        } catch (error: IllegalArgumentException) {
+            failed = true; message = error.message; return
+        }
+        saving = true
+        scope.launch {
+            try {
+                com.nikhil.niktv.torrent.MyTorrentClubPreferences.save(context, values.baseUrl, values.backupUrl)
+                if (base == submittedBase) base = values.baseUrl
+                if (backup == submittedBackup) backup = values.backupUrl
+                failed = false
+                message = if (reset) "Default URLs restored." else "URLs saved. New searches use these addresses."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { failed = true; message = error.message ?: "Could not save URLs." }
+            finally { saving = false }
+        }
+    }
+    SettingsSection("MyTorrentClub", page = SettingsPage.APP) {
+        SettingsGroupHeading("MyTorrentClub", "Website addresses for search and backup download sources. Applies to all profiles on this device.")
+        if (ready) {
+            TvSafeSettingsTextField(base, { base = it; message = null }, Icons.Default.Cloud,
+                "Base URL", "HTTPS website address used for searches and torrent details.")
+            TvSafeSettingsTextField(backup, { backup = it; message = null }, Icons.Default.Cloud,
+                "Backup URL", "HTTPS website address used for optional web seeds.")
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NikTvSecondaryActionButton(onClick = { save(false) }, enabled = ready && !saving) {
+                Text(if (saving) "Saving…" else "Save")
+            }
+            NikTvSecondaryActionButton(onClick = { save(true) }, enabled = ready && !saving) {
+                Text("Restore defaults")
+            }
+        }
+        message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (failed) MaterialTheme.colorScheme.error else SettingsMuted) }
     }
 }
 

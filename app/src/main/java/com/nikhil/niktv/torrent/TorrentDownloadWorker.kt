@@ -43,6 +43,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             TorrentOfflineDownloads.update(applicationContext, jobId, "downloading")
             // Queued jobs may outlive a signed download URL. Resolve their stable
             // detail page only when the worker actually starts/retries.
+            MyTorrentClubPreferences.load(applicationContext)
             val source = TorrentSearchRepository().resolveInput(job.source)
             val testOptions = regressionOptions.takeIf { BuildConfig.DEBUG && applicationContext.packageName.endsWith(".regression") }
             val running = TorrentStreamEngine(applicationContext, (testOptions ?: TorrentEngineOptions(downloadLimitBytesPerSecond = 512 * 1024)).copy(

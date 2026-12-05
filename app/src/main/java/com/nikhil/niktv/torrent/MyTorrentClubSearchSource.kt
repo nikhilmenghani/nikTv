@@ -14,7 +14,7 @@ import java.net.URLEncoder
 /** Keep search bounded to page one; resolve the selected detail page through the repository. */
 internal class MyTorrentClubSearchSource : TorrentSearchSource {
     override val provider = TorrentSearchProvider.MYTORRENTCLUB
-    override val detailResolver: TorrentDetailResolver get() = RESOLVER
+    override val detailResolver: TorrentDetailResolver get() = MyTorrentClubDetailResolver()
     override val requestIntervalMillis = 1_000L
 
     // The site's search URL has no category filter. TMDB searches use the shared
@@ -29,7 +29,10 @@ internal class MyTorrentClubSearchSource : TorrentSearchSource {
     }
 
     override fun parse(body: String, card: DiscoveryCard?): List<RawTorrentListing> {
-        val document = torrentHtmlDocument(body, BASE, provider.label)
+        val urls = MyTorrentClubPreferences.current
+        val resolver = MyTorrentClubDetailResolver(urls)
+        val base = urls.baseUrl.toHttpUrl()
+        val document = torrentHtmlDocument(body, urls.baseUrl, provider.label)
         if (document.selectFirst(".torrents_list") == null &&
             !NO_RESULTS.containsMatchIn(document.text())) {
             throw TorrentSourceUnavailable("${provider.label} returned an unsupported page. Try another source.")
@@ -42,7 +45,7 @@ internal class MyTorrentClubSearchSource : TorrentSearchSource {
             val name = title.text().trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
             // Resolve against the trusted origin rather than any page-supplied <base>.
             val details = data.select("a[href]:not(.uploader_tel)").firstNotNullOfOrNull { link ->
-                BASE.toHttpUrl().resolve(link.attr("href"))?.toString()?.let(RESOLVER::detailUrl)
+                base.resolve(link.attr("href"))?.toString()?.let(resolver::detailUrl)
             } ?: return@mapNotNull null
             val metadata = FIELD.findAll(row.selectFirst(".torrent_element_info")?.text().orEmpty())
                 .associate { it.groupValues[1].trim().lowercase(Locale.ROOT) to it.groupValues[2].trim() }
@@ -65,10 +68,7 @@ internal class MyTorrentClubSearchSource : TorrentSearchSource {
     }
 
     companion object {
-        const val BASE = "https://mytorrentclub.com/"
-        // Only same-origin HTTPS content pages can be resolved. Root and search
-        // URLs are not torrent details. Detail links may include search context queries.
-        private val RESOLVER = MyTorrentClubDetailResolver()
+        val BASE: String get() = MyTorrentClubPreferences.current.baseUrl
         private val FIELD = Regex("\\[([^\\]]+)]\\s*:\\s*(.*?)(?=\\s*\\[[^\\]]+]\\s*:|$)")
         private val SIZE = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s*(B|[KMGT]I?B)")
         private val NO_RESULTS = Regex("(?i)no (?:results|torrents)|nothing found")
@@ -76,8 +76,15 @@ internal class MyTorrentClubSearchSource : TorrentSearchSource {
 }
 
 /** The backup host supplies signed HTTP sources, appended as magnet ws parameters. */
-internal class MyTorrentClubDetailResolver : TorrentDetailResolver {
-    private val primary = HtmlTorrentDetailResolver("MyTorrentClub", MyTorrentClubSearchSource.BASE,
+internal class MyTorrentClubDetailResolver(
+    private val urls: MyTorrentClubUrls = MyTorrentClubPreferences.current
+) : TorrentDetailResolver {
+    private val backupHost = urls.backupUrl.toHttpUrl().host
+    private val backupRegex = Regex(
+        """(?:https?://|//)?${Regex.escape(backupHost)}/[^\s"'<>]*post[^\s"'<>]*\.html(?:\?[^\s"'<>]*)?""",
+        RegexOption.IGNORE_CASE)
+    // Accept same-origin content pages, including search context query parameters.
+    private val primary = HtmlTorrentDetailResolver("MyTorrentClub", urls.baseUrl,
         Regex("/(?!s(?:/|$))[^/]+(?:/[^/]+)*/?"),
         listOf(TorrentDetailLinkRule("a[href]", TorrentDetailLinkKind.MAGNET)),
         allowDetailQuery = true)
@@ -102,11 +109,11 @@ internal class MyTorrentClubDetailResolver : TorrentDetailResolver {
             val a = digitSum(parts[6])
             val b = digitSum(parts[7])
             val number = parts[5].toLongOrNull() ?: return resolved
-            val token = Base64.encodeToString("$a-$BACKUP_HOST-$b".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            val token = Base64.encodeToString("$a-$backupHost-$b".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 .replace('+', '-').replace('/', '_').replace('=', '.')
             parts[1] += "8/$token"
             parts[5] = Math.subtractExact(Math.subtractExact(number, a.toLong()), b.toLong()).toString()
-            val finalUrl = "https://$BACKUP_HOST/" + parts.joinToString("/").trimStart('/')
+            val finalUrl = urls.backupUrl + parts.joinToString("/").trimStart('/')
             // Retain the reconstructed source even when redirect probing fails.
             val redirected = try {
                 followRedirects(finalUrl)
@@ -126,11 +133,11 @@ internal class MyTorrentClubDetailResolver : TorrentDetailResolver {
         fun validate(value: String): String? {
             val address = when {
                 value.startsWith("//") -> "https:$value"
-                value.startsWith(BACKUP_HOST, ignoreCase = true) -> "https://$value"
+                value.startsWith(backupHost, ignoreCase = true) -> "https://$value"
                 else -> value
             }.toHttpUrlOrNull() ?: return null
             return address.takeIf {
-                it.scheme == "https" && it.host == BACKUP_HOST && it.port == 443 &&
+                it.scheme == "https" && it.host == backupHost && it.port == 443 &&
                     it.username.isEmpty() && it.password.isEmpty() && it.fragment == null &&
                     it.encodedPath.contains("post", ignoreCase = true) &&
                     it.encodedPath.endsWith(".html", ignoreCase = true)
@@ -140,14 +147,7 @@ internal class MyTorrentClubDetailResolver : TorrentDetailResolver {
         for (link in document.select("a[href]")) {
             validate(link.attr("href"))?.let { return it }
         }
-        return BACKUP_URL.findAll(normalized).firstNotNullOfOrNull { validate(it.value) }
+        return backupRegex.findAll(normalized).firstNotNullOfOrNull { validate(it.value) }
     }
 
-    companion object {
-        // Includes the suffix once, matching the corrected supplied scraper.
-        const val BACKUP_HOST = "torrentclub.com"
-        private val BACKUP_URL = Regex(
-            """(?:https?://|//)?${Regex.escape(BACKUP_HOST)}/[^\s"'<>]*post[^\s"'<>]*\.html(?:\?[^\s"'<>]*)?""",
-            RegexOption.IGNORE_CASE)
-    }
 }

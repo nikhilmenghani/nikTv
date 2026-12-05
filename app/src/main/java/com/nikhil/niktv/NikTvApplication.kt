@@ -21,6 +21,7 @@ class NikTvApplication : Application(), SingletonImageLoader.Factory {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 com.nikhil.niktv.data.ProfileStore(this@NikTvApplication).recoverPendingRestore()
+                com.nikhil.niktv.torrent.MyTorrentClubPreferences.load(this@NikTvApplication)
                 RemoteCredentials.initialize(this@NikTvApplication)
                 RemoteCredentials.schedule(this@NikTvApplication)
                 setupReady.complete(Unit)
