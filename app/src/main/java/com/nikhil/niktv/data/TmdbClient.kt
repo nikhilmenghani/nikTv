@@ -191,31 +191,11 @@ class TmdbClient {
 
     suspend fun artworkFor(item: MediaItem, type: com.nikhil.niktv.model.CatalogType): String? =
         withContext(Dispatchers.IO) {
-            if (!configured) return@withContext null
-            val movie = type == com.nikhil.niktv.model.CatalogType.MOVIES
-            val series = type == com.nikhil.niktv.model.CatalogType.SERIES
-            if (!movie && !series) return@withContext null
-
-            item.externalTmdbId?.let { tmdbId ->
-                val root = execute(if (movie) "/3/movie/$tmdbId" else "/3/tv/$tmdbId", emptyMap())
-                val poster = root["poster_path"]?.jsonPrimitive?.contentOrNull
-                val backdrop = root["backdrop_path"]?.jsonPrimitive?.contentOrNull
-                return@withContext poster?.let { "$IMAGE_BASE_URL$it" }
-                    ?: backdrop?.let { "$BACKDROP_BASE_URL$it" }
+            when (type) {
+                com.nikhil.niktv.model.CatalogType.SERIES -> confidentlyMatchSeries(item)?.let { it.posterUrl ?: it.backdropUrl }
+                com.nikhil.niktv.model.CatalogType.MOVIES -> confidentlyMatchMovie(item)?.let { it.posterUrl ?: it.backdropUrl }
+                else -> null
             }
-
-            val queryTitle = item.title.tmdbLookupTitle()
-            if (queryTitle.isBlank()) return@withContext null
-            val results = if (movie) {
-                fetchMovies("/3/search/movie", 8, mapOf("query" to queryTitle))
-                    .map { it.title to (it.posterUrl ?: it.backdropUrl) }
-            } else {
-                fetchSeries("/3/search/tv", 8, mapOf("query" to queryTitle))
-                    .map { it.name to (it.posterUrl ?: it.backdropUrl) }
-            }
-            results.firstOrNull { (title, url) ->
-                url != null && title.tmdbLookupTitle() == queryTitle
-            }?.second
         }
 
     suspend fun trendingMovies(
@@ -316,12 +296,15 @@ class TmdbClient {
             return@withContext root.toTmdbSeries()
         }
         val lookupTitle = providerSeriesTmdbTitle(item.title)
-        val queries = listOf(lookupTitle,
+        val languageHint = ProviderTitles.seriesLanguageHint(item.title)
+        val queries = listOfNotNull(
+            lookupTitle.takeIf { languageHint == "hi" && !it.endsWith(" India", true) }?.let { "$it India" }, lookupTitle,
             lookupTitle.replace(Regex("(?i)\\blatest\\b"), "Latent"))
             .filter { it.isNotBlank() }.distinct()
         for (query in queries) {
             val wanted = query.tmdbLookupTitle()
-            unambiguousTmdbMatch(query, fetchSeries("/3/search/tv", 20, mapOf("query" to wanted)),
+            unambiguousTmdbMatch(query, fetchSeries("/3/search/tv", 20, mapOf("query" to wanted))
+                .filter { languageHint == null || it.originalLanguage == languageHint },
                 { listOf(it.name, it.originalName) }, { it.firstAirYear }, { it.id })?.let { return@withContext it }
         }
         null

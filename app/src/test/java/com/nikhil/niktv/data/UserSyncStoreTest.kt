@@ -21,6 +21,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class UserSyncStoreTest {
+    @Test fun savedSeriesArtworkSyncKeepsPortalScopedIptvIdsAndSurvivesSparseMetadata(): Unit = runBlocking {
+        users.selectAccount("101"); users.initializeDefaults("101")
+        val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
+        users.selectProfile(owner.profileId)
+        val portals = listOf(PortalProfile("Stalker", "https://first.invalid", ""),
+            PortalProfile("Other", "https://second.invalid", ""))
+        portals.forEach { users.associatePortal(owner, it) }
+        val media = MediaItem("321395", "Sony Set Hindi : Celebrity MasterChef Hindi", null, "private-command")
+        val metadata = TmdbSeries(283216, "Celebrity MasterChef India", "Celebrity MasterChef India", null,
+            "https://image.tmdb.org/t/p/w500/masterchef.jpg", null, "2025-01-27", null)
+        val store = ProfileStore(context, memoryPreferences())
+        store.saveFavorites(portals.map { FavoriteItem(FavoriteKind.SERIES, media.withSavedSeriesArtwork(metadata), profileKey = it.cacheKey()) })
+        val records = users.snapshot("101").filter { it.collection == "favorites" && !it.deleted }
+        assertEquals(2, records.size)
+        assertEquals(2, records.map { it.recordId }.distinct().size)
+        users.acknowledge("101", users.pending("101").map { it.mutationId })
+        val record = records.first()
+        val root = Json.parseToJsonElement(record.payload).jsonObject
+        val entry = root.getValue("entry").jsonObject
+        val sparse = JsonObject(entry.getValue("media").jsonObject - "logo" - "externalTmdbId")
+        users.merge("101", listOf(record.copy(payload = JsonObject(root + ("entry" to JsonObject(entry + ("media" to sparse)))).toString(),
+            revision = record.revision + 10, deviceId = "restoring-device", mutationId = "sparse-series-art")))
+        val restored = store.favorites.first()
+        assertEquals(2, restored.size)
+        assertEquals(portals.map { it.cacheKey() }.toSet(), restored.map { it.profileKey }.toSet())
+        restored.forEach { favorite ->
+            assertEquals("321395", favorite.media.id)
+            assertEquals(283216, favorite.media.externalTmdbId)
+            assertEquals(metadata.posterUrl, favorite.media.logo)
+        }
+        assertFalse(records.any { it.payload.contains("private-command") || it.payload.contains("first.invalid") })
+    }
     @Test fun releaseProfileLoadingEnablesOnlyTheChosenRegisteredPerson(): Unit = runBlocking {
         users.selectAccount("101"); users.initializeDefaults("101")
         val people = users.profiles.first()

@@ -102,8 +102,8 @@ internal fun DiscoveryFavoritesHero(state: NikTvState, scrolling: Boolean,
     // The backdrop retains its prepared image while the next selection loads.
     val headerArtwork = thumbnailArtworkUrl((card?.backdrop ?: card?.poster)
         .takeIf { cached?.first == identity }, 1280)
-    var preparedArtwork by remember(profile) { mutableStateOf<String?>(null) }
-    var failedArtwork by remember(profile) { mutableStateOf<String?>(null) }
+    var preparedArtwork by remember(identity) { mutableStateOf<String?>(null) }
+    var failedArtwork by remember(identity) { mutableStateOf<String?>(null) }
     SideEffect { if (headerArtwork != null) preparedArtwork = headerArtwork }
     val displayedArtwork = (headerArtwork ?: preparedArtwork).takeUnless { it == failedArtwork }
     val sceneArtwork = LocalDiscoverySceneArtwork.current

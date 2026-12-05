@@ -383,6 +383,14 @@ class CatalogRepository(context: Context, private val db: CatalogDatabase = Cata
             .firstOrNull { !it.command.isNullOrBlank() }
     }
 
+    /** Presentation lookup also accepts series containers without a playback command. */
+    suspend fun presentation(profile: String, type: CatalogType, id: String): MediaItem? {
+        migrate(profile, type)
+        return dao.item(profile, type.name, id).filterNot { it.deleted }
+            .map { json.decodeFromString<MediaItem>(it.payload) }
+            .firstOrNull { !it.logo.isNullOrBlank() || (it.externalTmdbId ?: 0) > 0 }
+    }
+
     suspend fun saveBrowse(cache: BrowseCatalogCache) = db.withTransaction {
         val old = dao.items(cache.profileKey, cache.type.name).associateBy { it.bucket to it.id }
         val oldBuckets = dao.buckets(cache.profileKey, cache.type.name).associateBy { it.bucket }

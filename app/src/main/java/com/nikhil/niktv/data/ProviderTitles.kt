@@ -15,6 +15,9 @@ internal object ProviderTitles {
     private val lastGroup = Regex("\\s*(?:\\[([^\\]]+)\\]|\\(([^)]+)\\))\\s*$")
     private val channel = Regex("^(?:star\\s+(?:plus|bharat|pravah|jalsha|maa|vijay)|sony(?:\\s+(?:sab|set|pal|tv|entertainment))?|zee(?:\\s+(?:tv|marathi|bangla|kannada|telugu|tamil|punjabi))?|colors(?:\\s+(?:tv|marathi|bangla|kannada|tamil|gujarati))?|sab|sun\\s+(?:tv|neo)|dangal(?:\\s+tv)?|mtv|urdu one|hum\\s+tv|har pal geo|set entertainment)(?:[ -]+(?:$language))?\\s*[:|]\\s*(?=\\S)", RegexOption.IGNORE_CASE)
     private val year = Regex("\\s*[\\[(](?:19|20)\\d{2}[)\\]]\\s*$")
+    private val bareLanguage = Regex("\\s+(?:$language)$", RegexOption.IGNORE_CASE)
+    internal fun seriesLanguageHint(raw: String): String? =
+        if (channel.containsMatchIn(raw.trim()) && Regex("(?i)\\s+hindi$").containsMatchIn(raw.trim())) "hi" else null
     // Visible items and searches share a bounded cache; no catalogue-wide pass or IO.
     private val cache = object : LinkedHashMap<Pair<String, Boolean>, String>(256, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Boolean>, String>?) = size > 1024
@@ -25,9 +28,11 @@ internal object ProviderTitles {
     }
     private fun parse(raw: String, series: Boolean): String {
         var value = raw.trim()
+        val networkQualified = series && channel.containsMatchIn(value)
         repeat(8) {
             var next = value.replace(edgeLabel, "")
             if (series) next = next.replace(channel, "")
+            if (networkQualified) next = next.replace(bareLanguage, "")
             for (regex in listOf(firstGroup, lastGroup)) {
                 val match = regex.find(next)
                 val group = match?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.trim()

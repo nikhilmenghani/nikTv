@@ -20,6 +20,8 @@ import com.nikhil.niktv.data.StalkerPortalClient
 import com.nikhil.niktv.data.portalSearchRetryAfterSeconds
 import com.nikhil.niktv.data.isTransientPortalSearchFailure
 import com.nikhil.niktv.data.TmdbClient
+import com.nikhil.niktv.data.CatalogRepository
+import com.nikhil.niktv.data.withSavedSeriesArtwork
 import com.nikhil.niktv.data.TrendingMovie
 import com.nikhil.niktv.data.TrendingSeries
 import com.nikhil.niktv.data.matchTmdbMovie
@@ -703,11 +705,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val enriched = targets.map { target ->
             async {
                 val type = if (target.kind == FavoriteKind.MOVIE) CatalogType.MOVIES else CatalogType.SERIES
-                val tmdbLogo = runCatching { tmdb.artworkFor(target.media, type) }.getOrNull()
-                target to tmdbLogo
+                val identity = runCatching { mediaIdentities.resolve(profileKey, type, target.media) }.getOrNull()
+                target to identity
             }
         }.awaitAll().mapNotNull { (target, logo) ->
-            logo?.let { "${target.kind}:${target.media.id}" to it }
+            logo?.takeIf { it.artwork != null }?.let { "${target.kind}:${target.media.id}" to it }
         }.toMap()
 
         if (enriched.isEmpty() || _state.value.session?.profile?.cacheKey() != profileKey || userScope != store.captureScope()) {
@@ -715,10 +717,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
 
         fun MediaItem.withPreferredArtwork(kind: FavoriteKind): MediaItem =
-            enriched["$kind:$id"]?.let { copy(logo = it) } ?: this
+            enriched["$kind:$id"]?.let { copy(logo = it.artwork, externalTmdbId = it.tmdbId) } ?: this
 
         val scopedRecent = _state.value.recentlyPlayed.map { recent ->
-            recent.copy(media = recent.media.withPreferredArtwork(recent.kind))
+            recent.copy(media = recent.media.withPreferredArtwork(recent.kind),
+                series = recent.series?.withPreferredArtwork(recent.kind))
         }
         val scopedFavorites = _state.value.favorites.map { favorite ->
             favorite.copy(media = favorite.media.withPreferredArtwork(favorite.kind))
@@ -774,7 +777,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             return if (fallbackTitle == title) this else copy(title = fallbackTitle)
         }
 
-        return copy(
+        return withSavedSeriesArtwork(metadata).copy(
             title = metadata.name.ifBlank { fallbackTitle },
             description = metadata.overview ?: description
         )
@@ -819,11 +822,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                             val mapping = mappingsByMediaId[favorite.media.id]
                                 ?: favorite.media.favoriteTmdbSeriesId()?.let(mappingsByTmdbId::get)
                             val mappedTmdbId = mapping?.tmdbId
+                            val catalogue = CatalogRepository(getApplication()).presentation(profileKey, CatalogType.SERIES, favorite.media.id)
+                            val restoredMedia = favorite.media.copy(
+                                logo = favorite.media.logo ?: catalogue?.logo,
+                                externalTmdbId = favorite.media.externalTmdbId ?: catalogue?.externalTmdbId)
                             val lookupMedia = mappedTmdbId
-                                ?.let { favorite.media.copy(externalTmdbId = it) }
-                                ?: favorite.media
+                                ?.let { restoredMedia.copy(externalTmdbId = it) }
+                                ?: restoredMedia
                             val metadata = if (tmdb.configured) {
-                                runCatching { tmdb.confidentlyMatchSeries(lookupMedia) }
+                                runCatching { mediaIdentities.resolve(profileKey, CatalogType.SERIES, lookupMedia)?.series }
                                     .onFailure { error ->
                                         Log.w(
                                             "NikTvFavoriteMetadata",
@@ -838,7 +845,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                             // A TMDB row can be favorited before its provider match
                             // finishes resolving. Replace that synthetic identity with
                             // the saved Wio/Xtream item while keeping its presentation.
-                            val updatedMedia = (mapping?.media ?: favorite.media)
+                            val updatedMedia = (mapping?.media ?: restoredMedia)
                                 .withPreferredSeriesPresentation(metadata)
                                 .withFavoriteSeriesPresentation(favorite.media)
                             val source = when {

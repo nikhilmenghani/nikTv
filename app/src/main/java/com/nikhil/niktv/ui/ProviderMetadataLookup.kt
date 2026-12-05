@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -36,6 +38,8 @@ internal fun ProviderMetadataLookupMenuItem(item: MediaItem, type: CatalogType? 
         item.isAdult || item.episodeNumber != null) return
     NikDropdownMenuItem(text = { Text("Find TMDB details") }, leadingIcon = { Icon(Icons.Default.Search, null) },
         onClick = { dismiss(); open(item, requireNotNull(resolved)) })
+    NikDropdownMenuItem(text = { Text("Refresh poster") }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
+        onClick = { dismiss(); open(item, requireNotNull(resolved)) })
 }
 
 /** Only an explicit tile action searches. A user chooses the identity; remakes are never guessed. */
@@ -48,11 +52,14 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
     val keyboard = LocalSoftwareKeyboardController.current
     val remote = context.usesRemoteNavigation(LocalConfiguration.current)
     var query by remember(item.id, type) { mutableStateOf(if (type == CatalogType.SERIES)
-        providerSeriesTmdbTitle(item.title) else providerTmdbTitle(item.title)) }
+        providerSeriesTmdbTitle(item.title).let { title ->
+            if (com.nikhil.niktv.data.ProviderTitles.seriesLanguageHint(item.title) == "hi" && !title.endsWith(" India", true)) "$title India" else title
+        } else providerTmdbTitle(item.title)) }
     var results by remember { mutableStateOf(emptyList<DiscoveryCard>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val search = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     suspend fun fetch() {
         if (query.isBlank()) return
         keyboard?.hide(); busy = true; message = null
@@ -63,10 +70,11 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
           catch (_: Exception) { message = if (!repository.configured) "TMDB is not configured on this device." else "Could not reach TMDB. Try again." }
         finally { busy = false }
     }
-    LaunchedEffect(Unit) { fetch(); withFrameNanos { }; runCatching { search.requestFocus() } }
+    LaunchedEffect(Unit) { fetch() }
     NikContentSheet(onDismissRequest = close, sheetMaxWidth = 620.dp) {
         Surface(color = Color.Transparent,
-            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp - 48).dp),
+            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp - 48).dp)
+                .initialFocusEntry(closeFocus),
             contentColor = Color.White) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Find TMDB details", style = MaterialTheme.typography.titleLarge)
@@ -80,7 +88,7 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
                     }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = !remote),
                     keyboardActions = KeyboardActions(onSearch = { scope.launch { fetch() } }))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NikTvSecondaryActionButton(close, Modifier.weight(1f)) { Text("Close") }
+                    NikTvSecondaryActionButton(close, Modifier.weight(1f).focusRequester(closeFocus)) { Text("Close") }
                     NikTvPrimaryActionButton({ scope.launch { fetch() } }, Modifier.weight(1f).focusRequester(search),
                         enabled = !busy && query.isNotBlank()) { Text(if (busy) "Searching…" else "Search") }
                 }
@@ -96,6 +104,8 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
                             finally { busy = false }
                         }
                     }, Modifier.fillMaxWidth(), enabled = !busy) {
+                        coil3.compose.AsyncImage(card.poster ?: card.backdrop, "Poster for ${card.title}",
+                            Modifier.size(width = 48.dp, height = 72.dp).padding(end = 8.dp), contentScale = ContentScale.Crop)
                         Column(Modifier.weight(1f)) {
                             Text(card.title, style = MaterialTheme.typography.bodyLarge)
                             Text(listOfNotNull(card.date?.take(4), card.rating?.let { "★ $it" }).joinToString(" · "),
