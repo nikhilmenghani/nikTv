@@ -158,7 +158,10 @@ class XtreamContentSettingsDeviceTest {
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches English") { button("English")?.isFocused == true }
             click("Sports")
-            await("Sports choices load") { button("Cricket") != null }
+            // Reveal below-fold choices through the real scroll container before
+            // checking remote traversal. Short landscape windows cannot show them all.
+            reveal("Cricket")
+            i.setInTouchMode(false)
             assertTrue(button("Cricket")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches Football") { button("Football")?.isFocused == true }

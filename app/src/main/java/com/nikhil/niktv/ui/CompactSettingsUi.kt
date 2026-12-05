@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -100,9 +102,12 @@ internal fun SettingsCategoryIndex(modifier: Modifier = Modifier, scrollState: S
     Column(modifier.verticalScroll(scrollState).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsDestination.entries.forEach { destination ->
+            Surface(shape = NikDesign.settingsRowShape, color = SettingsSurface, border = BorderStroke(1.dp, SettingsOutline)) {
             SettingsControlRow(destination.title, description = destination.subtitle,
                 modifier = requesters[destination]?.let { Modifier.focusRequester(it) } ?: Modifier,
+                leadingIcon = destination.icon(),
                 onClick = { onSelect(destination) })
+            }
         }
     }
 }
@@ -118,38 +123,47 @@ internal fun SettingsControlRow(
     onToggle: ((Boolean) -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     danger: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = NikDesign.settingsRowShape
     val rail = LocalSettingsRailFocus.current
+    val tv = LocalSettingsTv.current
     val interaction = if (checked != null && onToggle != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
         else if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier
-    Surface(modifier = modifier.widthIn(max = NikDesign.settingsContentWidth).fillMaxWidth()
+    Surface(modifier = modifier.fillMaxWidth()
         .settingsFocusEntry(enabled && (onClick != null || onToggle != null))
         .focusProperties { if (rail != null) left = rail }
-        .remoteFocusFrame(shape).clip(shape).then(interaction), shape = shape, color = SettingsSurface) {
+        .remoteFocusFrame(shape).clip(shape).then(interaction), shape = shape,
+        color = Color.Transparent, contentColor = Color.White) {
         BoxWithConstraints {
-        val narrow = maxWidth < 440.dp
-        Row(Modifier.heightIn(min = if (LocalSettingsTv.current) 68.dp else 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = if (danger) MaterialTheme.colorScheme.error else Color(0xFFF3F5F8),
-                    fontSize = if (LocalSettingsTv.current) 17.sp else 15.sp, fontWeight = FontWeight.Medium)
-                description?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+            val stackValue = maxWidth < 520.dp
+            Row(Modifier.heightIn(min = if (tv) 68.dp else 60.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                leadingIcon?.let { Icon(it, null, Modifier.size(22.dp), tint = SettingsMuted) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, color = if (danger) MaterialTheme.colorScheme.error else Color(0xFFF3F5F8),
+                        fontSize = if (tv) 17.sp else 15.sp, lineHeight = if (tv) 23.sp else 21.sp,
+                        fontWeight = FontWeight.Medium)
+                    description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (stackValue && checked == null && value.isNotBlank()) Text(value, color = SettingsMuted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
-                if (narrow && checked == null && value.isNotBlank()) Text(value, color = SettingsMuted,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (checked != null) Switch(checked, onCheckedChange = null,
+                    modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
+                    colors = SwitchDefaults.colors(checkedTrackColor = NikColors.primary,
+                        checkedThumbColor = Color.White, uncheckedTrackColor = SettingsOutline,
+                        uncheckedThumbColor = SettingsMuted))
+                else {
+                    if (!stackValue && value.isNotBlank()) Text(value, color = SettingsMuted,
+                        modifier = Modifier.widthIn(max = 220.dp), textAlign = TextAlign.End,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = if (tv) 15.sp else 14.sp)
+                    if (onClick != null) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = SettingsMuted)
+                }
             }
-            if (checked != null) Switch(checked, onCheckedChange = null,
-                modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {})
-            else {
-                if (!narrow && value.isNotBlank()) Text(value, color = SettingsMuted,
-                    modifier = Modifier.widthIn(min = 160.dp, max = 220.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = if (LocalSettingsTv.current) 15.sp else 14.sp)
-                if (onClick != null) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = SettingsMuted)
-            }
-        }
         }
     }
 }

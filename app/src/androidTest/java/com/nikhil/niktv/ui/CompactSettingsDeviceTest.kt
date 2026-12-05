@@ -275,7 +275,10 @@ class CompactSettingsDeviceTest {
         move(KeyEvent.KEYCODE_DPAD_LEFT, "Display & controls")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        move(KeyEvent.KEYCODE_DPAD_RIGHT, "Manage portals")
+        move(KeyEvent.KEYCODE_DPAD_RIGHT, "Profile sync")
+        // Existing fixture profiles may contribute rows between sync and connections.
+        repeat(6) { if (!focused("Portal connections")) key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        await("Portal connections remains reachable after profile rows") { focused("Portal connections") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Connection")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Connection enters its first interactive row") { focused("Renew expired sessions automatically") }
@@ -292,9 +295,13 @@ class CompactSettingsDeviceTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         move(KeyEvent.KEYCODE_DPAD_RIGHT, "Catalog updates")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Use local catalog first")
-        move(KeyEvent.KEYCODE_DPAD_DOWN, "Browse refresh")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Search & refresh")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Browse refresh enters its first picker") { focused("Refresh cached lists after") }
+        await("Search preferences enters its first control") { focused("Automatic provider search") }
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Torrent sources")
+        // Notification support depends on Android version. Traverse the optional row.
+        repeat(3) { if (!focused("Refresh cached lists after")) key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        await("Cache age remains reachable") { focused("Refresh cached lists after") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Initial category load")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Initial load picker focuses 14") { focused("14 items") }
@@ -302,8 +309,32 @@ class CompactSettingsDeviceTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Initial-load callback and focus both update") { initialLoad.get() == 28 && focused("Initial category load") }
         key(KeyEvent.KEYCODE_BACK)
-        await("Back restores Browse refresh") { focused("Browse refresh") }
+        await("Back restores Browse refresh") { focused("Search & refresh") }
         screenshot("settings-tablet-dpad-library.png")
+        assertFalse(closed.get())
+        assertEquals(0, destructive.get())
+    }
+
+    @Test fun sourceSettingsRemainNestedAndReturnToTheOriginatingControl() = fixture(false) { _, closed, destructive ->
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Library & backup")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        move(KeyEvent.KEYCODE_DPAD_RIGHT, "Catalog updates")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Use local catalog first")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Search & refresh")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Search mode receives entry focus") { focused("Automatic provider search") }
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Torrent sources")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Sources opens its first editable row without showing the keyboard") { focused("Base URL") }
+        assertFalse(keyboardVisible())
+        assertFalse(hasEditableField())
+        screenshot("settings-tablet-sources.png")
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back restores the source link") { focused("Torrent sources") }
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back restores Search & refresh") { focused("Search & refresh") }
         assertFalse(closed.get())
         assertEquals(0, destructive.get())
     }
@@ -316,7 +347,7 @@ class CompactSettingsDeviceTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         move(KeyEvent.KEYCODE_DPAD_RIGHT, "Catalog updates")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Use local catalog first")
-        move(KeyEvent.KEYCODE_DPAD_DOWN, "Browse refresh")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Search & refresh")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Storage")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Back up & restore")
         key(KeyEvent.KEYCODE_DPAD_CENTER)

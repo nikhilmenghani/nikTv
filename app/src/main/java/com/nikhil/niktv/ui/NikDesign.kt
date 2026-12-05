@@ -15,7 +15,8 @@ internal object NikDesign {
     val popupColor = Color(0xFF24252B)
     val popupBorder = BorderStroke(1.dp, Color.White.copy(alpha = .08f))
     val popupPadding = 16.dp
-    val settingsContentWidth = 760.dp
+    val settingsRowShape = RoundedCornerShape(12.dp)
+    val settingsContentWidth = 840.dp
     val settingsTabletRailWidth = 208.dp
     val settingsTvRailWidth = 188.dp
     val episodeShape = RoundedCornerShape(12.dp)

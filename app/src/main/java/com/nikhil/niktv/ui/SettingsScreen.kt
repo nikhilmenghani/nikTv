@@ -167,9 +167,9 @@ private fun AccountSyncSettingsRow() {
             description = if (pullOnly) "Uploads blocked. Pull replaces this profile's local edits with the server copy."
                 else "Normal sync can upload local changes. Enable pull only before testing; pull before returning to normal sync to discard test edits.",
             onToggle = { manager.requestManualPullOnly(it) }, enabled = !sync.syncing)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).widthIn(min = 160.dp)) {
                 Text(if (pullOnly) "Manual profile pull" else "Enabled profile sync", style = MaterialTheme.typography.labelLarge)
                 Text(if (sync.syncing) sync.message else sync.error ?: if (pending > 0 && !pullOnly) "Changes saved on this device" else sync.message,
                     style = MaterialTheme.typography.labelSmall, color = Color(0xFF9A9DA7), maxLines = 1,
@@ -647,6 +647,7 @@ internal fun ModernSettingsScreen(
         CompositionLocalProvider(LocalSettingsFocusEntries provides pageFocusEntries) {
         Column(
         Modifier
+            .widthIn(max = NikDesign.settingsContentWidth)
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
@@ -711,7 +712,7 @@ internal fun ModernSettingsScreen(
             fontWeight = FontWeight.SemiBold)
 
         if (activePage == SettingsPage.PROFILES) {
-            SettingsSection("Profile sync", page = SettingsPage.PROFILES) {
+            SettingsSection("Account & sync", page = SettingsPage.PROFILES) {
                 SettingsLinkRow(SettingsPage.PROFILE_SYNC, "Sync this device with your GitHub profile")
             }
             DeviceProfileSettings { id -> managedViewerId = id; openSettingsPage(SettingsPage.VIEWER_PORTALS) }
@@ -741,10 +742,9 @@ internal fun ModernSettingsScreen(
                     preferLocalCatalog = it
                     com.nikhil.niktv.data.CatalogPreferences.setPreferLocal(context, it)
                 })
-                SettingsLinkRow(SettingsPage.BROWSE_REFRESH, "Search, cache & initial load")
+                SettingsLinkRow(SettingsPage.BROWSE_REFRESH, "Search behavior, sources & cached lists")
                 SettingsLinkRow(SettingsPage.STORAGE, "Files & stream cache by profile and portal")
                 SettingsLinkRow(SettingsPage.BACKUPS, "App data & settings")
-                SettingsControlRow("Backup activity", backupEvents.firstOrNull()?.status ?: "No activity", onClick = { backupActivityOpen = true })
             }
         }
         if (activePage == SettingsPage.BACKUPS) {
@@ -805,8 +805,11 @@ internal fun ModernSettingsScreen(
         SettingsSection("Storage & refresh") {
             val searchOwner = LocalViewingOwner.current
             val searchSettings = remember(connectionStore, searchOwner) { searchOwner?.let(connectionStore::scoped) ?: connectionStore }
+            SettingsGroupHeading("Provider searches", "Search behavior for the current profile. Cached titles remain available while typing.")
             ProviderSearchSetting(state.automaticProviderSearch,
                 change = { enabled -> scope.launch { searchSettings.setAutomaticProviderSearch(enabled) } })
+            SettingsLinkRow(SettingsPage.TORRENT_SOURCES, "Torrent website addresses")
+            SettingsGroupHeading("Cached lists & updates", "These refresh preferences apply to this device.")
             if (com.nikhil.niktv.data.NewEpisodeNotifications.supported(context)) {
                 var backgroundEpisodes by remember { mutableStateOf(com.nikhil.niktv.data.NewEpisodeNotificationScheduler.enabled(context)) }
                 SettingsControlRow("Background episode notifications", description = "Check followed series while this device's app is closed. Off by default; Home checks when opened.",
@@ -885,7 +888,7 @@ internal fun ModernSettingsScreen(
                 subtitle =
                     "Request a fresh session token using the saved portal",
                 modifier = Modifier
-                    .remoteFocusFrame(RoundedCornerShape(14.dp))
+                    .remoteFocusFrame(NikDesign.settingsRowShape)
                     .clickable(onClick = reauthenticate),
                 trailingContent = {
                     Icon(Icons.Default.ChevronRight, "Re-authenticate")
@@ -897,7 +900,7 @@ internal fun ModernSettingsScreen(
                 title = "Edit connection",
                 subtitle = "Change portal address or credentials",
                 modifier = Modifier
-                    .remoteFocusFrame(RoundedCornerShape(14.dp))
+                    .remoteFocusFrame(NikDesign.settingsRowShape)
                     .clickable(onClick = editProfile),
                 trailingContent = {
                     Icon(Icons.Default.ChevronRight, "Edit connection")
@@ -1146,7 +1149,7 @@ internal fun ModernSettingsScreen(
                         "Save the current NikTV setup to this device"
                     },
                 modifier = Modifier
-                    .remoteFocusFrame(RoundedCornerShape(14.dp))
+                    .remoteFocusFrame(NikDesign.settingsRowShape)
                     .clickable(enabled = !githubBackupUploading) {
                         if (
                             githubBackupConfig.backupMode ==
@@ -1195,7 +1198,7 @@ internal fun ModernSettingsScreen(
                         "Choose a NikTV JSON backup from this device"
                     },
                 modifier = Modifier
-                    .remoteFocusFrame(RoundedCornerShape(14.dp))
+                    .remoteFocusFrame(NikDesign.settingsRowShape)
                     .clickable {
                         if (
                             githubBackupConfig.backupMode ==
@@ -1471,7 +1474,7 @@ internal fun ModernSettingsScreen(
                     subtitle = "NikTV ${BuildConfig.VERSION_NAME} · $versionStatus",
                     modifier = Modifier
                         .focusRequester(versionRequester)
-                        .remoteFocusFrame(RoundedCornerShape(14.dp))
+                        .remoteFocusFrame(NikDesign.settingsRowShape)
                         .clickable {
                             if (!checkingUpdate) {
                                 checkingUpdate = true
@@ -1766,8 +1769,9 @@ internal fun ModernSettingsScreen(
         if (activePage == SettingsPage.APP) {
             SettingsLinkRow(SettingsPage.UPDATE_PREFERENCES, "Package & enforcement")
             SettingsLinkRow(SettingsPage.RESET, "Disconnect or delete a user profile explicitly")
-            MyTorrentClubUrlSettings()
+
         }
+        if (activePage == SettingsPage.TORRENT_SOURCES) MyTorrentClubUrlSettings()
         TmdbCredentialSettingsSection()
         SettingsSection("Data & reset") {
             SettingsControlRow("User profiles", description = "Manage people or explicitly delete a user profile across devices.", onClick = openUserProfiles)
@@ -1931,7 +1935,7 @@ internal fun DeviceProfileSettings(manage: (String) -> Unit) {
     val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
     val enabled by store.enabledProfiles.collectAsStateWithLifecycle(emptySet())
     SettingsSection("Profiles on this device", page = SettingsPage.PROFILES) {
-        Text("Choose a profile to manage its access and playback preferences.", style = MaterialTheme.typography.bodySmall)
+        Text("Choose a profile to manage its access and playback preferences.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = SettingsMuted)
         profiles.forEach { profile ->
             SettingsControlRow(profile.name, if (profile.id in enabled) "Enabled · Profile settings" else "Disabled on this device",
                 onClick = { manage(profile.id) })
@@ -1992,14 +1996,8 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                     val manager = com.nikhil.niktv.data.AccountSyncManager.get(context)
                     if (checked && !manager.manualPullOnly.value) manager.requestManualSync()
                 } })
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = SettingsOutline)
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Available portals for ${profile.name}", style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold)
-                Text("Choose which portals this profile can open. Access choices sync with the profile.",
-                    style = MaterialTheme.typography.bodySmall, color = SettingsMuted)
-            }
+            SettingsDivider()
+            SettingsGroupHeading("Available portals for ${profile.name}", "Choose which portals this profile can open. Access choices sync with the profile.")
             choices.forEach { choice ->
                 SettingsControlRow(choice.portal.displayName, checked = choice.key in assigned,
                     description = if (choice.ready) "Ready" else "Needs connection setup",
@@ -2016,7 +2014,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                     keys.forEach { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner, it, allowed) }
                 } })
             if (sportsAccess) Column(Modifier.padding(start = 12.dp)) {
-                Text("Sports sources", style = MaterialTheme.typography.labelMedium, color = SettingsMuted)
+                SettingsGroupHeading("Sports sources", "Choose which services appear inside Sports.")
                 listOf(com.nikhil.niktv.data.ProfilePortalAccess.SPORTS to "Cricfy",
                     com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY to "Playfy",
                     com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ to "Cricbuzz highlights",
@@ -2033,9 +2031,8 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                 SettingsLinkRow(SettingsPage.XTREAM_CONTENT, "Xtream · Languages, content & sports")
             }
             SettingsLinkRow(SettingsPage.PARENTAL)
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = SettingsOutline)
-            Text("Playback", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            SettingsDivider()
+            SettingsGroupHeading("Playback & gestures", "These preferences follow this profile across devices.")
             if (com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hidden) SettingsControlRow("Prefetch next torrent episode", checked = torrentPrefetch,
                 description = "Prepare the next episode in the background while protecting current playback.",
                 onToggle = { checked -> update { com.nikhil.niktv.torrent.TorrentPlaybackPreferences.set(context, owner, checked) } })
@@ -2047,7 +2044,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
             PlayerSwipeSettings(swipeControls) { gesture, checked -> update {
                 com.nikhil.niktv.data.PlayerGesturePreferences.setSwipe(context, owner, gesture, checked)
             } }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = SettingsOutline)
+            SettingsDivider()
             SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "Shared portal connections")
             error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
         } else Text("This profile is no longer available.")
@@ -3237,7 +3234,7 @@ internal fun SettingsDestinationRail(
                     Row(
                         Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             destination.icon(),
@@ -3252,7 +3249,8 @@ internal fun SettingsDestinationRail(
                         )
                         Text(
                             destination.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight =
                                 if (isSelected) {
                                     FontWeight.Bold
@@ -3294,53 +3292,28 @@ internal fun CompactSettingsOptionRow(
     trailingContent: @Composable RowScope.() -> Unit = {},
     belowContent: @Composable ColumnScope.() -> Unit = {}
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = if (LocalSettingsTv.current) 68.dp else 60.dp)
-            .padding(
-                horizontal = horizontalPadding,
-                vertical = verticalPadding
-            )
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(28.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = iconTint
-                )
+    val tv = LocalSettingsTv.current
+    BoxWithConstraints(modifier.fillMaxWidth().clip(NikDesign.settingsRowShape)) {
+        val narrow = maxWidth < 520.dp
+        Column(Modifier.fillMaxWidth().heightIn(min = if (tv) 68.dp else 60.dp)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(icon, null, Modifier.size(22.dp), tint = iconTint)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = if (tv) 17.sp else 15.sp, lineHeight = if (tv) 23.sp else 21.sp),
+                        fontWeight = FontWeight.Medium, color = titleColor)
+                    if (subtitle.isNotBlank()) Text(subtitle,
+                        style = MaterialTheme.typography.bodySmall, color = subtitleColor)
+                }
+                if (!narrow) trailingContent()
             }
-
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = if (LocalSettingsTv.current) 17.sp else 15.sp, lineHeight = if (LocalSettingsTv.current) 23.sp else 21.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = titleColor
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = if (LocalSettingsTv.current) 14.sp else 12.sp, lineHeight = if (LocalSettingsTv.current) 20.sp else 17.sp),
-                    color = subtitleColor
-                )
-            }
-
-            trailingContent()
+            if (narrow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically, content = trailingContent)
+            belowContent()
         }
-
-        belowContent()
     }
 }
 
@@ -3379,9 +3352,13 @@ internal fun SettingsSection(
             .focusGroup(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (title != page.title && title !in setOf("Device & display", "Storage & refresh", "Data and sync", "Data & reset", "App updates")) {
+            Text(title, Modifier.padding(horizontal = 4.dp), color = SettingsMuted,
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
         Surface(
             modifier = Modifier.fillMaxWidth().padding(4.dp),
-            shape = RoundedCornerShape(10.dp),
+            shape = NikDesign.settingsRowShape,
             color = if (danger) Color(0xFF171012) else SettingsSurface,
             border = BorderStroke(
                 1.dp,
@@ -3457,6 +3434,7 @@ internal fun RowScope.ExpressiveBottomNavigationItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MyTorrentClubUrlSettings() {
     val context = LocalContext.current
@@ -3502,7 +3480,7 @@ private fun MyTorrentClubUrlSettings() {
             finally { saving = false }
         }
     }
-    SettingsSection("MyTorrentClub", page = SettingsPage.APP) {
+    SettingsSection("MyTorrentClub", page = SettingsPage.TORRENT_SOURCES) {
         SettingsGroupHeading("MyTorrentClub", "Website addresses for search and backup download sources. Applies to all profiles on this device.")
         if (ready) {
             val urlKeyboard = androidx.compose.foundation.text.KeyboardOptions(
@@ -3515,8 +3493,8 @@ private fun MyTorrentClubUrlSettings() {
             SettingsTextEditRow("Backup URL", backup, { backup = it; message = null },
                 "Enter the full HTTPS website address used for optional web seeds.", keyboardOptions = urlKeyboard)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             NikTvSecondaryActionButton(onClick = { save(false) }, enabled = ready && !saving) {
                 Text(if (saving) "Saving…" else "Save")
             }
@@ -3676,7 +3654,8 @@ internal fun TmdbCredentialSettingsSection() {
                 placeholder = if (RemoteCredentials.configured(context)) "••••••••••••  Saved token" else null,
                 password = true
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NikTvSecondaryActionButton(
                     modifier = Modifier.weight(1f),
                     onClick = {

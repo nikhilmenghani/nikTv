@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal val SettingsSurface = Color(0xFF111318)
+internal val SettingsSurface = Color(0xFF171B23)
 internal val SettingsOutline = Color(0xFF292D35)
 internal val SettingsMuted = Color(0xFFA7ADB8)
 
@@ -62,12 +62,12 @@ internal fun RowScope.SettingsChoiceButton(
 
 @Composable
 internal fun SettingsDivider() {
-    HorizontalDivider(Modifier.padding(start = 56.dp, end = 16.dp), color = SettingsOutline)
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = SettingsOutline)
 }
 
 @Composable
 internal fun SettingsGroupHeading(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text(description, style = MaterialTheme.typography.bodySmall, color = SettingsMuted)
