@@ -43,7 +43,9 @@ internal fun CollectionGridDialog(title: String, subtitle: String, icon: ImageVe
     } }
     val ids = choices.map { it.id }
     val mountedTargets = remember { mutableMapOf<String, FocusRequester>() }
-    val targets = ids.associateWith { mountedTargets.getOrPut(it) { FocusRequester() } }
+    val targets = remember(ids, mountedTargets) {
+        ids.associateWith { mountedTargets.getOrPut(it) { FocusRequester() } }
+    }
     val footers = remember(actions.size) { List(actions.size) { FocusRequester() } }
     // AlertDialog may keep its footer composition while the lazy body updates.
     // Event callbacks must resolve the current catalogue, not their opening snapshot.

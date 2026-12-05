@@ -18,8 +18,25 @@ class TorrentSearchRepositoryTest {
     private val series = DiscoveryCard(1, true, "Example Show", date = "2019-01-01")
     private val episode = TmdbEpisode(2, 3, "An episode", null, "2026-01-02", null)
     private val hash = "1234567890abcdef1234567890abcdef12345678"
+    // These fixtures describe these adapters' protocols; adding a production
+    // provider must not silently introduce an unmocked request into this suite.
+    private val fixtureAdapters = listOf(TorrentClawSearchSource(), ApiBaySearchSource(),
+        BitsearchSearchSource(), TorrentsCsvSearchSource(), LeetxSearchSource())
     private fun listing(title: String = "Big.Buck.Bunny.2008.1080p.WEB-DL", seeds: Int = 12,
         magnet: String? = null) = RawTorrentListing(title, hash, 600_000_000L, seeds, magnet)
+
+    @Test fun productionRegistryContainsEveryProviderExactlyOnce() {
+        assertEquals(TorrentSearchProvider.entries.toSet(), defaultTorrentSearchSources.map { it.provider }.toSet())
+        assertEquals(defaultTorrentSearchSources.size, defaultTorrentSearchSources.map { it.provider }.toSet().size)
+        defaultTorrentSearchSources.forEach { source ->
+            assertTrue("${source.provider}: negative request interval", source.requestIntervalMillis >= 0)
+            source.directSearchScopes.forEach { scope ->
+                val request = source.request("public domain & archive", scope = scope)
+                assertEquals("${source.provider}: HTTPS search request", "https", request.url.scheme)
+                assertEquals("GET", request.method)
+            }
+        }
+    }
 
     @Test fun sourceClassesKeepTheirRequestContractsAndEncodedQueries() {
         val adapters = listOf(ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(), TorrentClawSearchSource())
@@ -51,7 +68,7 @@ class TorrentSearchRepositoryTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body(body.toResponseBody()).build()
         }.build()
-        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchSources(series, episode)
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0, adapters = fixtureAdapters).searchSources(series, episode)
         assertTrue(result.finished)
         assertTrue(result.errors.toString(), result.errors.isEmpty())
         assertEquals(8, requests.size)
@@ -112,7 +129,7 @@ class TorrentSearchRepositoryTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body((if (chain.request().url.host == "1337x.to") "<table></table>" else """[{"name":"Unmapped show S01E5000","info_hash":"$hash","size":"1000","seeders":"2","category":"205"}]""").toResponseBody()).build()
         }.build()
-        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchDirect("taarak mehta", TorrentSearchScope.SERIES)
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0, adapters = fixtureAdapters).searchDirect("taarak mehta", TorrentSearchScope.SERIES)
         assertTrue(result.finished)
         assertTrue(result.errors.toString(), result.errors.isEmpty())
         assertEquals(1, result.results.size)
@@ -138,7 +155,7 @@ class TorrentSearchRepositoryTest {
                 .body(body.toResponseBody()).build()
         }.build()
         val updates = mutableListOf<TorrentSearchSnapshot>()
-        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchDirect("public domain", TorrentSearchScope.ALL) { updates += it }
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0, adapters = fixtureAdapters).searchDirect("public domain", TorrentSearchScope.ALL) { updates += it }
         assertEquals(setOf("apibay.org", "torrents-csv.com", "bitsearch.eu", "1337x.to"), hosts)
         assertEquals(4, updates.first().pending.size)
         assertTrue(result.finished)

@@ -13,6 +13,10 @@ import java.util.Collections
 
 class LeetxSearchSourceTest {
     private val adapter = LeetxSearchSource()
+    // Keep the intercepted protocols local to this suite, independent of the
+    // production registry. Newly registered sites have their own fixture tests.
+    private val fixtureAdapters = listOf(ApiBaySearchSource(), BitsearchSearchSource(),
+        TorrentsCsvSearchSource(), adapter)
     private val hash = "1234567890abcdef1234567890abcdef12345678"
     private val movie = DiscoveryCard(10378, false, "Big Buck Bunny", date = "2008-04-10")
     private fun row(id: Int = 42, title: String = "Big Buck Bunny 2008 1080p", category: Int = 42,
@@ -109,7 +113,7 @@ class LeetxSearchSourceTest {
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody()).build()
         }.build()
-        val repository = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0)
+        val repository = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0, adapters = fixtureAdapters)
         val result = repository.searchDirect("Big Buck Bunny", TorrentSearchScope.ALL)
         assertTrue(result.errors.toString(), result.errors.isEmpty())
         assertEquals(2, result.results.size)
@@ -139,7 +143,7 @@ class LeetxSearchSourceTest {
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").body(body.toResponseBody()).build()
         }.build()
-        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0).searchDirect("Book", TorrentSearchScope.ALL)
+        val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0, adapters = fixtureAdapters).searchDirect("Book", TorrentSearchScope.ALL)
         assertTrue(result.finished)
         assertTrue(result.errors.getValue("1337x").contains("rate limiting"))
         assertEquals(1, result.results.size)
@@ -156,7 +160,7 @@ class LeetxSearchSourceTest {
                     .code(if (leetx) code else 200).message("Fixture")
                     .body((if (leetx) "Blocked" else "[]").toResponseBody()).build()
             }.build()
-            val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0)
+            val result = TorrentSearchRepository(http = http, requestSpacingOverrideMillis = 0, adapters = fixtureAdapters)
                 .searchDirect("Public domain film", TorrentSearchScope.MOVIES)
             assertTrue(result.errors.getValue("1337x").contains("HTTP $code"))
             assertTrue(result.searchedProviders.contains("1337x"))
