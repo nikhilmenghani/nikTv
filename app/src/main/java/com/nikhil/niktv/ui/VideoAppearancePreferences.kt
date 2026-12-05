@@ -834,10 +834,14 @@ internal fun PlayerQueueOverlay(
     }
 
     val scope = rememberCoroutineScope()
+    val queueScroll = remember(scope) { com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(scope) }
+    val reduceMotion = android.provider.Settings.Global.getFloat(context.contentResolver,
+        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     val uniqueItems = remember(items, pinnedIds) {
         orderedPlayerQueue(items, pinnedIds)
     }
-    fun entryKey(index: Int) = "$index:${uniqueItems[index].id}"
+    val entryOccurrences = remember(uniqueItems) { queueOccurrences(uniqueItems.map { it.id }) }
+    fun entryKey(index: Int) = entryOccurrences[index].toString()
     val isEpisodeQueue = catalogType == com.nikhil.niktv.model.CatalogType.SERIES || uniqueItems.any {
         it.seasonNumber != null || it.episodeNumber != null
     }
@@ -852,7 +856,9 @@ internal fun PlayerQueueOverlay(
     val hasEarlierEpisodes = earliestEpisodeNumber != null && earliestEpisodeNumber > 1
     val effectiveHasMore = hasMore || hasEarlierEpisodes
     val showLoadMore = effectiveHasMore || loadingMore
+    var retainLeadingFooter by remember(playingId) { mutableStateOf(false) }
     val leadingLoadPrevious = isEpisodeQueue && (
+        retainLeadingFooter ||
         hasEarlierEpisodes || (earliestEpisodeNumber == null && touchQueueRail && showLoadMore)
     )
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -875,9 +881,10 @@ internal fun PlayerQueueOverlay(
         initialFirstVisibleItemIndex = initialVisibleItem
     )
 
-    var focusedIndex by remember(playingId) { mutableIntStateOf(currentIndex) }
+    val focusCursor = remember(playingId) { QueueFocusCursor(entryOccurrences.getOrNull(currentIndex), currentIndex) }
+    val focusedIndex = focusCursor.index(entryOccurrences)
     var focusMoveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    DisposableEffect(Unit) { onDispose { focusMoveJob?.cancel() } }
+    DisposableEffect(Unit) { onDispose { focusMoveJob?.cancel(); queueScroll.cancel() } }
     var previousItemIds by remember {
         mutableStateOf(uniqueItems.mapTo(linkedSetOf()) { it.id })
     }
@@ -900,6 +907,9 @@ internal fun PlayerQueueOverlay(
     )
 
     val currentQueueItems by rememberUpdatedState(uniqueItems)
+    val currentLeadingLoadPrevious by rememberUpdatedState(leadingLoadPrevious)
+    val queuePositions = remember(entryOccurrences) { entryOccurrences.withIndex().associate { it.value.toString() to it.index } }
+    val currentQueuePositions by rememberUpdatedState(queuePositions)
     val currentVisibleCallback by rememberUpdatedState(onVisibleChannels)
     LaunchedEffect(gridState, liveChannelQueue) {
         if (!liveChannelQueue) return@LaunchedEffect
@@ -927,7 +937,7 @@ internal fun PlayerQueueOverlay(
     PrefetchCatalogPage(
         scope = "player-queue:$playingId",
         ids = queueIds,
-        enabled = !isEpisodeQueue && gridReady && effectiveHasMore &&
+        enabled = gridReady && effectiveHasMore &&
             !autoAppendRetry && favoriteMenuItemId == null,
         loading = loadingMore || autoAppendPending || loadMoreRequested,
         grid = gridState,
@@ -938,7 +948,8 @@ internal fun PlayerQueueOverlay(
                 autoAppendPending = false
                 autoAppendRetry = true
             }
-        }
+        },
+        towardsStart = isEpisodeQueue, itemOffset = if (leadingLoadPrevious) 1 else 0
     )
     LaunchedEffect(autoAppendPending, loadingMore, queueIds) {
         if (autoAppendPending && !loadingMore) {
@@ -957,34 +968,6 @@ internal fun PlayerQueueOverlay(
         }
     }
 
-    /*
-     * Season pages can arrive newest-first from IPTV while the player presents
-     * them chronologically. Reaching the earliest loaded episode therefore
-     * requests the next provider page, which reveals older episode numbers on
-     * the left instead of requiring a right-side Load More detour.
-     */
-    LaunchedEffect(
-        focusedIndex,
-        isEpisodeQueue,
-        hasMore,
-        loadingMore,
-        loadMoreRequested
-    ) {
-        if (
-            isEpisodeQueue &&
-            focusedIndex == 0 &&
-            !leadingLoadPrevious &&
-            hasMore &&
-            !loadingMore &&
-            !loadMoreRequested &&
-            !focusFirstLoadedItem
-        ) {
-            focusFirstLoadedItem = true
-            loadMoreRequested = onLoadMore()
-            if (!loadMoreRequested) focusFirstLoadedItem = false
-        }
-    }
-
     fun focusAt(index: Int) {
         val maxIndex =
             if (showPaginationTile && !leadingLoadPrevious) uniqueItems.size else uniqueItems.lastIndex
@@ -992,8 +975,9 @@ internal fun PlayerQueueOverlay(
 
         val minIndex = if (leadingLoadPrevious) -1 else 0
         val target = index.coerceIn(minIndex, maxIndex)
-        focusedIndex = target
-        focusMoveJob?.cancel()
+        focusFirstLoadedItem = false // Directional input supersedes a pending footer handoff.
+        focusCursor.select(target, entryOccurrences)
+        queueScroll.cancelOther(focusMoveJob)
 
         val requester =
             if (target < 0 || target >= uniqueItems.size) {
@@ -1004,32 +988,15 @@ internal fun PlayerQueueOverlay(
                 }
             }
         val layoutIndex = target + if (leadingLoadPrevious) 1 else 0
-        val alreadyVisible =
-            gridState.layoutInfo.visibleItemsInfo.any {
-                it.index == layoutIndex
-            }
-
-        if (
-            alreadyVisible &&
-            runCatching { requester.requestFocus() }.getOrDefault(false)
-        ) {
-            return
-        }
-
-        focusMoveJob = scope.launch {
-            val scrollIndex = if (!touchQueueRail && !listQueue) (layoutIndex / queueColumnCount) * queueColumnCount else layoutIndex
-            if (tvQueueGrid) gridState.animateScrollToItem(scrollIndex)
-            else gridState.scrollToItem(scrollIndex)
-            repeat(4) {
-                withFrameNanos { }
-                if (
-                    runCatching {
-                        requester.requestFocus()
-                    }.getOrDefault(false)
-                ) {
-                    return@launch
-                }
-            }
+        val targetKey = entryOccurrences.getOrNull(target)?.toString()
+        focusMoveJob = queueScroll.moveGrid(gridState, layoutIndex, queueColumnCount,
+            alignRow = false, reduceMotion = reduceMotion, destinationIndex = {
+                val item = if (target < 0) -1 else targetKey?.let(currentQueuePositions::get) ?: currentQueueItems.size
+                item + if (currentLeadingLoadPrevious) 1 else 0
+            }) {
+            val accepted = runCatching { requester.requestFocus() }.getOrDefault(false)
+            if (accepted && !focusFirstLoadedItem) retainLeadingFooter = false
+            accepted
         }
     }
 
@@ -1061,7 +1028,7 @@ internal fun PlayerQueueOverlay(
             val target =
                 uniqueItems.indexOfFirst { it.id == playingId }
                     .coerceAtLeast(0)
-            focusedIndex = target
+            focusCursor.select(target, entryOccurrences)
             gridState.scrollToItem(target + if (leadingLoadPrevious) 1 else 0)
             val requester = requesters.getOrPut(entryKey(target)) {
                 FocusRequester()
@@ -1113,8 +1080,6 @@ internal fun PlayerQueueOverlay(
 
         if (focusFirstLoadedItem && firstNewIndex >= 0) {
             autoAppendRetry = false
-            focusFirstLoadedItem = false
-            loadMoreRequested = false
             observedLoading = false
             val targetIndex = if (isEpisodeQueue && oldFirstId != null) {
                 (uniqueItems.indexOfFirst { it.id == oldFirstId } - 1)
@@ -1123,17 +1088,21 @@ internal fun PlayerQueueOverlay(
             } else {
                 firstNewIndex
             }
-            focusedIndex = targetIndex
             val requester = requesters.getOrPut(entryKey(targetIndex)) { FocusRequester() }
-            repeat(4) {
-                if (
-                    runCatching {
-                        requester.requestFocus()
-                    }.getOrDefault(false)
-                ) {
-                    return@LaunchedEffect
+            queueScroll.cancelOther(focusMoveJob)
+            val targetKey = entryKey(targetIndex)
+            focusMoveJob = queueScroll.moveGrid(gridState, targetIndex + if (leadingLoadPrevious) 1 else 0,
+                queueColumnCount, alignRow = false, reduceMotion = reduceMotion, destinationIndex = {
+                    (currentQueuePositions[targetKey] ?: targetIndex) + if (currentLeadingLoadPrevious) 1 else 0
+                }) {
+                val accepted = runCatching { requester.requestFocus() }.getOrDefault(false)
+                if (accepted) {
+                    focusCursor.select(targetIndex, entryOccurrences)
+                    focusFirstLoadedItem = false
+                    loadMoreRequested = false
+                    retainLeadingFooter = false
                 }
-                withFrameNanos { }
+                accepted
             }
         }
     }
@@ -1186,7 +1155,7 @@ internal fun PlayerQueueOverlay(
                 isTv = tvQueueGrid,
                 onFocusChange = { isFocused ->
                     focused = isFocused
-                    if (isFocused) focusedIndex = index
+                    if (isFocused) focusCursor.select(index, entryOccurrences)
                 },
                 onMenuVisibilityChange = { visible ->
                     favoriteMenuItemId = entryKey(index).takeIf { visible }
@@ -1216,7 +1185,7 @@ internal fun PlayerQueueOverlay(
                     .focusRequester(requester)
                     .onFocusChanged {
                         focused = it.isFocused
-                        if (it.isFocused) focusedIndex = index
+                        if (it.isFocused) focusCursor.select(index, entryOccurrences)
                     }
                     .remoteCombinedClickable(
                         onClick = { onSelect(item, index) },
@@ -1274,11 +1243,16 @@ internal fun PlayerQueueOverlay(
         }
     }
 
+    com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(queueScroll) {
     Box(
         Modifier
             .fillMaxSize()
             .focusGroup()
             .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key in listOf(
+                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
+                    focusFirstLoadedItem = false
+                }
                 if (event.key == Key.Back && favoriteMenuItemId == null) {
                     // Dismiss on release so the same key-up cannot reach the
                     // underlying player's Back handler and leave playback.
@@ -1544,7 +1518,7 @@ internal fun PlayerQueueOverlay(
                             PlayerQueuePreferences.setWidth(context, panelWidth.next())
                         }
                     )
-                    if (!isEpisodeQueue && (loadingMore || autoAppendPending)) {
+                    if (loadingMore || autoAppendPending) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                     }
                 }
@@ -1570,15 +1544,17 @@ internal fun PlayerQueueOverlay(
                                     .focusRequester(loadMoreRequester)
                                     .onFocusChanged {
                                         focused = it.isFocused
-                                        if (it.isFocused) focusedIndex = -1
+                                        if (it.isFocused) focusCursor.select(-1, entryOccurrences)
                                     }
                                     .remoteCombinedClickable(
-                                        enabled = effectiveHasMore && !loadingMore && !loadMoreRequested,
+                                        enabled = true,
                                         onClick = {
-                                            runCatching { queueFocusParking.requestFocus() }
-                                            focusFirstLoadedItem = true
-                                            loadMoreRequested = onLoadMore()
-                                            if (!loadMoreRequested) focusFirstLoadedItem = false
+                                            if (effectiveHasMore && !loadingMore && !loadMoreRequested) {
+                                                retainLeadingFooter = true
+                                                focusFirstLoadedItem = true
+                                                loadMoreRequested = onLoadMore()
+                                                if (!loadMoreRequested) { focusFirstLoadedItem = false; retainLeadingFooter = false }
+                                            }
                                         }
                                     )
                                     .focusable(),
@@ -1588,7 +1564,8 @@ internal fun PlayerQueueOverlay(
                                 shape = shape
                             ) {
                                 PlayerQueuePaginationContent(
-                                    label = if (loadingMore || loadMoreRequested) "Loading previous…" else "Load previous",
+                                    label = if (loadingMore || loadMoreRequested) "Loading previous…"
+                                        else if (!effectiveHasMore) "All episodes loaded" else "Load previous",
                                     icon = Icons.Default.ExpandLess, loading = loadingMore || loadMoreRequested, list = listQueue
                                 )
                             }
@@ -1630,22 +1607,16 @@ internal fun PlayerQueueOverlay(
                                     .onFocusChanged {
                                         focused = it.isFocused
                                         if (it.isFocused) {
-                                            focusedIndex =
-                                                uniqueItems.size
+                                            focusCursor.select(uniqueItems.size, entryOccurrences)
                                         }
                                     }
                                     .remoteCombinedClickable(
-                                        enabled =
-                                            hasMore &&
-                                                !loadingMore &&
-                                                !loadMoreRequested,
+                                        enabled = true,
                                         onClick = {
-                                            runCatching { queueFocusParking.requestFocus() }
-                                            focusFirstLoadedItem = true
-                                            loadMoreRequested =
-                                                onLoadMore()
-                                            if (!loadMoreRequested) {
-                                                focusFirstLoadedItem = false
+                                            if (hasMore && !loadingMore && !loadMoreRequested) {
+                                                focusFirstLoadedItem = true
+                                                loadMoreRequested = onLoadMore()
+                                                if (!loadMoreRequested) focusFirstLoadedItem = false
                                             }
                                         }
                                     )
@@ -1686,10 +1657,7 @@ internal fun PlayerQueueOverlay(
                         content = queueGridContent
                     )
                 } else {
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides
-                            remember { object : androidx.compose.foundation.gestures.BringIntoViewSpec {} }
-                    ) {
+
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(queueColumnCount),
                         modifier = Modifier
@@ -1708,10 +1676,10 @@ internal fun PlayerQueueOverlay(
                             ),
                         content = queueGridContent
                     )
-                    }
                 }
             }
         }
+    }
     }
 }
 

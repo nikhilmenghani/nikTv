@@ -6,6 +6,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.lazy.LazyLayoutScrollScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyLayoutScrollScope as GridScrollScope
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.*
@@ -98,6 +100,8 @@ internal class DiscoveryScrollCoordinator(private val scope: CoroutineScope) {
         job?.cancel(); job = null; destination = null
         momentumOwner = null; velocity = 0f
     }
+    /** Retarget our active curve, but retire an unrelated entry/restore coroutine. */
+    fun cancelOther(previous: Job?) { if (previous !== job) previous?.cancel() }
 
     /** Keep an old focused row from undoing a menu reveal while its header composes. */
     suspend fun <T> withAutomaticRevealSuppressed(block: suspend () -> T): T {
@@ -176,7 +180,7 @@ internal class DiscoveryScrollCoordinator(private val scope: CoroutineScope) {
 
     /** Same bounded, retargetable curve and cancellation owner for the full collection grid. */
     fun moveGrid(state: LazyGridState, index: Int, columns: Int, alignRow: Boolean,
-        reduceMotion: Boolean, focus: () -> Boolean): Job = start(index) {
+        reduceMotion: Boolean, destinationIndex: () -> Int = { index }, focus: () -> Boolean): Job = start(index) {
         coroutineScope {
             val transfer = launch(start = CoroutineStart.UNDISPATCHED) {
                 withTimeoutOrNull(2_000L) {
@@ -186,32 +190,32 @@ internal class DiscoveryScrollCoordinator(private val scope: CoroutineScope) {
                     }
                 }
             }
-            val info = state.layoutInfo
-            val item = info.visibleItemsInfo.firstOrNull { it.index == index }
-            val first = info.visibleItemsInfo.firstOrNull()
-            val offset = item?.offset?.y?.toFloat() ?: first?.let {
-                it.offset.y + (index / columns - it.index / columns) * (it.size.height + info.mainAxisItemSpacing)
-            }?.toFloat() ?: 0f
-            val height = item?.size?.height ?: first?.size?.height ?: 0
-            val available = info.viewportEndOffset - info.afterContentPadding
-            val distance = when {
-                alignRow -> offset
-                offset < 0 -> offset
-                offset + height > available -> offset + height - available
-                else -> 0f
-            }
-            if (reduceMotion) {
-                momentumOwner = null; velocity = 0f
-                state.scroll(MutatePriority.UserInput) { scrollBy(distance) }
-            } else if (distance == 0f) {
-                momentumOwner = state; velocity = 0f
-            } else state.scroll(MutatePriority.UserInput) {
+            state.scroll(MutatePriority.UserInput) {
+                val layout = GridScrollScope(state, this)
+                fun remainingDistance(): Float {
+                    val info = state.layoutInfo
+                    val target = destinationIndex().coerceIn(0, (info.totalItemsCount - 1).coerceAtLeast(0))
+                    val item = info.visibleItemsInfo.firstOrNull { it.index == target }
+                        ?: return layout.calculateDistanceTo(target).toFloat()
+                    val horizontal = info.orientation == Orientation.Horizontal
+                    val offset = if (horizontal) item.offset.x else item.offset.y
+                    val size = if (horizontal) item.size.width else item.size.height
+                    return if (alignRow) offset.toFloat() else tileRowRevealDistance(offset, size,
+                        info.viewportStartOffset, info.viewportEndOffset - info.afterContentPadding)
+                }
+                val distance = remainingDistance()
+                if (reduceMotion || distance == 0f) {
+                    momentumOwner = null; velocity = 0f
+                    if (distance != 0f) scrollBy(distance)
+                    return@scroll
+                }
                 val trajectory = curve(state, distance)
-                var previous = 0f
+                var previousFraction = 0f
                 animate(0f, 1f, animationSpec = tween(DiscoveryScrollDurationMillis, easing = LinearEasing)) { time, _ ->
-                    val position = distance * trajectory.fraction(time)
-                    scrollBy(position - previous)
-                    previous = position
+                    val fraction = trajectory.fraction(time)
+                    val portion = ((fraction - previousFraction) / (1f - previousFraction).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
+                    scrollBy(remainingDistance() * portion)
+                    previousFraction = fraction
                     velocity = trajectory.velocity(time)
                 }
             }

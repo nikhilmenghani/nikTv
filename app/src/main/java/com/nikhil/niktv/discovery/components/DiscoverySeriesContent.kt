@@ -441,7 +441,7 @@ internal fun DiscoverySeriesContent(
         val targetId = filteredEpisodes[index].id
         val forceReveal = fromStart || exactId != null
         if (forceReveal) focusedEpisodeId = targetId
-        episodeMove?.cancel()
+        episodeRowState.motion.cancelOther(episodeMove)
         wideFocusCoordinator.cancel()
         val verticalIndex = seriesEpisodeVerticalIndex(index, !verticalEpisodeLayout)
         val viewport = episodeListState.layoutInfo
@@ -451,6 +451,12 @@ internal fun DiscoverySeriesContent(
         val innerVisible = verticalEpisodeLayout || (innerItem != null && innerItem.offset >= innerViewport.viewportStartOffset &&
             innerItem.offset + innerItem.size <= innerViewport.viewportEndOffset)
         navigationTrace?.invoke("provider-episode-enter remembered=$focusedEpisodeId target=$targetId innerVisible=$innerVisible parent=$revealParent")
+        if (!verticalEpisodeLayout) {
+            episodeMove = episodeRowState.focusEpisode(index, reducedMotion) {
+                runCatching { landscapeRequesters[targetId]?.requestFocus() == true }.getOrDefault(false)
+            }
+            return
+        }
         if ((!revealParent || parentVisible) && innerVisible) {
             val accepted = runCatching { landscapeRequesters[targetId]?.requestFocus() == true }.getOrDefault(false)
             navigationTrace?.invoke("provider-episode-focus target=$targetId accepted=$accepted")
@@ -685,7 +691,7 @@ internal fun DiscoverySeriesContent(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key in listOf(
                         Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
-                    episodeMove?.cancel()
+                    episodeRowState.motion.cancelOther(episodeMove)
                     // Explicit navigation owns focus from this point. The first
                     // touch-to-D-pad switch must not run a late Resume entry request.
                     initialEpisodeFocusComplete = true
@@ -850,10 +856,12 @@ internal fun DiscoverySeriesContent(
                                         keyboardController?.hide()
                                     })) },
                         modifier = Modifier.onPreviewKeyEvent { event ->
-                            if (!mobileEpisodeLayout && event.type == KeyEventType.KeyDown) when (event.key) {
+                            if (event.type == KeyEventType.KeyDown) when (event.key) {
                                 Key.DirectionUp -> {
-                                    episodeTextEditing = false; keyboardController?.hide()
-                                    moveWideFocus(SeriesDetailFocus.SORT, -1); true
+                                    if (!mobileEpisodeLayout) {
+                                        episodeTextEditing = false; keyboardController?.hide()
+                                        moveWideFocus(SeriesDetailFocus.SORT, -1); true
+                                    } else false
                                 }
                                 Key.DirectionDown -> {
                                     episodeTextEditing = false; keyboardController?.hide()

@@ -99,7 +99,12 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
     } }, modifier = modifier.focusRequester(focusEntry),
         onRelease = { focusRestorer?.detach(it); it.release() }, update = { view ->
             view.allowEntryFocus(allowFocus)
-            focusRestorer?.attach(view, preserveViewport = { view.requestSavedFocus(preserveViewport = true) }) { runCatching { focusEntry.requestFocus() }; view.requestSavedFocus() }
+            focusRestorer?.attach(view, preserveViewport = { view.requestSavedFocus(preserveViewport = true) }) {
+                // A mounted saved tile needs focus, not another row alignment. Entering
+                // the Compose host first can reveal it before viewport restoration runs.
+                if (view.requestSavedFocus(preserveViewport = true)) true
+                else { runCatching { focusEntry.requestFocus() }; view.requestSavedFocus() }
+            }
             view.navigationInsetPx = navigationInsetPx
             view.setBackgroundColor(if (transparentBackground) Color.TRANSPARENT else Color.rgb(9, 11, 16))
             view.animateFocus = animateFocus
@@ -564,6 +569,8 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         val index = rowAdapter.currentList.indexOfFirst { it.id == row.id }
         val holder = findViewHolderForAdapterPosition(index) as? RowHolder
         if (preserveViewport) {
+            if (holder == null || holder.itemView.bottom <= paddingTop ||
+                holder.itemView.top >= height - paddingBottom) return false
             // A popup did not navigate away: its mounted tile needs focus, not reveal.
             val wasRestoring = restoringSelectionViewport
             restoringSelectionViewport = true

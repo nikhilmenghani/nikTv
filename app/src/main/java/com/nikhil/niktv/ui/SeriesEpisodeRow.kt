@@ -20,7 +20,7 @@ internal fun <T> SeriesEpisodeRow(
     BoxWithConstraints(modifier) {
         val cardHeight = (maxHeight - 8.dp).coerceIn(0.dp, 264.dp)
         val cardWidth = cardHeight * (2f / 3f)
-        StableTileFocusViewport {
+        com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(state.motion) {
             LazyRow(Modifier.fillMaxSize(), state = state.list,
                 contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->

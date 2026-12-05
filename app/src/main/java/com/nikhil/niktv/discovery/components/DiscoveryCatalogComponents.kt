@@ -2737,63 +2737,20 @@ private fun ModernTmdbCollection(
         itemOffset = 0
     )
     val focusScope = rememberCoroutineScope()
+    val collectionMotion = remember(focusScope) { com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(focusScope) }
+    val motionContext = LocalContext.current
+    val reduceMotion = android.provider.Settings.Global.getFloat(motionContext.contentResolver,
+        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    DisposableEffect(collectionMotion) { onDispose { collectionMotion.cancel() } }
     var focusMoveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val moveFocusToIndex: (Int) -> Unit = { targetIndex ->
         focusIds.getOrNull(targetIndex)?.let { targetId ->
-            val targetRequester =
-                itemFocusRequesters.getOrPut(targetId) {
-                    FocusRequester()
-                }
-            focusMoveJob?.cancel()
-            if (gridState.focusVisibleTile(targetIndex, targetRequester)) {
-                focusMoveJob = null
-            } else focusMoveJob = focusScope.launch {
-                val targetGridIndex = targetIndex
-                val targetInfo = gridState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == targetGridIndex }
-                val fullyVisible = targetInfo != null &&
-                    targetInfo.offset.y >= gridState.layoutInfo.viewportStartOffset &&
-                    targetInfo.offset.y + targetInfo.size.height <= gridState.layoutInfo.viewportEndOffset
-                if (!fullyVisible) {
-                    // Reveal only the clipped part of an already composed
-                    // row. This avoids snapping the destination to the top.
-                    if (targetInfo != null) {
-                        val viewportStart = gridState.layoutInfo.viewportStartOffset
-                        val viewportEnd = gridState.layoutInfo.viewportEndOffset
-                        val itemStart = targetInfo.offset.y
-                        val itemEnd = itemStart + targetInfo.size.height
-                        val delta = when {
-                            itemStart < viewportStart -> itemStart - viewportStart
-                            itemEnd > viewportEnd -> itemEnd - viewportEnd
-                            else -> 0
-                        }
-                        if (delta != 0) {
-                            // Finish before a normal remote repeat, while
-                            // keeping row-to-row movement visually continuous.
-                            gridState.animateScrollBy(
-                                delta.toFloat(),
-                                animationSpec = tween(160, easing = FastOutSlowInEasing)
-                            )
-                        }
-                    } else {
-                        gridState.revealTileRow(targetGridIndex, columns)
-                    }
-                    withTimeoutOrNull(1_000L) {
-                        snapshotFlow {
-                            gridState.layoutInfo.visibleItemsInfo.any {
-                                it.index == targetGridIndex
-                            }
-                        }.first { it }
-                    }
-                }
-                repeat(6) {
-                    if (runCatching {
-                            targetRequester.requestFocus()
-                        }.getOrDefault(false)) {
-                        return@launch
-                    }
-                    withFrameNanos { }
-                }
+            val requester = itemFocusRequesters.getOrPut(targetId) { FocusRequester() }
+            focusedPosterIndex = targetIndex
+            collectionMotion.cancelOther(focusMoveJob)
+            focusMoveJob = collectionMotion.moveGrid(gridState, targetIndex, columns,
+                alignRow = false, reduceMotion = reduceMotion) {
+                runCatching { requester.requestFocus() }.getOrDefault(false)
             }
         }
     }
@@ -2806,6 +2763,7 @@ private fun ModernTmdbCollection(
         restoreIndex = { gridState.firstVisibleItemIndex },
         moveFocus = moveFocusToIndex
     )
+    com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(collectionMotion) {
     Column(Modifier.fillMaxSize().collectionRemoteBack(close)) {
         ModernCollectionHeader(
             title = section.title,
@@ -3037,6 +2995,7 @@ private fun ModernTmdbCollection(
                 )
             }
         }
+    }
     }
     }
 }
@@ -3426,76 +3385,26 @@ internal fun ModernIptvCollection(
     var focusMoveInProgress by remember(category.id) { mutableStateOf(false) }
     var focusMoveGeneration by remember(category.id) { mutableIntStateOf(0) }
     val focusScope = rememberCoroutineScope()
+    val collectionMotion = remember(focusScope) { com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(focusScope) }
+    val motionContext = LocalContext.current
+    val reduceMotion = android.provider.Settings.Global.getFloat(motionContext.contentResolver,
+        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    DisposableEffect(collectionMotion) { onDispose { collectionMotion.cancel() } }
     var focusMoveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val moveFocusToIndex: (Int) -> Unit = { targetIndex ->
         focusIds.getOrNull(targetIndex)?.let { targetId ->
-            val targetRequester =
-                itemFocusRequesters.getOrPut(targetId) {
-                    FocusRequester()
-                }
+            val requester = itemFocusRequesters.getOrPut(targetId) { FocusRequester() }
             focusMoveGeneration++
             val generation = focusMoveGeneration
             focusMoveInProgress = true
             focusedPosterIndex = targetIndex
-            focusMoveJob?.cancel()
-            if (gridState.focusVisibleTile(sectionGrid.gridIndex(targetIndex), targetRequester)) {
-                focusMoveJob = null
-                focusMoveInProgress = false
-            } else focusMoveJob = focusScope.launch {
-                try {
-                // Hold focus inside this grid while its lazy rows are recycled.
-                // Otherwise removal of the source tile sends focus to Profile.
-                runCatching { gridFocusParking.requestFocus() }
-
-                val targetGridIndex = sectionGrid.gridIndex(targetIndex)
-                val targetInfo = gridState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == targetGridIndex }
-                val fullyVisible = targetInfo != null &&
-                    targetInfo.offset.y >= gridState.layoutInfo.viewportStartOffset &&
-                    targetInfo.offset.y + targetInfo.size.height <= gridState.layoutInfo.viewportEndOffset
-                if (!fullyVisible) {
-                    if (targetInfo != null) {
-                        val viewportStart = gridState.layoutInfo.viewportStartOffset
-                        val viewportEnd = gridState.layoutInfo.viewportEndOffset
-                        val itemStart = targetInfo.offset.y
-                        val itemEnd = itemStart + targetInfo.size.height
-                        val delta = when {
-                            itemStart < viewportStart -> itemStart - viewportStart
-                            itemEnd > viewportEnd -> itemEnd - viewportEnd
-                            else -> 0
-                        }
-                        if (delta != 0) {
-                            // Finish before a normal remote repeat, while
-                            // keeping row-to-row movement visually continuous.
-                            gridState.animateScrollBy(
-                                delta.toFloat(),
-                                animationSpec = tween(160, easing = FastOutSlowInEasing)
-                            )
-                        }
-                    } else {
-                        if (sectionGrid.sectioned) gridState.scrollToItem(targetGridIndex)
-                        else gridState.revealTileRow(targetGridIndex, columns)
-                    }
-                    withTimeoutOrNull(1_000L) {
-                        snapshotFlow {
-                            gridState.layoutInfo.visibleItemsInfo.any {
-                                it.index == targetGridIndex
-                            }
-                        }.first { it }
-                    }
-                }
-                repeat(6) {
-                    if (runCatching {
-                            targetRequester.requestFocus()
-                        }.getOrDefault(false)) {
-                        return@launch
-                    }
-                    withFrameNanos { }
-                }
-                } finally {
-                    if (focusMoveGeneration == generation) focusMoveInProgress = false
-                }
-            }
+            collectionMotion.cancelOther(focusMoveJob)
+            focusMoveJob = collectionMotion.moveGrid(gridState, sectionGrid.gridIndex(targetIndex), columns,
+                alignRow = false, reduceMotion = reduceMotion) {
+                runCatching { requester.requestFocus() }.getOrDefault(false)
+            }.also { job -> job.invokeOnCompletion {
+                if (focusMoveGeneration == generation) focusMoveInProgress = false
+            } }
         }
     }
 
@@ -3664,6 +3573,7 @@ internal fun ModernIptvCollection(
             else -> false
         }
     }
+    com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(collectionMotion) {
     Column(Modifier.fillMaxSize().collectionRemoteBack(backFromCollection)) {
         if (isLiveTv) {
             val configure = com.nikhil.niktv.discovery.LocalConfigureProviderDiscovery.current
@@ -4046,6 +3956,7 @@ internal fun ModernIptvCollection(
                 })
             }
         }
+    }
     }
     }
 }

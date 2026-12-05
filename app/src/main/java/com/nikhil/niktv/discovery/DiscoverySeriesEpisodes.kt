@@ -105,7 +105,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             episodeMatchesSearch(it.title, it.overview, it.number, if (searchOpen) query else "") }
         if (newest) filtered.sortedByDescending { it.number } else filtered.sortedBy { it.number }
     }
-    DisposableEffect(card.key, chosen, episodes, listView) {
+    DisposableEffect(card.key, chosen, query, newest, listView) {
         onDispose { entryJob?.cancel() }
     }
     val searchInputMode = LocalInputModeManager.current
@@ -131,19 +131,19 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
         val target = episodes[index]
         val targetKey = "${target.season}:${target.number}"
         rememberEpisode(targetKey)
-        entryJob?.cancel()
+        episodeState.motion.cancelOther(entryJob)
         val viewport = episodeState.layoutInfo
         val rowIndex = seriesEpisodeViewportIndex(index, viewportColumns)
         val visible = viewport.visibleItemsInfo.firstOrNull { it.index == rowIndex }
         val fullyVisible = visible != null && visible.offset >= viewport.viewportStartOffset &&
             visible.offset + visible.size <= viewport.viewportEndOffset
         if (fullyVisible && runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)) { focused?.invoke(); return true }
-        entryJob = scope.launch {
-            episodeState.revealSeriesEpisodeRow(rowIndex)
-            repeat(20) {
-                withFrameNanos { }
-                if (runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)) { focused?.invoke(); return@launch }
-            }
+        val reduced = android.provider.Settings.Global.getFloat(context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        entryJob = episodeState.focusEpisode(index, reduced) {
+            val accepted = runCatching { requesters[targetKey]?.requestFocus() == true }.getOrDefault(false)
+            if (accepted) focused?.invoke()
+            accepted
         }
         return true
     }
@@ -190,7 +190,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
         if (event.type == KeyEventType.KeyDown && event.key in listOf(
                 Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
             interacted = true
-            entryJob?.cancel()
+            episodeState.motion.cancelOther(entryJob)
         }
         false
     }) {

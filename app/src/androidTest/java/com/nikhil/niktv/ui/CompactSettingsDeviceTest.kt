@@ -273,7 +273,7 @@ class CompactSettingsDeviceTest {
         assertNotNull(find("During playback"))
         move(KeyEvent.KEYCODE_DPAD_UP, "Screen orientation")
         move(KeyEvent.KEYCODE_DPAD_LEFT, "Display & controls")
-        move(KeyEvent.KEYCODE_DPAD_DOWN, "Portals & access")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         move(KeyEvent.KEYCODE_DPAD_RIGHT, "Manage portals")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Connection")
@@ -287,7 +287,7 @@ class CompactSettingsDeviceTest {
         await("Second OK toggles once again") { reauthenticationChanges.get() == 2 }
         key(KeyEvent.KEYCODE_BACK)
         await("Nested Back restores Connection") { focused("Connection") }
-        move(KeyEvent.KEYCODE_DPAD_LEFT, "Portals & access")
+        move(KeyEvent.KEYCODE_DPAD_LEFT, "Profiles & portals")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Library & backup")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         move(KeyEvent.KEYCODE_DPAD_RIGHT, "Catalog updates")
@@ -311,12 +311,13 @@ class CompactSettingsDeviceTest {
     @Test fun tabletDpadScrollsLongFormAndReturnsFromAccountActions() = fixture(false) { _, closed, destructive ->
         await("Playback category has initial focus") { focused("Playback") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
-        move(KeyEvent.KEYCODE_DPAD_DOWN, "Portals & access")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Library & backup")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         move(KeyEvent.KEYCODE_DPAD_RIGHT, "Catalog updates")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Use local catalog first")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Browse refresh")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Storage")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Back up & restore")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Backups enters Device backup") { focused("Device backup") }

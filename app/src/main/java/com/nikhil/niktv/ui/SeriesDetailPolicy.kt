@@ -87,13 +87,13 @@ internal fun seriesEpisodeVerticalIndex(episodeIndex: Int, horizontal: Boolean):
     SERIES_EPISODE_START_INDEX + if (horizontal) 0 else episodeIndex
 
 internal fun shouldLoadMoreLandscapeEpisodes(count: Int, lastVisible: Int, hasMore: Boolean, loading: Boolean,
-    query: String, interacted: Boolean): Boolean = count > 0 && hasMore && !loading && query.isBlank() && interacted && lastVisible >= count - 4
+    query: String, interacted: Boolean): Boolean = count > 0 && hasMore && !loading && query.isBlank() && interacted && lastVisible >= count - 10
 
 /** The inline details slot keeps its index when collapsed. Do not page while filtering or browsing extras. */
 internal fun shouldLoadMoreSeriesEpisodes(count: Int, lastVisible: Int, hasMore: Boolean,
     loading: Boolean, query: String, userScrolled: Boolean): Boolean =
     count > 0 && hasMore && !loading && query.isBlank() && userScrolled &&
-        lastVisible in (count + SERIES_EPISODE_START_INDEX - 1 - 4).coerceAtLeast(SERIES_EPISODE_START_INDEX)..(count + SERIES_EPISODE_START_INDEX)
+        lastVisible in (count + SERIES_EPISODE_START_INDEX - 1 - 10).coerceAtLeast(SERIES_EPISODE_START_INDEX)..(count + SERIES_EPISODE_START_INDEX)
 
 internal fun seriesEpisodeCountLabel(count: Int, hasMore: Boolean, filtered: Boolean): String = when {
     filtered -> "$count ${if (count == 1) "match" else "matches"} in loaded episodes"

@@ -24,7 +24,8 @@ import androidx.compose.animation.core.tween
 /** One viewport contract for a keyed rail/list or a keyed grid. Row coordinates
  * stay compatible with the existing D-pad, paging and rotation policies. */
 @Stable
-internal class SeriesEpisodeViewportState(val list: LazyListState, val grid: LazyGridState?, val columns: Int) {
+internal class SeriesEpisodeViewportState(val list: LazyListState, val grid: LazyGridState?, val columns: Int,
+    val motion: com.nikhil.niktv.discovery.DiscoveryScrollCoordinator) {
     var bodyCount by mutableIntStateOf(0)
     var hasTail by mutableStateOf(false)
     val firstVisibleItemIndex: Int get() = grid?.let { g ->
@@ -45,6 +46,9 @@ internal class SeriesEpisodeViewportState(val list: LazyListState, val grid: Laz
         if (grid != null) grid.scrollToItem((row * columns).coerceAtMost((grid.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)), offset)
         else list.scrollToItem(row, offset)
     }
+    fun focusEpisode(index: Int, reduceMotion: Boolean, focus: () -> Boolean): kotlinx.coroutines.Job =
+        if (grid != null) motion.moveGrid(grid, index, columns, alignRow = false, reduceMotion = reduceMotion, focus = focus)
+        else motion.move(list, index, reduceMotion, revealOnly = true, focus = focus)
 }
 internal data class SeriesEpisodeViewportItem(val index: Int, val offset: Int, val size: Int)
 internal data class SeriesEpisodeViewportLayout(val visibleItemsInfo: List<SeriesEpisodeViewportItem>,
@@ -54,14 +58,17 @@ internal data class SeriesEpisodeViewportLayout(val visibleItemsInfo: List<Serie
 /** Save episode coordinates, never layout-specific row coordinates, across mode/rotation changes. */
 @Composable
 internal fun rememberSeriesEpisodeViewport(identity: String, columns: Int): SeriesEpisodeViewportState {
+    val scope = rememberCoroutineScope()
     var anchors by rememberSaveable { mutableStateOf(mapOf<String, List<Int>>()) }
     val state = key(identity, columns) {
         val saved = anchors[identity]
         val row = seriesEpisodeViewportIndex(saved?.getOrNull(0) ?: 0, columns)
         val list = rememberLazyListState(row, saved?.getOrNull(1) ?: 0)
         val grid = if (columns > 1) rememberLazyGridState(row * columns, saved?.getOrNull(1) ?: 0) else null
-        remember(list, grid, columns) { SeriesEpisodeViewportState(list, grid, columns) }
+        remember(list, grid, columns) { SeriesEpisodeViewportState(list, grid, columns,
+            com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(scope)) }
     }
+    DisposableEffect(state) { onDispose { state.motion.cancel() } }
     LaunchedEffect(identity, columns, state) {
         snapshotFlow { Triple(state.isScrollInProgress, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset) }
             .distinctUntilChanged().collect { (moving, row, offset) ->
@@ -90,7 +97,7 @@ internal fun <T> SeriesEpisodeGrid(
         val rowHeight = visibleRows?.let { ((maxHeight - verticalInset * 2 - gap * (it - 1)) / it)
             .coerceAtLeast(minimumRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .coerceAtMost(78.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) }
-        StableTileFocusViewport {
+        com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(state.motion) {
             if (state.grid != null) LazyVerticalGrid(columns = GridCells.Fixed(columns), state = state.grid,
                 modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset),
                 verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

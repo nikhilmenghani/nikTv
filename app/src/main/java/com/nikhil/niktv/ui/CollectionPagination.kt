@@ -110,20 +110,30 @@ internal fun PrefetchCatalogPage(
     enabled: Boolean,
     loading: Boolean,
     grid: LazyGridState,
-    loadMore: () -> Unit
+    loadMore: () -> Unit,
+    towardsStart: Boolean = false,
+    itemOffset: Int = 0
 ) {
     var requestedBatch by remember(scope) { mutableStateOf<List<String>?>(null) }
     val latestLoad by rememberUpdatedState(loadMore)
-    LaunchedEffect(scope, ids, enabled, loading) {
+    LaunchedEffect(scope, ids, enabled, loading, towardsStart, itemOffset) {
         if (!enabled || loading || ids.isEmpty() || requestedBatch == ids) return@LaunchedEffect
         snapshotFlow {
-            grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        }.collect { lastVisible ->
-            // The grid has a header at index zero. Keep ten channels ahead.
-            if (lastVisible >= maxOf(1, ids.size - 10) && requestedBatch != ids) {
+            val visible = grid.layoutInfo.visibleItemsInfo.map { it.index - itemOffset }
+                .filter { it in ids.indices }
+            visible.firstOrNull() to visible.lastOrNull()
+        }.collect { (first, last) ->
+            if (shouldPrefetchCatalogPage(ids.size, first, last, towardsStart) && requestedBatch != ids) {
                 requestedBatch = ids.toList()
                 latestLoad()
             }
         }
     }
+}
+
+/** One viewport ahead, bounded to avoid fetching the whole catalogue on a short page. */
+internal fun shouldPrefetchCatalogPage(count: Int, first: Int?, last: Int?, towardsStart: Boolean = false): Boolean {
+    if (count <= 0 || first == null || last == null || first !in 0 until count || last !in first until count) return false
+    val lead = (last - first + 1).coerceIn(10, 24)
+    return if (towardsStart) first < lead else last >= count - lead
 }

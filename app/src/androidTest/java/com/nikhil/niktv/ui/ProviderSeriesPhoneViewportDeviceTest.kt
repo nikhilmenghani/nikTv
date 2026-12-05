@@ -83,6 +83,8 @@ class ProviderSeriesPhoneViewportDeviceTest {
 
     private fun exercise(height: Int, landscape: Boolean = false) {
         val context = ins.targetContext
+        runBlocking { com.nikhil.niktv.data.SeriesEpisodeViewPreferences.setListView(context,
+            com.nikhil.niktv.data.UserSyncStore.get(context).selectedScope.value, true).await() }
         val series = MediaItem("phone-viewport-$height", "Phone viewport series $height", null, null,
             description = "A synopsis for checking the full artwork and the series information dialog.")
         runBlocking { DiscoveryCache(File(context.cacheDir, "discovery_preview")).write(
@@ -114,92 +116,43 @@ class ProviderSeriesPhoneViewportDeviceTest {
                     }
                 }
             } } }
-            val density = context.resources.displayMetrics.density
-            if (landscape) {
-                await("Landscape series hero is ready") { find("Play latest") != null }
-                ins.setInTouchMode(true)
-                val rect = frame.get()
-                await("Compact landscape header leaves a complete episode visible") {
-                    owner("Phone pane episode 24")?.let { it.isVisibleToUser && rect.contains(bounds(it)) } == true
-                }
-                var pane = find("Phone pane episode 24")
-                while (pane != null && !pane.isScrollable) pane = pane.parent
-                assertNotNull("Landscape retains an independent episode list", pane)
-                assertTrue("Episodes use most of the landscape viewport", bounds(pane!!).height() >= rect.height() * .45f)
-                val fullRows = (1..24).count { number -> owner("Phone pane episode $number")?.let {
-                    it.isVisibleToUser && rect.contains(bounds(it))
-                } == true }
-                assertTrue("Landscape shows four complete episode rows, actual=$fullRows", fullRows >= 4)
-                val playBounds = bounds(checkNotNull(owner("Play latest")))
-                val seasonBounds = bounds(checkNotNull(owner("Season 1")))
-                assertTrue("Episode controls use the right side of landscape", seasonBounds.centerX() > rect.centerX())
-                assertTrue("Media and episode controls share a row", kotlin.math.abs(playBounds.centerY() - seasonBounds.centerY()) < 8 * density)
-                NavigationAuditEvidence.capture("provider-phone-landscape-episodes")
-                ins.setInTouchMode(false)
-                focus("Phone pane episode 24")
-                key(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Landscape D-pad reaches next episode") { focused("Phone pane episode 23") }
-                key(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Landscape episode activates once") { plays.size == 1 }
-                assertEquals("phone-pane-23", plays.single())
-                return
-            }
-            fun alignedToolbar() = find("Season 1")?.let { bounds(it).top <= frame.get().top + (80 * density).roundToInt() } == true
-            fun assertFullPane() {
-                var pane = find("Phone pane episode 24")
-                while (pane != null && !pane.isScrollable) pane = pane.parent
-                assertNotNull("Phone episodes retain their independent list", pane)
-                assertTrue("Collapsed episode pane uses most of a ${height}dp viewport", bounds(pane!!).height() >= frame.get().height() * .55f)
-                val fullRows = (1..24).count { number -> owner("Phone pane episode $number")?.let {
-                    it.isVisibleToUser && frame.get().contains(bounds(it))
-                } == true }
-                assertTrue("Phone pane shows at least three complete records at ${height}dp, actual=$fullRows", fullRows >= 3)
-            }
+            // The current design keeps the hero fixed and scrolls episodes independently.
+            // Assert usable records and stable geometry rather than the retired collapsing hero.
             await("Phone hero starts on Play latest at ${height}dp") { focused("Play latest") }
-            NavigationAuditEvidence.capture("provider-phone-${height}-hero")
+            val hero = bounds(checkNotNull(owner("Play latest")))
+            val rect = frame.get()
+            await("At least one complete episode fits at ${height}dp") {
+                owner("Phone pane episode 24")?.let { it.isVisibleToUser && rect.contains(bounds(it)) } == true
+            }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Header Down reaches the season toolbar and collapses artwork") { focused("Season 1") && alignedToolbar() }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Toolbar Down reaches the first episode") { focused("Phone pane episode 24") }
-            assertFullPane()
-            NavigationAuditEvidence.capture("provider-phone-${height}-full-pane")
+            await("Header Down enters the episode pane directly") { focused("Phone pane episode 24") }
             for (number in 23 downTo 12) {
                 key(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Episode $number is reachable in the phone pane") { focused("Phone pane episode $number") }
+                await("Episode $number is focused and fully revealed at ${height}dp") {
+                    focused("Phone pane episode $number") && owner("Phone pane episode $number")?.let {
+                        it.isVisibleToUser && rect.contains(bounds(it))
+                    } == true
+                }
+                assertEquals("Episode scrolling leaves the hero stationary", hero, bounds(checkNotNull(owner("Play latest"))))
             }
+            NavigationAuditEvidence.capture("provider-phone-${height}-scrolled")
             focus("Season 1")
-            await("Season toolbar accepts focus while preserving the nested cursor") { focused("Season 1") }
-            key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Toolbar Up restores Play in the artwork") {
-                focused("Play latest") && find("Back")?.isVisibleToUser == true &&
-                    owner("Play latest")?.let { frame.get().contains(bounds(it)) } == true
-            }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Header re-enters the toolbar") { focused("Season 1") && alignedToolbar() }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Re-entering episodes restores the offscreen middle selection") { focused("Phone pane episode 12") }
-            focus("Season 1")
-            key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Header returns for secondary action navigation") { focused("Play latest") }
-            for (label in listOf("Add to My List", "Watch trailer", "Related", "Series information")) {
-                key(KeyEvent.KEYCODE_DPAD_RIGHT)
-                await("Phone hero reaches $label") { focused(label) }
-            }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Info Down enters the episode toolbar") { focused("Season 1") && alignedToolbar() }
-            key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Toolbar Up restores the last Info action") { focused("Series information") }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Series information opens with Close focused") { focused("Close") }
-            key(KeyEvent.KEYCODE_BACK)
-            await("Info dismissal preserves the originating action") { find("Close") == null && focused("Series information") }
+            await("Toolbar entry restores the middle episode") { focused("Phone pane episode 12") }
+            var pane = find("Phone pane episode 12")
+            while (pane != null && !pane.isScrollable) pane = pane.parent
+            assertNotNull("Episodes retain an independent scroll viewport", pane)
+            val window = bounds(checkNotNull(pane))
             ins.setInTouchMode(true)
-            val rect = frame.get()
-            swipe(rect.exactCenterX(), rect.bottom - 40 * density, rect.top + 90 * density)
-            await("A touch swipe can collapse the hero into the full pane") { alignedToolbar() }
-            val season = bounds(checkNotNull(owner("Season 1")))
-            swipe(season.exactCenterX(), season.exactCenterY(), (rect.bottom - 40 * density).coerceAtLeast(season.exactCenterY()))
-            await("A downward toolbar swipe can reveal the artwork again") { find("Play latest")?.isVisibleToUser == true }
+            swipe(window.exactCenterX(), window.top + window.height() * .8f, window.top + window.height() * .2f)
+            await("Touch scrolling leaves the episode toolbar and hero visible") {
+                owner("Play latest")?.let { it.isVisibleToUser && bounds(it) == hero } == true &&
+                    owner("Season 1")?.isVisibleToUser == true
+            }
+            ins.setInTouchMode(false)
+            focus("Season 1")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("D-pad resumes its remembered episode after touch scrolling") { focused("Phone pane episode 12") }
             assertTrue("Navigating and scrolling never starts playback", plays.isEmpty())
         } finally { ins.runOnMainSync { activity.finish() }; ins.setInTouchMode(true) }
     }

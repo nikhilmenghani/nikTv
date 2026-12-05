@@ -763,29 +763,81 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
-    @Test fun tmdbListTraversesEveryOffscreenEpisodeInBothDirections() = fixture(episodeCount = 45) { seasons, plays ->
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        await("Episode 45 receives initial list focus") { focused("Fixture episode 45") }
-        NavigationAuditEvidence.capture("tmdb-episode-list-start")
-        for (number in 44 downTo 1) {
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down reaches episode $number") { focused("Fixture episode $number") }
-            assertTrue("Focused episode $number is visible", label("Fixture episode $number")?.isVisibleToUser == true)
-        }
-        NavigationAuditEvidence.capture("tmdb-episode-list-end")
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertTrue("Last episode Down stays in the episode pane", focused("Fixture episode 1"))
-        for (number in 2..45) {
-            key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Up restores episode $number") { focused("Fixture episode $number") }
-        }
-        NavigationAuditEvidence.capture("tmdb-episode-list-offscreen-restored")
-        assertEquals("Focus movement does not fetch other seasons", listOf(1), seasons.toList())
-        assertTrue("Focus movement does not play", plays.isEmpty())
+    private fun selectListLayout(list: Boolean = true) {
+        val context = instrumentation.targetContext
+        runBlocking { com.nikhil.niktv.data.SeriesEpisodeViewPreferences.setListView(context,
+            com.nikhil.niktv.data.UserSyncStore.get(context).selectedScope.value, list).await() }
     }
 
-    @Test fun providerListTraversesEveryOffscreenEpisodeInBothDirections() {
+    private fun traverseEpisodeList(prefix: String, count: Int) {
         val context = instrumentation.targetContext
+        val cfg = context.resources.configuration
+        val columns = seriesEpisodeListColumns(cfg.smallestScreenWidthDp, cfg.screenWidthDp, context.isTvLikeDevice(cfg))
+        var index = 0
+        fun step(keyCode: Int, next: Int) {
+            key(keyCode); index = next
+            await("$prefix ${count - index} remains focused and visible") {
+                focused("$prefix ${count - index}") && label("$prefix ${count - index}")?.isVisibleToUser == true
+            }
+        }
+        fun move(target: Int) {
+            while (index % columns > 0) step(KeyEvent.KEYCODE_DPAD_LEFT, index - 1)
+            while (index / columns < target / columns) step(KeyEvent.KEYCODE_DPAD_DOWN, (index + columns).coerceAtMost(count - 1))
+            while (index / columns > target / columns) step(KeyEvent.KEYCODE_DPAD_UP, index - columns)
+            while (index < target) step(KeyEvent.KEYCODE_DPAD_RIGHT, index + 1)
+        }
+        for (target in 1 until count) move(target)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("The final row never wraps to a header", focused("$prefix 1"))
+        NavigationAuditEvidence.capture("$prefix-scrolled-end")
+        for (target in count - 2 downTo 0) move(target)
+        NavigationAuditEvidence.capture("$prefix-scrolled-return")
+    }
+
+    private fun traverseEpisodeRail(prefix: String, count: Int) {
+        for (number in count - 1 downTo 1) {
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right reveals $prefix $number without losing focus") { focused("$prefix $number") && label("$prefix $number")?.isVisibleToUser == true }
+        }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("The last poster exits to the fixed episode controls") { focused("Episode options") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Episode controls restore the poster at the end of the rail") { focused("$prefix 1") }
+        for (number in 2..count) {
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left restores $prefix $number") { focused("$prefix $number") }
+        }
+        NavigationAuditEvidence.capture("$prefix-poster-rail-return")
+    }
+
+    @Test fun tmdbPosterRailTraversesEveryOffscreenEpisodeInBothDirections() {
+        selectListLayout(false)
+        fixture(episodeCount = 45) { seasons, plays ->
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("The TMDB poster rail receives episode 45") { focused("Fixture episode 45") }
+            traverseEpisodeRail("Fixture episode", 45)
+            assertEquals(listOf(1), seasons.toList())
+            assertTrue(plays.isEmpty())
+        }
+    }
+
+    @Test fun tmdbListTraversesEveryOffscreenEpisodeInBothDirections() {
+        selectListLayout()
+        fixture(episodeCount = 45) { seasons, plays ->
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Episode 45 receives initial list focus") { focused("Fixture episode 45") }
+            traverseEpisodeList("Fixture episode", 45)
+            assertEquals("Focus movement does not fetch other seasons", listOf(1), seasons.toList())
+            assertTrue("Focus movement does not play", plays.isEmpty())
+        }
+    }
+
+    @Test fun providerListTraversesEveryOffscreenEpisodeInBothDirections() = providerEpisodeTraversal(true)
+    @Test fun providerPosterRailTraversesEveryOffscreenEpisodeInBothDirections() = providerEpisodeTraversal(false)
+
+    private fun providerEpisodeTraversal(list: Boolean) {
+        val context = instrumentation.targetContext
+        selectListLayout(list)
         org.junit.Assume.assumeTrue(context.resources.configuration.smallestScreenWidthDp >= 600)
         val series = MediaItem("provider-traversal-series", "Provider traversal fixture", null, null)
         val episodes = (1..45).map { MediaItem("provider-traversal-$it", "Provider traversal episode $it", null, null,
@@ -810,25 +862,13 @@ class SeriesEpisodeNavigationDeviceTest {
             await("Provider header owns Play latest") { focused("Play latest") }
             NavigationAuditEvidence.capture("provider-series-traversal-header")
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Provider Play Down directly reaches Sort") { focused("Sort episodes") }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Provider Sort Down reaches episode 45") { focused("Provider traversal episode 45") }
-            NavigationAuditEvidence.capture("provider-episode-list-start")
-            for (number in 44 downTo 1) {
-                key(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Provider Down reaches episode $number") { focused("Provider traversal episode $number") }
-                assertTrue("Provider focused episode $number is visible", label("Provider traversal episode $number")?.isVisibleToUser == true)
-            }
-            NavigationAuditEvidence.capture("provider-episode-list-end")
-            for (number in 2..45) {
-                key(KeyEvent.KEYCODE_DPAD_UP)
-                await("Provider Up restores episode $number") { focused("Provider traversal episode $number") }
-            }
-            NavigationAuditEvidence.capture("provider-episode-list-offscreen-restored")
+            await("Provider Play Down enters the episode pane") { focused("Provider traversal episode 45") }
+            if (list) traverseEpisodeList("Provider traversal episode", 45)
+            else traverseEpisodeRail("Provider traversal episode", 45)
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Provider episode Left returns to Season 1") { focused("Season 1") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Season Right restores the remembered provider episode") { focused("Provider traversal episode 45") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Season Down restores the remembered provider episode") { focused("Provider traversal episode 45") }
             assertTrue("Focus alone does not reload a provider season", seasons.isEmpty())
             assertTrue("Focus alone does not play a provider episode", plays.isEmpty())
         } finally { finishHost(activity) }
@@ -1119,14 +1159,14 @@ class SeriesEpisodeNavigationDeviceTest {
                         DiscoverySeriesEpisodes(stableState, SeriesStartSeason.FIRST, entry,
                             loadSeason = { seasons.add(it) }, play = { _, _, episode -> plays.add(episode) },
                             download = { _, _, _ -> fail("Navigation must not download") },
-                            onFocus = {}, up = { false }, down = { false })
+                            onFocus = {}, up = { false }, down = { false }, header = { toolbar -> toolbar() })
                     }
                 }
             } }
             await("Fixture owns the input window") { activity.hasWindowFocus() && label("Fixture episode $episodeCount") != null }
-            await("Search toolbar receives initial remote focus") {
-                if (!focused("Search episodes")) instrumentation.runOnMainSync { entry.requestFocus() }
-                focused("Search episodes")
+            await("Selected season receives initial remote focus") {
+                if (!focused("Season 1")) instrumentation.runOnMainSync { entry.requestFocus() }
+                focused("Season 1")
             }
             await("Initial season callback completes") { seasons.isNotEmpty() }
             test(seasons, plays)

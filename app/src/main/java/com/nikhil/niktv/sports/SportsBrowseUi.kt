@@ -320,6 +320,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     val coordinator = remember(scope) { com.nikhil.niktv.discovery.DiscoveryScrollCoordinator(scope) }
     var movement by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(coordinator) { onDispose { movement?.cancel(); coordinator.cancel() } }
+    val identities = remember(rows) { com.nikhil.niktv.ui.queueOccurrences(rows.map(key)).map { it.toString() } }
     BoxWithConstraints(modifier) {
         val columns = ((maxWidth.value + 12) / (minWidth + 12)).toInt().coerceIn(1, 8)
         com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(coordinator) {
@@ -330,7 +331,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(5.dp, 4.dp, 5.dp, 18.dp)) {
                 // Only real rows belong here. A loading-time footer at index zero
                 // becomes the retained scroll anchor when sources arrive above it.
-                itemsIndexed(rows, key = { index, item -> "${key(item)}:$index" }) { index, item ->
+                itemsIndexed(rows, key = { index, _ -> identities[index] }) { index, item ->
                     tile(item, index, Modifier.fillMaxWidth()
                         .focusRequester(requester(index)).onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown || event.key !in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) return@onPreviewKeyEvent false
@@ -343,7 +344,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                                     below?.let { runCatching { it.requestFocus() } }
                                 }
                                 target != index -> {
-                                    movement?.cancel()
+                                    coordinator.cancelOther(movement)
                                     movement = coordinator.moveGrid(scroll, target, columns, alignRow = false, reduceMotion = false) {
                                         runCatching { requester(target).requestFocus() }.getOrDefault(false)
                                     }

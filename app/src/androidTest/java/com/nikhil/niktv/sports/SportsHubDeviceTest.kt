@@ -103,6 +103,9 @@ class SportsHubDeviceTest {
             assertTrue(tile!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("First event focused") { focused(events.first().title) }
             val original = bounds()
+            val sectionHeading = find(SportsCatalogueSource.CRICFY.label())?.let { heading ->
+                android.graphics.Rect().also(heading::getBoundsInScreen)
+            }
             for (phase in 0..3) {
                 ins.runOnMainSync {
                     state.value = state.value.copy(loading = phase == 0 || phase == 2,
@@ -115,14 +118,23 @@ class SportsHubDeviceTest {
                     SystemClock.sleep(35)
                 }
             }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right still reaches the next event") { focused(events[1].title) }
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            val second = android.graphics.Rect().also { requireNotNull(find(events[1].title)).getBoundsInScreen(it) }
+            val singleColumn = second.top > original.top && second.left == original.left
+            key(if (singleColumn) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("The next event is reachable in the current grid shape") { focused(events[1].title) }
+            key(if (singleColumn) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_LEFT)
             await("Original event remains reachable") { focused(events.first().title) }
             ins.runOnMainSync { clock.value = clock.value.plusSeconds(3) }
             ins.waitForIdleSync()
             val reordered = bounds()
-            assertEquals("Live reordering must not jump the vertical viewport", original.top, reordered.top)
+            if (singleColumn && sectionHeading != null) {
+                val headingAfter = android.graphics.Rect().also {
+                    requireNotNull(find(SportsCatalogueSource.CRICFY.label())).getBoundsInScreen(it)
+                }
+                // Event promotion may move cards within the list. The section's
+                // viewport must stay stationary, and focus must follow its identity.
+                assertEquals("Live reordering keeps the vertical viewport", sectionHeading, headingAfter)
+            } else assertEquals("Live reordering must not jump the vertical viewport", original.top, reordered.top)
             assertEquals("Live reordering keeps the row height stable", original.height(), reordered.height())
             assertTrue("Live reordering retains the focused event identity", focused(events.first().title))
             NavigationAuditEvidence.capture("sports-live-events-refresh-stable")

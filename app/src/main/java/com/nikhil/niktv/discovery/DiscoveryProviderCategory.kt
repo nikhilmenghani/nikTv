@@ -34,26 +34,22 @@ internal fun DiscoveryProviderCategory(app: NikTvState, category: Category,
     val configuration = LocalConfiguration.current
     val surface = if (category.type == CatalogType.SERIES) DashboardSurface.SERIES else DashboardSurface.MOVIES
     var query by rememberSaveable(profile, category.id) { mutableStateOf("") }
-    var selected by rememberSaveable(profile, category.id, query) { mutableIntStateOf(0) }
+    var selectedId by rememberSaveable(profile, category.id, query) { mutableStateOf<String?>(null) }
     var entered by rememberSaveable(profile, category.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val items = remember(app.items, query, profile) {
-        app.items.filter { query.isBlank() || it.title.matchesTitleKeywords(query.trim()) }
+        app.items.distinctBy { it.id }.filter { query.isBlank() || it.title.matchesTitleKeywords(query.trim()) }
     }
+    val selected = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
     val selection = items.getOrNull(selected) ?: items.firstOrNull()
     val grid = rememberLazyGridState()
     val tab = remember { FocusRequester() }
     val heroPlay = remember { FocusRequester() }
     val heroInfo = remember { FocusRequester() }
-    val requesters = remember { mutableMapOf<Int, FocusRequester>() }
-    val currentMore by rememberUpdatedState(more)
-    val hasMore by rememberUpdatedState(app.catalogHasMore && !app.catalogLoadingMore && !app.loading && query.isBlank())
-    val currentItems by rememberUpdatedState(items)
-    LaunchedEffect(grid) {
-        snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.distinctUntilChanged().collect { last ->
-            if (hasMore && last >= currentItems.size - 6) currentMore()
-        }
-    }
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    PrefetchCatalogPage("provider-category:$profile:${category.type}:${category.id}", items.map { it.id },
+        enabled = app.catalogHasMore && !app.loading && query.isBlank(),
+        loading = app.catalogLoadingMore, grid = grid, loadMore = more, itemOffset = 2)
     val navigation = LocalProviderDetailNavigation.current
     fun choose(index: Int, direct: Boolean = false) {
         val item = items.getOrNull(index) ?: return
@@ -82,7 +78,7 @@ internal fun DiscoveryProviderCategory(app: NikTvState, category: Category,
                             play = { choose(selected, direct = true) }, add = { selection?.let {
                                 favorite(FavoriteItem(if (category.type == CatalogType.SERIES) FavoriteKind.SERIES else FavoriteKind.MOVIE, it, profileKey = profile))
                             } }, info = { choose(selected) }, onFocus = {},
-                            onDown = { runCatching { requesters[selected]?.requestFocus() } },
+                            onDown = { runCatching { requesters[selection?.id]?.requestFocus() } },
                             previous = {}, next = {}, carousel = false, index = 0, count = 0)
                     }
                 }
@@ -98,9 +94,9 @@ internal fun DiscoveryProviderCategory(app: NikTvState, category: Category,
                         if (!app.loading && items.isEmpty()) Text("No titles found", color = Color.LightGray)
                     }
                 }
-                itemsIndexed(items, key = { index, item -> "${item.id}:$index" }) { index, item ->
-                    val requester = remember(index) { requesters.getOrPut(index) { FocusRequester() } }
-                    DisposableEffect(index, requester) { onDispose { if (requesters[index] === requester) requesters.remove(index) } }
+                itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                    val requester = remember(item.id) { requesters.getOrPut(item.id) { FocusRequester() } }
+                    DisposableEffect(item.id, requester) { onDispose { if (requesters[item.id] === requester) requesters.remove(item.id) } }
                     var popup by remember { mutableStateOf(false) }
                     var description by remember { mutableStateOf(false) }
                     val saved = FavoriteItem(if (category.type == CatalogType.SERIES) FavoriteKind.SERIES else FavoriteKind.MOVIE, item, profileKey = profile)
@@ -112,7 +108,7 @@ internal fun DiscoveryProviderCategory(app: NikTvState, category: Category,
                             progress = progress?.takeIf { it.durationMillis > 0 }?.let { (it.positionMillis.toFloat() / it.durationMillis).coerceIn(0f, 1f) },
                             modifier = Modifier.focusRequester(requester), onClick = { choose(index) },
                             onLongClick = { popup = true },
-                            onFocus = { selected = index })
+                            onFocus = { selectedId = item.id })
                         ModernTileActionsMenu(popup, app.favorites.any { it.key == saved.key }, dismiss = { popup = false },
                             toggleFavorite = { favorite(saved) }, clear = null, trailerItem = item, trailerSeries = category.type == CatalogType.SERIES,
                             recommendationItem = item, recommendationType = category.type,
@@ -132,7 +128,7 @@ internal fun DiscoveryProviderCategory(app: NikTvState, category: Category,
     LaunchedEffect(Unit) {
         repeat(60) {
             withFrameNanos { }
-            val requester = if (entered) requesters[selected] else tab
+            val requester = if (entered) requesters[selection?.id] else tab
             if (runCatching { requester?.requestFocus() == true }.getOrDefault(false)) { entered = true; return@LaunchedEffect }
         }
     }
