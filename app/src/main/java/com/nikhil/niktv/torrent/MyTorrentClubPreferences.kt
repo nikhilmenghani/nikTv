@@ -27,7 +27,7 @@ internal object MyTorrentClubPreferences {
         origin(baseUrl, "Base URL"), origin(backupUrl, "Backup URL"))
 
     private fun origin(value: String, label: String): String {
-        val address = value.trim().let { if ("://" in it) it else "https://$it" }.toHttpUrlOrNull()
+        val address = value.trim().toHttpUrlOrNull()
         require(address != null && address.scheme == "https" && address.port == 443 &&
             address.username.isEmpty() && address.password.isEmpty() && address.encodedPath == "/" &&
             address.query == null && address.fragment == null) {

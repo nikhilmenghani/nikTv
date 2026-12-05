@@ -235,7 +235,8 @@ internal fun <T> SettingsPickerRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsTextEditRow(title: String, value: String, onValueChange: (String) -> Unit,
-    description: String, modifier: Modifier = Modifier, placeholder: String? = null, password: Boolean = false) {
+    description: String, modifier: Modifier = Modifier, placeholder: String? = null, password: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, showKeyboardOnFocus = false)) {
     val configuration = LocalConfiguration.current
     val dialogWidth = (configuration.screenWidthDp - 32).coerceIn(240, 520).dp
     val dialogHeight = (configuration.screenHeightDp * .9f).dp
@@ -286,7 +287,7 @@ internal fun SettingsTextEditRow(title: String, value: String, onValueChange: (S
                     },
                     singleLine = true, shape = RoundedCornerShape(10.dp),
                     visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, showKeyboardOnFocus = false),
+                    keyboardOptions = keyboardOptions,
                     keyboardActions = KeyboardActions(onDone = { dismiss(true) }))
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -3493,8 +3493,8 @@ private fun MyTorrentClubUrlSettings() {
         scope.launch {
             try {
                 com.nikhil.niktv.torrent.MyTorrentClubPreferences.save(context, values.baseUrl, values.backupUrl)
-                if (base == submittedBase) base = values.baseUrl
-                if (backup == submittedBackup) backup = values.backupUrl
+                if (reset && base == submittedBase) base = values.baseUrl
+                if (reset && backup == submittedBackup) backup = values.backupUrl
                 failed = false
                 message = if (reset) "Default URLs restored." else "URLs saved. New searches use these addresses."
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -3505,10 +3505,15 @@ private fun MyTorrentClubUrlSettings() {
     SettingsSection("MyTorrentClub", page = SettingsPage.APP) {
         SettingsGroupHeading("MyTorrentClub", "Website addresses for search and backup download sources. Applies to all profiles on this device.")
         if (ready) {
-            TvSafeSettingsTextField(base, { base = it; message = null }, Icons.Default.Cloud,
-                "Base URL", "HTTPS website address used for searches and torrent details.")
-            TvSafeSettingsTextField(backup, { backup = it; message = null }, Icons.Default.Cloud,
-                "Backup URL", "HTTPS website address used for optional web seeds.")
+            val urlKeyboard = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done, showKeyboardOnFocus = false)
+            SettingsTextEditRow("Base URL", base, { base = it; message = null },
+                "Enter the full HTTPS website address used for searches and torrent details.", keyboardOptions = urlKeyboard)
+            SettingsTextEditRow("Backup URL", backup, { backup = it; message = null },
+                "Enter the full HTTPS website address used for optional web seeds.", keyboardOptions = urlKeyboard)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
