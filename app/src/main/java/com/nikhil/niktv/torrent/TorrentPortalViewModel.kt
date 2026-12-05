@@ -847,8 +847,8 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         }
     }
     fun source(source: TorrentSource) {
-        if (!source.kind.media) { download(source); return }
-        downloadTarget = null
+        // Listing categories are hints. The actual metadata filenames decide playback.
+        downloadTarget = TorrentDownloadTarget(mutable.value.title, mutable.value.episode, source)
         mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.STREAM, returnFocus = "source:${source.key}") }
         val current = mutable.value
         val card = current.title
@@ -928,7 +928,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         mutable.update { it.copy(transfer = TorrentStreamStatus(stage = "Connecting to torrent…"), files = emptyList(), error = null) }
         lastSource = source.trim(); retrySource = source.trim()
         val selected = TorrentStreamEngine(getApplication(), streamOptions().copy(
-            allowDownloadFiles = mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD && downloadTarget?.card == null))
+            allowDownloadFiles = downloadTarget != null && downloadTarget?.card == null))
         engine = selected
         launch("Connecting to torrent…") { token ->
             repository.detailProvider(source.trim())?.let { provider -> mutable.update { it.copy(
@@ -948,15 +948,19 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
                 file.name.substringAfterLast('/').substringAfterLast('\\') == saved.fileName && file.sizeBytes == saved.sizeBytes
             } }
             val automatic = if (episode != null) matching?.singleOrNull() else remembered ?: files.singleOrNull()
-            if (automatic != null) selectFile(selected, automatic, token)
+            if (automatic != null && (automatic.media || mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD))
+                selectFile(selected, automatic, token)
         }
     }
     fun file(value: TorrentVideoFile) {
         val selected = engine ?: return
-        launch(if (mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD) "Queuing download…" else "Buffering video…") { token -> selectFile(selected, value, token) }
+        launch(if (mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD || !value.media)
+            "Queuing download…" else "Buffering video…") { token -> selectFile(selected, value, token) }
     }
     private suspend fun selectFile(selected: TorrentStreamEngine, file: TorrentVideoFile, token: Long) {
-        if (mutable.value.transferPurpose == TorrentTransferPurpose.STREAM) { startFile(selected, file, token); return }
+        if (mutable.value.transferPurpose == TorrentTransferPurpose.STREAM && file.media) {
+            startFile(selected, file, token); return
+        }
         val target = downloadTarget ?: return
         val captured = owner ?: return
         val app = getApplication<Application>()

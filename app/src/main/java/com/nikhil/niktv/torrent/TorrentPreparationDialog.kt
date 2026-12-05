@@ -49,7 +49,7 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
     val transfer = state.transfer
     val failure = state.error ?: transfer?.error
     val checking = transfer?.stage?.startsWith("Checking", ignoreCase = true) == true
-    val choosing = state.files.size > 1 && state.loading == null
+    val choosing = state.files.isNotEmpty() && state.loading == null
     val download = state.transferPurpose == TorrentTransferPurpose.DOWNLOAD
     fun returnToFiles() {
         val index = state.files.indexOfFirst { it.index == lastFocusedFile }.takeIf { it >= 0 } ?: 0
@@ -73,7 +73,7 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
             .initialFocusEntry(cancelFocus), shape = RoundedCornerShape(16.dp),
             color = Color(0xF5171B24), contentColor = Color.White, border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
             Column(Modifier.padding(if (short) 12.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 12.dp)) {
-                Text(if (choosing) { if (download) "Choose file to download" else "Choose video" }
+                Text(if (choosing) { if (download) "Choose file to download" else "Choose file" }
                     else if (download) "Preparing download" else "Preparing stream",
                     fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Short lists wrap their contents; only this body scrolls, leaving actions visible.
@@ -96,7 +96,7 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                                 it.storageWarning?.let { warning -> Text(warning, fontSize = 12.sp, color = Color(0xFFFFD79A)) }
                             }
                             failure?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
-                            if (choosing) Text(if (download) "Select a file to download." else "Select a video to prepare playback.",
+                            if (choosing) Text(if (download) "Select a file to download." else "Select a media file to play, or another file to download.",
                                 fontSize = 12.sp, color = Color.White.copy(alpha = .65f))
                         }
                     }

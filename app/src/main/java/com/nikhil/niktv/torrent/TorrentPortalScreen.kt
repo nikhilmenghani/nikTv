@@ -527,8 +527,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 listOfNotNull(source.kind.label, source.quality, torrentSize(source.sizeBytes),
                                     "${source.seeders} seeders", source.provider).joinToString(" · "),
                                 entryModifier("source:${source.key}"),
-                                actionIcon = if (source.kind.media && source.playable) Icons.Default.PlayArrow else Icons.Default.Download,
-                                onClick = { if (source.kind.media && source.playable) model.source(source) else model.download(source) },
+                                actionIcon = if (source.playable) Icons.Default.PlayArrow else Icons.Default.Download,
+                                onClick = { if (source.playable) model.source(source) else model.download(source) },
                                 onLongClick = { sourceOptions = source })
                         }
                         if (sourceProviderFilter == null && results.errors.isNotEmpty()) item("direct-errors") {
@@ -818,7 +818,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         TileActionSheet(source.title, ::close) {
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (source.kind.media) TileSheetAction("Play", Icons.Default.PlayArrow, Modifier,
+                    TileSheetAction(if (source.kind.media) "Play" else "Choose file to play", Icons.Default.PlayArrow, Modifier,
                         enabled = source.seeders > 0) { close(); model.source(source) }
                     if (source.kind.media && playAlternate != null)
                         TileSheetAction("Play from another source", Icons.Default.AltRoute, supportingText = "Choose a server and video quality") {
