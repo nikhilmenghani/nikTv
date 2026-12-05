@@ -214,6 +214,6 @@ private fun SportsHomeTile(title: String, subtitle: String, source: String, modi
 
 @Composable private fun BoxScope.SportsCardLogo(image: String) {
     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.55f).padding(top = 28.dp, bottom = 3.dp), contentAlignment = Alignment.Center) {
-        SportsLogo(image, "", Modifier.heightIn(max = 54.dp).fillMaxHeight().aspectRatio(1f))
+        SportsLogo(image, "", Modifier.fillMaxHeight(.9f).aspectRatio(1f))
     }
 }

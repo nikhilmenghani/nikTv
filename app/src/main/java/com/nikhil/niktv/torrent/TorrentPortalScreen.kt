@@ -426,6 +426,13 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                         Text(download.series?.title ?: download.media.title, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         if (download.series != null) Text(download.media.title, fontSize = 12.sp, lineHeight = 16.sp, color = Color.LightGray)
                                         Text(info?.status?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Checking download…", fontSize = 11.sp, color = Color.LightGray)
+                                        info?.let { progress ->
+                                            Text("${torrentSize(progress.bytesDownloaded)} / ${torrentSize(progress.totalBytes ?: 0L)} · ${progress.percent?.toInt() ?: 0}%",
+                                                fontSize = 11.sp, color = Color.LightGray)
+                                            if (!complete && progress.seeders != null) Text(
+                                                "${torrentSize(progress.bytesPerSecond ?: 0L)}/s · ${progress.seeders} seeders · ${progress.leechers ?: 0} leechers (connected)",
+                                                fontSize = 11.sp, color = Color.LightGray)
+                                        }
                                         info?.percent?.let { percent ->
                                             if (!complete) LinearProgressIndicator(progress = { (percent / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                                         }
@@ -435,6 +442,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                     TorrentButton("Delete download", Icons.Default.Delete, Modifier.size(40.dp), iconOnly = true, onClick = {
                                         runCatching { requester("downloads-back").requestFocus() }; model.removeDownload(download)
                                     })
+                                    TorrentButton("Share download", Icons.Default.Share, Modifier.size(40.dp), iconOnly = true,
+                                        enabled = complete, onClick = { model.shareDownload(download) })
                                 }
                             }
                         }
@@ -449,12 +458,17 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                             style = MaterialTheme.typography.bodyMedium, color = Color.White)
                                         Text(file.error ?: "${file.state.replaceFirstChar(Char::uppercase)} · ${torrentSize(file.bytes)} / ${torrentSize(file.sizeBytes)}",
                                             style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
+                                        if (!complete && file.state == "downloading") Text(
+                                            "${(file.bytes.toDouble() * 100 / file.sizeBytes).toInt().coerceIn(0, 99)}% · ${torrentSize(file.bytesPerSecond)}/s · ${file.seeders} seeders · ${file.leechers} leechers (connected)",
+                                            style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
                                         if (!complete && file.state != "failed") LinearProgressIndicator(
                                             progress = { (file.bytes.toDouble() / file.sizeBytes).toFloat().coerceIn(0f, 1f) },
                                             modifier = Modifier.fillMaxWidth())
                                     }
                                     TorrentButton("Open file", Icons.Default.OpenInNew, Modifier.size(40.dp), iconOnly = true,
                                         enabled = complete, onClick = { model.openFileDownload(file) })
+                                    TorrentButton("Share file", Icons.Default.Share, Modifier.size(40.dp), iconOnly = true,
+                                        enabled = complete, onClick = { model.shareFileDownload(file) })
                                     TorrentButton("Delete file", Icons.Default.Delete, Modifier.size(40.dp), iconOnly = true,
                                         onClick = { runCatching { requester("downloads-back").requestFocus() }; model.removeFileDownload(file) })
                                 }

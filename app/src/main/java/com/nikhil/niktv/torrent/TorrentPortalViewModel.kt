@@ -219,6 +219,10 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
         cancelLibraryMetadata(); job?.cancel(); generation++; pauseHomeLoading()
         pendingResume = null; libraryPlayback = false
         mutable.update { it.copy(downloadsOpen = true, title = null, sources = null, loading = null, error = null, returnFocus = "downloads-back") }
+        owner?.let { captured -> viewModelScope.launch {
+            withContext(Dispatchers.IO) { TorrentOfflineDownloads.migrateCompleted(getApplication(), captured) }
+            refreshDownloads(); refreshFileDownloads()
+        } }
         refreshDownloads()
         refreshFileDownloads()
     }
@@ -229,7 +233,7 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
             do {
                 val files = withContext(Dispatchers.IO) { TorrentOfflineDownloads.files(getApplication(), captured) }
                 mutable.update { it.copy(fileDownloads = files) }
-                if (files.none { it.state in setOf("queued", "downloading") }) break
+                if (files.none { it.state in setOf("queued", "downloading", "publishing") }) break
                 delay(1_000)
             } while (isActive)
         }
@@ -254,6 +258,40 @@ internal class TorrentPortalViewModel(app: Application) : AndroidViewModel(app) 
                 app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, mime)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
             }.onFailure { mutable.update { it.copy(notice = "Install an app that can open ${file.extension.uppercase()} files.") } }
+        }
+    }
+
+    fun shareDownload(entry: OfflineMediaDownload) {
+        if (mutable.value.downloads.none { it.key == entry.key }) return
+        shareTorrentDownload(entry.requestId.removePrefix(TorrentOfflineDownloads.PREFIX))
+    }
+
+    fun shareFileDownload(file: TorrentDownloadJob) {
+        if (file.owner != owner || mutable.value.fileDownloads.none { it.id == file.id }) return
+        shareTorrentDownload(file.id)
+    }
+
+    private fun shareTorrentDownload(id: String) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val captured = owner ?: return@launch
+            val result = withContext(Dispatchers.IO) {
+                val job = TorrentOfflineDownloads.load(app, id)?.takeIf { it.owner == captured }
+                job?.let { TorrentOfflineDownloads.fileUri(app, it)?.let { uri -> it to uri } }
+            }
+            if (result == null) { mutable.update { it.copy(notice = "The completed file is not available to share.") }; return@launch }
+            val (file, uri) = result
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "application/octet-stream"
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(android.content.Intent.EXTRA_TITLE, file.title)
+                clipData = android.content.ClipData.newUri(app.contentResolver, file.title, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { app.startActivity(android.content.Intent.createChooser(send, "Share ${file.title}")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { mutable.update { it.copy(notice = "No app is available to share this file.") } }
         }
     }
 

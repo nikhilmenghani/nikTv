@@ -269,7 +269,11 @@ internal fun OfflineDownloadsScreen(
                         OfflineMediaCard(
                             title = entry.media.title,
                             subtitle = listOfNotNull(entry.series?.title, statusText).joinToString(" · "),
-                            detail = listOfNotNull(sizeText, entry.fileType.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            detail = listOfNotNull(sizeText,
+                                info.percent?.takeIf { !complete }?.let { "${it.toInt()}%" },
+                                info.seeders?.takeIf { !complete }?.let {
+                                    "${formatOfflineBytes(info.bytesPerSecond ?: 0L)}/s · $it seeders · ${info.leechers ?: 0} leechers (connected)"
+                                }, entry.fileType.takeIf { it.isNotBlank() }).joinToString(" · "),
                             icon = Icons.Default.DownloadDone,
                             playable = complete,
                             initialFocus = entryFocusRequester.takeIf { entry.key == firstEntryKey },

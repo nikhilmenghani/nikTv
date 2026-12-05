@@ -61,9 +61,14 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                             last = SystemClock.elapsedRealtime()
                             val bytes = status.downloadedBytes.coerceIn(0, job.sizeBytes)
                             val percent = (bytes.toDouble() * 100 / job.sizeBytes).toInt().coerceIn(0, 99)
-                            TorrentOfflineDownloads.update(applicationContext, jobId, "downloading", bytes)
-                            setProgress(workDataOf("progress" to percent, "bytes" to bytes, "total_bytes" to job.sizeBytes))
-                            setForeground(notification(job, percent, bytes))
+                            val seeds = status.seeds.coerceAtLeast(0)
+                            val leeches = (status.peers - seeds).coerceAtLeast(0)
+                            TorrentOfflineDownloads.update(applicationContext, jobId, "downloading", bytes,
+                                seeders = seeds, leechers = leeches, bytesPerSecond = status.downloadBytesPerSecond)
+                            setProgress(workDataOf("progress" to percent, "bytes" to bytes, "total_bytes" to job.sizeBytes,
+                                "seeders" to seeds, "leechers" to leeches, "bytes_per_second" to status.downloadBytesPerSecond))
+                            setForeground(notification(job, percent, bytes, seeders = seeds, leechers = leeches,
+                                speed = status.downloadBytesPerSecond))
                         }
                     }
                 }
@@ -72,6 +77,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     val completed = running.completedFile()
                     // Rename only after native disk/alert workers have stopped.
                     running.closeAndAwait()
+                    progress.cancelAndJoin()
                     currentCoroutineContext().ensureActive()
                     val uri = TorrentOfflineDownloads.publish(applicationContext, job, completed)
                     discardPartial = true
@@ -99,7 +105,8 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
         }
     }
 
-    private fun notification(job: TorrentDownloadJob, progress: Int, bytes: Long, waiting: Boolean = false): ForegroundInfo {
+    private fun notification(job: TorrentDownloadJob, progress: Int, bytes: Long, waiting: Boolean = false,
+        seeders: Int = 0, leechers: Int = 0, speed: Long = 0): ForegroundInfo {
         if (Build.VERSION.SDK_INT >= 26) applicationContext.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Torrent downloads", NotificationManager.IMPORTANCE_LOW))
         val cancelIntent = Intent(applicationContext, TorrentDownloadCancelReceiver::class.java).putExtra(KEY_JOB, job.id)
@@ -108,7 +115,10 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
         val sizes = "${Formatter.formatFileSize(applicationContext, bytes)} / ${Formatter.formatFileSize(applicationContext, job.sizeBytes)}"
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(if (waiting) "Queued · ${job.title}" else "Downloading ${job.title}")
-            .setContentText(if (waiting) "Waiting for the current download" else "$sizes · $progress%").setOnlyAlertOnce(true).setOngoing(true)
+            .setContentText(if (waiting) "Waiting for the current download" else "$sizes · $progress%")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (waiting) "Waiting for the current download"
+                else "$sizes · $progress%\n${Formatter.formatFileSize(applicationContext, speed)}/s · $seeders seeders · $leechers leechers (connected)"))
+            .setOnlyAlertOnce(true).setOngoing(true)
             .setProgress(100, progress, progress == 0).addAction(0, "Cancel", cancel).build()
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(22_000 + (id.hashCode() and 0xFFFF), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             else ForegroundInfo(22_000 + (id.hashCode() and 0xFFFF), notification)
