@@ -128,10 +128,15 @@ class EpisodeRefreshFailureTest {
     }
 
     @Test fun providerRefreshFailureDoesNotClearAlreadyLoadedEpisodes() {
+        val refreshKey = "${state.value.session!!.profile.cacheKey()}|${state.value.selectedSeries!!.id}"
         vm.refreshCatalog()
+        scheduler.runCurrent()
+        assertTrue("Provider work is visible while the cached episodes remain mounted",
+            refreshKey in state.value.refreshingEpisodeSeries)
         await { providerRequests.get() > 0 && !state.value.loading && state.value.error != null }
         assertEquals(listOf(episode), state.value.items)
         assertEquals(1, state.value.selectedSeriesSeason)
+        assertTrue("Failed provider work must clear its progress indicator", state.value.refreshingEpisodeSeries.isEmpty())
     }
 
     @Test fun backgroundForcedRefreshWithoutConfidentMatchDoesNotCrash() {

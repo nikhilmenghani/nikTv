@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.animation.core.tween
 
 /** One viewport contract for a keyed rail/list or a keyed grid. Row coordinates
  * stay compatible with the existing D-pad, paging and rotation policies. */
@@ -77,6 +78,7 @@ internal fun <T> SeriesEpisodeGrid(
     items: List<T>, columns: Int, state: SeriesEpisodeViewportState, key: (T) -> String,
     modifier: Modifier = Modifier, tail: (@Composable () -> Unit)? = null,
     visibleRows: Int? = null,
+    animateNewItems: Boolean = false,
     content: @Composable (Int, T, Modifier) -> Unit,
 ) {
     SideEffect { state.bodyCount = items.size; state.hasTail = tail != null }
@@ -93,13 +95,17 @@ internal fun <T> SeriesEpisodeGrid(
                 modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset),
                 verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->
-                    content(index, item, Modifier.fillMaxWidth().then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier))
+                    content(index, item, Modifier.fillMaxWidth()
+                        .then(if (animateNewItems) Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = null) else Modifier)
+                        .then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier))
                 }
                 if (tail != null) item("episode-grid-tail", span = { GridItemSpan(maxLineSpan) }) { tail() }
             } else LazyColumn(Modifier.fillMaxSize(), state = state.list,
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset), verticalArrangement = Arrangement.spacedBy(gap)) {
                 itemsIndexed(items, key = { _, item -> key(item) }) { index, item ->
-                    content(index, item, Modifier.fillMaxWidth().then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier))
+                    content(index, item, Modifier.fillMaxWidth()
+                        .then(if (animateNewItems) Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = null) else Modifier)
+                        .then(if (rowHeight != null) Modifier.height(rowHeight) else Modifier))
                 }
                 if (tail != null) item("episode-grid-tail") { tail() }
             }

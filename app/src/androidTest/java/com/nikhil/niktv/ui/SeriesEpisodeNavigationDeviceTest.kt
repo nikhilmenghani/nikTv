@@ -43,6 +43,65 @@ class SeriesEpisodeNavigationDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var currentHost: PlaybackFixtureHostActivity? = null
 
+    @Test fun continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode() {
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".regression"))
+        for (listView in listOf(true, false)) {
+            runBlocking { com.nikhil.niktv.data.SeriesEpisodeViewPreferences.setListView(context, null, listView).await() }
+            val series = MediaItem("fixture-refresh-$listView", "Refresh fixture $listView", null, null)
+            val profile = com.nikhil.niktv.model.PortalProfile("Fixture", "https://fixture.invalid", "00:00:00:00:00:01")
+            val session = com.nikhil.niktv.model.PortalSession(profile, "fixture", "https://fixture.invalid/portal.php", "", "", "")
+            fun episode(n: Int) = MediaItem("refresh-$n", "Refresh episode $n", null, null, seasonNumber = 1, episodeNumber = n)
+            val played = episode(7)
+            val refreshKey = "${profile.cacheKey()}|${series.id}"
+            runBlocking { DiscoveryCache(java.io.File(context.cacheDir, "discovery_preview")).write(
+                "provider-presentation-v1:SERIES:null:${providerSeriesTmdbTitle(series.title)}", "[]") }
+            val model = mutableStateOf(NikTvState(selectedSeries = series, savedProfile = profile, session = session,
+                selectedType = CatalogType.SERIES, selectedSeriesSeason = 1, availableSeriesSeasons = listOf(1),
+                recentlyPlayed = listOf(com.nikhil.niktv.model.RecentItem(com.nikhil.niktv.model.FavoriteKind.SERIES,
+                    series, series, played, profileKey = profile.cacheKey())),
+                playbackReturnFocusId = played.id, loading = true, refreshingEpisodeSeries = setOf(refreshKey),
+                useTmdbEpisodeMetadata = false, restoring = false, homeOpen = false))
+            val events = CopyOnWriteArrayList<String>()
+            val activity = startHost()
+            try {
+                // Continue Watching may be opened by touch, then used with a remote.
+                // Wide layouts should still enter at the saved episode.
+                instrumentation.setInTouchMode(true)
+                instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
+                    CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace provides { events.add(it); diagnostic(it) }) {
+                        DiscoverySeriesContent(model.value, play = { fail("Focus must not start playback") }, closeSeries = {},
+                            toggleFavorite = {}, toggleSeriesWatch = {}, loadSeriesSeason = {}, setUseTmdbEpisodeMetadata = {},
+                            refreshTmdbEpisodeCache = {}, downloadForOffline = { _, _, _ -> }, removeOfflineDownload = { _, _ -> },
+                            openSearch = {}, openSettings = {}, refreshCatalog = {}, loadMoreEpisodes = {}, openTmdbMovie = {}, openTmdbSeries = {})
+                    }
+                } } }
+                await("Refresh activity is visible during the initial load") { label("Updating IPTV episodes") != null }
+                instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..12).map(::episode), loading = false) }
+                await("Continue Watching focuses the last-played episode after loading") { focused(played.title) }
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("The user can select a different episode while refresh runs") { focused(episode(8).title) }
+                events.clear()
+                instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..13).map(::episode)) }
+                instrumentation.waitForIdleSync()
+                Thread.sleep(250)
+                assertTrue("An inserted episode does not steal focus: $events", focused(episode(8).title))
+                assertFalse("The focused tile stays mounted: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
+                assertNotNull("Background refresh remains visible without replacing the cards", label("Updating IPTV episodes"))
+                NavigationAuditEvidence.capture("continue-watching-refresh-$listView")
+                events.clear()
+                instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..15).map {
+                    episode(it).let { item -> if (it == 8) item.copy(title = "Refresh episode 8 updated") else item }
+                }, refreshingEpisodeSeries = emptySet()) }
+                await("Metadata and multiple inserts preserve the actual selected episode") { focused("Refresh episode 8 updated") }
+                await("Progress clears when refresh finishes") { label("Updating IPTV episodes") == null }
+                assertFalse("Completion cannot detach the selection or fall back: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Navigation continues from the preserved episode") { focused(episode(9).title) }
+            } finally { finishHost(activity) }
+        }
+    }
+
     @Test fun listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource() {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))

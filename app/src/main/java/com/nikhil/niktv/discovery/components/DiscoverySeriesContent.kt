@@ -185,6 +185,7 @@ internal fun DiscoverySeriesContent(
     var toolbarHeightPx by remember { mutableIntStateOf(0) }
     var paginationAttempt by remember(series.id, state.selectedSeriesSeason) { mutableStateOf<Int?>(null) }
     val profile = state.savedProfile?.cacheKey().orEmpty()
+    val episodesRefreshing = "$profile|${series.id}" in state.refreshingEpisodeSeries
     val singleMetadataRefresh = state.episodeTmdbRefresh?.takeIf { it.profile == profile && it.series == series.id }
     val navigationTrace = com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace.current
     val reducedMotion = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver,
@@ -271,6 +272,7 @@ internal fun DiscoverySeriesContent(
     var episodeMove by remember { mutableStateOf<Job?>(null) }
 
     val searchInputMode = LocalInputModeManager.current
+
     fun closeEpisodeSearch() {
         searchInputMode.requestInputMode(InputMode.Keyboard)
         runCatching { toolbarRequester.requestFocus() }
@@ -574,6 +576,7 @@ internal fun DiscoverySeriesContent(
     )
 
     LaunchedEffect(remoteNavigationActive, series.id, episodeIds, state.loading, entryPlaybackReturnFocusId, initialEpisodeFocusComplete, handledPlaybackReturnFocusId) {
+        navigationTrace?.invoke("provider-entry target=$entryFocusTarget remote=$remoteNavigationActive pending=$pendingPlaybackReturnId complete=$initialEpisodeFocusComplete")
         if (requestedSeasonFocus != null) return@LaunchedEffect
         if (!remoteNavigationActive && pendingPlaybackReturnId == null) return@LaunchedEffect
         if (pendingPlaybackReturnId == null && !initialEpisodeFocusComplete) {
@@ -625,7 +628,7 @@ internal fun DiscoverySeriesContent(
                 entryEpisodeRequester
             }
         }
-        if (!remoteNavigationActive && target is SeriesEpisodeEntryFocus.Episode) {
+        if (!remoteNavigationActive && mobileEpisodeLayout && target is SeriesEpisodeEntryFocus.Episode) {
             // Touch restores scroll position, not keyboard focus. A failed focus request
             // must not leave an entry action alive to close a later user-opened search.
             initialEpisodeFocusComplete = true
@@ -634,7 +637,9 @@ internal fun DiscoverySeriesContent(
         }
         repeat(6) { attempt ->
             withFrameNanos { }
-            if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+            val accepted = runCatching { requester.requestFocus() }.getOrDefault(false)
+            navigationTrace?.invoke("provider-entry-request target=$target accepted=$accepted")
+            if (accepted) {
                 if (target != SeriesEpisodeEntryFocus.Loading) {
                     initialEpisodeFocusComplete = true
                     handledPlaybackReturnFocusId = entryPlaybackReturnFocusId
@@ -674,7 +679,8 @@ internal fun DiscoverySeriesContent(
     Box(
         Modifier.fillMaxSize().background(Color(0xFF090B10))
             .initialFocusEntry(automaticEntryRequester,
-                enabled = remoteNavigationActive && (!initialEpisodeFocusComplete || pendingPlaybackReturnId != null))
+                enabled = (remoteNavigationActive || (!mobileEpisodeLayout && pendingPlaybackReturnId != null)) &&
+                    (!initialEpisodeFocusComplete || pendingPlaybackReturnId != null))
             .focusRequester(episodeFocusParkingRequester)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key in listOf(
@@ -992,6 +998,9 @@ internal fun DiscoverySeriesContent(
                             .onSizeChanged { if (episode.id == filteredEpisodes.lastOrNull()?.id) lastEpisodeHeightPx = it.height }
                             .then(if (episodeListView || !mobileEpisodeLayout) Modifier.fillMaxWidth() else Modifier.width(170.dp))
                             .focusRequester(remember(landscapeRequesters, episode.id) { landscapeRequesters.getOrPut(episode.id) { FocusRequester() } })
+                            // Wide Continue Watching entry also owns focus after a touch-open.
+                            // Keep this permission stable as input mode changes.
+                            .then(if (!mobileEpisodeLayout) Modifier.focusProperties { canFocus = true } else Modifier)
                             .onPreviewKeyEvent { event ->
                                 if (posterRow && event.type == KeyEventType.KeyDown) {
                                     val index = filteredEpisodes.indexOfFirst { it.id == episode.id }
@@ -1082,6 +1091,7 @@ internal fun DiscoverySeriesContent(
                         Text(if (state.loading) "Loading episodes…" else if (activeSearchQuery.isBlank()) "No episodes found for this series."
                             else "No episodes matching “${activeSearchQuery.trim()}”", color = Color.LightGray)
                     } else SeriesEpisodeRow(filteredEpisodes, episodeRowState, key = { it.id },
+                        animateNewItems = !reducedMotion,
                         modifier = Modifier.fillMaxWidth().height(wideEpisodeHeight).episodeViewportFocus(),
                         tail = if ((state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) ({
                             NikTvSecondaryActionButton(loadMoreEpisodes, Modifier.fillMaxSize().focusRequester(moreRequester)
@@ -1094,6 +1104,7 @@ internal fun DiscoverySeriesContent(
                         Text(if (state.loading) "Loading episodes…" else if (activeSearchQuery.isBlank()) "No episodes found for this series."
                             else "No episodes matching “${activeSearchQuery.trim()}”", color = Color.LightGray)
                     } else SeriesEpisodeGrid(filteredEpisodes, viewportColumns, episodeRowState, key = { it.id },
+                        animateNewItems = !reducedMotion,
                         modifier = Modifier.fillMaxWidth().height(wideEpisodeHeight).episodeViewportFocus(),
                         visibleRows = if (twoColumnList) 3 else null,
                         tail = if ((state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) ({
@@ -1157,7 +1168,11 @@ internal fun DiscoverySeriesContent(
             }
         }
         }
-        if (mobileEpisodeLayout) seriesContent()
+        if (mobileEpisodeLayout) Box(Modifier.fillMaxSize()) {
+            seriesContent()
+            SeriesEpisodeRefreshProgress(episodesRefreshing || state.episodeLoadingMore,
+                Modifier.align(Alignment.TopCenter))
+        }
         else Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .onSizeChanged { contentHeightPx = it.height }) {
             seriesHero()
@@ -1166,7 +1181,8 @@ internal fun DiscoverySeriesContent(
                     end = if (shortLandscapeEpisodes) 16.dp else 24.dp,
                     bottom = if (shortLandscapeEpisodes) 8.dp else 16.dp),
                 compact = shortLandscapeEpisodes, loading = seriesEpisodePanelLoading(state.loading, episodeIds, entryFocusTarget),
-                loadingColumns = if (posterRow) 6 else viewportColumns, posterRow = posterRow, toolbar = null, episodes = {
+                loadingColumns = if (posterRow) 6 else viewportColumns, posterRow = posterRow, toolbar = null,
+                refreshing = episodesRefreshing || state.episodeLoadingMore, episodes = {
                     Column(Modifier.fillMaxSize()) {
                         state.episodePagingError?.takeIf { it.profile == profile && it.series == series.id && it.season == selectedSeason }?.let {
                             SeriesEpisodePagingError(it.message) {

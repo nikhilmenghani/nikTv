@@ -206,6 +206,7 @@ data class NikTvState(
     ,val episodePage: Int = 1
     ,val episodeHasMore: Boolean = false
     ,val episodeLoadingMore: Boolean = false
+    ,val refreshingEpisodeSeries: Set<String> = emptySet()
     ,val episodePagingError: EpisodePagingError? = null
     ,val episodeDestination: EpisodeDestinationState? = null
     ,val playbackQueueScope: String? = null
@@ -281,6 +282,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var singleEpisodeMetadataRequest = 0L
     private var episodeDestinationRequest = 0L
     private val episodePageMutex = Mutex()
+    private val episodeRefreshCounts = mutableMapOf<String, Int>()
     internal var episodePageLookup: suspend (PortalSession, MediaItem, Int?, Int, String?) -> EpisodeSeasonResult =
         { session, series, season, page, seasonId ->
             portal.episodeSeason(session, series, _state.value.seriesStartSeason, season, page, seasonId)
@@ -3428,6 +3430,25 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private suspend fun refreshEpisodeCache(
+        series: MediaItem, requestedSeason: Int?, previous: EpisodeSeasonCache?,
+        forceTmdb: Boolean, backgroundTmdb: Boolean = false
+    ) {
+        val profile = _state.value.session?.profile?.cacheKey() ?: return
+        val key = "$profile|${series.id}"
+        episodeRefreshCounts[key] = (episodeRefreshCounts[key] ?: 0) + 1
+        _state.update { it.copy(refreshingEpisodeSeries = it.refreshingEpisodeSeries + key) }
+        try {
+            refreshEpisodeCacheContents(series, requestedSeason, previous, forceTmdb, backgroundTmdb)
+        } finally {
+            val remaining = (episodeRefreshCounts[key] ?: 1) - 1
+            if (remaining > 0) episodeRefreshCounts[key] = remaining else {
+                episodeRefreshCounts.remove(key)
+                _state.update { it.copy(refreshingEpisodeSeries = it.refreshingEpisodeSeries - key) }
+            }
+        }
+    }
+
+    private suspend fun refreshEpisodeCacheContents(
         series: MediaItem,
         requestedSeason: Int?,
         previous: EpisodeSeasonCache?,
@@ -9156,13 +9177,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
         val providerSeries = (mapping?.media ?: series)
             .withFavoriteSeriesPresentation(series)
+        val entryEpisode = _state.value.recentlyPlayed.firstOrNull { recent ->
+            recent.profileKey == profileKey && recent.kind == FavoriteKind.SERIES &&
+                (recent.media.id in setOf(series.id, providerSeries.id) || recent.series?.id in setOf(series.id, providerSeries.id))
+        }?.lastPlayed
         _state.update {
             it.copy(
                 homeOpen = false,
                 favoritesOpen = false,
                 selectedType = CatalogType.SERIES,
                 selectedSeries = providerSeries,
-                playbackReturnFocusId = null,
+                playbackReturnFocusId = entryEpisode?.id,
                 seriesOpenedFromHome = true,
                 seriesOpenedFromFavorites = false,
                 items = emptyList(),

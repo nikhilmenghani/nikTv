@@ -7,6 +7,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.*
@@ -18,6 +19,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 
 /** Allows the shared artwork host to anchor its fade to the actual episode panel. */
 internal val LocalSeriesEpisodePanelTop = staticCompositionLocalOf<((Float) -> Unit)?> { null }
@@ -41,6 +46,17 @@ internal fun SeriesEpisodePagingError(message: String, retry: () -> Unit) {
     }
 }
 
+/** Overlay progress never changes the episode viewport's height or owns focus. */
+@Composable
+internal fun SeriesEpisodeRefreshProgress(visible: Boolean, modifier: Modifier = Modifier) {
+    val opacity by animateFloatAsState(if (visible) 1f else 0f, tween(160), label = "episodeRefreshProgress")
+    Box(modifier.fillMaxWidth().height(3.dp).graphicsLayer { alpha = opacity }) {
+        if (visible || opacity > 0f) LinearProgressIndicator(
+            Modifier.fillMaxSize().semantics { contentDescription = "Updating IPTV episodes" },
+            color = MaterialTheme.colorScheme.primary, trackColor = Color.White.copy(alpha = .08f))
+    }
+}
+
 /** The toolbar stays fixed while the episode viewport scrolls inside one surface. */
 @Composable
 internal fun SeriesEpisodePanel(
@@ -50,6 +66,7 @@ internal fun SeriesEpisodePanel(
     loadingColumns: Int = 2,
     posterRow: Boolean = false,
     toolbar: (@Composable () -> Unit)?,
+    refreshing: Boolean = false,
     episodes: @Composable () -> Unit,
 ) {
     val reportTop = LocalSeriesEpisodePanelTop.current
@@ -80,6 +97,7 @@ internal fun SeriesEpisodePanel(
                         }
                     }
                 }
+                SeriesEpisodeRefreshProgress(refreshing, Modifier.align(Alignment.TopCenter))
             }
         }
     }
