@@ -896,6 +896,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             close(); request?.let(playAlternate)
                         }
                     TileSheetAction("Download for later", Icons.Default.Download, Modifier) { close(); model.download(source) }
+                    TileSheetAction("Copy magnet link", Icons.Default.ContentCopy, supportingText = "Resolve and copy this torrent's magnet link") {
+                        close(); model.copyMagnet(source)
+                    }
                     com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
                         TileSheetAction("Reset this tile", Icons.Default.RestartAlt, supportingText = "Refresh sources. Watch progress and My List stay saved.") {
                             val request = torrentAlternateRequest(source, state.title, state.episode, state.series)

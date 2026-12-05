@@ -33,6 +33,7 @@ internal data class TorrentStreamStatus(
     val stage: String = "Idle", val downloadedBytes: Long = 0, val totalBytes: Long = 0,
     val downloadBytesPerSecond: Long = 0, val peers: Int = 0, val seeds: Int = 0,
     val bufferedBytes: Long = 0, val error: String? = null, val backgroundPaused: Boolean = false,
+    val startupTargetBytes: Long = 0, val startupReadyBytes: Long = 0,
     val verifiedRanges: List<TorrentVerifiedRange> = emptyList(), val storageWarning: String? = null
 )
 
@@ -310,6 +311,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
         }
         // A real initial buffer, not an overall torrent percentage, determines readiness.
         val startupEnd = minOf(size, 2L * 1024 * 1024)
+        mutable.update { it.copy(startupTargetBytes = startupEnd, startupReadyBytes = 0) }
         // Do not give the whole steady-state window critical deadlines while a
         // capped background transfer is still trying to finish its first buffer.
         try {
@@ -323,6 +325,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                     ensureOpen()
                     awaitVerifiedAndFlushed(((selectedOffset + offset) / pieceLength).toInt(), null, operation, startupDeadline)
                     offset = minOf(startupEnd, ((selectedOffset + offset) / pieceLength + 1) * pieceLength - selectedOffset)
+                    mutable.update { it.copy(startupReadyBytes = offset) }
                 }
             }
             val matched = matchingTorrentSubtitles(requireNotNull(selected).name,

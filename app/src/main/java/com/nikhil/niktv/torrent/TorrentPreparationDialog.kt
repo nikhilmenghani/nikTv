@@ -29,6 +29,7 @@ import com.nikhil.niktv.ui.NikTvSecondaryActionButton
 import com.nikhil.niktv.ui.initialFocusEntry
 import com.nikhil.niktv.ui.remoteCombinedClickable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /** Soft breaks at separators preserve filename groups and never change the actual path. */
 internal fun torrentPreparationFileName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
@@ -51,6 +52,17 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
     val checking = transfer?.stage?.startsWith("Checking", ignoreCase = true) == true
     val choosing = state.files.isNotEmpty() && state.loading == null
     val download = state.transferPurpose == TorrentTransferPurpose.DOWNLOAD
+    val stage = transfer?.stage ?: state.loading.orEmpty()
+    val buffering = !checking && transfer?.startupTargetBytes?.let { it > 0 } == true
+    val progressCheckpoint = if (buffering) transfer?.startupReadyBytes else transfer?.downloadedBytes
+    var elapsed by remember(stage) { mutableStateOf(0) }
+    var stalled by remember(stage, progressCheckpoint) { mutableStateOf(0) }
+    LaunchedEffect(stage, state.loading != null, failure) {
+        while (state.loading != null && failure == null) { delay(1_000); elapsed++ }
+    }
+    LaunchedEffect(stage, progressCheckpoint, state.loading != null, failure) {
+        while (state.loading != null && failure == null) { delay(1_000); stalled++ }
+    }
     fun returnToFiles() {
         val index = state.files.indexOfFirst { it.index == lastFocusedFile }.takeIf { it >= 0 } ?: 0
         val file = state.files.getOrNull(index) ?: return
@@ -84,16 +96,38 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                             if (state.loading != null) Text(if (checking) "Checking saved parts…" else transfer?.stage ?: state.loading,
                                 fontSize = 13.sp, color = Color.White.copy(alpha = .8f))
                             if (state.loading != null && failure == null) {
-                                if (checking || transfer == null || transfer.totalBytes <= 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+                                if (buffering) LinearProgressIndicator(progress = {
+                                    (transfer!!.startupReadyBytes.toFloat() / transfer.startupTargetBytes).coerceIn(0f, 1f)
+                                }, modifier = Modifier.fillMaxWidth().height(3.dp))
+                                else if (checking || transfer == null || transfer.totalBytes <= 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
                                 else LinearProgressIndicator(progress = { (transfer.downloadedBytes.toFloat() / transfer.totalBytes).coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth().height(3.dp))
                             }
                             transfer?.let {
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Saved data ${torrentSize(it.downloadedBytes)} / ${torrentSize(it.totalBytes)}", fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
-                                    Text("${torrentSize(it.downloadBytesPerSecond)}/s · ${it.peers} peers", fontSize = 12.sp, color = Color.White.copy(alpha = .6f))
+                                    Text("${torrentSize(it.downloadBytesPerSecond)}/s · ${it.seeds} seeders · ${(it.peers - it.seeds).coerceAtLeast(0)} leechers connected",
+                                        fontSize = 12.sp, color = Color.White.copy(alpha = .6f))
                                 }
+                                if (buffering) Text("Playback buffer ${torrentSize(it.startupReadyBytes)} / ${torrentSize(it.startupTargetBytes)} verified",
+                                    fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
                                 it.storageWarning?.let { warning -> Text(warning, fontSize = 12.sp, color = Color(0xFFFFD79A)) }
+                            }
+                            if (state.loading != null && failure == null) {
+                                val explanation = when {
+                                    stage.startsWith("Resolving") -> "Getting the magnet link and optional download sources from the provider."
+                                    checking -> "Checking saved pieces on disk before reusing them."
+                                    buffering -> "Waiting for the first video pieces to arrive and finish writing to disk."
+                                    stage.contains("metadata", true) || stage.contains("Connecting", true) -> "Finding peers and retrieving the torrent's file list."
+                                    else -> "Preparing the selected file for playback."
+                                }
+                                Text("$explanation · ${elapsed}s", fontSize = 12.sp, color = Color.White.copy(alpha = .65f))
+                                if (!download) Text(if (transfer?.backgroundPaused == true) "Transfer is paused."
+                                    else if (stalled >= 20 && !checking && !stage.startsWith("Resolving")) {
+                                        if (transfer?.peers == 0) "No peers connected yet. This source may be unavailable; cancel and try another source."
+                                        else "No new pieces received recently. Connected peers may not have the pieces needed to start."
+                                    } else "Automatic limits: metadata/checks 90s; buffer 90s (60s per stalled piece). Cancel anytime.",
+                                    fontSize = 11.sp, color = if (stalled >= 20) Color(0xFFFFD79A) else Color.White.copy(alpha = .55f))
                             }
                             failure?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
                             if (choosing) Text(if (download) "Select a file to download." else "Select a media file to play, or another file to download.",

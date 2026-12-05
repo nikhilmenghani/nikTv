@@ -940,6 +940,20 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             else prepare(source.source)
         }
     }
+    fun copyMagnet(source: TorrentSource) {
+        viewModelScope.launch {
+            try {
+                val resolved = repository.resolveSource(source)
+                val magnet = resolved.magnetUri.takeIf { torrentMagnetHash(it) != null }
+                    ?: throw IllegalStateException("This source provides a torrent file, not a magnet link.")
+                val app = getApplication<Application>()
+                val clipboard = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Magnet link", magnet))
+                mutable.update { it.copy(notice = "Magnet link copied.") }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { mutable.update { it.copy(notice = error.message ?: "Could not copy the magnet link. Try again.") } }
+        }
+    }
     fun download(source: TorrentSource) {
         val card = mutable.value.title
         if (owner == null) { mutable.update { it.copy(error = "Open a profile before downloading.") }; return }
