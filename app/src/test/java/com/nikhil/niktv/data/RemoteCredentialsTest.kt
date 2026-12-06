@@ -18,6 +18,7 @@ class RemoteCredentialsTest {
             NIKTV_CRICBUZZ_AUTH_KEY=fixture-api-key
             NIKTV_CRICBUZZ_AUTH_MODE=AK
             NIKTV_CRICBUZZ_APP_VERSION=6.16.04
+            NIKTV_MOVIEBOX_SIGNING_KEY="fixture-moviebox-client-key=="
             """.trimIndent()
         )
 
@@ -28,7 +29,15 @@ class RemoteCredentialsTest {
         assertEquals("fixture-api-key", parsed["NIKTV_CRICBUZZ_AUTH_KEY"])
         assertEquals("AK", parsed["NIKTV_CRICBUZZ_AUTH_MODE"])
         assertEquals("6.16.04", parsed["NIKTV_CRICBUZZ_APP_VERSION"])
+        assertEquals("fixture-moviebox-client-key==", parsed["NIKTV_MOVIEBOX_SIGNING_KEY"])
         assertFalse(parsed.containsKey("NIKGAPPS_CLIENT_SECRET"))
+    }
+    @Test fun movieBoxConfigurationUsesSyncedValueAndPreservesLocalFallback() {
+        val key = "NIKTV_MOVIEBOX_SIGNING_KEY"
+        val embedded = mapOf(key to "local-client-key")
+        assertEquals("github-client-key", RemoteCredentials.mergeCredentialValues(embedded, emptyMap(), mapOf(key to "github-client-key"))[key])
+        assertEquals("local-client-key", RemoteCredentials.mergeCredentialValues(embedded, emptyMap(), mapOf(key to ""))[key])
+        assertEquals(mapOf(key to "github-client-key"), RemoteCredentials.parseKnownValues("NIKTV_MOVIEBOX_SIGNING_KEY='github-client-key'\nUNRELATED_SECRET=ignored"))
     }
     @Test fun syncedCricketValuesReplaceOldImportAndEmbeddedValuesRemainFallbacks() {
         val key = "NIKTV_CRICBUZZ_AUTH_KEY"

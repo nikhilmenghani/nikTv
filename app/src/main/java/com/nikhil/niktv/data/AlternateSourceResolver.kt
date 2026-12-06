@@ -26,12 +26,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-enum class AlternateSourceProvider { AUTO, MOVY, FLIXQUEST, CINEJOY, CNO, STREAMING_UNITY, RIVE_VANGUARD, RIVE_PRIMEVIDS, RIVE_CITADEL, ATLANTIC_ATHENA, ONLYFLIX, SEVEN_MOVIES, ABIBLI, HDHUB4U }
-internal val nativeSourceProviders = listOf(AlternateSourceProvider.AUTO, AlternateSourceProvider.MOVY,
+enum class AlternateSourceProvider { AUTO, MOVY, FLIXQUEST, CINEJOY, CNO, STREAMING_UNITY, RIVE_VANGUARD, RIVE_PRIMEVIDS, RIVE_CITADEL, ATLANTIC_ATHENA, ONLYFLIX, SEVEN_MOVIES, ABIBLI, HDHUB4U, MOVIEBOX }
+internal val nativeSourceProviders get() = listOf(AlternateSourceProvider.AUTO, AlternateSourceProvider.MOVY,
     AlternateSourceProvider.FLIXQUEST,
     AlternateSourceProvider.STREAMING_UNITY, AlternateSourceProvider.ATLANTIC_ATHENA,
     AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL, AlternateSourceProvider.ONLYFLIX,
-    AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI, AlternateSourceProvider.HDHUB4U)
+    AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI, AlternateSourceProvider.HDHUB4U) +
+    if (movieBoxSigningKey().isNotBlank()) listOf(AlternateSourceProvider.MOVIEBOX) else emptyList()
 enum class AlternatePlaybackRoute { NATIVE, VIDY_EMBEDDED, CINEJOY_WEB, CNO_WEB }
 
 @kotlinx.serialization.Serializable
@@ -171,7 +172,10 @@ class AlternateSourceResolver(
             val providers = listOf(AlternateSourceProvider.MOVY, AlternateSourceProvider.AUTO,
                 AlternateSourceProvider.ATLANTIC_ATHENA, AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL,
                 AlternateSourceProvider.ONLYFLIX, AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI,
-                AlternateSourceProvider.HDHUB4U).let(providerPriority)
+                AlternateSourceProvider.HDHUB4U).let { sources ->
+                    if (AlternateSourceProvider.MOVIEBOX in nativeSourceProviders)
+                        sources.toMutableList().apply { add(1, AlternateSourceProvider.MOVIEBOX) } else sources
+                }.let(providerPriority)
             val searches = providers.map { provider ->
                 // Reserve slots in provider priority order, then yield before any
                 // potentially blocking adapter work. IO scheduling must not let
@@ -209,6 +213,7 @@ class AlternateSourceResolver(
                         AlternateSourceProvider.SEVEN_MOVIES -> "7Movies"
                         AlternateSourceProvider.ABIBLI -> "Abibli"
                         AlternateSourceProvider.HDHUB4U -> "HDHub4u"
+                        AlternateSourceProvider.MOVIEBOX -> "MovieBox"
                         else -> provider.name
                     }
                     val failure = result.second
@@ -266,6 +271,12 @@ class AlternateSourceResolver(
                 read(requirePublicHttps(request.url), request.headers, request.maxBytes, phase,
                     request.method, request.jsonBody, request.timeoutMillis)
             }, baseUrl = flixQuestApiUrl).resolve(target)
+        }
+        if (target.provider == AlternateSourceProvider.MOVIEBOX) {
+            return MovieBoxSourceResolver { request, phase ->
+                read(requirePublicHttps(request.url), request.headers, request.maxBytes, phase,
+                    request.method, request.jsonBody, request.timeoutMillis)
+            }.resolve(target)
         }
         if (target.provider == AlternateSourceProvider.MOVY) {
             movyLookup?.let { return it(target) }
@@ -521,7 +532,11 @@ internal suspend fun fetchAlternateSource(request: AlternateSourceHttpRequest): 
     repeat(5) { redirects ->
         val networkRequest = Request.Builder().url(url).apply {
             request.headers.forEach { (name, value) -> header(name, value) }
-            if (request.method == "POST") post(request.jsonBody!!.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (request.method == "POST") {
+                val type = request.headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value
+                    ?: "application/json; charset=utf-8"
+                post(request.jsonBody!!.toByteArray(Charsets.UTF_8).toRequestBody(type.toMediaType()))
+            }
         }.build()
         val client = if ((request.timeoutMillis ?: 0L) > 10_000L) scraperHttpClient else alternateHttpClient
         val call = client.newCall(networkRequest).apply {
@@ -537,7 +552,7 @@ internal suspend fun fetchAlternateSource(request: AlternateSourceHttpRequest): 
                 requirePublicHttps(next.toString())
                 val original = requirePublicHttps(request.url)
                 val originScoped = request.headers.keys.any { it.equals("x-player-key", true) || it.equals("x-embed-parent", true) || it.equals("x-s5v-client", true) ||
-                    it.equals("authorization", true) || it.equals("cookie", true) } ||
+                    it.equals("authorization", true) || it.equals("cookie", true) || it.equals("x-tr-signature", true) } ||
                     (original.host == "api.wecollege.net" && original.queryParameter("seed") != null)
                 if (originScoped && !sameAlternateOrigin(next, original)) {
                     throw AlternateSourceException("The public source redirected its API request to an unsupported host.", AlternateSourceFailure.AUTHORIZATION)

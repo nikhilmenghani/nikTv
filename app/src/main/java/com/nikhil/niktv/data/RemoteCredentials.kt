@@ -34,7 +34,7 @@ import javax.crypto.spec.GCMParameterSpec
 object RemoteCredentials {
     private const val PREFS = "github_remote_credentials"
     private const val KEY_ALIAS = "niktv_github_remote_credentials_v1"
-    private const val CREDENTIAL_SCHEMA = 5 // Includes exact previous identities for saved-default migration.
+    private const val CREDENTIAL_SCHEMA = 6 // Refresh existing installations once for MovieBox configuration.
     private const val REFRESH_MILLIS = 24 * 60 * 60 * 1000L
     private val mutex = Mutex()
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
@@ -423,6 +423,7 @@ object RemoteCredentials {
         "NIKTV_DEFAULT_SERIAL_NUMBER", STALKER_PREVIOUS_IDENTITIES, "NIKTV_XTREAM_PROFILE_NAME", "NIKTV_XTREAM_PORTAL_URL",
         "NIKTV_XTREAM_USERNAME", "NIKTV_XTREAM_PASSWORD", "NIKTV_TMDB_API_KEY",
         "NIKTV_TMDB_READ_ACCESS_TOKEN", "OPEN_SUBTITLES_KEY", "G_TOKEN",
+        "NIKTV_MOVIEBOX_SIGNING_KEY",
         "NIKTV_CRICKET_HIGHLIGHTS_URL", "NIKTV_CRICKET_HIGHLIGHTS_TOKEN",
         "NIKTV_CRICBUZZ_AUTH_KEY", "NIKTV_CRICBUZZ_AUTH_MODE", "NIKTV_CRICBUZZ_APP_VERSION",
         "NIKTV_CRICFY_AES_KEY_1", "NIKTV_CRICFY_AES_IV_1",

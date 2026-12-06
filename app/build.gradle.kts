@@ -1,6 +1,7 @@
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipEntry
+import java.util.Properties
 
 fun String.withoutPropertyQuotes(): String {
     val value = trim()
@@ -136,6 +137,8 @@ android {
         buildConfigField("boolean", "FIRE_TV_APK", fireTvApk.get().toString())
         buildConfigField("String", "FLIXQUEST_API_URL", providers.gradleProperty("flixQuestApiUrl")
             .orElse("https://scraper.flix.quest").get().asBuildConfigString())
+        // Release clients obtain this from encrypted, account-scoped GitHub configuration.
+        buildConfigField("String", "MOVIEBOX_SIGNING_KEY", "\"\"")
         listOf("NIKTV_CRICBUZZ_AUTH_KEY", "NIKTV_CRICBUZZ_AUTH_MODE", "NIKTV_CRICBUZZ_APP_VERSION").forEach {
             buildConfigField("String", it, "\"\"")
         }
@@ -168,6 +171,12 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            val movieBoxLocal = Properties().apply {
+                rootProject.file(".local-secrets/moviebox.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+            }
+            buildConfigField("String", "MOVIEBOX_SIGNING_KEY", providers.environmentVariable("MOVIEBOX_SIGNING_KEY")
+                .orElse(providers.gradleProperty("movieBoxSigningKey"))
+                .orElse(movieBoxLocal.getProperty("signingKey", "")).get().asBuildConfigString())
             // Explicit device-test mode: enable real sync and mute native playback.
             // Ordinary Dev and release builds keep their existing behavior.
             buildConfigField("boolean", "PLAYBACK_SYNC_DIAGNOSTICS",
