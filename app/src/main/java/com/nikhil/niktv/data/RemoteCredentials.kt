@@ -34,7 +34,7 @@ import javax.crypto.spec.GCMParameterSpec
 object RemoteCredentials {
     private const val PREFS = "github_remote_credentials"
     private const val KEY_ALIAS = "niktv_github_remote_credentials_v1"
-    private const val CREDENTIAL_SCHEMA = 6 // Refresh existing installations once for MovieBox configuration.
+    private const val CREDENTIAL_SCHEMA = 7 // Refresh clients that cached schema 6 before MovieBox was provisioned.
     private const val REFRESH_MILLIS = 24 * 60 * 60 * 1000L
     private val mutex = Mutex()
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()

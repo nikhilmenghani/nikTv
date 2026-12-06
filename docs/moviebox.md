@@ -8,7 +8,7 @@ The important compatibility header is `X-Client-Build`, included both separately
 
 ## GitHub provisioning
 
-Release builds read `NIKTV_MOVIEBOX_SIGNING_KEY` from the connected account's private configuration repository (`myenv/.env` by default), through `RemoteCredentials`, exactly like the other provider keys. The value is cached encrypted under Android Keystore and scoped to that GitHub account. Configuration schema 6 requests a refresh on upgrade, even when the previous daily refresh is recent. MovieBox becomes available after configuration is loaded; source availability is evaluated dynamically rather than captured when the process starts. Disconnecting or switching accounts removes the previous account's key from use.
+Release builds read `NIKTV_MOVIEBOX_SIGNING_KEY` from the connected account's private configuration repository (`myenv/.env` by default), through `RemoteCredentials`, exactly like the other provider keys. The value is cached encrypted under Android Keystore and scoped to that GitHub account. Configuration schema 7 requests a refresh on upgrade, including development installations that cached schema 6 before the key was provisioned. MovieBox becomes available after configuration is loaded; source availability is evaluated dynamically rather than captured when the process starts. Disconnecting or switching accounts removes the previous account's key from use.
 
 The client key and GitHub token are absent from release BuildConfig. A release installation needs its existing GitHub configuration connection; publishing an APK does not require injecting the MovieBox key into CI.
 
