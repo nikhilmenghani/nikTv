@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ExpandMore
@@ -65,7 +66,8 @@ data class AlternateSourcePickerState(
     val flixQuestProviders: List<com.nikhil.niktv.data.FlixQuestProvider> = emptyList(),
     internal val serverChecks: List<SourceServerStatus> = emptyList(),
     val preferSeriesServer: Boolean = true,
-    val automaticPlay: Boolean = false
+    val automaticPlay: Boolean = false,
+    val downloadMode: Boolean = false
 )
 
 internal fun alternateTargetFor(request: AlternateSourceRequest): AlternateSourceTarget {
@@ -136,7 +138,7 @@ internal fun alternateRetryStream(source: com.nikhil.niktv.model.AlternatePlayba
 @OptIn(ExperimentalLayoutApi::class)
 internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () -> Unit,
     search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit, prefer: (Boolean) -> Unit = {},
-    chooseManually: () -> Unit = {}) {
+    chooseManually: () -> Unit = {}, downloadTorrents: (() -> Unit)? = null) {
     val configuration = LocalConfiguration.current
     val television = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val phone = configuration.usesPhoneLayout(television)
@@ -162,9 +164,17 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
     val seasonEntry = remember { FocusRequester() }
     val episodeEntry = remember { FocusRequester() }
     val footerEntry = remember { FocusRequester() }
+    val downloadEntry = remember { FocusRequester() }
     fun nextAfterFields() = optionsEntry.requestFocus()
     @Composable
     fun IdentityEditors(titleModifier: Modifier) {
+        if (state.downloadMode) {
+            Column(titleModifier) {
+                Text(state.target.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (state.target.series) Text("S${state.target.season}:E${state.target.episode}", color = Color.LightGray)
+            }
+            return
+        }
                     AlternateSourceInput(title, { title = it }, "Title", !state.loading, titleModifier, prominent = true,
                         entryFocus = titleEntry, navigate = { key -> if (key == Key.DirectionDown) {
                             if (state.target.series) seasonEntry.requestFocus() else nextAfterFields()
@@ -205,18 +215,20 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                 }
                 return@Surface
             }
-            Column(Modifier.fillMaxWidth().height((configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp),
+            Column(Modifier.fillMaxWidth().height((configuration.screenHeightDp * .85f).dp).padding(if (phone) 16.dp else 12.dp)
+                .then(if (state.downloadMode) Modifier.initialFocusEntry(downloadEntry) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(shape = RoundedCornerShape(10.dp), color = Color(0x33E50925)) {
-                        Icon(Icons.Default.PlayArrow, null, Modifier.padding(10.dp).size(22.dp), tint = Color(0xFFFF6778))
+                        Icon(if (state.downloadMode) Icons.Default.Download else Icons.Default.PlayArrow, null, Modifier.padding(10.dp).size(22.dp), tint = Color(0xFFFF6778))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Playback sources", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        if (phone) Text("Choose a source and quality", fontSize = 12.sp, color = Color(0xFFADB5C5))
+                        Text(if (state.downloadMode) "Download for later" else "Playback sources", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        if (phone) Text(if (state.downloadMode) "Choose a server and download quality" else "Choose a source and quality", fontSize = 12.sp, color = Color(0xFFADB5C5))
                     }
-                    SourcePickerButton("Close", close, Modifier.size(if (phone) 48.dp else 40.dp), icon = Icons.Default.Close)
+                    SourcePickerButton("Close", close, Modifier.size(if (phone) 48.dp else 40.dp)
+                        .then(if (state.downloadMode) Modifier.focusRequester(downloadEntry) else Modifier), icon = Icons.Default.Close)
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
@@ -273,7 +285,9 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                 }
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.error?.let { Text(it, color = Color(0xFFFFB9C0), fontSize = 13.sp) }
-                val tiles = sourceServerTiles(state.serverChecks, state.streams,
+                val downloadStreams = if (state.downloadMode) state.streams.filter { com.nikhil.niktv.data.alternateStreamDownloadable(it) } else state.streams
+                val downloadChecks = if (state.downloadMode) state.serverChecks.map { it.copy(streams = it.streams.filter { stream -> com.nikhil.niktv.data.alternateStreamDownloadable(stream) }) } else state.serverChecks
+                val tiles = sourceServerTiles(downloadChecks, downloadStreams,
                     state.flixQuestProviders.takeIf { state.target.provider == AlternateSourceProvider.FLIXQUEST }.orEmpty())
                 val sections = sourceServerSections(tiles, state.loading)
                 val firstQuality = sections.available.firstOrNull()?.streams?.firstOrNull()?.id
@@ -287,7 +301,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         sections.available.forEach { server -> key(server.id) {
-                            ServerPlaybackTile(server, state.selectedId, firstQuality, entry, cardWidth, play)
+                            ServerPlaybackTile(server, state.selectedId, firstQuality, entry, cardWidth, play, state.downloadMode)
                         } }
                     }
                 }
@@ -317,7 +331,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                         }
                     }
                 }
-                if (state.target.series && state.target.provider in listOf(AlternateSourceProvider.AUTO, AlternateSourceProvider.FLIXQUEST))
+                if (!state.downloadMode && state.target.series && state.target.provider in listOf(AlternateSourceProvider.AUTO, AlternateSourceProvider.FLIXQUEST))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(state.preferSeriesServer, prefer)
                         Text("Prefer chosen server for this series", fontSize = 12.sp)
@@ -326,7 +340,9 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
                 }
                 HorizontalDivider(color = Color(0xFF303644))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SourcePickerButton("Close", close, Modifier.weight(.8f))
+                if (!state.downloadMode) SourcePickerButton("Close", close, Modifier.weight(.8f))
+                if (state.downloadMode && downloadTorrents != null) SourcePickerButton("Torrent", downloadTorrents,
+                    Modifier.weight(1f).semantics { contentDescription = "Download using torrent" }, icon = Icons.Default.Download)
                 SourcePickerButton(if (state.streams.isEmpty()) "Find sources" else "Refresh", {
                     optionsEntry.requestFocus()
                     search(editedTarget())
@@ -362,7 +378,7 @@ private fun CompactSourceProgress(state: AlternateSourcePickerState) {
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun ServerPlaybackTile(server: SourceServerStatus, selectedId: String?, firstQuality: String?,
-    entry: FocusRequester, cardWidth: androidx.compose.ui.unit.Dp, play: (String) -> Unit) {
+    entry: FocusRequester, cardWidth: androidx.compose.ui.unit.Dp, play: (String) -> Unit, download: Boolean = false) {
     var expanded by remember(server.id) { mutableStateOf(false) }
     val expandEntry = remember { FocusRequester() }
     val best = server.streams.firstOrNull() ?: return
@@ -397,10 +413,10 @@ private fun ServerPlaybackTile(server: SourceServerStatus, selectedId: String?, 
                 }
             }
             @Composable fun RowScope.Actions() {
-                SourcePickerButton("Play best", { play(best.id) },
-                    Modifier.weight(1.1f).semantics { contentDescription = "$name: play best, ${labels.first()}" }
+                SourcePickerButton(if (download) "Download best" else "Play best", { play(best.id) },
+                    Modifier.weight(1.1f).semantics { contentDescription = "$name: ${if (download) "download" else "play"} best, ${labels.first()}" }
                         .then(if (best.id == firstQuality) Modifier.focusRequester(entry) else Modifier),
-                    chosen = best.id == selectedId, icon = Icons.Default.PlayArrow, compact = true)
+                    chosen = best.id == selectedId, icon = if (download) Icons.Default.Download else Icons.Default.PlayArrow, compact = true)
                 SourcePickerButton("${server.streams.size} ${if (server.streams.size == 1) "link" else "links"}",
                     { expanded = !expanded }, Modifier.weight(1f).focusRequester(expandEntry)
                         .semantics { contentDescription = "$name: ${if (expanded) "hide" else "show"} available links" },

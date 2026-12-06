@@ -8,6 +8,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class EpisodeMetadataTest {
+    @Test fun blankTmdbFieldsNeverEraseExistingProviderDetails() {
+        val raw = MediaItem("episode", "Provider title", "provider.jpg", "command", description = "Provider synopsis",
+            seasonNumber = 49, episodeNumber = 4850, episodeAirDate = "2000-01-01")
+        val result = mergeTmdbEpisodePresentation(raw, raw,
+            TmdbEpisode(1, 4850, "Episode 4850", "", "", ""), "Series", 8630)
+        assertEquals(raw.copy(externalTmdbId = 8630), result)
+    }
+
+    @Test fun visibleEpisodesWinAndExplicitTitleOrdinalAvoidsTruncatedProviderNumber() {
+        val row = MediaItem("old", "Series S48E4788", null, null, episodeNumber = 478)
+        val recent = row.copy(id = "recent", title = "Episode 4886", episodeNumber = 4886)
+        assertEquals(4788, episodeMetadataOrdinal(row))
+        assertEquals(listOf(row, recent), prioritizeEpisodeMetadata(listOf(recent, row), listOf(row.id), null))
+        assertEquals(12, episodeMetadataOrdinal(row.copy(title = "Episode 12", episodeNumber = null)))
+    }
     @Test fun oldGenericCacheRepairsProviderTitlesWithoutInvalidatingAnyPagesOrTimestamps() {
         val raw = MediaItem("4851", "Episode 4851. 2026-10-26 - A meaningful provider title", null, "command",
             seasonNumber = 49, episodeNumber = 4851)

@@ -152,4 +152,21 @@ class CategoryMetadataRefreshTest {
         while (System.nanoTime() < end)
         fail(message)
     }
+    @Test fun passiveAuthenticationFailurePausesOtherCategoryTypesWithoutRenewing() {
+        var lookups = 0
+        var authentications = 0
+        vm.authenticatePortal = { authentications++; error("Must not authenticate automatically") }
+        vm.categoryMetadataLookup = { _, _, _ -> lookups++; error("Authorization failed") }
+        vm.refreshProviderCategories(CatalogType.LIVE_TV, userRequested = false)
+        awaitFinished()
+        vm.refreshProviderCategories(CatalogType.MOVIES, userRequested = false)
+        scheduler.runCurrent()
+        assertEquals(1, lookups)
+        assertEquals(0, authentications)
+        assertNull(state.value.error)
+        vm.categoryMetadataLookup = { _, _, background -> assertFalse(background); listOf(old, added) }
+        vm.refreshProviderCategories(CatalogType.LIVE_TV, userRequested = true)
+        awaitFinished()
+        assertTrue(state.value.categories.any { it.id == added.id })
+    }
 }

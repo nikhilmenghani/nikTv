@@ -151,6 +151,100 @@ class PortalSessionOwnershipTest {
         assertEquals(1, authentications)
     }
 
+    @Test fun passiveGuideDenialAndScrollingNeverAuthenticateOrKeepRequestingOtherChannels() = runBlocking {
+        var authentications = 0
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        vm.authenticatePortal = { authentications++; error("Background guides must not authenticate") }
+        val portal = NikTvViewModel::class.java.getDeclaredField("portal").apply { isAccessible = true }.get(vm) as StalkerPortalClient
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body("Authorization failed.".toResponseBody()).build()
+        }.build()
+        StalkerPortalClient::class.java.getDeclaredField("http").apply { isAccessible = true }.set(portal, http)
+        val category = Category("220", "Actors", CatalogType.LIVE_TV)
+        val items = listOf(MediaItem("1", "First", null, null, portalCategoryId = "220"),
+            MediaItem("2", "Next row", null, null, portalCategoryId = "220"))
+        state.value = state.value.copy(selectedType = CatalogType.LIVE_TV, selectedCategory = category,
+            modernIptvCategory = category, items = items, automaticReauthentication = true)
+        vm.enrichVisibleLiveGuides(listOf(items[0]))
+        scheduler.runCurrent()
+        assertEquals("Opening the channel screen does not request EPG", 0, requests.get())
+        vm.fetchVisibleLiveProgrammes(listOf(items[0]))
+        val policy = NikTvViewModel::class.java.getDeclaredField("liveGuideRetryPolicy").apply { isAccessible = true }.get(vm) as LiveGuideRetryPolicy
+        val until = System.currentTimeMillis() + 5_000
+        while (policy.retryAt(a.cacheKey(), "2") == 0L && System.currentTimeMillis() < until) {
+            scheduler.runCurrent(); Thread.sleep(10)
+        }
+        assertTrue("An auth-denied guide immediately pauses the profile", policy.retryAt(a.cacheKey(), "2") > System.currentTimeMillis())
+        vm.enrichVisibleLiveGuides(listOf(items[1]))
+        scheduler.runCurrent()
+        assertEquals("Scrolling during the pause sends no new guide request", 1, requests.get())
+        assertEquals(0, authentications)
+        assertEquals("old", state.value.session!!.token)
+    }
+
+    @Test fun scrollingCancellationRetainsSentGuideAttemptAndDoesNotSendItAgain() = runBlocking {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val portal = NikTvViewModel::class.java.getDeclaredField("portal").apply { isAccessible = true }.get(vm) as StalkerPortalClient
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body("{\"js\":[]}".toResponseBody()).build()
+        }.build()
+        StalkerPortalClient::class.java.getDeclaredField("http").apply { isAccessible = true }.set(portal, http)
+        val category = Category("220", "Actors", CatalogType.LIVE_TV)
+        val item = MediaItem("1", "Channel", null, null, portalCategoryId = "220")
+        state.value = state.value.copy(selectedType = CatalogType.LIVE_TV, selectedCategory = category,
+            modernIptvCategory = category, items = listOf(item))
+        try {
+            vm.enrichVisibleLiveGuides(listOf(item))
+            scheduler.runCurrent()
+            assertEquals(0, requests.get())
+            vm.fetchVisibleLiveProgrammes(listOf(item))
+            val until = System.currentTimeMillis() + 4_000
+            while (requests.get() == 0 && System.currentTimeMillis() < until) { scheduler.runCurrent(); Thread.sleep(10) }
+            assertEquals(1, requests.get())
+            vm.enrichVisibleLiveGuides(emptyList())
+            scheduler.runCurrent()
+            vm.enrichVisibleLiveGuides(listOf(item))
+            scheduler.runCurrent()
+            assertEquals("A sent lookup is not immediately retried after a scroll", 1, requests.get())
+            @Suppress("UNCHECKED_CAST")
+            val attempts = NikTvViewModel::class.java.getDeclaredField("liveGuideAttemptedAt").apply { isAccessible = true }.get(vm) as Map<String, Long>
+            assertEquals(1, attempts.size)
+        } finally { release.countDown() }
+    }
+
+    @Test fun watchedEpisodeDiscoveryOnlyRunsOnHomeAndBacksOffAuthFailuresWithoutRenewal() = runBlocking {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        var authentications = 0
+        vm.authenticatePortal = { authentications++; error("Passive discovery must not authenticate") }
+        val portal = NikTvViewModel::class.java.getDeclaredField("portal").apply { isAccessible = true }.get(vm) as StalkerPortalClient
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body("Authorization failed.".toResponseBody()).build()
+        }.build()
+        StalkerPortalClient::class.java.getDeclaredField("http").apply { isAccessible = true }.set(portal, http)
+        @Suppress("UNCHECKED_CAST")
+        val visible = NikTvViewModel::class.java.getDeclaredField("dashboardVisible").apply { isAccessible = true }.get(vm) as MutableStateFlow<Boolean>
+        visible.value = true
+        store.saveWatchedSeries(listOf(WatchedSeries(a.cacheKey(), MediaItem("1", "Series", null, null)),
+            WatchedSeries(a.cacheKey(), MediaItem("2", "Other series", null, null))))
+        state.value = state.value.copy(homeOpen = false, discoverySurface = DashboardSurface.HOME)
+        vm.refreshWatchedSeriesIfDue()
+        assertEquals(0, requests.get())
+        state.value = state.value.copy(homeOpen = true)
+        vm.refreshWatchedSeriesIfDue()
+        vm.refreshWatchedSeriesIfDue()
+        assertEquals("Stop at the first authentication rejection and back off subsequent Home visits", 1, requests.get())
+        assertEquals(0, authentications)
+        assertTrue("Failed checks must not sync a successful checked timestamp", store.watchedSeries.first().all { it.checkedAtMillis == 0L })
+    }
+
     @Test fun genericGatewayDenialAndRateLimitDoNotTriggerAuthentication() = runBlocking {
         vm.authenticatePortal = { error("Must not authenticate") }
         listOf(403, 429).forEach { status ->

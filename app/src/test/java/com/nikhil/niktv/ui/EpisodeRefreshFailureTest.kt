@@ -73,6 +73,7 @@ class EpisodeRefreshFailureTest {
             selectedSeriesSeason = 1, availableSeriesSeasons = listOf(1), items = listOf(episode), restoring = false)
         vm.episodeTmdbSeriesLookup = { TmdbSeries(1668, "Friends", "Friends", null, null, null, "1994-09-22", null) }
         vm.episodeTmdbSeasonsLookup = { listOf(1) }
+        vm.episodeTmdbEpisodeLookup = { _, _, _ -> null }
         vm.episodeTmdbSeasonLookup = { id, season ->
             assertEquals(1668, id)
             assertEquals(1, season)
@@ -236,6 +237,50 @@ class EpisodeRefreshFailureTest {
         finish()
         assertEquals("Pilot", state.value.items.first().title)
         assertEquals(second, state.value.items.last())
+    }
+
+    @Test fun sparseSeasonFallsBackToIndividualVisibleEpisodeWithoutTouchingProvider() {
+        val second = episode.copy(id = "second", episodeNumber = 2, title = "Episode 2")
+        state.value = state.value.copy(items = listOf(episode, second))
+        vm.visibleSeriesEpisodes(listOf(second, episode))
+        val lookedUp = mutableListOf<Int>()
+        vm.episodeTmdbEpisodeLookup = { _, season, number ->
+            assertEquals(1, season)
+            lookedUp += number
+            if (number == 2) metadata.copy(episodeNumber = 2, name = "Second episode") else metadata
+        }
+        startRefresh()
+        response.complete(listOf(metadata.copy(name = "Episode 1", overview = null, stillUrl = null),
+            metadata.copy(episodeNumber = 2, name = "Episode 2", overview = null, stillUrl = null)))
+        finish()
+        assertEquals(listOf(2, 1), lookedUp)
+        assertEquals(listOf("Pilot", "Second episode"), state.value.items.map { it.title })
+        assertEquals(0, providerRequests.get())
+    }
+
+    @Test fun metadataRefreshDoesNotClearAnInFlightProviderPage() {
+        state.value = state.value.copy(episodeLoadingMore = true)
+        startRefresh()
+        response.complete(listOf(metadata))
+        finish()
+        assertTrue(state.value.episodeLoadingMore)
+        assertEquals("Pilot", state.value.items.single().title)
+        assertEquals(0, providerRequests.get())
+    }
+
+    @Test fun failingOneSeasonStillPublishesTheOtherSeasonMetadata() {
+        val second = episode.copy(id = "second", seasonNumber = 2, episodeNumber = 2)
+        state.value = state.value.copy(selectedSeriesSeason = null, items = listOf(episode, second))
+        vm.episodeTmdbSeasonsLookup = { listOf(1, 2) }
+        vm.episodeTmdbSeasonLookup = { _, season ->
+            if (season == 1) error("Season endpoint failed")
+            listOf(metadata.copy(seasonNumber = 2, episodeNumber = 2, name = "Second season"))
+        }
+        vm.forceRefreshTmdbEpisodeCache()
+        finish()
+        assertEquals("Second season", state.value.items.last().title)
+        assertEquals(episode, state.value.items.first())
+        assertEquals(0, providerRequests.get())
     }
 
     @Test fun airDateMatchesDetailsWithoutChangingProviderOrdinalOrPlayableId() {

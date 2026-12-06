@@ -44,6 +44,7 @@ class StalkerPortalClient(private val context: Context) {
     private val authMutex = Mutex()
     private val originResolver = StalkerPortalOriginResolver()
     private val vodRoots = LinkedHashMap<String, Pair<Long, JsonElement>>()
+    private val catalogPageSizes = LinkedHashMap<String, Int>()
     private fun vodRootKey(session: PortalSession, item: MediaItem) =
         sha1("${session.profile}|${session.endpointUrl}|${session.token}|${item.id}|${item.portalCategoryId}")
 
@@ -124,6 +125,7 @@ class StalkerPortalClient(private val context: Context) {
         xtreamCatalogCache.invalidate(Triple(profile, category.type, category.id))
     }
     private val trafficPrefs = context.getSharedPreferences("portal_traffic_guard", Context.MODE_PRIVATE)
+    private val trafficDiagnostics = PortalTrafficDiagnostics(context)
     private val guideScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val guideDisk = PortalGuideDiskCache(context)
     private val guideCache = SharedPortalGuideCache(guideScope, read = guideDisk::read, write = guideDisk::write,
@@ -182,7 +184,7 @@ class StalkerPortalClient(private val context: Context) {
                         redirectedOrigin = try { originResolver.resolve(normalized, ::checkTrafficCooldown) }
                         catch (limited: PortalOriginRateLimitException) {
                             val retry = providerRetryAfterSeconds(limited.retryAfter)
-                            recordRateLimit(retry)
+                            recordRateLimit(retry, clean)
                             throw PortalHttpException(429, retry, "The portal is limiting connection attempts.")
                         }
                         val migrated = redirectedOrigin?.let { rebasePortalEndpoint(effectiveEndpoint, it) }
@@ -203,10 +205,10 @@ class StalkerPortalClient(private val context: Context) {
                     throw java.io.IOException("Could not resolve the provider hostname. Check your internet connection or DNS, then retry. (${it.message})", it)
                 }
                 if (it is PortalRateLimitCooldownException) {
-                    error("Portal protection is active. Wait ${providerSearchWaitLabel(it.remainingSeconds)} before making another server request.")
+                    error(it.message.orEmpty())
                 }
                 if (it is PortalHttpException && it.statusCode == 429) {
-                    error("The portal is temporarily rate-limiting requests. Wait ${providerSearchWaitLabel(it.retryAfterSeconds ?: 30)}, then try again once.")
+                    error(portalCooldownMessage(it.retryAfterSeconds ?: 30))
                 }
                 // Denial applies to the connection, not another candidate PHP spelling.
                 if (it is PortalHttpException && it.statusCode in setOf(401, 403)) throw it
@@ -284,7 +286,8 @@ class StalkerPortalClient(private val context: Context) {
         page: Int,
         pageSize: Int? = null,
         includeEpg: Boolean = true,
-        background: Boolean = false
+        background: Boolean = false,
+        loadedItemCount: Int? = null
     ): PortalCatalogPage = withContext(Dispatchers.IO) {
         if (session.profile.portalType == PortalType.XTREAM) {
             if (pageSize == null) {
@@ -351,12 +354,25 @@ class StalkerPortalClient(private val context: Context) {
             ?: metadata?.string("total_pages")?.toIntOrNull()
         val total = metadata?.string("total_items")?.toIntOrNull()
             ?: metadata?.string("total")?.toIntOrNull()
-        val pageSize = metadata?.string("items_per_page")?.toIntOrNull()
-            ?: metadata?.string("per_page")?.toIntOrNull()
-            ?: listingNodes.size.takeIf { it > 0 }
+        val declaredPageSize = (metadata?.string("items_per_page")?.toIntOrNull()
+            ?: metadata?.string("per_page")?.toIntOrNull())?.takeIf { it > 0 }
+        val pageKey = sha1("${session.profile}|${session.endpointUrl}|${category.type}|${category.id}")
+        val pageSize = synchronized(catalogPageSizes) {
+            // A one-row tail is not a new page size. Retain the first page's
+            // capacity across token renewals, scoped to the portal/account/category.
+            if (requestedPage == 1) catalogPageSizes.remove(pageKey)
+            (declaredPageSize ?: catalogPageSizes[pageKey]
+                ?: listingNodes.size.takeIf { requestedPage == 1 && it > 0 })?.also {
+                if (catalogPageSizes.size >= 256 && pageKey !in catalogPageSizes)
+                    catalogPageSizes.remove(catalogPageSizes.keys.first())
+                catalogPageSizes[pageKey] = it
+            }
+        }
         val hasMore = when {
+            listingNodes.isEmpty() -> false
             maxPage != null -> requestedPage < maxPage
-            total != null && pageSize != null -> requestedPage * pageSize < total
+            total != null && loadedItemCount != null -> loadedItemCount.toLong() + listingNodes.size < total
+            total != null && pageSize != null -> requestedPage.toLong() * pageSize < total
             else -> listingNodes.isNotEmpty()
         }
         val totalPages = maxPage?.takeIf { it > 0 }
@@ -364,6 +380,8 @@ class StalkerPortalClient(private val context: Context) {
                 ((total + pageSize - 1) / pageSize).coerceAtLeast(requestedPage)
             } else null
         Log.i("NikTvCatalogPage", "category=${category.id} page=$requestedPage rows=${listingNodes.size} total=$total perPage=$pageSize maxPage=$maxPage more=$hasMore")
+        trafficDiagnostics.pagination(session.profile, category, requestedPage, listingNodes.size, total,
+            pageSize, loadedItemCount, hasMore)
         PortalCatalogPage(items, requestedPage, hasMore, totalPages, total, pageSize)
     }
 
@@ -1051,7 +1069,11 @@ class StalkerPortalClient(private val context: Context) {
         onRequestStarted()
         val params = authorizedParams(session, mapOf("type" to "itv", "action" to "get_epg_info", "period" to "1"))
         val maximum = 8L * 1024 * 1024
+        val started = System.nanoTime()
+        trafficDiagnostics.request(session.profile, params, background, endpoint = session.endpointUrl)
         http.newCall(portalHttpRequest(session.profile, session.endpointUrl, session, params)).readCancellable { response ->
+            trafficDiagnostics.request(session.profile, params, background, response.code,
+                (System.nanoTime() - started) / 1_000_000L, providerRetryAfterSeconds(response.header("Retry-After")), endpoint = session.endpointUrl)
             val body = response.body ?: error("The provider returned no guide response body")
             if (response.isSuccessful && body.contentLength() > maximum)
                 throw PortalResponseTooLargeException("The shared programme guide exceeds the download limit")
@@ -1062,7 +1084,7 @@ class StalkerPortalClient(private val context: Context) {
             if (!response.isSuccessful || preview.contains("Authorization failed", ignoreCase = true)) {
                 val retryAfter = providerRetryAfterSeconds(response.header("Retry-After"))
                     ?: runCatching { parsePortalResponse(preview).payload().string("retry_after")?.toLongOrNull() }.getOrNull()
-                if (response.code == 429) recordRateLimit(retryAfter)
+                if (response.code == 429) recordRateLimit(retryAfter, session.profile)
                 throw PortalHttpException(response.code, retryAfter, buildDiagnostic(session.endpointUrl, params,
                     response.code, response.header("Content-Type"), preview, session.profile, session),
                     authorizationRejected = portalAuthorizationRejected(preview))
@@ -1110,6 +1132,8 @@ class StalkerPortalClient(private val context: Context) {
         // create_link is the immediate continuation of a user-selected playback
         // lookup. Keep the rolling request budget, but do not add a full second
         // of artificial latency after the preceding episode/movie detail call.
+        val started = System.nanoTime()
+        trafficDiagnostics.request(profile, params, background, endpoint = endpointUrl)
         http.newCall(portalHttpRequest(profile, endpointUrl, session, params)).readCancellable { response ->
             val responseBody = response.body
             val declaredLength = responseBody?.contentLength() ?: 0L
@@ -1130,10 +1154,13 @@ class StalkerPortalClient(private val context: Context) {
                 }
                 source.buffer.readUtf8()
             }.orEmpty()
+            trafficDiagnostics.request(profile, params, background, response.code,
+                (System.nanoTime() - started) / 1_000_000L,
+                providerRetryAfterSeconds(response.header("Retry-After")), portalAuthorizationRejected(body), endpoint = endpointUrl)
             if (!response.isSuccessful) {
                 val retryAfter = providerRetryAfterSeconds(response.header("Retry-After"))
                     ?: runCatching { parsePortalResponse(body).payload().string("retry_after")?.toLongOrNull() }.getOrNull()
-                if (response.code == 429) recordRateLimit(retryAfter)
+                if (response.code == 429) recordRateLimit(retryAfter, profile)
                 throw PortalHttpException(
                     response.code,
                     retryAfter,
@@ -1273,16 +1300,18 @@ class StalkerPortalClient(private val context: Context) {
         val now = System.currentTimeMillis()
         val blockedUntil = trafficPrefs.getLong("blocked_until", 0L)
         if (blockedUntil > now) {
+            trafficDiagnostics.blocked(blockedUntil)
             val seconds = ((blockedUntil - now + 999L) / 1000L).coerceAtLeast(1L)
             throw PortalRateLimitCooldownException(seconds, trafficPrefs.getString("cooldown_source", null))
         }
     }
 
-    private fun recordRateLimit(retryAfter: Long?) = synchronized(TRAFFIC_LOCK) {
+    private fun recordRateLimit(retryAfter: Long?, profile: PortalProfile) = synchronized(TRAFFIC_LOCK) {
         val strikes = (trafficPrefs.getInt("rate_limit_strikes", 0) + 1).coerceAtMost(5)
         val exponential = 30L * (1L shl (strikes - 1))
         val seconds = providerCooldownSeconds(retryAfter, strikes)
         val source = if (retryAfter != null && retryAfter >= exponential) "provider retry delay" else "NikTV retry backoff"
+        trafficDiagnostics.cooldown(seconds, retryAfter, profile)
         Log.w("NikTvPortalTraffic", "HTTP 429: cooldownSeconds=$seconds source=$source providerRetrySeconds=$retryAfter")
         trafficPrefs.edit().putInt("rate_limit_strikes", strikes).putString("cooldown_source", source)
             .putLong("blocked_until", maxOf(trafficPrefs.getLong("blocked_until", 0L), System.currentTimeMillis() + seconds * 1000L)).apply()
@@ -1613,8 +1642,7 @@ private fun portalAuthorizationRejected(root: JsonElement): Boolean {
 }
 
 private class PortalRateLimitCooldownException(val remainingSeconds: Long, source: String? = null) :
-    IllegalStateException("Portal requests are paused for ${providerSearchWaitLabel(remainingSeconds)}" +
-        (source?.let { " ($it)" } ?: ""))
+    IllegalStateException(portalCooldownMessage(remainingSeconds, source != "NikTV retry backoff"))
 
 internal fun portalSearchRetryAfterSeconds(error: Exception): Long? = when (error) {
     is PortalRateLimitCooldownException -> error.remainingSeconds

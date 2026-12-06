@@ -31,6 +31,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.transformer.DefaultAssetLoaderFactory
+import androidx.media3.transformer.DefaultDecoderFactory
+import androidx.media3.common.util.Clock
 
 @UnstableApi
 class HlsExportWorker(context: Context, parameters: WorkerParameters) :
@@ -46,8 +55,12 @@ class HlsExportWorker(context: Context, parameters: WorkerParameters) :
         val exportDirectory = File(applicationContext.cacheDir, "hls_exports").apply { mkdirs() }
         val temporaryFile = File(exportDirectory, "${id}.mp4")
         temporaryFile.delete()
+        var lease: AbibliPlaybackLease? = null
         return try {
-            exportHls(sourceUrl, temporaryFile, title)
+            val headers = offlineDownloadHeaders(Json.decodeFromString<Map<String, String>>(inputData.getString(KEY_HEADERS) ?: "{}"))
+            lease = inputData.getString(KEY_ABIBLI_VIDEO)?.let { AbibliPlaybackLease.open(AbibliPlaybackSpec(it)) }
+            exportHls(lease?.url ?: sourceUrl, temporaryFile, title,
+                if (lease == null) headers else emptyMap(), inputData.getString(KEY_MIME_TYPE))
             val completedBytes = temporaryFile.length().coerceAtLeast(0L)
             setProgress(progressData(99, completedBytes, completedBytes))
             val publicUri = publishVideo(temporaryFile, fileName)
@@ -58,18 +71,26 @@ class HlsExportWorker(context: Context, parameters: WorkerParameters) :
                     .putString(KEY_OUTPUT_URI, publicUri)
                     .build()
             )
-        } catch (error: Throwable) {
-            Log.e(TAG, "Unable to export HLS stream $sourceUrl", error)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Throwable) {
+            Log.e(TAG, "Unable to export offline stream", error)
             Result.failure(Data.Builder().putString(KEY_ERROR, error.message ?: "HLS export failed").build())
         } finally {
+            lease?.close()
             temporaryFile.delete()
         }
     }
 
-    private suspend fun exportHls(sourceUrl: String, output: File, title: String) =
+    private suspend fun exportHls(sourceUrl: String, output: File, title: String,
+        headers: Map<String, String>, mimeType: String?) =
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(applicationContext)
+                .setAssetLoaderFactory(DefaultAssetLoaderFactory(applicationContext,
+                    DefaultDecoderFactory.Builder(applicationContext).build(), Clock.DEFAULT,
+                    DefaultMediaSourceFactory(DefaultDataSource.Factory(applicationContext,
+                        DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+                            .setDefaultRequestProperties(headers))), DataSourceBitmapLoader(applicationContext)))
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                         if (continuation.isActive) continuation.resume(Unit)
@@ -86,7 +107,7 @@ class HlsExportWorker(context: Context, parameters: WorkerParameters) :
                 .build()
             continuation.invokeOnCancellation { transformer.cancel() }
             transformer.start(
-                EditedMediaItem.Builder(MediaItem.fromUri(sourceUrl))
+                EditedMediaItem.Builder(MediaItem.Builder().setUri(sourceUrl).setMimeType(mimeType).build())
                     // Directly transmuxing this provider's MPEG-TS H.264 samples into MP4
                     // produces malformed NAL/parameter-set data (green macroblocks). A
                     // effectively neutral GPU effect deliberately selects Transformer's
@@ -184,6 +205,9 @@ class HlsExportWorker(context: Context, parameters: WorkerParameters) :
 
     companion object {
         const val KEY_URL = "url"
+        const val KEY_HEADERS = "headers"
+        const val KEY_MIME_TYPE = "mime_type"
+        const val KEY_ABIBLI_VIDEO = "abibli_video"
         const val KEY_TITLE = "title"
         const val KEY_FILE_NAME = "file_name"
         const val KEY_PROGRESS = "progress"

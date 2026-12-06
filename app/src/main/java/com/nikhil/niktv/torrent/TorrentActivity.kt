@@ -129,7 +129,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             val alternateState by alternateModel.state.collectAsStateWithLifecycle()
             DisposableEffect(model, alternateModel) {
                 model.alternateStarter = alternateModel::openAlternateSourcesAutomatically
-                onDispose { model.alternateStarter = null }
+                model.alternateDownloadStarter = alternateModel::openAlternateDownloadSources
+                onDispose { model.alternateStarter = null; model.alternateDownloadStarter = null }
             }
             val orientation by rememberUiOrientationMode()
             ApplyUiOrientation(orientation, playingVideo = state.playing != null || alternateState.nowPlaying != null)
@@ -238,7 +239,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 }
                 alternateState.alternateSources?.let { sources ->
                     AlternateSourceDialog(sources, alternateModel::closeAlternateSources,
-                        alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually)
+                        alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually,
+                        downloadTorrents = if (sources.downloadMode) ({ alternateModel.closeAlternateSources(); model.downloadTorrentInstead() }) else null)
                 }
                 alternateState.alternateEpisodeTransition?.let { AlternateEpisodeProgress(alternateModel, it) }
                 ParentalPinPrompt(alternateModel)

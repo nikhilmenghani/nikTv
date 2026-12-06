@@ -52,7 +52,7 @@ internal object TorrentOfflineLibrary {
             logo = episode?.stillUrl ?: card.poster, command = null, externalTmdbId = card.id,
             seasonNumber = episode?.seasonNumber, episodeNumber = episode?.episodeNumber,
             episodeAirDate = episode?.airDate, description = episode?.overview ?: card.overview)
-        val entry = OfflineMediaDownload(requestId = handle.requestId, profileKey = TORRENT_OFFLINE_PROFILE,
+        val entry = OfflineMediaDownload(requestId = handle.requestId, downloadId = handle.downloadId, profileKey = TORRENT_OFFLINE_PROFILE,
             catalogType = if (card.series) CatalogType.SERIES else CatalogType.MOVIES, media = media,
             series = card.media.takeIf { card.series }, fileType = handle.fileType)
         check(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()

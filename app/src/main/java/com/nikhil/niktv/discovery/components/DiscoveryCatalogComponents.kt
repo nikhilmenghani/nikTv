@@ -80,6 +80,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -3047,6 +3048,7 @@ internal fun ModernIptvCollection(
     val availability = rememberIptvAvailability(profileKey)
     val availabilityFocus = remember(profileKey, category.id) { FocusRequester() }
     val refreshFocus = remember(profileKey, category.id) { FocusRequester() }
+    val programmeFocus = remember(profileKey, category.id) { FocusRequester() }
     var availabilityFocusPending by remember(profileKey, category.id) { mutableStateOf(false) }
     val availabilityWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     var collectionControlsOwnNavigation by remember(profileKey, category.id) { mutableStateOf(false) }
@@ -3592,6 +3594,7 @@ internal fun ModernIptvCollection(
     Column(Modifier.fillMaxSize().collectionRemoteBack(backFromCollection)) {
         if (isLiveTv) {
             val configure = com.nikhil.niktv.discovery.LocalConfigureProviderDiscovery.current
+            val fetchProgrammes = com.nikhil.niktv.discovery.LocalFetchVisibleLiveProgrammes.current
             LiveChannelCollectionHeader(category.title, visibleChannelCount, isPhone, shortWide,
                 Modifier.fillMaxWidth().padding(horizontal = collectionInset, vertical = if (shortWide) 3.dp else 6.dp)) {
                 if (channelSearchExpanded) {
@@ -3644,8 +3647,28 @@ internal fun ModernIptvCollection(
                     Modifier.size(40.dp).focusRequester(refreshFocus)
                         .onFocusChanged { if (it.isFocused) ownToolbar(refreshFocus) }
                         .semantics { contentDescription = "Refresh category" }
-                        .then(toolbarKeys(availabilityFocus, null)), shape = RoundedCornerShape(10.dp),
+                        .then(toolbarKeys(availabilityFocus, programmeFocus)), shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(0.dp)) { refreshIcon() }
+                NikTvSecondaryActionButton(onClick = {
+                    ownToolbar(programmeFocus)
+                    if (state.liveGuideLoadingIds.isEmpty()) {
+                        val visible = gridState.layoutInfo.visibleItemsInfo.sortedBy { it.index }.mapNotNull {
+                            currentGuideItems.getOrNull(sectionGrid.tileIndex(it.index))
+                        }.distinctBy { it.id }
+                        fetchProgrammes(visible)
+                    }
+                }, modifier = Modifier.height(40.dp).then(if (isPhone || shortWide) Modifier.width(40.dp) else Modifier.widthIn(min = 112.dp)).focusRequester(programmeFocus)
+                    .onFocusChanged { if (it.isFocused) ownToolbar(programmeFocus) }
+                    .semantics { contentDescription = "Fetch programmes for visible channels" }
+                    .then(toolbarKeys(refreshFocus, null)), shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(0.dp)) {
+                    if (state.liveGuideLoadingIds.isNotEmpty()) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.EventNote, "Fetch programmes", Modifier.size(20.dp))
+                    if (!isPhone && !shortWide) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("Programmes", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         } else {
             ModernCollectionHeader(
@@ -4338,7 +4361,7 @@ internal fun ModernLiveChannelTile(
                     LiveChannelCardContent(channelName, currentProgrammeTitle, liveTileRemainingText(programme?.endTimeMillis, guideNow), presentation.context,
                         detail, subcategoryLabel.takeUnless { channelSubcategory == LiveChannelSubcategory.OTHER },
                         quality?.takeIf { showQualityBadge || xtream }, isPinned, availabilityFlag?.label, pinFeedback,
-                        programmeLoading, providerWaitSeconds, titleStyle, metadataStyle, compact)
+                        programmeLoading, providerWaitSeconds, titleStyle, metadataStyle, compact, phone = isPhone)
                 } else {
                 Row(
                     Modifier.fillMaxSize()

@@ -8,6 +8,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TorrentAlternateSourcesTest {
+    @Test fun episodeActionsResolveTheExactCurrentRowAndRejectAnotherSeriesOrSeason() {
+        val card = DiscoveryCard(8630, true, "Series")
+        val first = TmdbEpisode(1, 1, "Episode 1", null, null, null)
+        val latest = first.copy(episodeNumber = 4886, name = "Latest metadata")
+        val request = torrentAlternateRequest(card, latest.copy(name = "Old metadata"))
+        assertEquals(latest, torrentEpisodeForRequest(card, listOf(first, latest), request))
+        assertNull(torrentEpisodeForRequest(card.copy(id = 9), listOf(latest), request))
+        assertNull(torrentEpisodeForRequest(card, listOf(latest.copy(seasonNumber = 2)), request))
+        assertNull(torrentEpisodeForRequest(card, listOf(latest), torrentAlternateRequest(card)))
+        assertNull(torrentEpisodeForRequest(card.copy(series = false), listOf(latest), request))
+    }
     @Test fun alternateProgressRetainsTorrentLibraryIdentityAndLatestEpisodeWithoutSignedLinks() {
         val card = DiscoveryCard(1396, true, "Breaking Bad", date = "2008-01-20")
         val episode = TmdbEpisode(2, 9, "4 Days Out", null, "2009-05-03", null)

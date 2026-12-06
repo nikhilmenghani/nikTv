@@ -62,7 +62,8 @@ class CompactLiveProgrammeDeviceTest {
         assertEquals("10 min left", liveTileRemainingText(600_000, 0))
         assertEquals("1h 5m left", liveTileRemainingText(65 * 60_000L, 0))
         assertEquals("2d 3h left", liveTileRemainingText((2 * 1440 + 180) * 60_000L, 0))
-        val title = "Aquaman and the Lost Kingdom (2023)"
+        val title = "The Wind That Shakes the Barley (2006) — Restored Edition"
+        var tvChannelHeight = 0
         val now = System.currentTimeMillis()
         for ((tv, font, phone) in listOf(Triple(true, 1f, false), Triple(false, 1f, false),
             Triple(false, 1.3f, false), Triple(false, 1f, true), Triple(false, 1.3f, true))) {
@@ -83,7 +84,7 @@ class CompactLiveProgrammeDeviceTest {
                     }
                     CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(2f, font)) {
                         MaterialTheme(colorScheme = NikColors) {
-                            Column(Modifier.width(218.dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.width((if (tv) 218 else if (phone) 360 else 280).dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 LiveChannelCardDesignSwitch(rememberModernLiveChannelCards(), Modifier.focusRequester(design)) {
                                     LiveChannelCardStyle.set(context, it)
                                 }
@@ -119,9 +120,9 @@ class CompactLiveProgrammeDeviceTest {
                 val programme = bounds(title)
                 assertTrue("Text respects the same 10dp inset as the sides", bounds("DC").top >= after.top + 20)
                 val schedule = bounds("10 min left")
-                assertTrue("Programme and remaining time share the second row", kotlin.math.abs(programme.centerY() - schedule.centerY()) <= 3)
-                assertTrue("Programme cannot overlap remaining time", programme.right < schedule.left)
-                assertTrue("Schedule is not vertically clipped: tv=$tv font=$font phone=$phone schedule=$schedule card=$after", schedule.height() >= 20 * font)
+                assertTrue("Time is in the channel header, above programme text", schedule.bottom <= programme.top)
+                assertTrue("Channel cannot overlap remaining time", bounds("DC").right <= schedule.left)
+                assertTrue("Schedule is not vertically clipped: tv=$tv font=$font phone=$phone schedule=$schedule card=$after", schedule.height() >= 17 * font)
                 assertTrue("Schedule stays above the edge progress", schedule.bottom <= after.bottom - 12)
                 assertEquals("Timing is right aligned to the content inset", after.right - 20, schedule.right)
                 val track = bounds("Programme progress")
@@ -129,8 +130,14 @@ class CompactLiveProgrammeDeviceTest {
                 assertEquals("Progress spans the card edge", after.right - 6, track.right)
                 assertTrue("Timing never overlaps progress", schedule.bottom <= track.top - 4)
                 NavigationAuditEvidence.capture("balanced-programme-$tv-$font-$phone")
-                assertTrue("Programme stays on one readable line", programme.height() >= 24 * font && programme.height() < 40 * font)
-                assertTrue("Programme keeps useful width beside time", programme.width() > after.width() / 3)
+                if (!phone) assertTrue("Long programme uses the spare second line", programme.height() >= 40 * font)
+                assertEquals("Programme uses the full card width", after.width() - 40, programme.width())
+                if (font == 1f && !phone) {
+                    val channelHeight = bounds("DC").height()
+                    if (tv) tvChannelHeight = channelHeight
+                    else assertTrue("Narrow TV cards use smaller lettering than wider tablet cards",
+                        tvChannelHeight in (channelHeight * .8f).toInt()..(channelHeight * .95f).toInt())
+                }
                 assertTrue("Programme fits above the progress track", programme.bottom < after.bottom - 10)
                 assertTrue("Quality badge stays in the header", bounds("4K").bottom <= programme.top + 1)
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)

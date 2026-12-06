@@ -6,6 +6,13 @@ import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.MediaItem
 import com.nikhil.niktv.ui.AlternateSourceRequest
 
+/** Resolve by series and episode identity, never by a displayed or generic title. */
+internal fun torrentEpisodeForRequest(card: DiscoveryCard?, episodes: List<TmdbEpisode>,
+    request: AlternateSourceRequest): TmdbEpisode? {
+    if (card?.series != true || request.series?.id != card.media.id) return null
+    return episodes.firstOrNull { it.seasonNumber == request.season && it.episodeNumber == request.episode }
+}
+
 /** Pass catalogue metadata only; opening this route never starts a torrent search or lease. */
 internal fun torrentAlternateRequest(card: DiscoveryCard, episode: TmdbEpisode? = null): AlternateSourceRequest {
     val series = card.media

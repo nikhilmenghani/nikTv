@@ -31,6 +31,8 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.nikhil.niktv.torrent.TorrentOfflineDownloads
 import com.nikhil.niktv.torrent.TorrentStreamCache
 
@@ -112,25 +114,31 @@ object OfflineMediaDownloads {
 
     fun requestId(mediaKey: String): String = "niktv:${mediaKey.hashCode().toUInt().toString(16)}:$mediaKey"
 
-    fun enqueue(context: Context, mediaKey: String, title: String, url: String): OfflineDownloadHandle {
+    fun enqueue(context: Context, mediaKey: String, title: String, url: String,
+        headers: Map<String, String> = emptyMap(), format: String? = null,
+        abibli: AbibliPlaybackSpec? = null): OfflineDownloadHandle {
+        val requestHeaders = offlineDownloadHeaders(headers)
         val id = requestId(mediaKey)
         val uri = Uri.parse(url)
-        val hls = isSegmentedOfflineStream(url)
+        val manifestMime = if (abibli != null) "application/x-mpegURL" else offlineManifestMimeType(url, format)
         val safeTitle = title.replace(Regex("[\\/:*?\"<>|]+"), "_").trim().take(80).ifBlank { "NikTV video" }
         val uniqueSuffix = mediaKey.hashCode().toUInt().toString(16)
-        if (hls) {
+        if (manifestMime != null) {
             val work = OneTimeWorkRequestBuilder<HlsExportWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setInputData(workDataOf(
                     HlsExportWorker.KEY_URL to url,
                     HlsExportWorker.KEY_TITLE to title,
-                    HlsExportWorker.KEY_FILE_NAME to "$safeTitle-$uniqueSuffix.mp4"
+                    HlsExportWorker.KEY_FILE_NAME to "$safeTitle-$uniqueSuffix.mp4",
+                    HlsExportWorker.KEY_HEADERS to Json.encodeToString(requestHeaders),
+                    HlsExportWorker.KEY_MIME_TYPE to manifestMime,
+                    HlsExportWorker.KEY_ABIBLI_VIDEO to abibli?.videoId
                 ))
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueue(work)
             return OfflineDownloadHandle(
                 requestId = "$HLS_WORK_PREFIX${work.id}",
-                fileType = "HLS → MP4"
+                fileType = if (manifestMime == "application/dash+xml") "DASH → MP4" else "HLS → MP4"
             )
         }
         val extension = uri.lastPathSegment.orEmpty().substringBefore('?')
@@ -142,9 +150,10 @@ object OfflineMediaDownloads {
             .setMimeType(MimeTypes.VIDEO_UNKNOWN)
             .setNotificationVisibility(SystemDownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "NikTV/$fileName")
+        requestHeaders.forEach { (name, value) -> request.addRequestHeader(name, value) }
         val downloadId = context.applicationContext
             .getSystemService(SystemDownloadManager::class.java).enqueue(request)
-        return OfflineDownloadHandle(downloadId = downloadId, fileType = extension.uppercase())
+        return OfflineDownloadHandle(requestId = id, downloadId = downloadId, fileType = extension.uppercase())
     }
 
     fun status(context: Context, requestId: String): OfflineDownloadStatus {

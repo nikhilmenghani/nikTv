@@ -23,10 +23,21 @@ internal fun mergeTmdbEpisodePresentation(raw: MediaItem, existing: MediaItem, m
         hasDescriptiveEpisodeTitle(raw.title, seriesTitle) -> raw.title
         else -> metadata.name ?: existing.title
     },
-    logo = metadata.stillUrl ?: existing.logo ?: raw.logo,
-    description = metadata.overview ?: existing.description ?: raw.description,
-    episodeAirDate = metadata.airDate ?: existing.episodeAirDate ?: raw.episodeAirDate,
+    logo = metadata.stillUrl?.takeIf { it.isNotBlank() } ?: existing.logo?.takeIf { it.isNotBlank() } ?: raw.logo,
+    description = metadata.overview?.takeIf { it.isNotBlank() } ?: existing.description?.takeIf { it.isNotBlank() } ?: raw.description,
+    episodeAirDate = metadata.airDate?.takeIf { it.isNotBlank() } ?: existing.episodeAirDate?.takeIf { it.isNotBlank() } ?: raw.episodeAirDate,
     externalTmdbId = tmdbId)
+
+internal fun episodeMetadataOrdinal(episode: MediaItem): Int? =
+    Regex("(?i)\\bS\\d+[ ._:-]*E(?:P(?:ISODE)?)?[ ._:-]*(\\d+)\\b").find(episode.title)
+        ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: episode.episodeNumber
+        ?: Regex("(?i)\\b(?:episode|ep|e)[ ._:#-]*(\\d+)\\b").find(episode.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+internal fun prioritizeEpisodeMetadata(episodes: List<MediaItem>, visibleIds: List<String>, resumeId: String?): List<MediaItem> {
+    val ranks = visibleIds.withIndex().associate { it.value to it.index }
+    return episodes.sortedWith(compareBy<MediaItem> { ranks[it.id] ?: if (it.id == resumeId) ranks.size else Int.MAX_VALUE }
+        .thenByDescending { episodeMetadataOrdinal(it) ?: -1 })
+}
 
 /** Repair presentation left by older builds locally; do not invalidate provider pages or metadata TTLs. */
 internal fun repairEpisodePresentationCache(cache: EpisodeSeasonCache, seriesTitle: String): EpisodeSeasonCache {

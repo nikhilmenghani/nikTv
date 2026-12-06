@@ -26,6 +26,8 @@ import org.junit.Test
 /** Synthetic metadata only: toolbar, IME and D-pad tests never call a provider. */
 class CompactLiveCollectionDeviceTest {
     private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private var programmeFetches = 0
+    private var fetchedIds = emptyList<String>()
     private val category = Category("compact-actors", "ENGLISH | 24x7 ACTORS", CatalogType.LIVE_TV)
     private val now = System.currentTimeMillis()
     private val rows = (0 until 24).map { index -> MediaItem("compact-$index", "ACTOR | Performer $index", null, null,
@@ -70,6 +72,8 @@ class CompactLiveCollectionDeviceTest {
     private fun fixture(width: Int, height: Int, tv: Boolean, header: Boolean = false, test: () -> Unit) {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
+        programmeFetches = 0
+        fetchedIds = emptyList()
         LiveChannelCardStyle.set(context, true)
         ins.setInTouchMode(false)
         ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo.apply {
@@ -84,7 +88,8 @@ class CompactLiveCollectionDeviceTest {
                     orientation = if (width > height) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
                     fontScale = 1f
                 }
-                CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(1f)) {
+                CompositionLocalProvider(LocalConfiguration provides config, LocalDensity provides Density(1f),
+                    LocalFetchVisibleLiveProgrammes provides { channels -> programmeFetches++; fetchedIds = channels.map { it.id } }) {
                     MaterialTheme(colorScheme = NikColors) {
                         Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(width.dp, height.dp)) {
                             val content: @Composable () -> Unit = {
@@ -126,6 +131,18 @@ class CompactLiveCollectionDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_LEFT, "Search channels")
             key(KeyEvent.KEYCODE_DPAD_RIGHT, "Filter channels")
             key(KeyEvent.KEYCODE_DPAD_RIGHT, "Refresh category")
+            val programmeLabel = "Fetch programmes for visible channels"
+            val programmeButton = bounds(programmeLabel, true)
+            assertEquals(refresh.height(), programmeButton.height())
+            assertTrue(programmeButton.left >= refresh.right && programmeButton.right <= width)
+            assertEquals("Browsing does not fetch programme data", 0, programmeFetches)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT, programmeLabel)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Explicit fetch action is called once") { programmeFetches == 1 }
+            assertTrue(fetchedIds.isNotEmpty())
+            assertTrue(fetchedIds.all { id -> rows.any { it.id == id } })
+            assertTrue("Fetch keeps focus on its button", focused(programmeLabel))
+            key(KeyEvent.KEYCODE_DPAD_LEFT, "Refresh category")
             key(KeyEvent.KEYCODE_DPAD_DOWN, "All")
             key(KeyEvent.KEYCODE_DPAD_RIGHT, "Pinned")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)

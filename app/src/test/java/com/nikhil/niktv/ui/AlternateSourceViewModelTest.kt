@@ -36,6 +36,54 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun serverDownloadSelectsTheChosenQualityWithoutStartingOrReplacingPlayback() {
+        val high = stream("high").copy(height = 1080, headers = mapOf("Referer" to "https://fixture.invalid/"))
+        val low = stream("low").copy(height = 720)
+        vm.alternateSourceLookup = { listOf(high, low) }
+        startMovie()
+        val original = vm.state.value.nowPlaying
+        var selected: AlternateStream? = null
+        vm.openAlternateDownloadSources(AlternateSourceRequest(movie, CatalogType.MOVIES)) { target, value ->
+            assertEquals(12, target.tmdbId); selected = value
+        }
+        scheduler.runCurrent()
+        assertTrue(vm.state.value.alternateSources!!.downloadMode)
+        assertFalse(vm.state.value.alternateSources!!.automaticPlay)
+        vm.chooseAlternateStream("low"); scheduler.runCurrent()
+        assertEquals(low, selected)
+        assertSame(original, vm.state.value.nowPlaying)
+        assertNull(vm.state.value.alternateSources)
+    }
+
+    @Test fun serverDownloadCancellationDiscardsLateResultsAndNeverDownloadsAnything() {
+        val delayed = deferred()
+        vm.alternateSourceLookup = { withContext(NonCancellable) { delayed.await() } }
+        var selected = 0
+        vm.openAlternateDownloadSources(AlternateSourceRequest(movie, CatalogType.MOVIES)) { _, _ -> selected++ }
+        scheduler.runCurrent(); vm.closeAlternateSources()
+        delayed.complete(listOf(stream("late"))); scheduler.runCurrent()
+        vm.chooseAlternateStream("late")
+        assertEquals(0, selected)
+        assertNull(vm.state.value.nowPlaying)
+        assertNull(vm.state.value.alternateSources)
+    }
+
+    @Test fun serverDownloadRejectsWebPagesAndCannotBeTurnedIntoAutoplay() {
+        vm.alternateSourceLookup = { listOf(stream("web").copy(route = AlternatePlaybackRoute.CNO_WEB), stream("native")) }
+        var selected = 0
+        vm.openAlternateDownloadSources(AlternateSourceRequest(movie, CatalogType.MOVIES)) { _, _ -> selected++ }
+        scheduler.runCurrent()
+        vm.findAlternateSources(vm.state.value.alternateSources!!.target, resumeAutomatically = true)
+        scheduler.runCurrent(); scheduler.advanceTimeBy(30_000); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        assertFalse(vm.state.value.alternateSources!!.automaticPlay)
+        vm.chooseAlternateStream("web")
+        assertEquals(0, selected)
+        assertNotNull(vm.state.value.alternateSources!!.error)
+        vm.chooseAlternateStream("native")
+        assertEquals(1, selected)
+        assertNull(vm.state.value.nowPlaying)
+    }
     @Test fun nextEpisodeShowsPreparationAndFailureInsteadOfSilentlyDoingNothing() {
         vm.alternateSourceLookup = { listOf(stream("first").copy(label = "1080p · Movy")) }
         vm.openAlternateSources(AlternateSourceRequest(series.copy(episodeNumber = 1, seasonNumber = 1), CatalogType.SERIES, series, 1, 1))

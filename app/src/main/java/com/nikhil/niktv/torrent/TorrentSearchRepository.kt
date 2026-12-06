@@ -73,6 +73,9 @@ internal class TorrentSearchRepository(
         }
     }
 
+    suspend fun episodeMetadata(card: DiscoveryCard, episode: TmdbEpisode): TmdbEpisode? =
+        tmdb.episodeMetadata(card.id, episode.seasonNumber, episode.episodeNumber)
+
     suspend fun searchSources(card: DiscoveryCard, episode: TmdbEpisode? = null,
         onUpdate: (TorrentSearchSnapshot) -> Unit = {}): TorrentSearchSnapshot = coroutineScope {
         require(!card.series || episode != null) { "Choose an episode before searching for streams." }

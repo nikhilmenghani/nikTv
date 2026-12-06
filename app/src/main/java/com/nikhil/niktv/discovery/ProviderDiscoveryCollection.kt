@@ -30,6 +30,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal val LocalOpenProviderDiscovery = staticCompositionLocalOf<(CatalogType, MediaItem, List<MediaItem>) -> Unit> { { _, _, _ -> } }
+internal val LocalFetchVisibleLiveProgrammes = staticCompositionLocalOf<(List<MediaItem>) -> Unit> { {} }
 internal val LocalConfigureProviderDiscovery = staticCompositionLocalOf<(CatalogType) -> Unit> { {} }
 internal val LocalPlayProviderDiscovery = staticCompositionLocalOf<(CatalogType, MediaItem, List<MediaItem>) -> Unit> { { _, _, _ -> } }
 internal val LocalDownloadProviderDiscovery = staticCompositionLocalOf<(CatalogType, MediaItem) -> Unit> { { _, _ -> } }

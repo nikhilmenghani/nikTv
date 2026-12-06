@@ -280,6 +280,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var episodeDestinationJob: Job? = null
     private var episodePageJob: Job? = null
     private var episodeMetadataRefreshJob: Job? = null
+    private var visibleEpisodeMetadata: Pair<String, List<String>>? = null
     private var episodeMetadataRefreshRequest = 0L
     private var singleEpisodeMetadataJob: Job? = null
     private var singleEpisodeMetadataRequest = 0L
@@ -326,13 +327,14 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         isDue = ::isVisibleLiveGuideDue,
         load = ::loadVisibleLiveGuide,
         onFailure = { Log.w("NikTvLiveGuide", "Could not load a visible channel guide", it) },
-        // PortalRequestGate already enforces a one-second request spacing and
-        // a 16/minute background ceiling. A second post-response delay only
+        // PortalRequestGate already enforces request spacing and
+        // a bounded background request budget. A second post-response delay only
         // makes later visible channels wait longer after slow responses.
         spacingMillis = 0L
     )
     private val liveGuideAttemptedAt = mutableMapOf<String, Long>()
     private val liveGuideRetryPolicy = LiveGuideRetryPolicy()
+    private val passiveMetadataRetryPolicy = LiveGuideRetryPolicy()
     private var lastVisibleLiveGuideIds: Pair<String, List<String>>? = null
     private var liveGuideCacheSaveJob: Job? = null
     private var liveGuideExpiryJob: Job? = null
@@ -497,7 +499,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         viewModelScope.launch {
             combine(dashboardVisible, userSyncStore.selectedScope, _state.map { Triple(it.session?.profile?.cacheKey(),
                 it.homeOpen && it.discoverySurface == DashboardSurface.HOME, it.nowPlaying != null) }.distinctUntilChanged()) { visible, owner, route ->
-                (owner to route).takeIf { visible && route.first != null && !route.third }
+                (owner to route).takeIf { visible && route.first != null && route.second && !route.third }
             }.distinctUntilChanged().collectLatest { route ->
                 if (route != null) runCatching { refreshWatchedSeriesIfDue() }
             }
@@ -1462,12 +1464,30 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         loadVisibleLiveGuides(visible, force = false)
     }
 
-    /** Fill missing guide entries only for channels visible in the browse grid. */
+    /** Track the browse viewport; programme enrichment requires the explicit fetch action. */
     fun enrichVisibleLiveGuides(visible: List<MediaItem>) {
         // Disposing browse UI must not clear an already visible player queue.
         if (_state.value.nowPlaying != null && playerGuideViewportActive) return
         playerGuideViewportActive = false
         loadVisibleLiveGuides(visible, force = false)
+    }
+
+    fun fetchVisibleLiveProgrammes(visible: List<MediaItem>) {
+        val now = System.currentTimeMillis()
+        portal.cooldownDeadlineMillis()?.takeIf { it > now }?.let { deadline ->
+            com.nikhil.niktv.data.PortalTrafficDiagnostics(getApplication()).blocked(deadline)
+            _state.update { it.copy(error = portalCooldownMessage((deadline - now + 999L) / 1000L)) }
+            return
+        }
+        val snapshot = _state.value
+        val profileKey = snapshot.session?.profile?.cacheKey() ?: return
+        val retry = visible.map { liveGuideRetryPolicy.retryAt(profileKey, it.id) }
+        if (retry.isNotEmpty() && retry.all { it > now }) {
+            _state.update { it.copy(error = "Programme lookups failed recently. Try again in ${providerSearchWaitLabel((retry.min() - now + 999L) / 1000L)}.") }
+            return
+        }
+        playerGuideViewportActive = false
+        loadVisibleLiveGuides(visible, force = true)
     }
 
     private fun loadVisibleLiveGuides(visible: List<MediaItem>, force: Boolean) {
@@ -1493,7 +1513,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         liveGuideForcedKeys.retainAll(visibleKeys)
         if (force) liveGuideForcedKeys.addAll(visibleKeys)
         val paused = manualLiveGuideTarget != null || (snapshot.nowPlaying != null && !playerGuideViewportActive) || snapshot.loading ||
-            snapshot.categoryFindSearching || snapshot.catalogLoadingMore
+            snapshot.categoryFindSearching || snapshot.catalogLoadingMore ||
+            (!playerGuideViewportActive && liveGuideForcedKeys.none { it in visibleKeys })
         liveGuideScheduler.update(targets, paused = paused)
         scheduleVisibleLiveGuideExpiry(targets, paused)
     }
@@ -1502,7 +1523,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private fun scheduleVisibleLiveGuideExpiry(targets: List<LiveGuideTarget>, paused: Boolean) {
         liveGuideExpiryJob?.cancel()
         liveGuideExpiryJob = null
-        if (paused || targets.isEmpty()) return
+        if (paused || targets.isEmpty() || !playerGuideViewportActive) return
         val now = System.currentTimeMillis()
         val refreshAt = (listOfNotNull(nextVisibleProgrammeExpiry(
             targets.mapNotNull(::visibleLiveGuideItem), now)) +
@@ -1543,6 +1564,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private fun isVisibleLiveGuideDue(target: LiveGuideTarget): Boolean {
+        if (!playerGuideViewportActive && target.key !in liveGuideForcedKeys) return false
         if (selectedLiveGuideTarget == target && channelScheduleJob?.isActive == true) return false
         val item = visibleLiveGuideItem(target) ?: return false
         val now = System.currentTimeMillis()
@@ -1559,6 +1581,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val profileKey = target.profileKey
         val key = target.key
         val attemptedAt = System.currentTimeMillis()
+        val requestStarted = java.util.concurrent.atomic.AtomicBoolean(false)
         liveGuideAttemptedAt[key] = attemptedAt
         liveGuideForcedKeys.remove(key)
         _state.update { it.copy(liveGuideLoadingIds = it.liveGuideLoadingIds + item.id) }
@@ -1571,7 +1594,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     isMissingLiveProgrammeTitle(it.title)
                 }
             )
-            val enriched = withAutomaticSessionRetry(session) { activeSession ->
+            val enriched = withAutomaticSessionRetry(session, recoverAuthentication = false) { activeSession ->
                 portal.playingChannelSchedule(
                     activeSession,
                     cleanItem,
@@ -1582,6 +1605,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         ) }
                     },
                     onRequestStarted = {
+                        requestStarted.set(true)
                         _state.update { state -> state.copy(
                             liveGuideWaitingUntilById = state.liveGuideWaitingUntilById - item.id
                         ) }
@@ -1597,10 +1621,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 enriched.currentLiveProgramme(System.currentTimeMillis()) != null, System.currentTimeMillis())
             publishLiveChannelGuide(profileKey, enriched)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            liveGuideAttemptedAt.remove(key, attemptedAt)
+            // Scrolling may cancel an HTTP request after the provider received
+            // it. Keep its attempt timestamp so the idle viewport cannot resend
+            // that channel immediately. A queued, unsent lookup may retry.
+            if (!requestStarted.get()) liveGuideAttemptedAt.remove(key, attemptedAt)
             throw cancelled
         } catch (error: Exception) {
-            liveGuideRetryPolicy.recordFailure(profileKey, item.id, System.currentTimeMillis())
+            liveGuideRetryPolicy.recordFailure(profileKey, item.id, System.currentTimeMillis(),
+                authenticationRejected = error.isAuthenticationFailure(),
+                providerRetryAt = portal.cooldownDeadlineMillis() ?: 0L)
+            com.nikhil.niktv.data.PortalTrafficDiagnostics(getApplication()).guidePaused(session.profile,
+                error.isAuthenticationFailure(), liveGuideRetryPolicy.retryAt(profileKey, item.id))
             throw error
         } finally {
             _state.update { it.copy(
@@ -2119,7 +2150,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         pageSize = snapshot.initialCatalogItems.takeIf {
                             activeSession.profile.portalType == PortalType.XTREAM
                         },
-                        includeEpg = false
+                        includeEpg = false,
+                        loadedItemCount = snapshot.items.size
                     )
                 }
             }
@@ -2286,7 +2318,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                             pageSize = current.initialCatalogItems.takeIf {
                                 activeSession.profile.portalType == PortalType.XTREAM
                             },
-                            includeEpg = false
+                            includeEpg = false,
+                            loadedItemCount = current.items.size
                         )
                     }
                     coroutineContext.ensureActive()
@@ -2447,18 +2480,20 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             (!rootRefresh || current.ownsCatalogRoot(profile, type))
         if (categoryMetadataRefreshJobs[key]?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
-        if (!userRequested && categoryRefreshAttempts[key]?.let { now - it < 5 * 60_000L } == true) return
+        if (!userRequested && (categoryRefreshAttempts[key]?.let { now - it < 5 * 60_000L } == true ||
+            passiveMetadataRetryPolicy.retryAt(profile, "categories:$type") > System.currentTimeMillis())) return
         categoryRefreshAttempts[key] = now
         val job = launchForViewer(start = kotlinx.coroutines.CoroutineStart.LAZY) launch@ {
             _state.update { it.copy(categoryRefreshes = it.categoryRefreshes + key,
                 error = if (userRequested && isOriginVisible(it)) null else it.error) }
             try {
                 val fresh = categoryRefreshSlots.withPermit {
-                    withAutomaticSessionRetry(session) { active -> categoryMetadataLookup(active, type, !userRequested) }
+                    withAutomaticSessionRetry(session, recoverAuthentication = userRequested) { active -> categoryMetadataLookup(active, type, !userRequested) }
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 require(fresh.isNotEmpty()) { "The provider returned no categories. Your existing list has been kept." }
                 val refreshedAt = System.currentTimeMillis()
+                passiveMetadataRetryPolicy.record(profile, "categories:$type", true, refreshedAt)
                 _state.update { current ->
                     if (current.session?.profile != session.profile) current else {
                         val old = current.browseCachesByType[type]?.takeIf { it.profileKey == profile }
@@ -2478,6 +2513,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) {
+                if (!userRequested) passiveMetadataRetryPolicy.recordFailure(profile, "categories:$type", System.currentTimeMillis(),
+                    authenticationRejected = error.isAuthenticationFailure(), providerRetryAt = portal.cooldownDeadlineMillis() ?: 0L)
                 if (userRequested) _state.update { current -> if (!isOriginVisible(current)) current
                     else current.copy(error = error.message ?: "Could not refresh IPTV categories") }
             } finally {
@@ -3038,7 +3075,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         background: Boolean = false
     ): PortalCatalogPage {
         var nextPage = requestedPage
-        var result = portal.catalogPage(session, category, nextPage, includeEpg = false, background = background)
+        var result = portal.catalogPage(session, category, nextPage, includeEpg = false, background = background, loadedItemCount = existingIds.size)
         var duplicatePagesSkipped = 0
 
         while (
@@ -3048,7 +3085,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         ) {
             duplicatePagesSkipped++
             nextPage = (result.page + 1).coerceAtLeast(nextPage + 1)
-            result = portal.catalogPage(session, category, nextPage, includeEpg = false, background = background)
+            result = portal.catalogPage(session, category, nextPage, includeEpg = false, background = background, loadedItemCount = existingIds.size)
         }
         return result
     }
@@ -3127,7 +3164,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
         while (latestPage.hasMore && (merged.size < target || latestPage.page < minimumPages)) {
             val nextPage = portal.catalogPage(session, category, latestPage.page + 1,
-                includeEpg = false)
+                includeEpg = false, loadedItemCount = merged.size)
             val additions = nextPage.items.filter { knownIds.add(it.id) }
             latestPage = nextPage
             if (additions.isEmpty()) break
@@ -3296,7 +3333,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private fun EpisodeSeasonCache.episodesForDisplay(useTmdb: Boolean): List<MediaItem> =
         if (useTmdb) episodes else rawIptvEpisodes()
 
-    private fun publishEpisodeCache(cache: EpisodeSeasonCache) {
+    private fun publishEpisodeCache(cache: EpisodeSeasonCache, metadataOnly: Boolean = false) {
         val current = _state.value
         if (current.selectedSeries?.id != cache.seriesId || current.session?.profile?.cacheKey() != cache.profileKey ||
             (current.selectedSeriesSeason != null && current.selectedSeriesSeason != cache.season)) return
@@ -3316,16 +3353,16 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 seriesSeasonEpisodeCountsKey = "${cache.profileKey}|${cache.seriesId}",
                 episodePage = cache.page,
                 episodeHasMore = cache.hasMore,
-                episodeLoadingMore = false,
-                episodePagingError = null
+                episodeLoadingMore = if (metadataOnly) it.episodeLoadingMore else false,
+                episodePagingError = if (metadataOnly) it.episodePagingError else null
             )
         }
     }
 
-    private suspend fun cacheSeason(cache: EpisodeSeasonCache) {
+    private suspend fun cacheSeason(cache: EpisodeSeasonCache, metadataOnly: Boolean = false) {
         episodeSeasonCaches = listOf(cache) + episodeSeasonCaches.filterNot { it.key == cache.key }
         store.saveEpisodeSeasonCache(cache)
-        publishEpisodeCache(episodeSeasonCaches.firstOrNull { it.key == cache.key } ?: cache)
+        publishEpisodeCache(episodeSeasonCaches.firstOrNull { it.key == cache.key } ?: cache, metadataOnly)
     }
 
     private suspend fun enrichEpisodeCacheFromTmdb(
@@ -3358,46 +3395,64 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             }
         val seasonMapping = targets.map { it.seasonNumber ?: source.season }.distinct()
             .associateWith { tmdbSeasonForProviderSeason(it, availableSeasons) }
-        val translatedSeason = seasonMapping.any { (provider, canonical) -> canonical != null && provider != canonical }
-        val fetched = try { if (force || translatedSeason) {
-            val seasons = seasonMapping.values.filterNotNull().distinct()
-            val metadataBySeason = coroutineScope {
-                seasons.map { season ->
-                    async {
-                        episodeTmdbSeasonLookup(matchedId, season)
+        // One season request covers long-running serials; never issue one call per provider row.
+        // A failure in one canonical season must not discard the other season responses.
+        val seasonResults = coroutineScope {
+            seasonMapping.values.filterNotNull().distinct().map { season -> async {
+                val result = try { Result.success(episodeTmdbSeasonLookup(matchedId, season)) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (failure: Exception) { Result.failure<List<com.nikhil.niktv.data.TmdbEpisode>>(failure) }
+                season to result
+            } }.awaitAll()
+        }
+        val metadataBySeason = seasonResults.mapNotNull { (season, result) -> result.getOrNull()?.let { season to it } }.toMap()
+        val fetched = withContext(Dispatchers.Default) {
+            val indexes = metadataBySeason.mapValues { TmdbEpisodeMetadataIndex(it.value) }
+            targets.associateWith { episode ->
+                val season = seasonMapping[episode.seasonNumber ?: source.season]
+                indexes[season]?.select(episode.copy(episodeNumber = episodeMetadataOrdinal(episode)))
+            }.toMutableMap()
+        }
+        // Sparse bulk responses get a bounded per-episode fallback, visible rows first.
+        // Provider IDs, commands and season numbering remain authoritative for playback.
+        // Publish successful bulk metadata before the optional sparse-record fallbacks.
+        // Slow individual endpoints must not hide already-available titles or artwork.
+        val beforeFallback = episodeSeasonCaches.firstOrNull { it.key == source.key }
+        if (fetched.values.any { it != null } && _state.value.session?.profile?.cacheKey() == profileKey &&
+            (beforeFallback == null || (beforeFallback.page == source.page &&
+                beforeFallback.rawIptvEpisodes().map { it.id } == raw.map { it.id }))) {
+            val latestRows = beforeFallback?.episodes.orEmpty().associateBy { it.id }
+            val rows = raw.map { episode -> latestRows[episode.id]?.takeIf { it != existing[episode.id] } ?: fetched[episode]?.let {
+                mergeTmdbEpisodePresentation(episode, existing[episode.id] ?: episode, it, series.title, matchedId)
+            } ?: existing[episode.id] ?: episode }
+            publishEpisodeCache(source.copy(episodes = rows, iptvEpisodes = raw, tmdbSeriesId = matchedId,
+                metadataVersion = EPISODE_METADATA_VERSION), metadataOnly = true)
+        }
+        val visible = visibleEpisodeMetadata?.takeIf { it.first == source.key }?.second.orEmpty()
+        val fallback = prioritizeEpisodeMetadata(targets, visible, _state.value.playbackReturnFocusId)
+            .filter { episode -> fetched[episode]?.let { metadata ->
+                !hasDescriptiveEpisodeTitle(metadata.name) || metadata.stillUrl.isNullOrBlank()
+            } != false }.take(12)
+        fallback.forEach { episode ->
+            val season = seasonMapping[episode.seasonNumber ?: source.season]
+            val number = episodeMetadataOrdinal(episode)
+            if (season != null && number != null) {
+                try {
+                    val metadata = episodeTmdbEpisodeLookup(matchedId, season, number)
+                    if (metadata != null && metadata.seasonNumber == season && metadata.episodeNumber == number) {
+                        val old = fetched[episode]
+                        fetched[episode] = metadata.copy(
+                            name = metadata.name?.takeIf { hasDescriptiveEpisodeTitle(it) } ?: old?.name ?: metadata.name,
+                            overview = metadata.overview?.takeIf { it.isNotBlank() } ?: old?.overview,
+                            stillUrl = metadata.stillUrl?.takeIf { it.isNotBlank() } ?: old?.stillUrl,
+                            airDate = metadata.airDate?.takeIf { it.isNotBlank() } ?: old?.airDate)
                     }
-                }.awaitAll().flatten()
-            }.groupBy { it.seasonNumber }
-            withContext(Dispatchers.Default) {
-                val indexes = metadataBySeason.mapValues { TmdbEpisodeMetadataIndex(it.value) }
-                targets.associateWith { episode ->
-                    val season = seasonMapping[episode.seasonNumber ?: source.season]
-                    val number = episode.episodeNumber ?: episode.title.episodeOrderFromTitle()
-                    indexes[season]?.select(episode.copy(episodeNumber = number))
-                }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (failure: Exception) { Log.w("NikTvEpisodeMetadata", "TMDB fallback unavailable for S${season}E${number}", failure) }
             }
-        } else {
-            targets.chunked(4).flatMap { chunk ->
-                coroutineScope {
-                    chunk.map { episode ->
-                        async {
-                            val season = episode.seasonNumber ?: source.season
-                            val number = episode.episodeNumber ?: episode.title.episodeOrderFromTitle()
-                            val metadata = if (season != null && number != null && season in availableSeasons) {
-                                runCatching { tmdb.episodeMetadata(matchedId, season, number) }
-                                    .onFailure { Log.w("NikTvEpisodeMetadata", "TMDB episode lookup failed for S${season}E${number}", it) }
-                                    .getOrNull()
-                            } else null
-                            episode to metadata
-                        }
-                    }.awaitAll()
-                }
-            }.toMap()
-        } } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) {
-            if (force) throw failure
-            Log.w("NikTvEpisodeMetadata", "TMDB season details unavailable; keeping cached details", failure)
-            return
+        }
+        if (force && fetched.values.none { it != null }) {
+            seasonResults.firstNotNullOfOrNull { it.second.exceptionOrNull() }?.let { throw it }
         }
         val enriched = withContext(Dispatchers.Default) { raw.map { episode ->
             val metadata = fetched[episode]
@@ -3433,7 +3488,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 tmdbSeriesId = matchedId,
                 tmdbCachedAtMillis = System.currentTimeMillis(),
                 metadataVersion = EPISODE_METADATA_VERSION
-            )
+            ), metadataOnly = true
         )
     }
 
@@ -3647,6 +3702,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
     }
 
+    fun visibleSeriesEpisodes(rows: List<MediaItem>) {
+        val current = _state.value
+        val series = current.selectedSeries ?: return
+        val profile = current.session?.profile?.cacheKey() ?: return
+        val ids = current.items.mapTo(mutableSetOf()) { it.id }
+        val key = EpisodeSeasonCache(profile, series.id, current.selectedSeriesSeason, emptyList(), emptyList()).key
+        visibleEpisodeMetadata = key to rows.map { it.id }.filter { it in ids }.distinct()
+    }
+
     fun dismissEpisodeTmdbRefresh() = _state.update { it.copy(episodeTmdbRefresh = null) }
 
     /** Refresh a single public metadata record; never reload provider episodes or resolve playback. */
@@ -3679,7 +3743,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     }?.tmdbId ?: episodeTmdbSeriesLookup(series)?.id
                     if (tmdbId == null) { result("No confident TMDB series match was found. Existing details were kept."); return@withTimeout }
                     val canonical = tmdbSeasonForProviderSeason(season, episodeTmdbSeasonsLookup(tmdbId))
-                    val number = raw.episodeNumber ?: raw.title.episodeOrderFromTitle()
+                    val number = episodeMetadataOrdinal(raw) ?: raw.title.episodeOrderFromTitle()
                     if (canonical == null || number == null) {
                         result("This provider episode could not be matched safely to TMDB. Existing details were kept.")
                         return@withTimeout
@@ -3700,7 +3764,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     }
                     cacheSeason(latest.copy(episodes = merged, iptvEpisodes = latest.rawIptvEpisodes(),
                         tmdbSeriesId = tmdbId, tmdbEpisodeKeys = latest.tmdbEpisodeKeys + raw.tmdbEpisodeCacheKey(),
-                        metadataVersion = EPISODE_METADATA_VERSION))
+                        metadataVersion = EPISODE_METADATA_VERSION), metadataOnly = true)
                     val before = latest.episodes.first { it.id == raw.id }
                     val after = merged.first { it.id == raw.id }
                     result(episodeTmdbRefreshMessage(latestRaw, before, after, metadata, series.title) +
@@ -4286,7 +4350,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         val items = withAutomaticSessionRetry(session) { activeSession ->
                             portal.fullCatalog(activeSession, type, emptyList())
                         }
-                        SearchCatalogCache(profileKey, type, System.currentTimeMillis(), items).also {
+                        SearchCatalogCache(profileKey, type, System.currentTimeMillis(), items, setOf("*")).also {
                             store.saveSearchCatalog(it, scheduleMetadataSync = false)
                         }
                     }.getOrElse { error ->
@@ -6576,6 +6640,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private var alternateAutoplayCompletion: ((AlternateAutoplayOutcome) -> Unit)? = null
+    private var alternateDownloadSelection: ((com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit)? = null
     private var alternateAutoplayJob: Job? = null
     private var alternateAutoplayDeadlineJob: Job? = null
     private fun completeAlternateAutoplay(outcome: AlternateAutoplayOutcome) {
@@ -6591,6 +6656,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun closeAlternateSources() {
+        alternateDownloadSelection = null
         alternateAutoplayDeadlineJob?.cancel(); alternateAutoplayDeadlineJob = null
         alternateAutoplayJob?.cancel(); alternateAutoplayJob = null
         completeAlternateAutoplay(AlternateAutoplayOutcome.CANCELLED)
@@ -6601,6 +6667,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun openAlternateSources(request: AlternateSourceRequest) = openAlternateSourcesInternal(request, null)
+
+    internal fun openAlternateDownloadSources(request: AlternateSourceRequest,
+        selected: (com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit) =
+        openAlternateSourcesInternal(request, null, downloadSelection = selected)
 
     fun playAlternateSourceAutomatically(request: AlternateSourceRequest) = openAlternateSourcesInternal(request, null, resumeAutomatically = true)
 
@@ -6614,15 +6684,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         openAlternateSourcesInternal(request, alternateTargetFor(request).copy(provider = provider), resumeAutomatically = false)
 
     private fun openAlternateSourcesInternal(request: AlternateSourceRequest, resumeTarget: com.nikhil.niktv.data.AlternateSourceTarget?,
-        resumeAutomatically: Boolean = resumeTarget != null, preserveCompletion: Boolean = false) {
+        resumeAutomatically: Boolean = resumeTarget != null, preserveCompletion: Boolean = false,
+        downloadSelection: ((com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit)? = null) {
         if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
         val protected = alternateProtectedMedia(request)
-        if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically, preserveCompletion) }) return
+        if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically, preserveCompletion, downloadSelection) }) return
         if (!preserveCompletion) closeAlternateSources()
+        alternateDownloadSelection = downloadSelection
         val target = resumeTarget ?: alternateTargetFor(request)
         _state.update { it.copy(alternateSources = AlternateSourcePickerState(request, target, alternateProfile(),
             flixQuestProviders = alternateFlixQuestCatalog, automaticPlay = resumeAutomatically,
-            resumePositionMillis = request.resumePositionMillis)) }
+            resumePositionMillis = request.resumePositionMillis, downloadMode = downloadSelection != null)) }
         // Series tiles ask for the episode first. Exact episode/movie actions resolve immediately.
         if (!target.series || request.episode != null || request.item.episodeNumber != null) findAlternateSources(target, resumeAutomatically = resumeAutomatically)
     }
@@ -6642,6 +6714,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     fun findAlternateSources(target: com.nikhil.niktv.data.AlternateSourceTarget, resumeAutomatically: Boolean = false) {
         val picker = _state.value.alternateSources ?: return
+        if (picker.downloadMode && resumeAutomatically) { findAlternateSources(target, false); return }
         if (picker.profileKey != alternateProfile()) { closeAlternateSources(); return }
         val protected = alternateProtectedMedia(picker.request).copy(title = target.title)
         if (gateAdultAction(protected, picker.request.type) { findAlternateSources(target) }) return
@@ -6743,6 +6816,16 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (picker.profileKey != alternateProfile()) { closeAlternateSources(); return }
         val protected = alternateProtectedMedia(picker.request).copy(title = picker.target.title)
         if (gateAdultAction(protected, picker.request.type) { chooseAlternateStream(id) }) return
+        if (picker.downloadMode) {
+            if (!com.nikhil.niktv.data.alternateStreamDownloadable(stream)) {
+                _state.update { it.copy(alternateSources = it.alternateSources?.copy(error = "Choose a downloadable video source.")) }
+                return
+            }
+            val selected = alternateDownloadSelection ?: return
+            closeAlternateSources()
+            selected(picker.target, stream)
+            return
+        }
         val active = _state.value.nowPlaying
         if (active?.alternateSource?.target == picker.target && active.alternateSource.selectedId == id &&
             (active.url == stream.url || (stream.abibli?.videoId != null && alternatePlaybackLease?.sourceKey == stream.abibli.videoId))) {
@@ -7759,10 +7842,24 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
      * Callers pass the active session into the operation so the replay cannot
      * accidentally reuse the rejected token captured by the first attempt.
      */
+    fun collectPortalDiagnostics(error: String, ready: (String) -> Unit) {
+        val snapshot = _state.value
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                com.nikhil.niktv.data.PortalTrafficDiagnostics(getApplication()).report(
+                    error, snapshot.session?.profile ?: snapshot.savedProfile, portal.cooldownDeadlineMillis()) +
+                    "Browse state: type=${snapshot.selectedType}; category=${com.nikhil.niktv.data.portalDiagnosticIdentifier(snapshot.selectedCategory?.id) ?: "[custom]"}; " +
+                    "loaded=${snapshot.items.size}; page=${snapshot.catalogPage}; hasMore=${snapshot.catalogHasMore}\n"
+            }
+            ready(report)
+        }
+    }
+
     internal suspend fun <T> withAutomaticSessionRetry(
         initialSession: PortalSession,
         playbackRequestId: Long? = null,
         searchRecovery: SearchAuthenticationRecovery? = null,
+        recoverAuthentication: Boolean = true,
         operation: suspend (PortalSession) -> T
     ): T {
         searchRecovery?.check()
@@ -7773,6 +7870,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         var activeSession = _state.value.session
             ?.takeIf { it.profile.cacheKey() == initialSession.profile.cacheKey() }
             ?: initialSession
+        // Passive guide enrichment must never renew a session or refresh remote
+        // credentials. A denied EPG endpoint is not evidence that playback auth
+        // is broken; leave recovery to a deliberate foreground action.
+        if (!recoverAuthentication) return operation(activeSession)
         val configuredProfile = com.nikhil.niktv.data.RemoteCredentials.currentStalkerConnection(getApplication(), activeSession.profile)
         if (!owns() || (playbackRequestId != null && !latestPlaybackRequest.isCurrent(playbackRequestId)))
             throw kotlinx.coroutines.CancellationException("Playback selection changed")
@@ -9297,8 +9398,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         store.saveWatchedSeries(allWatchedSeries, userScope)
     }
 
-    private suspend fun refreshWatchedSeriesIfDue() {
-        if (!dashboardVisible.value || _state.value.nowPlaying != null || com.nikhil.niktv.data.CatalogPlaybackActivity.playing) return
+    internal suspend fun refreshWatchedSeriesIfDue() {
+        if (!dashboardVisible.value || !_state.value.homeOpen || _state.value.discoverySurface != DashboardSurface.HOME || _state.value.nowPlaying != null || com.nikhil.niktv.data.CatalogPlaybackActivity.playing) return
         val userScope = store.captureScope()
         val ownedStore = userScope?.let(store::scoped) ?: store
         if (!watchRefreshMutex.tryLock()) return
@@ -9315,20 +9416,26 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val now = System.currentTimeMillis()
         val scoped = ownedStore.watchedSeries.first().filter { it.profileKey == profileKey }
         scoped.forEachIndexed { index, watched ->
+            if (!_state.value.homeOpen || _state.value.discoverySurface != DashboardSurface.HOME) return
+            if (passiveMetadataRetryPolicy.retryAt(profileKey, watched.key) > System.currentTimeMillis()) return@forEachIndexed
             if (!com.nikhil.niktv.data.episodeCheckDue(watched.checkedAtMillis, now, interval)) return@forEachIndexed
             val latest = runCatching {
-                withAutomaticSessionRetry(session) { activeSession ->
+                withAutomaticSessionRetry(session, recoverAuthentication = false) { activeSession ->
                     portal.episodeSeason(activeSession, watched.series, SeriesStartSeason.LAST)
                 }
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(
                     "NikTvWatchedSeries",
-                    "Could not check ${watched.series.id} for new episodes; it remains due for retry",
+                    "Could not check ${watched.series.id} for new episodes; retry is backed off locally",
                     error
                 )
+                passiveMetadataRetryPolicy.recordFailure(profileKey, watched.key, System.currentTimeMillis(),
+                    authenticationRejected = error.isAuthenticationFailure(), providerRetryAt = portal.cooldownDeadlineMillis() ?: 0L)
+                if (error.isAuthenticationFailure() || (error is Exception && com.nikhil.niktv.data.portalSearchRetryAfterSeconds(error) != null)) return
             }.getOrNull()
                 ?: return@forEachIndexed
+            passiveMetadataRetryPolicy.record(profileKey, watched.key, true, System.currentTimeMillis())
             if (userScope != store.captureScope()) return
             val discovery = ownedStore.recordEpisodeDiscovery(watched.key, latest.episodes, now)
                 ?: return@forEachIndexed

@@ -397,6 +397,7 @@ internal fun NikTvAuthenticatedApp(vm: NikTvViewModel, checkingForRequiredUpdate
         com.nikhil.niktv.discovery.LocalOpenDiscoverySeries provides { vm.openSeriesFromHome(it) },
         com.nikhil.niktv.discovery.LocalOpenProviderDiscovery provides vm::openDiscoveryProviderDetails,
         com.nikhil.niktv.discovery.LocalConfigureProviderDiscovery provides vm::openCategoryManager,
+        com.nikhil.niktv.discovery.LocalFetchVisibleLiveProgrammes provides vm::fetchVisibleLiveProgrammes,
         com.nikhil.niktv.discovery.LocalPlayProviderDiscovery provides vm::playDiscoveryProvider,
         com.nikhil.niktv.discovery.LocalDownloadProviderDiscovery provides { type, item -> vm.downloadForOffline(item, type, null) },
         com.nikhil.niktv.discovery.LocalProviderDiscoveryPageLoader provides vm::loadDiscoveryCategoryPage,
@@ -758,6 +759,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     ,setUseTmdbEpisodeMetadata = vm::setUseTmdbEpisodeMetadata
                     ,refreshTmdbEpisodeCache = vm::forceRefreshTmdbEpisodeCache
                     ,refreshEpisodeTmdb = vm::refreshEpisodeTmdb
+                    ,visibleEpisodeMetadata = vm::visibleSeriesEpisodes
                     ,dismissEpisodeTmdbRefresh = vm::dismissEpisodeTmdbRefresh
                     ,downloadForOffline = vm::downloadForOffline
                     ,removeOfflineDownload = vm::removeOfflineDownload
@@ -943,7 +945,9 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                             PortalDiagnosticsActions(authorizationExpired, state.reauthenticating, showDiagnostics,
                                 reauthenticateRequester, diagnosticsCloseRequester,
                                 close = vm::dismissError, reauthenticate = vm::reauthenticate,
-                                copy = { clipboard.setPrimaryClip(ClipData.newPlainText("NikTV diagnostics", diagnosticsText)) })
+                                copy = { vm.collectPortalDiagnostics(diagnosticsText) { report ->
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("NikTV diagnostics", report))
+                                } })
                         }
                     }
                 }

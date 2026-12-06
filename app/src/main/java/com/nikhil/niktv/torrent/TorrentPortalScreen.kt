@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -74,6 +76,8 @@ import com.nikhil.niktv.model.DashboardSurface
 import com.nikhil.niktv.model.tmdbCategoryPairs
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,6 +138,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val libraryScroll = rememberLazyGridState()
     val homeSavedState = rememberSaveableStateHolder()
     val episodesScroll = rememberLazyGridState()
+    var presentedEpisodes by remember(state.title?.key, state.season) { mutableStateOf(state.episodes) }
+    var episodeFilter by rememberSaveable(state.title?.key) { mutableStateOf(TorrentEpisodeFilter.ALL) }
     val sourcesScroll = rememberLazyListState()
     val downloadsScroll = rememberLazyListState()
     val transferOpen = state.transfer != null || state.files.isNotEmpty()
@@ -293,7 +299,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     LaunchedEffect(state.title?.key, state.episode?.seasonNumber, state.episode?.episodeNumber) {
         if (state.returnFocus == null) sourcesScroll.requestScrollToItem(0)
     }
-    LaunchedEffect(state.returnFocus, explicitEntry, state.loading, state.playing, transferOpen) {
+    LaunchedEffect(state.returnFocus, explicitEntry, state.loading, state.playing, transferOpen, presentedEpisodes) {
         val key = state.returnFocus ?: explicitEntry ?: return@LaunchedEffect
         if (state.playing != null || state.loading != null || transferOpen) return@LaunchedEffect
         // A lazy origin below the first viewport must be composed before focus
@@ -301,7 +307,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         val index = when {
             key.startsWith("source:") -> (if (state.title == null) state.directSources else state.sources)?.filteredByProvider(sourceProviderFilter)?.indexOfFirst { "source:${it.key}" == key }
                 ?.takeIf { it >= 0 }?.plus(if (state.title == null) 0 else if (state.title?.series == false || phone) 1 else 0) ?: -1
-            key.startsWith("episode:") -> state.episodes.indexOfFirst { "episode:${it.seasonNumber}:${it.episodeNumber}" == key }
+            key.startsWith("episode:") -> presentedEpisodes.indexOfFirst { "episode:${it.seasonNumber}:${it.episodeNumber}" == key }
             key.startsWith("title:") -> displayedTitles.indexOfFirst { "title:${it.key}" == key }
             key.startsWith("library:") -> libraryEntries.indexOfFirst { "library:${state.libraryPage?.name}:${it.key}" == key }
                 .let { if (it >= 0 && phone && myListSelected) it + 2 else it }
@@ -713,8 +719,29 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 val inList = state.library.isSaved(title)
                 val toggleSaved = { model.toggleSaved(title) }
                 val openMagnet = { manual = true }
-                if (!phone && title.series) TorrentTitleHeader(title, state.episode, short, onOpenMagnet = openMagnet,
-                    inList = inList, toggleSaved = toggleSaved, manualModifier = entryModifier("manual"))
+                var seriesDescriptionOpen by remember(title.key) { mutableStateOf(false) }
+                var seriesTrailerOpen by remember(title.key) { mutableStateOf(false) }
+                val trailerContext = LocalContext.current
+                val seriesTrailerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                    handoff("series-options") { }
+                }
+                val detailOptions: @Composable () -> Unit = {
+                    TorrentSeriesDetailOptions(state.prefetchEnabled, LocalViewingOwner.current != null,
+                        model::prefetch, episodeFilter, { episodeFilter = it }, openMagnet,
+                        entryModifier("series-options"),
+                        onDescription = if (title.overview.isNullOrBlank()) null else ({ seriesDescriptionOpen = true }),
+                        onWatchTrailer = if (title.adult) null else ({ seriesTrailerOpen = true }),
+                        onRefreshMetadata = model::refreshEpisodeMetadata)
+                }
+                if (seriesDescriptionOpen && !title.overview.isNullOrBlank()) FullDescriptionDialog(title.title, title.overview) {
+                    handoff("series-options") { seriesDescriptionOpen = false }
+                }
+                if (seriesTrailerOpen) TrailerDialog(title.media, title.series,
+                    launch = { key -> seriesTrailerLauncher.launch(android.content.Intent(trailerContext,
+                        com.nikhil.niktv.TrailerPlayerActivity::class.java).putExtra("video_key", key).putExtra("title", title.title)) },
+                    dismiss = { handoff("series-options") { seriesTrailerOpen = false } })
+                if (!phone && title.series) TorrentTitleHeader(title, state.episode, short,
+                    inList = inList, toggleSaved = toggleSaved, options = detailOptions)
                 if (phone && title.series) {
                     val firstEpisode = state.episodes.firstOrNull()
                     fun showSources() {
@@ -726,94 +753,169 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     TorrentPhoneDetailHero(title, state.episode, state.loading != null, reduceMotion,
                         inList, toggleSaved, viewerName, viewerAvatar, viewer?.let { Color(it.color) },
                         onProfiles, ::back, openMagnet, entryModifier("details-back"), entryModifier("manual"),
+                        detailOptions = detailOptions,
                         playLabel = if (showingEpisodes) "Play first episode" else "Sources",
                         enabled = !showingEpisodes || firstEpisode != null,
                         play = { if (showingEpisodes) firstEpisode?.let { navigate { model.episode(it) } } else showSources() },
                         down = { if (showingEpisodes) runCatching { requester("season").requestFocus() } else showSources() })
                 }
                 if (showingEpisodes) {
-                    val prefetchAvailable = LocalViewingOwner.current != null
+                    var episodeQuery by rememberSaveable(title.key, state.season) { mutableStateOf("") }
+                    var episodeSearchOpen by rememberSaveable(title.key, state.season) { mutableStateOf(false) }
+                    var episodeEditing by remember { mutableStateOf(false) }
+                    var newestFirst by rememberSaveable(title.key) { mutableStateOf(true) }
+                    val (listView, setListView) = rememberSeriesEpisodeListView(defaultListView = phone)
+                    val episodeColumns = if (listView) if (phone) 1 else 2 else if (phone) 2 else 4
+                    val episodeFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val keyboard = LocalSoftwareKeyboardController.current
+                    val controlScope = rememberCoroutineScope()
+                    val searchFocus = requester("episode-search")
+                    val inputFocus = requester("episode-search-input")
+                    val sortFocus = requester("episode-sort")
+                    val layoutFocus = requester("episode-layout")
+                    val downloads = remember(state.downloads, state.downloadInfo, title.key) {
+                        state.downloads.filter { it.media.externalTmdbId == title.id &&
+                            state.downloadInfo[it.key]?.status == OfflineDownloadStatus.COMPLETE }
+                            .mapNotNull { row -> row.media.seasonNumber?.let { season ->
+                                row.media.episodeNumber?.let { season to it } } }.toSet()
+                    }
+                    val episodes = remember(state.episodes, episodeQuery, newestFirst, episodeFilter, downloads) {
+                        torrentVisibleEpisodes(state.episodes, episodeQuery, newestFirst, episodeFilter, downloads)
+                    }
+                    SideEffect { presentedEpisodes = episodes }
+                    val currentEpisodes by rememberUpdatedState(episodes)
+                    LaunchedEffect(title.key, state.season, state.playing != null, transferOpen) {
+                        if (state.playing != null || transferOpen) {
+                            model.visibleEpisodes(emptyList())
+                            return@LaunchedEffect
+                        }
+                        try {
+                            snapshotFlow {
+                                episodesScroll.layoutInfo.visibleItemsInfo.mapNotNull { currentEpisodes.getOrNull(it.index) }
+                            }.distinctUntilChangedBy { visible -> visible.map { it.seasonNumber to it.episodeNumber } }
+                                .collect { model.visibleEpisodes(it) }
+                        } finally { model.visibleEpisodes(emptyList()) }
+                    }
+                    fun focusEpisode(episode: TmdbEpisode) {
+                        val position = episodes.indexOfFirst { it.seasonNumber == episode.seasonNumber && it.episodeNumber == episode.episodeNumber }
+                        handoff("episode:${episode.seasonNumber}:${episode.episodeNumber}") {
+                            if (position >= 0) episodesScroll.requestScrollToItem(position)
+                        }
+                    }
+                    fun closeEpisodeSearch() {
+                        runCatching { searchFocus.requestFocus() }
+                        episodeSearchOpen = false; episodeEditing = false; keyboard?.hide()
+                    }
+                    BackHandler(episodeSearchOpen, ::closeEpisodeSearch)
+                    SeriesSearchKeyboardDismiss(episodeSearchOpen && episodeEditing, ::closeEpisodeSearch)
+                    LaunchedEffect(episodeSearchOpen) {
+                        if (episodeSearchOpen) repeat(12) {
+                            withFrameNanos { }
+                            if (runCatching { inputFocus.requestFocus() }.getOrDefault(false)) {
+                                if (episodeEditing) keyboard?.show()
+                                return@LaunchedEffect
+                            }
+                        }
+                    }
+                    val lastWatched = state.library.continueWatching.firstOrNull { it.tmdbId == title.id && it.series }
                     Column(Modifier.weight(1f).then(if (phone) Modifier.padding(horizontal = 14.dp) else Modifier),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        var seasonsOpen by remember(state.title!!.key) { mutableStateOf(false) }
-                        val seasonFocus = requester("season")
-                        val selectedSeasonFocus = remember(state.season) { FocusRequester() }
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val hasPrefetch = LocalViewingOwner.current != null
-                        val prefetchWidth = minOf(168.dp, (maxWidth - 12.dp).coerceAtLeast(0.dp) * .56f)
-                        val seasonWidth = if (hasPrefetch) minOf(132.dp, (maxWidth - 12.dp - prefetchWidth).coerceAtLeast(0.dp))
-                            else minOf(132.dp, maxWidth)
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            if (phone) Box(entryModifier("season")) {
-                                SeriesSeasonDropdown(state.seasons, state.season, seasonFocus,
+                        SeriesEpisodeToolbar(
+                            season = { Box(entryModifier("season")) {
+                                SeriesSeasonDropdown(state.seasons, state.season, requester("season"),
                                     choose = { if (it != state.season) model.season(it) })
-                            } else Box(Modifier.width(seasonWidth)) {
-                                TorrentButton(state.season?.let { "Season $it" } ?: "Seasons", Icons.Default.ExpandMore,
-                                    Modifier.width(seasonWidth).height(40.dp).then(entryModifier("season")),
-                                    onClick = { if (state.seasons.isNotEmpty()) seasonsOpen = true })
-                                if (seasonsOpen) {
-                                    PortalOptionsMenu(true, { seasonsOpen = false }) {
-                                        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { selectedSeasonFocus.requestFocus() } }
-                                        state.seasons.forEach { season ->
-                                            DropdownMenuItem(text = { Text("Season $season") },
-                                                modifier = if (season == state.season) Modifier.focusRequester(selectedSeasonFocus) else Modifier,
-                                                onClick = { seasonFocus.requestFocus(); seasonsOpen = false; model.season(season) })
-                                        }
-                                    }
+                            } },
+                            count = seriesEpisodeCountLabel(episodes.size, false,
+                                episodeQuery.isNotBlank() || episodeFilter != TorrentEpisodeFilter.ALL),
+                            compact = phone, newestFirst = newestFirst,
+                            onNewestFirst = { newestFirst = it; episodesScroll.requestScrollToItem(0) },
+                            listView = listView, onListView = { setListView(it) },
+                            searchOpen = episodeSearchOpen,
+                            onSearch = { if (episodeSearchOpen) closeEpisodeSearch()
+                                else { episodeEditing = true; episodeSearchOpen = true } },
+                            searchRequester = searchFocus, sortRequester = sortFocus, layoutRequester = layoutFocus,
+                            onSortApplied = { episodes.firstOrNull()?.let(::focusEpisode) },
+                            onGoToEpisode = { number -> state.episodes.firstOrNull { it.episodeNumber == number }?.let { episode ->
+                                episodeQuery = ""; episodeFilter = TorrentEpisodeFilter.ALL
+                                handoff("episode:${episode.seasonNumber}:${episode.episodeNumber}") { }
+                            } },
+                            onLastWatched = lastWatched?.tmdbEpisode?.let { episode -> {
+                                episodeQuery = ""; episodeFilter = TorrentEpisodeFilter.ALL
+                                handoff("episode:${episode.seasonNumber}:${episode.episodeNumber}") {
+                                    if (episode.seasonNumber != state.season) model.season(episode.seasonNumber)
                                 }
-                            }
-                            if (hasPrefetch) TorrentButton(
-                                "Prefetch next · ${if (state.prefetchEnabled) "On" else "Off"}",
-                                if (state.prefetchEnabled) Icons.Default.Check else Icons.Default.Remove,
-                                Modifier.width(prefetchWidth).height(40.dp).then(entryModifier("prefetch")).semantics { selected = state.prefetchEnabled },
-                                onClick = { model.prefetch(!state.prefetchEnabled) })
+                            } },
+                            beforeAction = { episodeEditing = false; keyboard?.hide() },
+                            searchField = {
+                                SeriesEpisodeSearchField(episodeQuery,
+                                    { episodeQuery = it; episodesScroll.requestScrollToItem(0) }, ::closeEpisodeSearch,
+                                    modifier = Modifier.focusRequester(inputFocus), readOnly = !episodeEditing,
+                                    activate = { episodeEditing = true; controlScope.launch {
+                                        withFrameNanos { }; inputFocus.requestFocus(); keyboard?.show()
+                                    } }, clear = { episodeQuery = ""; episodesScroll.requestScrollToItem(0) },
+                                    options = KeyboardOptions(imeAction = ImeAction.Search),
+                                    actions = KeyboardActions(onSearch = { episodeEditing = false; keyboard?.hide() }))
+                            }, modifier = Modifier.onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && episodes.isNotEmpty()) {
+                                    episodeEditing = false; keyboard?.hide(); focusEpisode(episodes.first()); true
+                                } else false
+                            })
+                        // Reserve the same space while idle so metadata arriving
+                        // behind visible cards never changes the episode viewport.
+                        Box(Modifier.fillMaxWidth().height(3.dp)) {
+                            if (state.episodeMetadataLoading) LinearProgressIndicator(
+                                Modifier.fillMaxWidth().semantics { contentDescription = "Refreshing episode details" })
                         }
-                        }
-                        Text("${state.episodes.size} episodes", color = Color.White.copy(alpha = .65f), style = MaterialTheme.typography.labelMedium)
                         state.nextStatus?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = 11.sp, lineHeight = 14.sp) }
                         if (state.loading != null) TorrentLoading(state.loading!!)
                         state.error?.let { TorrentError(it) { state.season?.let(model::season) } }
-                        if (state.episodes.isEmpty() && state.loading == null && state.error == null) Text("No episodes available for this season.")
-                        LazyVerticalGrid(GridCells.Fixed(if (phone) 1 else 2), Modifier.weight(1f).focusRestorer(), state = episodesScroll,
+                        if (episodes.isEmpty() && state.loading == null && state.error == null) Text(
+                            if (episodeQuery.isNotBlank() || episodeFilter != TorrentEpisodeFilter.ALL) "No episodes match your filters."
+                            else "No episodes available for this season.")
+                        LazyVerticalGrid(GridCells.Fixed(episodeColumns), Modifier.weight(1f).focusRestorer(), state = episodesScroll,
                             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(bottom = 8.dp)) {
-                            itemsIndexed(state.episodes, key = { _, item -> "${item.seasonNumber}:${item.episodeNumber}" }) { index, episode ->
+                            itemsIndexed(episodes, key = { _, item -> "${item.seasonNumber}:${item.episodeNumber}" }) { index, episode ->
                                 val key = "episode:${episode.seasonNumber}:${episode.episodeNumber}"
                                 val open = { navigate { model.episode(episode) } }
-                                if (phone) {
-                                    val series = title.media
-                                    val saved = state.library.continueWatching.firstOrNull {
-                                        it.tmdbId == title.id && it.series && it.season == episode.seasonNumber && it.episode == episode.episodeNumber
-                                    }
-                                    val media = series.copy(id = "${title.key}:$key",
-                                        title = episode.name?.takeIf(String::isNotBlank) ?: "Episode ${episode.episodeNumber}",
-                                        logo = episode.stillUrl, description = episode.overview,
-                                        seasonNumber = episode.seasonNumber, episodeNumber = episode.episodeNumber, episodeAirDate = episode.airDate)
-                                    ModernEpisodeCard(media, series,
-                                        progress = saved?.let { PlaybackProgress(it.key, it.positionMillis, it.durationMillis) },
-                                        isCurrentResume = saved != null, onClick = open, offlineDownload = null, offlineRevision = 0,
-                                        onDownload = null, onRemoveDownload = null, modifier = entryModifier(key),
-                                        showAlternateSources = true)
-                                } else TorrentListCard("S${episode.seasonNumber}:E${episode.episodeNumber} · ${com.nikhil.niktv.data.readableEpisodeTitle(episode.name.orEmpty())}",
-                                    episode.airDate.orEmpty(), entryModifier(key).onPreviewKeyEvent { event ->
-                                        if (event.type != KeyEventType.KeyDown) false else {
-                                            val target = when {
-                                                event.key == Key.DirectionLeft && index % 2 == 0 -> "season"
-                                                event.key == Key.DirectionRight && (index % 2 == 1 || index == state.episodes.lastIndex) ->
-                                                    if (prefetchAvailable) "prefetch" else "season"
-                                                event.key == Key.DirectionUp && index < 2 -> if (index == 0 || !prefetchAvailable) "season" else "prefetch"
-                                                else -> null
-                                            }
-                                            target?.let { runCatching { requester(it).requestFocus() }.getOrDefault(false) } ?: false
+                                val episodeModifier = entryModifier(key).onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown) false else {
+                                        val target = when {
+                                            event.key == Key.DirectionLeft && index % episodeColumns == 0 -> "season"
+                                            event.key == Key.DirectionRight && (index % episodeColumns == episodeColumns - 1 || index == episodes.lastIndex) -> "episode-sort"
+                                            event.key == Key.DirectionUp && index < episodeColumns -> if (index == 0) "season" else "episode-sort"
+                                            else -> null
                                         }
-                                    }, artwork = episode.stillUrl, uniform = true, onClick = open,
+                                        target?.let { runCatching { requester(it).requestFocus() }.getOrDefault(false) } ?: false
+                                    }
+                                }
+                                val saved = state.library.continueWatching.firstOrNull {
+                                    it.tmdbId == title.id && it.series && it.season == episode.seasonNumber && it.episode == episode.episodeNumber
+                                }
+                                DiscoveryEpisodeTile(
+                                    com.nikhil.niktv.data.readableEpisodeTitle(episode.name.orEmpty()).ifBlank { "Episode ${episode.episodeNumber}" },
+                                    episode.stillUrl ?: title.backdrop ?: title.poster, "S${episode.seasonNumber}:E${episode.episodeNumber}", episode.airDate.orEmpty(),
+                                    // Shared compact-list viewport caps rows at 78dp. Poster
+                                    // cells also need a fixed height: async artwork must not
+                                    // change lazy-row geometry after the title is focused.
+                                    modifier = episodeModifier.then(
+                                        if (listView && !phone) Modifier.height(78.dp * episodeFontScale)
+                                        else if (!listView) Modifier.height((if (phone) 196.dp else if (short) 132.dp else 160.dp) * episodeFontScale)
+                                        else Modifier), progress = saved?.progress,
+                                    remaining = saved?.takeIf { it.durationMillis > it.positionMillis && !it.completed }?.let {
+                                        "${((it.durationMillis - it.positionMillis + 59_999) / 60_000).coerceAtLeast(1)} min left"
+                                    }, resume = saved != null && !saved.completed, listView = listView,
+                                    compactList = !phone, portrait = !listView, overview = episode.overview,
+                                    onClick = open,
                                     onLongClick = { alternateOptions = torrentAlternateRequest(title, episode) to key })
                             }
                         }
                     }
                 } else {
                     var movieSourcesOpen by remember(title.key) { mutableStateOf(false) }
+                    LaunchedEffect(state.transferPurpose) {
+                        if (!title.series && state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) movieSourcesOpen = true
+                    }
                     val movieSheetEntry = remember(title.key) { FocusRequester() }
                     val movieSheetScroll = key(title.key) { rememberLazyListState() }
                     fun closeMovieSources() {
@@ -822,6 +924,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     }
                     val sources = state.sources
                     val resultStatus: @Composable () -> Unit = {
+                        if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Text("Choose a source to download",
+                            style = MaterialTheme.typography.titleSmall, color = Color.White)
                         if (state.loading != null && !transferOpen) TorrentLoading(sources?.pending?.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Searching ", separator = " · ") ?: state.loading!!)
                         if (!transferOpen) state.error?.let { TorrentError(it, model::sources) }
                         if (sources != null && sources.finished && (state.loading == null || transferOpen)) {
@@ -868,7 +972,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         val sourcePadding = if (phone) Modifier.padding(horizontal = 16.dp) else Modifier
                         items(sources?.filteredByProvider(sourceProviderFilter).orEmpty(), key = { it.key }) { source ->
                             TorrentListCard(source.title, listOfNotNull(source.quality, torrentSize(source.sizeBytes), "${source.seeders} seeders", source.provider).joinToString(" · "),
-                                sourcePadding.then(entryModifier("source:${source.key}")), onClick = { model.source(source) }, onLongClick = { sourceOptions = source })
+                                sourcePadding.then(entryModifier("source:${source.key}")),
+                                actionIcon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
+                                onClick = { model.source(source) }, onLongClick = { sourceOptions = source })
                         }
                         if (sourceProviderFilter == null && sources?.finished == true && sources.errors.isNotEmpty()) item(key = "source-errors") {
                             Text(sources.errors.entries.joinToString("\n") { (source, reason) -> torrentProviderMessage(source, reason) },
@@ -893,7 +999,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         val sourcePadding = Modifier
                         items(sources?.filteredByProvider(sourceProviderFilter).orEmpty(), key = { it.key }) { source ->
                             TorrentListCard(source.title, listOfNotNull(source.quality, torrentSize(source.sizeBytes), "${source.seeders} seeders", source.provider).joinToString(" · "),
-                                sourcePadding.then(entryModifier("source:${source.key}")), onClick = { closeMovieSources(); model.source(source) }, onLongClick = { sourceOptions = source })
+                                sourcePadding.then(entryModifier("source:${source.key}")),
+                                actionIcon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
+                                onClick = { closeMovieSources(); model.source(source) }, onLongClick = { sourceOptions = source })
                         }
                         if (sourceProviderFilter == null && sources?.finished == true && sources.errors.isNotEmpty()) item(key = "source-errors") {
                             Text(sources.errors.entries.joinToString("\n") { (source, reason) -> torrentProviderMessage(source, reason) },
@@ -1014,25 +1122,31 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         }
     }
     alternateOptions?.let { (request, origin) ->
+        val selectedEpisode = torrentEpisodeForRequest(state.title, state.episodes, request)
         fun close() {
             val target = if (browsingFeeds && origin.startsWith("home:") && origin != "home:hero") "home:native" else origin
             if (target == "home:native") homeFocusRestorer.restorePreservingViewport()
             else runCatching { requester(target).requestFocus() }
             alternateOptions = null
         }
-        TileActionSheet(request.series?.title ?: request.item.title, ::close) {
-             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (playAlternate != null) TileSheetAction("Play from another source", Icons.Default.AltRoute,
-                    supportingText = "Automatically choose the best quality, or choose manually") { close(); playAlternate(request) }
-                TileSheetAction("Search torrent files", Icons.Default.Search,
-                    supportingText = "Skip server lookup and choose a torrent") { close(); model.searchTorrents(request) }
-                com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
-                    TileSheetAction("Reset this tile", Icons.Default.RestartAlt, supportingText = "Refresh sources. Watch progress and My List stay saved.") { close(); reset(request) }
-                }
-            }
+        val reset = com.nikhil.niktv.ui.LocalResetTileSources.current
+        val label = (request.series?.title ?: request.item.title) + selectedEpisode?.let {
+            " - S${it.seasonNumber}:E${it.episodeNumber}"
+        }.orEmpty()
+        TileActionSheet(label, ::close) {
+            TorrentEpisodeTileActions(
+                playAlternate = playAlternate?.let { play -> ({ close(); play(request) }) },
+                searchTorrents = { close(); model.searchTorrents(request) },
+                refreshMetadata = selectedEpisode?.let { episode -> ({ close(); model.refreshEpisodeMetadata(episode) }) },
+                download = selectedEpisode?.let { episode -> ({ close(); model.downloadEpisode(episode) }) }
+                    ?: if (request.type == CatalogType.MOVIES) ({ close(); model.downloadMovie(request) }) else null,
+                reset = reset?.let { action -> ({ close(); action(request) }) })
         }
     }
-    if (manual) TorrentOpenDialog(close = { manual = false },
+    if (manual) TorrentOpenDialog(close = {
+        if (state.title?.series == true) handoff("series-options") { manual = false }
+        else manual = false
+    },
         browse = { torrentFilePicker.launch(arrayOf("*/*")) },
         open = { source -> manual = false; model.manual(source) })
 }
@@ -1267,7 +1381,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     reduceMotion: Boolean, inList: Boolean, toggleSaved: () -> Unit, profileName: String, avatar: String,
     profileColor: Color?, openProfile: () -> Unit, back: () -> Unit, openMagnet: () -> Unit,
     backModifier: Modifier, magnetModifier: Modifier, playLabel: String, enabled: Boolean,
-    play: () -> Unit, down: () -> Unit) {
+    play: () -> Unit, down: () -> Unit, detailOptions: @Composable () -> Unit = {}) {
     val playFocus = remember { FocusRequester() }
     val infoFocus = remember { FocusRequester() }
     val toolbar: @Composable () -> Unit = {
@@ -1275,10 +1389,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, focusHint = false,
                 modifier = backModifier, onClick = back)
             Spacer(Modifier.weight(1f))
-            DiscoveryAction("Switch profile: $profileName", visualLabel = avatar, containerColor = profileColor,
-                horizontalPadding = 0.dp, modifier = Modifier.size(48.dp), onClick = openProfile)
-            DiscoveryAction("Open magnet", Icons.Default.Link, iconOnly = true,
-                modifier = magnetModifier, onClick = openMagnet)
+            if (card.series) detailOptions() else {
+                DiscoveryAction("Switch profile: $profileName", visualLabel = avatar, containerColor = profileColor,
+                    horizontalPadding = 0.dp, modifier = Modifier.size(48.dp), onClick = openProfile)
+                DiscoveryAction("Open magnet", Icons.Default.Link, iconOnly = true,
+                    modifier = magnetModifier, onClick = openMagnet)
+            }
         }
     }
     var synopsisOpen by remember(card.key) { mutableStateOf(false) }
@@ -1293,9 +1409,6 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     iconOnly = true, selected = true, enabled = enabled, modifier = Modifier.focusRequester(playFocus), onClick = play)
                 DiscoveryAction(if (inList) "In My List" else "Add to My List",
                     if (inList) Icons.Default.Check else Icons.Default.Add, iconOnly = true, onClick = toggleSaved)
-                DiscoveryTrailerAction(card, iconOnly = true)
-                if (!card.overview.isNullOrBlank()) DiscoveryAction("Description", Icons.Default.Info, iconOnly = true,
-                    modifier = Modifier.focusRequester(infoFocus)) { synopsisOpen = true }
             }
 
         }
@@ -1315,7 +1428,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
 }
 
 @Composable private fun TorrentTitleHeader(card: DiscoveryCard, episode: TmdbEpisode?, short: Boolean,
-    onOpenMagnet: () -> Unit, inList: Boolean, toggleSaved: () -> Unit, manualModifier: Modifier = Modifier) {
+    inList: Boolean, toggleSaved: () -> Unit, options: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (short) 74.dp else 90.dp).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1325,7 +1438,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         }
         TorrentButton(if (inList) "Remove from My List" else "Add to My List", if (inList) Icons.Default.Check else Icons.Default.Add,
             Modifier.size(40.dp), iconOnly = true, onClick = toggleSaved)
-        TorrentButton("Open magnet", Icons.Default.Link, Modifier.size(40.dp).then(manualModifier), iconOnly = true, onClick = onOpenMagnet)
+        options()
     }
 }
 

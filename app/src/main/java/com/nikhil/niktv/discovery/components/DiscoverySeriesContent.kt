@@ -127,6 +127,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -151,6 +152,7 @@ internal fun DiscoverySeriesContent(
     goToEpisode: ((Int?) -> Unit)? = null,
     cancelEpisodeDestination: () -> Unit = {},
     refreshEpisodeTmdb: (MediaItem) -> Unit = {},
+    visibleEpisodeMetadata: (List<MediaItem>) -> Unit = {},
     dismissEpisodeTmdbRefresh: () -> Unit = {},
 ) {
     val series = state.selectedSeries ?: return
@@ -655,6 +657,21 @@ internal fun DiscoverySeriesContent(
         }
     }
 
+    val visibleMetadataEpisodes by rememberUpdatedState(filteredEpisodes)
+    val reportVisibleMetadata by rememberUpdatedState(visibleEpisodeMetadata)
+    LaunchedEffect(series.id, selectedSeason, verticalEpisodeLayout, viewportColumns) {
+        try {
+            snapshotFlow {
+                if (verticalEpisodeLayout) episodeListState.layoutInfo.visibleItemsInfo.mapNotNull {
+                    visibleMetadataEpisodes.getOrNull(it.index - SERIES_EPISODE_START_INDEX)
+                } else episodeRowState.layoutInfo.visibleItemsInfo.flatMap { item ->
+                    (0 until viewportColumns).mapNotNull { column ->
+                        visibleMetadataEpisodes.getOrNull(item.index * viewportColumns + column)
+                    }
+                }
+            }.distinctUntilChangedBy { rows -> rows.map { it.id } }.collect { reportVisibleMetadata(it) }
+        } finally { reportVisibleMetadata(emptyList()) }
+    }
     val currentLoadMore by rememberUpdatedState(loadMoreEpisodes)
     LaunchedEffect(series.id, selectedSeason, filteredEpisodes.size, state.episodeHasMore, state.episodeLoadingMore, destination, state.loading, activeSearchQuery, verticalEpisodeLayout, viewportColumns, pendingLayoutEpisode, state.episodePagingError) {
         if (pendingLayoutEpisode != null || state.episodePagingError?.let { it.profile == profile && it.series == series.id && it.season == selectedSeason } == true ||
