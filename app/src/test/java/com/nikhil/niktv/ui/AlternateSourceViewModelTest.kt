@@ -36,6 +36,111 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun pauseAndResumeSearchKeepsTheSameLookupAndCancelRetainsItsAvailableChoices() {
+        val first = deferred()
+        var started = 0
+        vm.alternateSourceLookup = {
+            started++
+            first.await()
+            com.nikhil.niktv.data.awaitSourceLookupReady()
+            started++
+            listOf(stream("final"))
+        }
+        vm.openAlternateSources(AlternateSourceRequest(movie, CatalogType.MOVIES)); scheduler.runCurrent()
+        vm.toggleAlternateSearchPause()
+        assertTrue(vm.state.value.alternateSources!!.searchPaused)
+        first.complete(emptyList()); scheduler.runCurrent()
+        assertEquals(1, started)
+        vm.minimizeAlternateSources(); vm.openAlternateSources(AlternateSourceRequest(movie, CatalogType.MOVIES))
+        assertTrue(vm.state.value.alternateSources!!.searchPaused)
+        vm.toggleAlternateSearchPause(); scheduler.runCurrent()
+        assertEquals(2, started)
+        assertEquals("final", vm.state.value.alternateSources!!.streams.single().id)
+        val late = deferred()
+        vm.alternateSourceLookup = { withContext(NonCancellable) { late.await() } }
+        vm.findAlternateSources(vm.state.value.alternateSources!!.target); scheduler.runCurrent()
+        mutableState.value = mutableState.value.copy(alternateSources = vm.state.value.alternateSources!!.copy(streams = listOf(stream("partial"))))
+        vm.cancelAlternateSearch()
+        assertTrue(vm.state.value.alternateSources!!.searchCancelled)
+        assertFalse(vm.state.value.alternateSources!!.loading)
+        late.complete(listOf(stream("late"))); scheduler.runCurrent()
+        assertEquals(listOf("partial"), vm.state.value.alternateSources!!.streams.map { it.id })
+        assertNull(vm.state.value.nowPlaying)
+    }
+    @Test fun minimizedLookupContinuesAndReopensWithoutAnotherRequestOrAutoplay() {
+        val pending = deferred()
+        var calls = 0
+        vm.alternateSourceLookup = { calls++; pending.await() }
+        vm.openAlternateSources(AlternateSourceRequest(movie, CatalogType.MOVIES))
+        scheduler.runCurrent()
+        vm.minimizeAlternateSources()
+        assertTrue(vm.state.value.alternateSources!!.minimized)
+        assertTrue(vm.state.value.alternateSources!!.loading)
+        vm.reopenAlternateSources(); scheduler.runCurrent()
+        assertFalse(vm.state.value.alternateSources!!.minimized)
+        assertEquals(1, calls)
+        vm.minimizeAlternateSources()
+        pending.complete(listOf(stream("high"), stream("low"))); scheduler.runCurrent()
+        assertFalse(vm.state.value.alternateSources!!.loading)
+        assertNull(vm.state.value.nowPlaying)
+        vm.reopenAlternateSources(); vm.selectAlternateSource("low"); vm.minimizeAlternateSources(); vm.reopenAlternateSources()
+        assertEquals("low", vm.state.value.alternateSources!!.selectedId)
+        assertEquals(1, calls)
+    }
+
+    @Test fun completedResultsAreReusedForOneHourAcrossPlaybackAndDownloadAndRefreshIsExplicit() {
+        var calls = 0
+        vm.alternateSourceLookup = { calls++; listOf(stream("high"), stream("low")) }
+        val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
+        vm.openAlternateSources(request); scheduler.runCurrent()
+        vm.selectAlternateSource("low"); vm.closeAlternateSources()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(59))
+        var downloaded: String? = null
+        vm.openAlternateDownloadSources(request) { _, s -> downloaded = s.id }; scheduler.runCurrent()
+        assertEquals(1, calls)
+        assertEquals("low", vm.state.value.alternateSources!!.selectedId)
+        vm.minimizeAlternateSources(); vm.reopenAlternateSources(); vm.chooseAlternateStream("low")
+        assertEquals("low", downloaded)
+        assertNull(vm.state.value.nowPlaying)
+        vm.openAlternateSources(request); scheduler.runCurrent()
+        assertEquals(1, calls)
+        vm.findAlternateSources(vm.state.value.alternateSources!!.target); scheduler.runCurrent()
+        assertEquals(2, calls)
+    }
+
+    @Test fun minimizedAutomaticSearchCannotPlayBehindTheHiddenSheet() {
+        val pending = deferred()
+        vm.alternateSourceLookup = { pending.await() }
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
+        scheduler.runCurrent(); vm.minimizeAlternateSources()
+        pending.complete(listOf(stream("high").copy(height = 1080))); scheduler.runCurrent()
+        scheduler.advanceTimeBy(35_000); scheduler.runCurrent()
+        assertEquals(listOf(AlternateAutoplayOutcome.CANCELLED), outcomes)
+        assertNull(vm.state.value.nowPlaying)
+        assertTrue(vm.state.value.alternateSources!!.minimized)
+        assertEquals(1, vm.state.value.alternateSources!!.streams.size)
+    }
+
+    @Test fun retainedResultsExpireAndCannotCrossProfilesOrEpisodeQueries() {
+        var calls = 0
+        vm.alternateSourceLookup = { calls++; listOf(stream("high")) }
+        val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
+        vm.openAlternateSources(request); scheduler.runCurrent(); vm.closeAlternateSources()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(61))
+        vm.openAlternateSources(request); scheduler.runCurrent()
+        assertEquals(2, calls)
+        vm.closeAlternateSources()
+        mutableState.value = mutableState.value.copy(savedProfile = profile.copy(portalUrl = "https://other.invalid"))
+        vm.openAlternateSources(request); scheduler.runCurrent()
+        assertEquals(3, calls)
+        vm.closeAlternateSources()
+        vm.openAlternateSources(AlternateSourceRequest(series, CatalogType.SERIES, series, 1, 1)); scheduler.runCurrent()
+        vm.closeAlternateSources()
+        vm.openAlternateSources(AlternateSourceRequest(series, CatalogType.SERIES, series, 1, 2)); scheduler.runCurrent()
+        assertEquals(5, calls)
+    }
+
     @Test fun serverDownloadSelectsTheChosenQualityWithoutStartingOrReplacingPlayback() {
         val high = stream("high").copy(height = 1080, headers = mapOf("Referer" to "https://fixture.invalid/"))
         val low = stream("low").copy(height = 720)

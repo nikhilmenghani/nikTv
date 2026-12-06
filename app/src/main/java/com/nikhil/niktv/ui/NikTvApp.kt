@@ -540,7 +540,6 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDirectPortalActions provides directPortals,
         LocalViewerLayout provides viewerLayout, LocalUpNextEpisodeTitle provides remember(vm) { vm::observeUpNextEpisodeTitle }) {
     MaterialTheme(colorScheme = profileColors) {
-        state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::closeAlternateSources, vm::findAlternateSources, vm::chooseAlternateStream, vm::preferAlternateSeriesServer, vm::chooseAlternateSourcesManually) }
         state.portalQualityPicker?.let { PortalQualityDialog(it, vm::closePortalQuality, vm::choosePortalQuality) }
         if (state.profileSwitcherOpen) ModernProfileSwitchDialog(accessiblePortals, state.savedProfile,
             close = vm::closeProfileSwitcher, select = vm::switchProfile,
@@ -603,7 +602,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                         playback.portalQuality?.variants?.size?.let { it > 1 } == true -> { position, positionReader -> vm.openPortalQuality(position, playback, positionReader) }
                         else -> null
                     },
-                    alternateSourceChooserOpen = state.alternateSources != null || state.portalQualityPicker != null,
+                    alternateSourceChooserOpen = state.alternateSources?.minimized == false || state.portalQualityPicker != null,
                     onPlaybackIntentChanged = { vm.setPlaybackIntent(playback.playbackAttemptId, it) },
                     onDownload = {
                         val present = state.offlineDownloads.any { download ->
@@ -960,6 +959,9 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     text = { Text(message) }
                 )
             }
+            state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::minimizeAlternateSources,
+                vm::findAlternateSources, vm::chooseAlternateStream, vm::preferAlternateSeriesServer,
+                vm::chooseAlternateSourcesManually, select = vm::selectAlternateSource, reopen = vm::reopenAlternateSources, pauseSearch = vm::toggleAlternateSearchPause, cancelSearch = vm::cancelAlternateSearch) }
             if (
                 onScreenDpadEnabled &&
                 appConfiguration.smallestScreenWidthDp < 600 &&

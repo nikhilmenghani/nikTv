@@ -59,15 +59,13 @@ internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifi
         color = if (focused) Color(0xFF354052) else Color(0xFF272D39),
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
         border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF414B5D))) {
-        // Keep option geometry uniform while retaining two readable description lines.
+        // Tile action menus use concise titles with consistent row geometry.
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        Row(Modifier.height(60.dp * fontScale).padding(horizontal = 12.dp, vertical = 6.dp),
+        Row(Modifier.height(48.dp * fontScale).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (icon != null) Icon(icon, null, Modifier.size(20.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, lineHeight = 17.sp, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (supportingText != null) Text(supportingText, fontSize = 12.sp, lineHeight = 14.sp,
-                    color = Color(0xFFADB5C5), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(label, lineHeight = 17.sp, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (icon != Icons.Default.Close) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = Color(0xFFADB5C5))
         }

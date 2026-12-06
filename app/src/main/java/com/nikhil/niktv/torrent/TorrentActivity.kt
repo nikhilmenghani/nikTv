@@ -228,7 +228,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                     model.alternateProgress(playback, position, duration)
                                 },
                                 onChooseAlternateSource = { position, reader -> alternateModel.openPlayingAlternateSources(position, playback, reader) },
-                                alternateSourceChooserOpen = alternateState.alternateSources != null,
+                                alternateSourceChooserOpen = alternateState.alternateSources?.minimized == false,
                                 onPlaybackIntentChanged = { alternateModel.setPlaybackIntent(playback.playbackAttemptId, it) },
                                 playbackEngine = alternateState.playbackEngine,
                                 onPlaybackEngineChanged = alternateModel::setPlaybackEngine,
@@ -238,9 +238,10 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     }
                 }
                 alternateState.alternateSources?.let { sources ->
-                    AlternateSourceDialog(sources, alternateModel::closeAlternateSources,
+                    AlternateSourceDialog(sources, alternateModel::minimizeAlternateSources,
                         alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually,
-                        downloadTorrents = if (sources.downloadMode) ({ alternateModel.closeAlternateSources(); model.downloadTorrentInstead() }) else null)
+                        downloadTorrents = if (sources.downloadMode) ({ alternateModel.closeAlternateSources(); model.downloadTorrentInstead() }) else null,
+                        select = alternateModel::selectAlternateSource, reopen = alternateModel::reopenAlternateSources, pauseSearch = alternateModel::toggleAlternateSearchPause, cancelSearch = alternateModel::cancelAlternateSearch)
                 }
                 alternateState.alternateEpisodeTransition?.let { AlternateEpisodeProgress(alternateModel, it) }
                 ParentalPinPrompt(alternateModel)

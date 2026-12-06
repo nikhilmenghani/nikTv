@@ -194,4 +194,6 @@ Line numbers below refer to the pre-migration v0.6.61 source, allowing each orig
 
 ## Player sheet follow-up
 
+Alternate playback and server downloads share a compact source sheet, capped at the available screen height. The list scrolls independently with fixed header/footer; swipe dismissal is disabled. Full title and episode references wrap without ellipses. Close or Back hides the sheet without a floating bar; the original tile action reopens its retained choices without a new lookup. Pause/Resume gates new provider requests and suspends lookup deadlines; in-flight HTTP requests may finish. Cancel stops the lookup while keeping fetched choices. Explicit Refresh starts a new lookup. Completed results stay session-cached for one hour, isolated by viewer, portal and movie/episode/query; signed links are never persisted or synced. Tile action menus use compact title-only rows.
+
 Player choices inherit the owning window's immersive system-bar policy, so opening a sheet does not move the playback dock. Focus chrome stays inside measured choice bounds without zooming into adjacent buttons. Sports delegates to the same player focus implementation. See [player sheet layout validation](player-sheet-layout.md) for the reproduced causes and device checks.

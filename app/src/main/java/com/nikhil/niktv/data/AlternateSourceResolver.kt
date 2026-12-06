@@ -109,7 +109,7 @@ class AlternateSourceResolver(
         }
         val lookupTimeout = if (target.provider == AlternateSourceProvider.FLIXQUEST)
             flixQuestTimeoutMillis.coerceIn(1L, 75_000L) else timeoutMillis.coerceIn(1L, 25_000L)
-        withTimeoutOrNull(lookupTimeout) {
+        sourceLookupTimeoutOrNull(lookupTimeout) {
             concurrentLookups.withPermit {
                 val identified = if (target.tmdbId?.let { it > 0 } == true) target else try {
                     identityLookup(target)
@@ -146,9 +146,9 @@ class AlternateSourceResolver(
     } }
 
     suspend fun flixQuestProviders(): List<FlixQuestProvider> = withContext(Dispatchers.IO) {
-        withTimeoutOrNull(15_000L) {
+        sourceLookupTimeoutOrNull(15_000L) {
             FlixQuestSourceResolver(read = { request, _ ->
-                try { fetch(request) }
+                try { awaitSourceLookupReady(); fetch(request) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (safe: AlternateSourceException) { throw safe }
                 catch (_: Exception) { throw AlternateSourceException("Could not load FlixQuest servers. Try again later.") }
@@ -160,6 +160,7 @@ class AlternateSourceResolver(
         progress: (AlternateSourceProvider, Boolean?, List<AlternateStream>) -> Unit): List<AlternateStream> {
         if (target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
         if (target.provider != AlternateSourceProvider.AUTO) {
+            awaitSourceLookupReady()
             progress(target.provider, null, emptyList())
             return try { resolveNativeGroup(target).also { progress(target.provider, it.isNotEmpty(), it) } }
                 catch (error: Exception) { if (error !is CancellationException) progress(target.provider, false, emptyList()); throw error }
@@ -168,7 +169,7 @@ class AlternateSourceResolver(
         return coroutineScope {
             val slots = Semaphore(2)
             val budget = (timeoutMillis - minOf(2_000L, timeoutMillis / 5)).coerceIn(1L, 23_000L)
-            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget)
+            val deadline = sourceLookupClockNanos() + TimeUnit.MILLISECONDS.toNanos(budget)
             val providers = listOf(AlternateSourceProvider.MOVY, AlternateSourceProvider.AUTO,
                 AlternateSourceProvider.ATLANTIC_ATHENA, AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL,
                 AlternateSourceProvider.ONLYFLIX, AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI,
@@ -182,14 +183,15 @@ class AlternateSourceResolver(
                 // slower fallback groups consume Movy's entire shared deadline.
                 async(start = CoroutineStart.UNDISPATCHED) {
                     slots.withPermit {
+                    awaitSourceLookupReady()
                     yield()
                     progress(provider, null, emptyList())
                     val result = try {
                         // Keep the original six groups' priority and time allowance. A new group
                         // uses the remaining budget rather than making Auto discard ready results
                         // at the outer 25-second deadline after four seven-second waves.
-                        val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-                        (if (remaining > 0) withTimeoutOrNull(minOf(7_000L, remaining)) {
+                        val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - sourceLookupClockNanos())
+                        (if (remaining > 0) sourceLookupTimeoutOrNull(minOf(7_000L, remaining)) {
                             resolveNativeGroup(target.copy(provider = provider))
                         } else null)
                             ?.let { it to null } ?: (emptyList<AlternateStream>() to AlternateSourceException("Source lookup timed out.", stage = "source timeout"))
@@ -238,6 +240,7 @@ class AlternateSourceResolver(
     internal suspend fun resolveNativeGroup(target: AlternateSourceTarget): List<AlternateStream> {
         val remainingRequests = AtomicInteger(if (target.provider == AlternateSourceProvider.FLIXQUEST) 193 else 12)
         suspend fun read(url: HttpUrl, headers: Map<String, String> = emptyMap(), maxBytes: Int = MAX_PAGE_BYTES, phase: String = "source", method: String = "GET", jsonBody: String? = null, requestTimeoutMillis: Long? = null): AlternateSourceHttpResponse {
+            awaitSourceLookupReady()
             if (remainingRequests.decrementAndGet() < 0) throw AlternateSourceException("The source required too many requests.")
             requirePublicHttps(url.toString())
             val response = try {

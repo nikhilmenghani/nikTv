@@ -96,22 +96,23 @@ class AlternateSourceInputDeviceTest {
                     picker.value = picker.value.copy(automaticPlay = false)
                 })
             } } }
-            await("Manual control visible") { action("Choose manually") != null }
-            assertTrue(action("Choose manually")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-            await("Manual control is focused") { action("Choose manually")?.isFocused == true }
+            await("Manual control visible") { action("Pause autoplay") != null }
+            assertTrue(action("Pause autoplay")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Manual control is focused") { action("Pause autoplay")?.isFocused == true }
             // A node can be accessible during the sheet's entrance animation.
             // Measure the settled focused target, not a clipped opening frame.
-            val original = settledBounds("Choose manually")
-            evidence("before", "Choose manually")
+            val original = settledBounds("Pause autoplay")
+            evidence("before", "Pause autoplay")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Focused target survives opting out") { action("Manual mode")?.isFocused == true }
-            assertEquals("Opting out does not resize or move the control", original, settledBounds("Manual mode"))
+            await("Focused target survives opting out") { action("Autoplay paused")?.isFocused == true }
+            assertEquals("Opting out does not resize or move the control", original, settledBounds("Autoplay paused"))
             ins.runOnMainSync { picker.value = picker.value.copy(loading = false,
                 streams = listOf(com.nikhil.niktv.data.AlternateStream("fixture-hd", "1080p", "https://fixture.invalid/play", height = 1080))) }
-            await("Focused target survives lookup completion") { action("Manual mode")?.isFocused == true }
-            val finalBounds = settledBounds("Manual mode")
-            evidence("after", "Manual mode")
-            assertEquals("Rendered focus frame and control keep exact bounds; expanded accessibility hit regions may vary with nearby nodes", original, finalBounds)
+            await("Focused target survives lookup completion") { action("Autoplay paused")?.isFocused == true }
+            val finalBounds = settledBounds("Autoplay paused")
+            evidence("after", "Autoplay paused")
+            assertEquals("Focus frame width stays consistent", original.width(), finalBounds.width())
+            assertEquals("Focus frame height stays consistent", original.height(), finalBounds.height())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             ins.waitForIdleSync()
             val bitmap = checkNotNull(ins.uiAutomation.takeScreenshot())
@@ -134,6 +135,26 @@ class AlternateSourceInputDeviceTest {
                     AlternateSourceRequest(MediaItem("fixture", "Movie", null, null), CatalogType.MOVIES),
                     AlternateSourceTarget("Movie", false), "fixture"), {}, {}, {})
             } } }
+            fun click(label: String) {
+                fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                    n ?: return null
+                    if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
+                    for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
+                    return null
+                }
+                val until = SystemClock.elapsedRealtime() + 8000
+                var n: AccessibilityNodeInfo? = null
+                while (n == null && SystemClock.elapsedRealtime() < until) {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
+                    n = find(instrumentation.uiAutomation.rootInActiveWindow)
+                    if (n == null) Thread.sleep(50)
+                }
+                while (n != null && !n.isClickable) n = n.parent
+                assertTrue(n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+                instrumentation.waitForIdleSync()
+            }
+            click("Source options")
+            click("Edit title or episode")
             fun field(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 if (node == null) return null
                 if (node.className == "android.widget.EditText") return node

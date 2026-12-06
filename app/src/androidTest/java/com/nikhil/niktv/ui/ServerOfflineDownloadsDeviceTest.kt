@@ -49,49 +49,7 @@ class ServerOfflineDownloadsDeviceTest {
         return false
     }
 
-    @Test fun downloadPickerUsesDownloadLabelsAndDpadWithoutAutoplayOnPhoneAndWideLayouts() {
-        check(ins.targetContext.packageName.endsWith(".regression"))
-        ins.setInTouchMode(false)
-        val activity = host()
-        try {
-            for (phone in listOf(true, false)) {
-                val picked = mutableListOf<String>()
-                val request = AlternateSourceRequest(MediaItem("tmdb-movie:12", "Generated movie", null, null), CatalogType.MOVIES)
-                val streams = listOf(AlternateStream("fixture-high", "1080p · Fixture", "http://127.0.0.1/high.mp4", format = "mp4", height = 1080),
-                    AlternateStream("fixture-low", "720p · Fixture", "http://127.0.0.1/low.mp4", format = "mp4", height = 720))
-                val config = Configuration(activity.resources.configuration).apply {
-                    screenWidthDp = if (phone) 360 else 1000
-                    screenHeightDp = if (phone) 780 else 720
-                    smallestScreenWidthDp = if (phone) 360 else 720
-                    orientation = if (phone) Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE
-                }
-                ins.runOnMainSync { activity.setContent {
-                    CompositionLocalProvider(LocalConfiguration provides config) { MaterialTheme(colorScheme = NikColors) {
-                        AlternateSourceDialog(AlternateSourcePickerState(request, alternateTargetFor(request), "fixture",
-                            streams = streams, downloadMode = true), {}, {}, { picked += it }, downloadTorrents = {})
-                    } }
-                } }
-                await("Download sheet enters Close safely") { focused("Close") }
-                assertTrue(picked.isEmpty())
-                assertNotNull(node("Download for later"))
-                assertNull(node("Play best"))
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Server chooser reachable") { focused("Choose sources") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Server action row reachable") {
-                    focused("Fixture: download best, 1080p") || focused("Fixture: show available links")
-                }
-                if (focused("Fixture: show available links")) ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-                await("Download best reachable") { focused("Fixture: download best, 1080p") }
-                NavigationAuditEvidence.capture("server-download-${if (phone) "phone" else "wide"}")
-                assertTrue(picked.isEmpty())
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Selected server is passed to downloader") { picked == listOf("fixture-high") }
-                ins.runOnMainSync { activity.setContent {} }
-                await("Previous sheet removed") { node("Download for later") == null }
-            }
-        } finally { ins.runOnMainSync { activity.finish() }; ins.setInTouchMode(true) }
-    }
+    // CompactSourceSheetDeviceTest covers the shared streaming/download chooser.
 
     @Test fun directFileAndHlsDownloadsCarryServerHeadersAndProduceLocalPlayableFiles() {
         val context = ins.targetContext

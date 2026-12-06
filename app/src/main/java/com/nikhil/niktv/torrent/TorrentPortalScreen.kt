@@ -437,7 +437,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             if (!searchOwnsFocus && entryPending && !requestRouteEntry()) cancelFocusChange()
         }
     }.focusGroup()) {
-        if (!phone) header()
+        if (!phone && state.title?.series != true) header()
         val phoneDetails = phone && state.title != null
         Column(Modifier.weight(1f).fillMaxWidth()
             .padding(top = if (phone && state.title == null && !browsingFeeds && !myListSelected) 64.dp else 0.dp)
@@ -741,7 +741,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         com.nikhil.niktv.TrailerPlayerActivity::class.java).putExtra("video_key", key).putExtra("title", title.title)) },
                     dismiss = { handoff("series-options") { seriesTrailerOpen = false } })
                 if (!phone && title.series) TorrentTitleHeader(title, state.episode, short,
-                    inList = inList, toggleSaved = toggleSaved, options = detailOptions)
+                    inList = inList, toggleSaved = toggleSaved, options = detailOptions,
+                    back = ::back, backModifier = entryModifier("details-back"))
                 if (phone && title.series) {
                     val firstEpisode = state.episodes.firstOrNull()
                     fun showSources() {
@@ -1428,9 +1429,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
 }
 
 @Composable private fun TorrentTitleHeader(card: DiscoveryCard, episode: TmdbEpisode?, short: Boolean,
-    inList: Boolean, toggleSaved: () -> Unit, options: @Composable () -> Unit) {
+    inList: Boolean, toggleSaved: () -> Unit, options: @Composable () -> Unit,
+    back: () -> Unit, backModifier: Modifier) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (short) 74.dp else 90.dp).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack, backModifier.size(40.dp), iconOnly = true, onClick = back)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.title, fontSize = if (short) 18.sp else 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text((discoveryDetailMetadata(card) + listOfNotNull(episode?.let { "S${it.seasonNumber}:E${it.episodeNumber}" })).joinToString(" · "),

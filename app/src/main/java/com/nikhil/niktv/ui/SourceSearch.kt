@@ -18,6 +18,7 @@ internal suspend fun scanSourceServers(
     val slots = Semaphore(3)
     suspend fun scan(rows: List<SourceServerStatus>) = rows.map { server -> async {
         slots.withPermit {
+            awaitSourceLookupReady()
             update(server.id, ServerCheck.CHECKING, emptyList())
             val links = try { lookup(server.id) }
                 catch (cancelled: CancellationException) { throw cancelled }
