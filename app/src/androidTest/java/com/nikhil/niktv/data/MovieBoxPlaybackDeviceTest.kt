@@ -23,6 +23,9 @@ class MovieBoxPlaybackDeviceTest {
     @Test fun movieAndEpisodeRenderAndSeekBeyondPreview() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("movieBoxSmoke") == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // Join the application's asynchronous credential bootstrap before headless playback.
+        awaitSetupRecovery(instrumentation.targetContext)
+        check(movieBoxSigningKey().isNotBlank()) { "MovieBox GitHub configuration is not available on this device." }
         val resolver = AlternateSourceResolver()
         for (target in listOf(AlternateSourceTarget("Inception", false, 27205, 2010, provider = AlternateSourceProvider.MOVIEBOX),
             AlternateSourceTarget("Breaking Bad", true, 1396, 2008, 1, 1, AlternateSourceProvider.MOVIEBOX))) {
@@ -71,7 +74,7 @@ class MovieBoxPlaybackDeviceTest {
                 await("Could not render beyond preview duration") { player.currentPosition >= 60_000 &&
                     (player.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > previousFrames }
                 instrumentation.runOnMainSync {
-                    println("MOVIEBOX_SMOKE title=${target.title} season=${target.season ?: 0} episode=${target.episode ?: 0} durationMs=${player.duration} positionMs=${player.currentPosition} height=${player.videoFormat?.height} renderedFrames=${player.videoDecoderCounters?.renderedOutputBufferCount}")
+                    android.util.Log.i("NikTvMovieBoxSmoke", "MOVIEBOX_SMOKE title=${target.title} season=${target.season ?: 0} episode=${target.episode ?: 0} durationMs=${player.duration} positionMs=${player.currentPosition} height=${player.videoFormat?.height} renderedFrames=${player.videoDecoderCounters?.renderedOutputBufferCount}")
                 }
             } finally {
                 instrumentation.runOnMainSync { player.release(); surface.release(); texture.release() }
