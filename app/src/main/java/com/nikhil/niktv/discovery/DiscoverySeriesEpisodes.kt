@@ -40,6 +40,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
     header: (@Composable (@Composable () -> Unit) -> Unit)? = null) {
     val card = state.detail ?: return
     val alternateSource = LocalPlayAlternateSource.current
+    val searchAlternateSource = LocalSearchAlternateSource.current
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val wide = configuration.smallestScreenWidthDp >= 600 || context.isTvLikeDevice(configuration) ||
@@ -284,6 +285,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             }
             Box(cell) {
             DiscoveryEpisodeTile(episode.title, episode.still, "S${episode.season} · E${episode.number}", episode.date.orEmpty(),
+                downloadMedia = card.media.copy(seasonNumber = episode.season, episodeNumber = episode.number),
                 listView = listView, compactList = twoColumnList, portrait = posterRow,
                 overview = episode.overview, resume = lastWatched == (episode.season to episode.number),
                 modifier = (if (posterRow) Modifier.fillMaxSize() else if (listView || wide) Modifier.fillMaxWidth() else Modifier.width(200.dp)).focusRequester(requester)
@@ -327,15 +329,21 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                 onFocus = { rememberEpisode(identity); onFocus() }, onClick = { play(card, episode.season, episode.number) },
                 onLongClick = { runCatching { requester.requestFocus() }; options = true })
             SeriesActionsMenu(options, { options = false }) {
+                    val alternateRequest = AlternateSourceRequest(card.media.copy(
+                        id = "${card.media.id}:s${episode.season}:e${episode.number}",
+                        title = episode.title, logo = episode.still ?: card.poster,
+                        description = episode.overview, seasonNumber = episode.season,
+                        episodeNumber = episode.number), CatalogType.SERIES, card.media,
+                        episode.season, episode.number, releaseYear = card.date?.take(4)?.toIntOrNull())
                     alternateSource?.let { playAlternate ->
                         EpisodeSortMenuItem("Play from another source", Icons.Default.PlayArrow, onClick = {
                             options = false
-                            playAlternate(AlternateSourceRequest(card.media.copy(
-                                id = "${card.media.id}:s${episode.season}:e${episode.number}",
-                                title = episode.title, logo = episode.still ?: card.poster,
-                                description = episode.overview, seasonNumber = episode.season,
-                                episodeNumber = episode.number), CatalogType.SERIES, card.media,
-                                episode.season, episode.number))
+                            playAlternate(alternateRequest)
+                        })
+                    }
+                    searchAlternateSource?.let { search ->
+                        EpisodeSortMenuItem("Search alternate sources", Icons.Default.ManageSearch, onClick = {
+                            options = false; search(alternateRequest)
                         })
                     }
                     EpisodeSortMenuItem("Download episode", Icons.Default.Download, onClick = { options = false; download(card, episode.season, episode.number) })

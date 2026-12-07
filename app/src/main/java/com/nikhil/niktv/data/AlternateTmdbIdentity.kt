@@ -2,6 +2,9 @@ package com.nikhil.niktv.data
 
 import java.text.Normalizer
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -16,6 +19,29 @@ internal class AlternateTmdbIdentity(
     private val configured: () -> Boolean = { true },
     private val now: () -> Long = System::currentTimeMillis
 ) {
+    private val yearLock = Mutex()
+    private val years = linkedMapOf<Pair<Boolean, Int>, Pair<Long, Int>>()
+
+    /** Only requested when a source has ambiguous titles and the trusted ID lacks its year. */
+    suspend fun releaseYear(target: AlternateSourceTarget): Int? {
+        target.year?.let { return it }
+        val id = target.tmdbId?.takeIf { it > 0 } ?: return null
+        if (!configured()) return null
+        return yearLock.withLock {
+            val key = target.series to id
+            years[key]?.takeIf { now() < it.first }?.let { return@withLock it.second }
+            val detail = try { fetch("/${if (target.series) "tv" else "movie"}/$id", emptyMap()) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { return@withLock null }
+            if (detail["id"]?.jsonPrimitive?.intOrNull != id) return@withLock null
+            val year = detail[if (target.series) "first_air_date" else "release_date"]?.jsonPrimitive
+                ?.contentOrNull?.take(4)?.toIntOrNull()?.takeIf { it in 1800..2199 } ?: return@withLock null
+            if (years.size >= 64) years.remove(years.keys.first())
+            years[key] = (now() + 6 * 60 * 60_000L) to year
+            year
+        }
+    }
+
     private data class Cached(val id: Int, val year: Int?, val expires: Long)
     private val cache = object : LinkedHashMap<AlternateSourceTarget, Cached>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AlternateSourceTarget, Cached>?) = size > 64

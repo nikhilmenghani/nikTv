@@ -38,7 +38,7 @@ internal val LocalSeriesArtworkGlass = staticCompositionLocalOf { false }
 internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String, metadata: String,
     modifier: Modifier = Modifier, progress: Float? = null, remaining: String? = null,
     resume: Boolean = false, listView: Boolean = false, overview: String? = null, compactList: Boolean = false,
-    portrait: Boolean = false,
+    portrait: Boolean = false, downloadMedia: com.nikhil.niktv.model.MediaItem? = null,
     onFocus: () -> Unit = {}, onClick: () -> Unit, onLongClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
@@ -59,6 +59,8 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
             Box(imageModifier.aspectRatio(16f / 9f).clip(shape).background(Color(0xFF222936)), contentAlignment = Alignment.Center) {
                 if (artwork.isNullOrBlank()) Icon(Icons.Default.Movie, null, tint = Color.Gray)
                 else AsyncImage(thumbnailArtworkUrl(artwork, 342), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (!listView) downloadMedia?.let { com.nikhil.niktv.ui.MediaDownloadBadge(it,
+                    Modifier.align(Alignment.TopEnd).padding(3.dp)) }
                 progress?.takeIf { it > 0 }?.let {
                     LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
                         color = Color(0xFFE50925), trackColor = Color(0xFF4B4F58), drawStopIndicator = {})
@@ -71,6 +73,8 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
             else Icon(Icons.Default.Movie, null, Modifier.align(Alignment.Center), tint = Color.Gray)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 0f to Color.Transparent, .25f to Color(0x22090B10), .6f to Color(0xE6090B10), 1f to Color(0xFF090B10))))
+            downloadMedia?.let { com.nikhil.niktv.ui.MediaDownloadBadge(it,
+                Modifier.align(Alignment.TopEnd).padding(4.dp)) }
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -97,7 +101,9 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
                 Text(listOfNotNull(label.takeIf(String::isNotBlank), metadata.takeIf(String::isNotBlank),
                     overview?.takeIf { shortWide && it.isNotBlank() }).joinToString(" · "),
                     color = Color(0xFFB9BDC7), style = if (shortWide || compactList) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                EpisodeViewingStatus(remaining, resume, compact = shortWide, singleLine = compactList)
+                if (downloadMedia != null && com.nikhil.niktv.ui.observedMediaDownloadBadge(downloadMedia) != null)
+                    com.nikhil.niktv.ui.MediaDownloadBadge(downloadMedia)
+                else EpisodeViewingStatus(remaining, resume, compact = shortWide, singleLine = compactList)
                 if (!shortWide && !compactList && !overview.isNullOrBlank()) Text(overview, color = Color(0xFFB9BDC7),
                     style = MaterialTheme.typography.bodySmall, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
             }

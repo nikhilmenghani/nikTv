@@ -19,6 +19,7 @@ class TorrentStreamStoragePolicyTest {
         assertEquals(listOf(TorrentVerifiedRange(0, 456), TorrentVerifiedRange(712, 1000)),
             verifiedTorrentRanges(pieces, 56, 1000, 256))
         assertTrue(verifiedTorrentRanges(BitSet(), 56, 1000, 256).isEmpty())
-        assertNull(torrentStoragePolicy(1000, 1500, 600, 0, false).warning)
+        assertNotNull(torrentStoragePolicy(1000, 1500, 600, 0, false).warning)
+        assertNull(torrentStoragePolicy(256L * 1024 * 1024, 1500, 600, 0, false).warning)
     }
 }

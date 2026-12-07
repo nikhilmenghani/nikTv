@@ -62,7 +62,8 @@ internal suspend fun prepareTorrentEpisode(
     context: Context, repository: TorrentSearchRepository, target: TorrentEpisodeTarget,
     currentStatus: StateFlow<TorrentStreamStatus>?, background: Boolean,
     preferredQuality: String?, onStatus: (String) -> Unit,
-    foreground: StateFlow<Boolean>? = null, streamCacheOwner: String? = null
+    foreground: StateFlow<Boolean>? = null, streamCacheOwner: String? = null,
+    onProgress: (TorrentStreamStatus, String) -> Unit = { _, _ -> }
 ): PreparedTorrentEpisode {
     onStatus("Finding sources for the next episode…")
     val snapshot = repository.searchSources(target.card, target.episode)
@@ -92,6 +93,7 @@ internal suspend fun prepareTorrentEpisode(
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val adopted = AtomicBoolean(false)
         var handedOff = false
+        var selectedFile: TorrentVideoFile? = null
         try {
             val source = repository.resolveSource(candidate)
             var paused = background && torrentPrefetchGate(currentStatus?.value, true, foreground?.value == true) != TorrentPrefetchGate.RUN
@@ -113,6 +115,7 @@ internal suspend fun prepareTorrentEpisode(
             scope.launch {
                 try {
                     engine.status.collect { status ->
+                        if (!adopted.get() && selectedFile?.sizeBytes == status.totalBytes) onProgress(status, candidate.infoHash)
                         if (!adopted.get()) onStatus(if (status.backgroundPaused) "Paused while the current episode buffers…"
                             else "${status.stage} · ${status.peers} peers · ${status.downloadBytesPerSecond / 1024} KiB/s")
                     }
@@ -122,6 +125,7 @@ internal suspend fun prepareTorrentEpisode(
             val files = engine.prepare(source.source)
             val file = selectTorrentEpisodeFile(files, target.episode)
                 ?: throw IOException("This source does not identify exactly one matching episode.")
+            selectedFile = file
             val url = engine.play(file.index)
             currentCoroutineContext().ensureActive()
             if (background && torrentPrefetchGate(currentStatus?.value, false, foreground?.value == true) == TorrentPrefetchGate.CANCEL)

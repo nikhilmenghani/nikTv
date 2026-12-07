@@ -382,6 +382,7 @@ internal fun NikTvAuthenticatedApp(vm: NikTvViewModel, checkingForRequiredUpdate
             vm::multiPlaybackCategories, vm::multiPlaybackChannels, vm::resolveMultiPlaybackChannel, vm::resolveMultiPlaybackMedia, vm::saveMultiPlaybackCombination, { item, position, duration -> vm.savePlaybackProgress(item, item.progressKey, position, duration) }) },
         LocalOpenProviderMetadataLookup provides { item, type -> metadataLookup = item to type },
         LocalPlayAlternateSource provides vm::playAlternateSourceAutomatically,
+        LocalSearchAlternateSource provides vm::searchAlternateSources,
         LocalResetTileSources provides vm::resetTileSources,
         LocalRefreshProviderCategories provides { type -> vm.refreshProviderCategories(type) },
         com.nikhil.niktv.discovery.LocalOpenDiscovery provides vm::openDiscovery,
@@ -961,7 +962,10 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
             }
             state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::minimizeAlternateSources,
                 vm::findAlternateSources, vm::chooseAlternateStream, vm::preferAlternateSeriesServer,
-                vm::chooseAlternateSourcesManually, select = vm::selectAlternateSource, reopen = vm::reopenAlternateSources, pauseSearch = vm::toggleAlternateSearchPause, cancelSearch = vm::cancelAlternateSearch) }
+                vm::chooseAlternateSourcesManually, select = vm::selectAlternateSource, reopen = vm::reopenAlternateSources, pauseSearch = vm::toggleAlternateSearchPause, cancelSearch = vm::cancelAlternateSearch,
+                openMovieBox = if (com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank()) vm::openMovieBoxSearch else null,
+                searchMovieBox = vm::searchMovieBox, chooseMovieBox = vm::chooseMovieBoxTitle,
+                closeMovieBox = vm::closeMovieBoxSearch, reset = { vm.resetTileSources(sources.request) }) }
             if (
                 onScreenDpadEnabled &&
                 appConfiguration.smallestScreenWidthDp < 600 &&

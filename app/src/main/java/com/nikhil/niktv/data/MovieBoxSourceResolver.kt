@@ -11,6 +11,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 
+@kotlinx.serialization.Serializable
+data class MovieBoxCatalogueItem(val id: String, val title: String, val year: Int?, val series: Boolean,
+    @kotlinx.serialization.Transient val poster: String? = null)
+
 /** MovieBox guest API. Mirror hosts are transport fallbacks, not separate sources.
  * No account session, VIP flag, member-response rewrite or DRM workaround is used.
  */
@@ -18,20 +22,39 @@ internal class MovieBoxSourceResolver(
     private val signingKey: String = movieBoxSigningKey(),
     private val now: () -> Long = System::currentTimeMillis,
     private val apiHosts: List<String> = API_HOSTS,
+    private val identityYear: suspend (AlternateSourceTarget) -> Int? = { null },
     private val read: suspend (AlternateSourceHttpRequest, String) -> AlternateSourceHttpResponse,
 ) {
+    suspend fun searchTitles(query: String, series: Boolean): List<MovieBoxCatalogueItem> {
+        val host = apiHosts.firstOrNull() ?: return emptyList()
+        val token = guestToken(host)
+        val result = api(host, "/wefeed-mobile-bff/subject-api/search", token, body = JSONObject()
+            .put("keyword", query.trim().take(200)).put("type", 0).put("page", 1).put("pageSize", 24).toString())
+        val rows = result.optJSONArray("items") ?: return emptyList()
+        return (0 until minOf(rows.length(), 24)).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.optString("subjectId")
+            if (!id.matches(Regex("[0-9]{1,24}")) || row.optInt("subjectType") != if (series) 2 else 1) return@mapNotNull null
+            val name = row.optString("title").trim().take(300).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val poster = row.optJSONObject("cover")?.optString("url")?.takeIf { runCatching { requirePublicHttps(it) }.isSuccess }
+            MovieBoxCatalogueItem(id, name, row.optString("releaseDate").take(4).toIntOrNull(), series, poster)
+        }.distinctBy { it.id }
+    }
+
     suspend fun resolve(target: AlternateSourceTarget): List<AlternateStream> {
         if (signingKey.isBlank()) throw failure("MovieBox is not configured in this build.")
         if (target.series && (target.season == null || target.season < 0 || target.episode == null || target.episode < 1))
             throw AlternateSourceException("Choose a season and episode first.", AlternateSourceFailure.IDENTITY)
-        val subject = findSubject(target) ?: return emptyList()
+        val selected = target.movieBoxSelection
+        if (selected != null && (!selected.id.matches(Regex("[0-9]{1,24}")) || selected.series != target.series))
+            throw AlternateSourceException("The selected MovieBox title does not match this media type. Reset this tile to search again.", AlternateSourceFailure.IDENTITY)
+        val match = selected?.let { Subject(it.id) } ?: findSubject(target) ?: return emptyList()
+        val subject = match.id
         var last: AlternateSourceException? = null
         // The shared resolver owns the total time and request budgets across these mirrors.
-        for (host in apiHosts.take(5)) {
+        for (host in (listOfNotNull(match.host) + apiHosts).distinct().take(5)) {
             try {
-                val token = api(host, "/wefeed-mobile-bff/user-api/visitor-login", body = "{}")
-                    .optString("token").takeIf { it.length in 1..8192 && it.none(Char::isISOControl) }
-                    ?: throw failure("MovieBox did not issue a guest session.")
+                val token = match.token?.takeIf { host == match.host } ?: guestToken(host)
                 val season = if (target.series) target.season!! else 0
                 val episode = if (target.series) target.episode!! else 0
                 val listing = api(host, "/wefeed-mobile-bff/subject-api/resource/v2", token, query = listOf(
@@ -39,7 +62,7 @@ internal class MovieBoxSourceResolver(
                     "startPosition" to "1", "endPosition" to "1", "pagerMode" to "2", "resolution" to "1080",
                     "se" to "$season", "epFrom" to "$episode", "epTo" to "$episode"))
                 if (listing.optString("subjectId") != subject || listing.optInt("subjectType") != (if (target.series) 2 else 1) ||
-                    normalizedTitle(baseTitle(listing.optString("subjectTitle"), target.series)) != normalizedTitle(baseTitle(target.title, target.series)))
+                    normalizedTitle(baseTitle(listing.optString("subjectTitle"), target.series)) != normalizedTitle(baseTitle(selected?.title ?: target.title, target.series)))
                     throw AlternateSourceException("MovieBox returned a different title.", AlternateSourceFailure.IDENTITY)
                 val rows = listing.optJSONArray("list")
                 val streams = mutableListOf<AlternateStream>()
@@ -93,7 +116,21 @@ internal class MovieBoxSourceResolver(
         throw last ?: failure("MovieBox is unavailable. Try again later.")
     }
 
-    private suspend fun findSubject(target: AlternateSourceTarget): String? {
+    private data class Subject(val id: String, val host: String? = null, val token: String? = null)
+
+    private suspend fun guestToken(host: String): String = api(host, "/wefeed-mobile-bff/user-api/visitor-login", body = "{}")
+        .optString("token").takeIf { it.length in 1..8192 && it.none(Char::isISOControl) }
+        ?: throw failure("MovieBox did not issue a guest session.")
+
+    private suspend fun findSubject(target: AlternateSourceTarget): Subject? {
+        var identified = target
+        suspend fun select(rows: org.json.JSONArray?): String? = try { selectSubject(rows, identified) }
+            catch (error: AlternateSourceException) {
+                if (error.kind != AlternateSourceFailure.IDENTITY || identified.year != null || identified.tmdbId == null) throw error
+                val year = identityYear(identified) ?: throw error
+                identified = identified.copy(year = year)
+                selectSubject(rows, identified)
+            }
         val url = "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search".toHttpUrl()
         val timestamp = (now() / 1000).toString()
         val response = read(AlternateSourceHttpRequest(url.toString(), mapOf("Accept" to JSON_TYPE,
@@ -101,7 +138,18 @@ internal class MovieBoxSourceResolver(
             1024 * 1024, "POST", JSONObject().put("keyword", baseTitle(target.title, target.series)).put("page", 1)
                 .put("perPage", 24).put("subjectType", if (target.series) 2 else 1).toString(), 5_000), "MovieBox search")
         if (!sameAlternateOrigin(requirePublicHttps(response.url), url)) throw failure("MovieBox redirected its catalogue.")
-        val rows = data(response).optJSONArray("items") ?: return null
+        select(data(response).optJSONArray("items"))?.let { return Subject(it) }
+        // The website catalogue omits some app entries, including The Avengers (2012).
+        // Search the authenticated guest catalogue once, preserving exact identity checks.
+        val host = apiHosts.firstOrNull() ?: return null
+        val token = guestToken(host)
+        val native = api(host, "/wefeed-mobile-bff/subject-api/search", token, body = JSONObject()
+            .put("keyword", baseTitle(target.title, target.series)).put("type", 0).put("page", 1).put("pageSize", 24).toString())
+        return select(native.optJSONArray("items"))?.let { Subject(it, host, token) }
+    }
+
+    private fun selectSubject(rows: org.json.JSONArray?, target: AlternateSourceTarget): String? {
+        rows ?: return null
         val matches = (0 until minOf(rows.length(), 24)).mapNotNull(rows::optJSONObject).filter {
             it.optInt("subjectType") == (if (target.series) 2 else 1) &&
                 normalizedTitle(baseTitle(it.optString("title"), target.series)) == normalizedTitle(baseTitle(target.title, target.series))
@@ -140,8 +188,11 @@ internal class MovieBoxSourceResolver(
         private val CLIENT_ID = UUID.randomUUID().toString().replace("-", "")
         internal val API_HOSTS = listOf("api6.aoneroom.com", "api4sg.aoneroom.com", "api5.aoneroom.com", "api4.aoneroom.com", "api3.aoneroom.com")
         private val MEDIA_HEADERS = mapOf("User-Agent" to "okhttp/4.12.0")
-        private fun baseTitle(title: String, series: Boolean) = if (series)
-            title.replace(Regex("""\s+S\d+(?:\s*[-–]\s*S?\d+)?\s*$""", RegexOption.IGNORE_CASE), "").trim() else title.trim()
+        private val QUALITY_SUFFIX = Regex("""(?:\s*\[(?:CAM|HDCAM|HDTS|TS|TELESYNC|WEB[- ]?DL|WEBRIP|BLU[- ]?RAY|BRRIP|DVDRIP|HD|4K|(?:480|720|1080|2160)p)]\s*)+$""", RegexOption.IGNORE_CASE)
+        private fun baseTitle(title: String, series: Boolean): String {
+            val clean = title.replace(QUALITY_SUFFIX, "").trim()
+            return if (series) clean.replace(Regex("""\s+S\d+(?:\s*[-–]\s*S?\d+)?\s*$""", RegexOption.IGNORE_CASE), "").trim() else clean
+        }
         private fun failure(message: String) = AlternateSourceException(message, stage = "MovieBox")
         private fun mediaUrl(raw: String): HttpUrl? = runCatching { requirePublicHttps(raw) }.getOrNull()?.takeIf {
             (it.host.endsWith(".hakunaymatata.com") || it.host.endsWith(".aoneroom.com")) &&

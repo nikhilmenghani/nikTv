@@ -108,6 +108,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     var libraryOptions by remember { mutableStateOf<Pair<TorrentLibraryEntry, String>?>(null) }
     var alternateOptions by remember { mutableStateOf<Pair<AlternateSourceRequest, String>?>(null) }
     val playAlternate = LocalPlayAlternateSource.current
+    val searchAlternate = LocalSearchAlternateSource.current
     val portals = LocalDirectPortalActions.current
     val viewer = LocalSelectedUserProfile.current
     val viewerName = viewer?.name ?: profile
@@ -151,7 +152,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val myListSelected = state.libraryPage == TorrentLibraryPage.MY_LIST && !state.downloadsOpen
     val browseTab = state.surface.takeUnless { myListSelected }
     val routeEntry = state.returnFocus ?: explicitEntry ?: when {
-        state.title?.series == true && state.sources == null -> "season"
+        state.title?.series == true -> "season"
         state.title?.series == false -> "movie-sources"
         state.title != null -> "details-back"
         state.downloadsOpen -> "downloads-back"
@@ -715,7 +716,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 }
             } else {
                 val title = requireNotNull(state.title)
-                val showingEpisodes = title.series && state.sources == null
+                val showingEpisodes = title.series
                 val inList = state.library.isSaved(title)
                 val toggleSaved = { model.toggleSaved(title) }
                 val openMagnet = { manual = true }
@@ -744,21 +745,15 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     inList = inList, toggleSaved = toggleSaved, options = detailOptions,
                     back = ::back, backModifier = entryModifier("details-back"))
                 if (phone && title.series) {
-                    val firstEpisode = state.episodes.firstOrNull()
-                    fun showSources() {
-                        val first = state.sources?.filteredByProvider(sourceProviderFilter)?.firstOrNull()
-                        if (first != null && !view.isInTouchMode) handoff("source:${first.key}") {
-                            sourcesScroll.requestScrollToItem(1)
-                        } else sourcesScroll.requestScrollToItem(0)
-                    }
+                    val firstEpisode = state.episode ?: state.episodes.firstOrNull()
                     TorrentPhoneDetailHero(title, state.episode, state.loading != null, reduceMotion,
                         inList, toggleSaved, viewerName, viewerAvatar, viewer?.let { Color(it.color) },
                         onProfiles, ::back, openMagnet, entryModifier("details-back"), entryModifier("manual"),
                         detailOptions = detailOptions,
-                        playLabel = if (showingEpisodes) "Play first episode" else "Sources",
-                        enabled = !showingEpisodes || firstEpisode != null,
-                        play = { if (showingEpisodes) firstEpisode?.let { navigate { model.episode(it) } } else showSources() },
-                        down = { if (showingEpisodes) runCatching { requester("season").requestFocus() } else showSources() })
+                        playLabel = if (state.episode != null) "Play episode" else "Play first episode",
+                        enabled = firstEpisode != null,
+                        play = { firstEpisode?.let { model.episode(it) } },
+                        down = { runCatching { requester("season").requestFocus() } })
                 }
                 if (showingEpisodes) {
                     var episodeQuery by rememberSaveable(title.key, state.season) { mutableStateOf("") }
@@ -878,7 +873,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             contentPadding = PaddingValues(bottom = 8.dp)) {
                             itemsIndexed(episodes, key = { _, item -> "${item.seasonNumber}:${item.episodeNumber}" }) { index, episode ->
                                 val key = "episode:${episode.seasonNumber}:${episode.episodeNumber}"
-                                val open = { navigate { model.episode(episode) } }
+                                val open = { model.episode(episode) }
                                 val episodeModifier = entryModifier(key).onPreviewKeyEvent { event ->
                                     if (event.type != KeyEventType.KeyDown) false else {
                                         val target = when {
@@ -893,126 +888,25 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 val saved = state.library.continueWatching.firstOrNull {
                                     it.tmdbId == title.id && it.series && it.season == episode.seasonNumber && it.episode == episode.episodeNumber
                                 }
-                                DiscoveryEpisodeTile(
-                                    com.nikhil.niktv.data.readableEpisodeTitle(episode.name.orEmpty()).ifBlank { "Episode ${episode.episodeNumber}" },
-                                    episode.stillUrl ?: title.backdrop ?: title.poster, "S${episode.seasonNumber}:E${episode.episodeNumber}", episode.airDate.orEmpty(),
-                                    // Shared compact-list viewport caps rows at 78dp. Poster
-                                    // cells also need a fixed height: async artwork must not
-                                    // change lazy-row geometry after the title is focused.
+                                TorrentEpisodeCard(title, episode, saved, listView, wide = !phone,
                                     modifier = episodeModifier.then(
                                         if (listView && !phone) Modifier.height(78.dp * episodeFontScale)
                                         else if (!listView) Modifier.height((if (phone) 196.dp else if (short) 132.dp else 160.dp) * episodeFontScale)
-                                        else Modifier), progress = saved?.progress,
-                                    remaining = saved?.takeIf { it.durationMillis > it.positionMillis && !it.completed }?.let {
-                                        "${((it.durationMillis - it.positionMillis + 59_999) / 60_000).coerceAtLeast(1)} min left"
-                                    }, resume = saved != null && !saved.completed, listView = listView,
-                                    compactList = !phone, portrait = !listView, overview = episode.overview,
-                                    onClick = open,
-                                    onLongClick = { alternateOptions = torrentAlternateRequest(title, episode) to key })
+                                        else Modifier),
+                                    onClick = open, onOptionsRequest = { alternateOptions = torrentAlternateRequest(title, episode) to key })
                             }
                         }
                     }
                 } else {
-                    var movieSourcesOpen by remember(title.key) { mutableStateOf(false) }
-                    LaunchedEffect(state.transferPurpose) {
-                        if (!title.series && state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) movieSourcesOpen = true
-                    }
-                    val movieSheetEntry = remember(title.key) { FocusRequester() }
-                    val movieSheetScroll = key(title.key) { rememberLazyListState() }
-                    fun closeMovieSources() {
-                        runCatching { requester("movie-sources").requestFocus() }
-                        movieSourcesOpen = false
-                    }
-                    val sources = state.sources
-                    val resultStatus: @Composable () -> Unit = {
-                        if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Text("Choose a source to download",
-                            style = MaterialTheme.typography.titleSmall, color = Color.White)
-                        if (state.loading != null && !transferOpen) TorrentLoading(sources?.pending?.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Searching ", separator = " · ") ?: state.loading!!)
-                        if (!transferOpen) state.error?.let { TorrentError(it, model::sources) }
-                        if (sources != null && sources.finished && (state.loading == null || transferOpen)) {
-                            val providerCount = sources.searchedProviders.size.takeIf { it > 0 } ?: sources.providerChoices().size.coerceAtLeast(1)
-                            val allFailed = sources.errors.size >= providerCount
-                            Text(if (sources.results.isEmpty() && allFailed) "Sources could not be checked. Try again or open a magnet link."
-                                else if (sources.results.isEmpty() && sources.errors.isNotEmpty()) "No seeded sources returned. Some sources were unavailable."
-                                else if (sources.results.isEmpty()) "No seeded sources found. Try again or open a magnet link."
-                                else "${sources.results.size} sources · Search finished", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = .65f))
-                        }
-                        if (sources != null) TorrentProviderFilter(sources, sourceProviderFilter, { selected ->
-                            sourceProviderFilter = selected
-                            if (title.series) sourcesScroll.requestScrollToItem(0) else movieSheetScroll.requestScrollToItem(0)
-                        })
-                    }
-                    if (!phone && title.series) resultStatus()
                     LazyColumn(Modifier.weight(1f).focusRestorer(), state = sourcesScroll,
-                        verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-                        if (!title.series) {
-                            item("movie-details") {
-                                TorrentMovieDetails(title, inList, toggleSaved, ::back,
-                                    showBack = phone, artworkHost = if (phone) null else ({ card -> movieArtwork = card }), playFocus = requester("movie-sources"),
-                                    backFocus = requester("details-back"), magnetFocus = requester("manual"), openMagnet = openMagnet,
-                                    openRelated = { related -> navigate { model.openRelated(related) } },
-                                    sources = {
-                                        movieSourcesOpen = true
-                                        if (state.sources == null && state.loading == null) model.searchTorrents(torrentAlternateRequest(title))
-                                    })
-                            }
-                        }
-                        if (phone && title.series) {
-                            item("source-status") {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    state.episode?.let {
-                                        Text("S${it.seasonNumber}:E${it.episodeNumber} · ${it.name.orEmpty()}",
-                                            style = MaterialTheme.typography.labelMedium, color = Color.LightGray)
-                                    }
-                                    resultStatus()
-                                }
-                            }
-                        }
-                        if (title.series) {
-                        val sourcePadding = if (phone) Modifier.padding(horizontal = 16.dp) else Modifier
-                        items(sources?.filteredByProvider(sourceProviderFilter).orEmpty(), key = { it.key }) { source ->
-                            TorrentListCard(source.title, listOfNotNull(source.quality, torrentSize(source.sizeBytes), "${source.seeders} seeders", source.provider).joinToString(" · "),
-                                sourcePadding.then(entryModifier("source:${source.key}")),
-                                actionIcon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
-                                onClick = { model.source(source) }, onLongClick = { sourceOptions = source })
-                        }
-                        if (sourceProviderFilter == null && sources?.finished == true && sources.errors.isNotEmpty()) item(key = "source-errors") {
-                            Text(sources.errors.entries.joinToString("\n") { (source, reason) -> torrentProviderMessage(source, reason) },
-                                modifier = sourcePadding, fontSize = 11.sp, lineHeight = 15.sp, color = Color.White.copy(alpha = .65f))
-                        }
-                        if (sources?.finished == true) item {
-                            TorrentButton("Search again", Icons.Default.Refresh, sourcePadding.height(40.dp), onClick = model::torrentSources)
-                        }
-                        }
-                    }
-                    if (movieSourcesOpen && !title.series) TileOptionsSheet(::closeMovieSources,
-                        maxHeightFraction = .85f, sheetMaxWidth = tileActionSheetWidth(), scrollContent = false) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .78f).dp)
-                            .initialFocusEntry(movieSheetEntry), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Torrent sources", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                TileSheetCloseButton(::closeMovieSources, Modifier.focusRequester(movieSheetEntry))
-                            }
-                            resultStatus()
-                            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = movieSheetScroll,
-                                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                        val sourcePadding = Modifier
-                        items(sources?.filteredByProvider(sourceProviderFilter).orEmpty(), key = { it.key }) { source ->
-                            TorrentListCard(source.title, listOfNotNull(source.quality, torrentSize(source.sizeBytes), "${source.seeders} seeders", source.provider).joinToString(" · "),
-                                sourcePadding.then(entryModifier("source:${source.key}")),
-                                actionIcon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
-                                onClick = { closeMovieSources(); model.source(source) }, onLongClick = { sourceOptions = source })
-                        }
-                        if (sourceProviderFilter == null && sources?.finished == true && sources.errors.isNotEmpty()) item(key = "source-errors") {
-                            Text(sources.errors.entries.joinToString("\n") { (source, reason) -> torrentProviderMessage(source, reason) },
-                                modifier = sourcePadding, fontSize = 11.sp, lineHeight = 15.sp, color = Color.White.copy(alpha = .65f))
-                        }
-                        if (sources?.finished == true) item {
-                            TorrentButton("Search again", Icons.Default.Refresh, sourcePadding.height(40.dp), onClick = model::torrentSources)
-                        }
-
-                            }
+                        contentPadding = PaddingValues(bottom = 20.dp)) {
+                        item("movie-details") {
+                            TorrentMovieDetails(title, inList, toggleSaved, ::back,
+                                showBack = phone, artworkHost = if (phone) null else ({ card -> movieArtwork = card }),
+                                playFocus = requester("movie-sources"), backFocus = requester("details-back"),
+                                magnetFocus = requester("manual"), openMagnet = openMagnet,
+                                openRelated = { related -> navigate { model.openRelated(related) } },
+                                sources = model::showTorrentSources)
                         }
                     }
                 }
@@ -1035,6 +929,13 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
     }
+    if (state.title != null && state.sources != null && state.sourcesOpen && !transferOpen && state.playing == null) {
+        TorrentTitleSourcesSheet(state, close = {
+            val target = state.episode?.let { "episode:${it.seasonNumber}:${it.episodeNumber}" } ?: "movie-sources"
+            handoff(target, model::dismissTorrentSources)
+        }, refresh = model::torrentSources, choose = model::source, options = { sourceOptions = it },
+            sourceModifier = { entryModifier("source:${it.key}") })
+    }
     if (transferOpen) TorrentPreparationDialog(state, model::cancelTransfer, model::retryTransfer, model::file)
     if (categories) TorrentCategoriesDialog(state.surface, state.homeCollection?.section, ::closeCategories,
         customize = { categories = false; configure = true }) { section ->
@@ -1056,6 +957,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         TileSheetAction("Play from another source", Icons.Default.AltRoute, supportingText = "Choose a server and video quality") {
                             val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
                             close(); request?.let(playAlternate)
+                        }
+                    if (source.kind.media && searchAlternate != null)
+                        TileSheetAction("Search alternate sources", Icons.Default.ManageSearch) {
+                            val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
+                            close(); request?.let(searchAlternate)
                         }
                     TileSheetAction("Download for later", Icons.Default.Download, Modifier) { close(); model.download(source) }
                     TileSheetAction("Copy magnet link", Icons.Default.ContentCopy, supportingText = "Resolve and copy this torrent's magnet link") {
@@ -1097,12 +1003,16 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         TileActionSheet(entry.title, ::close) {
              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (card != null) TileSheetAction("Open details", Icons.Default.Info, Modifier) {
-                    close(); navigate { model.open(card, origin, startPlayback = false) }
+                    close(); navigate { model.openLibraryDetails(entry, origin) }
                 }
                 if (card != null && !card.adult) DiscoveryTrailerAction(card, sheetAction = true)
                 if (playAlternate != null) TileSheetAction("Play from another source", Icons.Default.AltRoute, supportingText = "Choose a server and video quality") {
                     val request = torrentAlternateRequest(entry)
                     close(); playAlternate(request)
+                }
+                if (searchAlternate != null) TileSheetAction("Search alternate sources", Icons.Default.ManageSearch) {
+                    val request = torrentAlternateRequest(entry)
+                    close(); searchAlternate(request)
                 }
                 if (entry.card != null) TileSheetAction("Search torrent files", Icons.Default.Search,
                     supportingText = "Skip server lookup and choose a torrent") {
@@ -1137,6 +1047,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         TileActionSheet(label, ::close) {
             TorrentEpisodeTileActions(
                 playAlternate = playAlternate?.let { play -> ({ close(); play(request) }) },
+                searchAlternate = searchAlternate?.let { search -> ({ close(); search(request) }) },
                 searchTorrents = { close(); model.searchTorrents(request) },
                 refreshMetadata = selectedEpisode?.let { episode -> ({ close(); model.refreshEpisodeMetadata(episode) }) },
                 download = selectedEpisode?.let { episode -> ({ close(); model.downloadEpisode(episode) }) }
@@ -1445,6 +1356,56 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     }
 }
 
+@Composable
+internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Unit, refresh: () -> Unit,
+    choose: (TorrentSource) -> Unit, options: (TorrentSource) -> Unit,
+    sourceModifier: (TorrentSource) -> Modifier = { Modifier }) {
+    val title = state.title ?: return
+    val sources = state.sources ?: return
+    val config = LocalConfiguration.current
+    val entry = remember(title.key, state.episode) { FocusRequester() }
+    val scroll = rememberLazyListState()
+    var provider by remember(title.key, state.episode) { mutableStateOf<String?>(null) }
+    TileOptionsSheet(close, maxHeightFraction = 1f, swipeToDismiss = false,
+        sheetMaxWidth = tileActionSheetWidth(), scrollContent = false) {
+        Column(Modifier.fillMaxWidth().heightIn(max = (config.screenHeightDp * .88f).dp)
+            .initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Torrent sources", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TileSheetCloseButton(close, Modifier.focusRequester(entry))
+            }
+            LowStorageWarning()
+            Text(title.title, style = MaterialTheme.typography.bodyMedium)
+            state.episode?.let {
+                Text("S${it.seasonNumber}:E${it.episodeNumber} · ${it.name.orEmpty()}",
+                    style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+            }
+            if (state.loading != null) TorrentLoading(sources.pending.takeIf { it.isNotEmpty() }
+                ?.joinToString(prefix = "Searching ", separator = " · ") ?: state.loading)
+            state.error?.let { TorrentError(it, refresh) }
+            if (sources.finished && state.loading == null) Text(
+                if (sources.results.isEmpty()) "No torrent sources found. Search again or choose another source."
+                else "${sources.results.size} sources · Search finished",
+                style = MaterialTheme.typography.labelMedium, color = Color.LightGray)
+            TorrentProviderFilter(sources, provider, { provider = it; scroll.requestScrollToItem(0) })
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = scroll,
+                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+                items(sources.filteredByProvider(provider), key = { it.key }) { source ->
+                    TorrentListCard(source.title, listOfNotNull(source.quality, torrentSize(source.sizeBytes),
+                        "${source.seeders} seeders", source.provider).joinToString(" · "), sourceModifier(source),
+                        actionIcon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
+                        transferSource = source.infoHash, onClick = { choose(source) }, onLongClick = { options(source) })
+                }
+                if (provider == null && sources.errors.isNotEmpty()) item("source-errors") {
+                    Text(sources.errors.entries.joinToString("\n") { (source, reason) -> torrentProviderMessage(source, reason) },
+                        fontSize = 11.sp, lineHeight = 15.sp, color = Color.LightGray)
+                }
+            }
+            TorrentButton("Search again", Icons.Default.Refresh, Modifier.height(40.dp), onClick = refresh)
+        }
+    }
+}
+
 @Composable private fun TorrentLoading(label: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1460,7 +1421,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
 
 @Composable private fun TorrentListCard(title: String, detail: String, modifier: Modifier = Modifier,
     artwork: String? = null, uniform: Boolean = false, onLongClick: (() -> Unit)? = null,
-    actionIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.PlayArrow, onClick: () -> Unit) {
+    actionIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.PlayArrow,
+    transferSource: String? = null, onClick: () -> Unit) {
+    val download = observedMediaDownloadBadge(source = transferSource)
     var focused by remember { mutableStateOf(false) }
     Surface(modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
         .remoteCombinedClickable(onClick = onClick, onLongClick = onLongClick,
@@ -1472,9 +1435,10 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 .clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                    minLines = if (uniform) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (detail.isNotBlank() || uniform) Text(detail, fontSize = 11.sp, lineHeight = 14.sp,
-                    color = Color.White.copy(alpha = .65f), minLines = 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    minLines = if (uniform || transferSource != null) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (detail.isNotBlank() || uniform) Text(listOfNotNull(download?.label, detail.takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, lineHeight = 14.sp,
+                    color = if (download != null) Color(0xFFAAE8D8) else Color.White.copy(alpha = .65f),
+                    minLines = if (transferSource != null) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Icon(actionIcon, null, Modifier.size(20.dp), tint = Color.White.copy(alpha = .7f))
         }

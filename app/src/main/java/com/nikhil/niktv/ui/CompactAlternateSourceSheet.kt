@@ -35,7 +35,8 @@ import com.nikhil.niktv.data.*
 internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, minimize: () -> Unit,
     search: (AlternateSourceTarget) -> Unit, commit: (String) -> Unit, prefer: (Boolean) -> Unit,
     pause: () -> Unit, downloadTorrents: (() -> Unit)?, select: (String) -> Unit, reopen: () -> Unit,
-    pauseSearch: () -> Unit, cancelSearch: () -> Unit) {
+    pauseSearch: () -> Unit, cancelSearch: () -> Unit,
+    openMovieBox: (() -> Unit)? = null, reset: (() -> Unit)? = null, menuReturn: FocusRequester? = null) {
     val config = LocalConfiguration.current
     val tv = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val phone = config.usesPhoneLayout(tv)
@@ -60,7 +61,8 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     if (state.minimized) return
 
     var panel by remember(state.request) { mutableStateOf<String?>(null) }
-    val menuFocus = remember { FocusRequester() }
+    val localMenuFocus = remember { FocusRequester() }
+    val menuFocus = menuReturn ?: localMenuFocus
     val qualityFocus = remember { FocusRequester() }
     val minimizeFocus = remember { FocusRequester() }
     val pauseFocus = remember { FocusRequester() }
@@ -106,19 +108,22 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                     Text(status, fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFFB8C0CE))
                     if (state.serverChecks.isNotEmpty()) Text("$checked / ${state.serverChecks.size} checked", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
                 }
+                if (!state.downloadMode && !state.searchOnly && autoplayControls) SourcePickerButton(
+                    if (state.automaticPlay) "Pause autoplay" else "Autoplay paused", pause,
+                    Modifier.size(40.dp).focusRequester(pauseFocus), icon = Icons.Default.PauseCircleOutline,
+                    chosen = !state.automaticPlay, iconOnly = true)
                 SourcePickerButton(if (state.searchPaused) "Resume search" else "Pause search", pauseSearch,
                     Modifier.size(40.dp), enabled = state.loading, iconOnly = true,
                     icon = if (state.searchPaused) Icons.Default.PlayArrow else Icons.Default.Pause, retainFocusWhenDisabled = true)
                 SourcePickerButton("Cancel", { minimizeFocus.requestFocus(); cancelSearch() },
-                    Modifier.semantics { contentDescription = "Cancel search" },
-                    enabled = state.loading, compact = true, icon = Icons.Default.Close, retainFocusWhenDisabled = true)
+                    Modifier.size(40.dp).semantics { contentDescription = "Cancel search" },
+                    enabled = state.loading, iconOnly = true, icon = Icons.Default.Close, retainFocusWhenDisabled = true)
             }
             if (state.loading && state.searchPaused) LinearProgressIndicator(progress = {
                 if (state.serverChecks.isEmpty()) 0f else checked.toFloat() / state.serverChecks.size
             }, modifier = Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
             else if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
-            if (!state.downloadMode && autoplayControls) SourcePickerButton(if (state.automaticPlay) "Pause autoplay" else "Autoplay paused", pause,
-                Modifier.fillMaxWidth().focusRequester(pauseFocus), icon = Icons.Default.Pause, compact = true)
+            LowStorageWarning()
             state.error?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB9C0), maxLines = 3, overflow = TextOverflow.Ellipsis) }
 
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll)) {
@@ -146,7 +151,8 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                                     Modifier.size(17.dp), tint = if (selected) NikColors.primary else Color(0xFF8D98AA))
                                 Column(Modifier.weight(1f)) {
                                     Text(sourceServerDisplayName(server), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${server.streams.size} ${if (server.streams.size == 1) "link" else "links"} available", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
+                                    val download = observedSourceDownloadBadge(server.streams.map { it.url })
+                                    Text(download?.label ?: "${server.streams.size} ${if (server.streams.size == 1) "link" else "links"} available", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
                                 }
                                 Text(alternateQualityLabel(server.streams.first()), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE), maxLines = 1)
                             }
@@ -182,6 +188,8 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         }
     }
     if (panel == "options") NikMenuSheet(true, ::closePanel, title = "Source options") {
+        openMovieBox?.let { open -> SourcePickerButton("Search MovieBox", { closePanel(); open() }, Modifier.fillMaxWidth(), icon = Icons.Default.Search) }
+        reset?.let { action -> SourcePickerButton("Reset this tile", { closePanel(); action() }, Modifier.fillMaxWidth(), icon = Icons.Default.RestartAlt) }
         SourcePickerButton("Refresh server results", { closePanel(); search(state.target) }, Modifier.fillMaxWidth(), icon = Icons.Default.Refresh)
         if (!state.downloadMode) SourcePickerButton("Edit title or episode", { panel = "edit" }, Modifier.fillMaxWidth(), icon = Icons.Default.Edit)
         SourcePickerButton("Choose sources", { panel = "providers" }, Modifier.fillMaxWidth(), icon = Icons.Default.Tune)

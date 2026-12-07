@@ -64,7 +64,8 @@ class AlternateSourceInputDeviceTest {
                 val node = windows.filter { it.hasWindowFocus() }.flatMap(::roots)
                     .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
                     .firstOrNull { candidate -> candidate.config.getOrNull(SemanticsActions.OnClick) != null &&
-                        candidate.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } }
+                        (candidate.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } ||
+                            candidate.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains(label)) }
                 bounds = node?.boundsInWindow?.let { android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
             }
             return bounds
@@ -102,6 +103,8 @@ class AlternateSourceInputDeviceTest {
             // A node can be accessible during the sheet's entrance animation.
             // Measure the settled focused target, not a clipped opening frame.
             val original = settledBounds("Pause autoplay")
+            assertTrue("Autoplay pause uses a compact square icon, not a full row",
+                kotlin.math.abs(original.width() - original.height()) <= 2)
             evidence("before", "Pause autoplay")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Focused target survives opting out") { action("Autoplay paused")?.isFocused == true }

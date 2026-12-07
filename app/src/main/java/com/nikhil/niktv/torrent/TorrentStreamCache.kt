@@ -164,7 +164,7 @@ internal fun torrentStoragePolicy(freeBytes: Long, selectedBytes: Long, verified
     val reserve = otherReservedBytes.coerceIn(0, Long.MAX_VALUE - 128L * 1024 * 1024) + 128L * 1024 * 1024
     val required = if (remaining > Long.MAX_VALUE - reserve) Long.MAX_VALUE else remaining + reserve
     return if (explicitDownload) TorrentStoragePolicy(freeBytes < required, null)
-    else TorrentStoragePolicy(false, if (freeBytes < remaining) "Storage is low: ${(freeBytes.coerceAtLeast(0) / 1048576)} MB free. Playback may stop if storage fills." else null)
+    else TorrentStoragePolicy(false, if (freeBytes < required) "Storage is low: ${(freeBytes.coerceAtLeast(0) / 1048576)} MB free. Playback or the next episode download may stop if storage fills. Free space in Settings → Library & backup." else null)
 }
 
 internal fun verifiedTorrentRanges(pieces: java.util.BitSet, selectedOffset: Long, size: Long, pieceLength: Int): List<TorrentVerifiedRange> {

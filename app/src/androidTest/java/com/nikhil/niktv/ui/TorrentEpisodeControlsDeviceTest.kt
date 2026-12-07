@@ -54,6 +54,7 @@ class TorrentEpisodeControlsDeviceTest {
         val origin = FocusRequester()
         val refresh = AtomicInteger()
         val download = AtomicInteger()
+        val manualSearch = AtomicInteger()
         try {
             ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
                 var open by remember { mutableStateOf(false) }
@@ -62,6 +63,7 @@ class TorrentEpisodeControlsDeviceTest {
                     Button(onClick = { open = true }, modifier = Modifier.focusRequester(origin)) { Text("Episode 4886") }
                     if (open) TileActionSheet("Series - S1:E4886", ::close) {
                         TorrentEpisodeTileActions(playAlternate = {}, searchTorrents = {},
+                            searchAlternate = { manualSearch.incrementAndGet(); close() },
                             refreshMetadata = { refresh.incrementAndGet(); close() },
                             download = { download.incrementAndGet(); close() })
                     }
@@ -80,6 +82,14 @@ class TorrentEpisodeControlsDeviceTest {
             }
             openSheet()
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Manual server search is reachable independently of Play") { focused("Search alternate sources") }
+            assertEquals(0, manualSearch.get())
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Manual search returns to its exact episode") { ownerReady() && focused("Episode 4886") && manualSearch.get() == 1 }
+            openSheet()
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Manual search remains before torrent search") { focused("Search alternate sources") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Search action reachable") { focused("Search torrent files") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Download action reachable") { focused("Download for later") }
@@ -88,7 +98,7 @@ class TorrentEpisodeControlsDeviceTest {
             await("Download returns to exact episode") { ownerReady() && focused("Episode 4886") && download.get() == 1 }
             assertEquals(0, refresh.get())
             openSheet()
-            repeat(3) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+            repeat(4) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
             await("Refresh action reachable") { focused("Refresh TMDB info") }
             NavigationAuditEvidence.capture("torrent-per-episode-refresh-download")
             assertEquals(0, refresh.get())

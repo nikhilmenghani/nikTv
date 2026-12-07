@@ -1279,7 +1279,8 @@ internal fun ModernEpisodeCard(
     refreshTmdb: (() -> Unit)? = null,
     refreshingTmdb: Boolean = false,
     modifier: Modifier = Modifier,
-    showAlternateSources: Boolean = true
+    showAlternateSources: Boolean = true,
+    onOptionsRequest: (() -> Unit)? = null
 ) {
     val overlayFocusManager = LocalFocusManager.current
     val overlayKeyboard = LocalSoftwareKeyboardController.current
@@ -1295,6 +1296,10 @@ internal fun ModernEpisodeCard(
     fun retainEpisodeFocus() {
         releaseSearchEditingFocus()
         runCatching { episodeFocusRequester.requestFocus() }
+    }
+    fun openEpisodeActions() {
+        retainEpisodeFocus()
+        if (onOptionsRequest != null) onOptionsRequest() else episodeActionsExpanded = true
     }
     val episodeInteractionSource = remember(episode.id) { MutableInteractionSource() }
     val episodeContext = LocalContext.current
@@ -1339,7 +1344,7 @@ internal fun ModernEpisodeCard(
         description.trim().equals(series.description?.trim(), ignoreCase = true)
     }
     val hasEpisodeActions = showAlternateSources || onDownload != null || onRemoveDownload != null ||
-        refreshTmdb != null || !episodeDescription.isNullOrBlank()
+        refreshTmdb != null || !episodeDescription.isNullOrBlank() || onOptionsRequest != null
 
     val progressFraction = remember(progress) {
         if (progress != null && progress.durationMillis > 0L) {
@@ -1354,12 +1359,13 @@ internal fun ModernEpisodeCard(
         label = listOfNotNull((episode.seasonNumber ?: episode.title.seasonNumberFromTitle())?.let { "S$it" },
             (episode.episodeNumber ?: episode.title.episodeNumberFromTitle())?.let { "E$it" }).joinToString(" · "),
         metadata = episode.displayAirDate().orEmpty(), progress = progressFraction,
+        downloadMedia = episode,
         remaining = episodeRemainingLabel(progress), resume = isCurrentResume,
         listView = wideList, compactList = compactList, overview = episodeDescription,
         portrait = landscapePoster && (isTv || episodeConfiguration.smallestScreenWidthDp >= 600 ||
             episodeConfiguration.screenWidthDp > episodeConfiguration.screenHeightDp),
         modifier = Modifier.fillMaxWidth().focusRequester(episodeFocusRequester),
-        onClick = onClick, onLongClick = { retainEpisodeFocus(); episodeActionsExpanded = true })
+        onClick = onClick, onLongClick = ::openEpisodeActions)
     else Surface(
         shape = RoundedCornerShape(12.dp),
         color = when {
@@ -1377,7 +1383,7 @@ internal fun ModernEpisodeCard(
             .remoteCombinedClickable(
                 interactionSource = episodeInteractionSource,
                 onClick = onClick,
-                onLongClick = if (hasEpisodeActions) ({ retainEpisodeFocus(); episodeActionsExpanded = true }) else null
+                onLongClick = if (hasEpisodeActions) ::openEpisodeActions else null
             )
     ) {
         Column {
@@ -1461,7 +1467,12 @@ internal fun ModernEpisodeCard(
                 }
                 // Reserve the same quiet status slot for watched and unwatched cards.
                 Box(Modifier.heightIn(min = com.nikhil.niktv.ui.NikDesign.episodeStatusHeight)) {
-                    com.nikhil.niktv.ui.EpisodeViewingStatus(episodeRemainingLabel(progress), isCurrentResume, singleLine = true)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            com.nikhil.niktv.ui.EpisodeViewingStatus(episodeRemainingLabel(progress), isCurrentResume, singleLine = true)
+                        }
+                        com.nikhil.niktv.ui.MediaDownloadBadge(episode, series = series, compact = true)
+                    }
                 }
                 if (!mobileLayout) episode.episodeAddedAtMillis?.let { added ->
                     Text("Added ${formatEpisodeAddedTime(added)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFA8ADB7))

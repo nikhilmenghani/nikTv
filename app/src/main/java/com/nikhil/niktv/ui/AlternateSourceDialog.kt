@@ -67,13 +67,18 @@ data class AlternateSourcePickerState(
     internal val serverChecks: List<SourceServerStatus> = emptyList(),
     val preferSeriesServer: Boolean = true,
     val automaticPlay: Boolean = false,
+    val searchOnly: Boolean = false,
     val downloadMode: Boolean = false,
     val minimized: Boolean = false,
     val lookupTarget: AlternateSourceTarget? = null,
     val resultsAtMillis: Long? = null,
     val searchPaused: Boolean = false,
-    val searchCancelled: Boolean = false
+    val searchCancelled: Boolean = false,
+    val movieBoxCatalogue: MovieBoxCatalogueState? = null
 )
+
+data class MovieBoxCatalogueState(val query: String, val loading: Boolean = false,
+    val items: List<com.nikhil.niktv.data.MovieBoxCatalogueItem> = emptyList(), val error: String? = null)
 
 internal fun alternateTargetFor(request: AlternateSourceRequest): AlternateSourceTarget {
     val source = request.series ?: request.item
@@ -109,7 +114,8 @@ internal fun alternateTargetFor(request: AlternateSourceRequest): AlternateSourc
             ?: source.id.removePrefix(if (series) "tmdb-series:" else "tmdb-movie:")
                 .takeIf { source.id.startsWith(if (series) "tmdb-series:" else "tmdb-movie:") }
                 ?.toIntOrNull()?.takeIf { it > 0 },
-        year = if (series) null else request.releaseYear ?: Regex("[\\[(]((?:19|20)\\d{2})[)\\]]").find(source.title)?.groupValues?.get(1)?.toIntOrNull(),
+        // Explicit catalogue years describe the series premiere, not an episode.
+        year = request.releaseYear ?: if (series) null else Regex("[\\[(]((?:19|20)\\d{2})[)\\]]").find(source.title)?.groupValues?.get(1)?.toIntOrNull(),
         season = if (series) (request.season ?: request.item.seasonNumber ?: 1).coerceAtLeast(0) else null,
         episode = if (series) (request.episode ?: request.item.episodeNumber ?: 1).coerceAtLeast(1) else null)
 }
@@ -143,8 +149,16 @@ internal fun alternateRetryStream(source: com.nikhil.niktv.model.AlternatePlayba
 internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () -> Unit,
     search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit, prefer: (Boolean) -> Unit = {},
     chooseManually: () -> Unit = {}, downloadTorrents: (() -> Unit)? = null,
-    select: (String) -> Unit = {}, reopen: () -> Unit = {}, pauseSearch: () -> Unit = {}, cancelSearch: () -> Unit = {}) {
-    CompactAlternateSourceSheet(state, close, search, play, prefer, chooseManually, downloadTorrents, select, reopen, pauseSearch, cancelSearch)
+    select: (String) -> Unit = {}, reopen: () -> Unit = {}, pauseSearch: () -> Unit = {}, cancelSearch: () -> Unit = {},
+    openMovieBox: (() -> Unit)? = null, searchMovieBox: (String) -> Unit = {},
+    chooseMovieBox: (com.nikhil.niktv.data.MovieBoxCatalogueItem) -> Unit = {}, closeMovieBox: () -> Unit = {},
+    reset: (() -> Unit)? = null) {
+    val movieBoxReturn = remember { FocusRequester() }
+    CompactAlternateSourceSheet(state, close, search, play, prefer, chooseManually, downloadTorrents, select, reopen, pauseSearch, cancelSearch,
+        openMovieBox, reset, movieBoxReturn)
+    state.movieBoxCatalogue?.let { MovieBoxCatalogueSheet(it, {
+        runCatching { movieBoxReturn.requestFocus() }; closeMovieBox()
+    }, searchMovieBox, chooseMovieBox) }
 }
 
 @Composable

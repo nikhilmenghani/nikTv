@@ -14,6 +14,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class, manifest = Config.NONE)
 class MovieBoxSourceResolverTest {
+    @Test fun manualCatalogueShowsDistinctSeriesAndChosenReferenceBypassesTitleSearch() = runBlocking {
+        val target = AlternateSourceTarget("Original library title", true, 1668, season = 5, episode = 10)
+        val f = Fixture(target)
+        f.nativeSearch = JSONArray().put(JSONObject().put("subjectId", "101").put("subjectType", 2)
+            .put("title", "Friends").put("releaseDate", "1994-09-22"))
+            .put(JSONObject().put("subjectId", "102").put("subjectType", 2).put("title", "Friends").put("releaseDate", "2002-02-04"))
+            .put(JSONObject().put("subjectId", "103").put("subjectType", 1).put("title", "Friends").put("releaseDate", "1971-01-01"))
+        val options = f.resolver().searchTitles("Friends", true)
+        assertEquals(listOf(1994, 2002), options.map { it.year })
+        f.listingTitle = "Friends"
+        f.requests.clear()
+        assertEquals(2, f.resolver().resolve(target.copy(movieBoxSelection = options.first())).size)
+        assertFalse(f.requests.any { it.url.contains("/search") })
+        assertTrue(f.requests.filter { it.url.contains("resource/v2") }.all { it.url.toHttpUrl().queryParameter("se") == "5" && it.url.toHttpUrl().queryParameter("epFrom") == "10" })
+        val json = kotlinx.serialization.json.Json.encodeToString(MovieBoxCatalogueItem.serializer(), options.first().copy(poster = "https://private.invalid/image"))
+        assertFalse(json.contains("private"))
+    }
     private val movie = AlternateSourceTarget("Inception", false, 27205, 2010)
     private val key = Base64.getEncoder().encodeToString("fixture-signing-key".toByteArray())
 
@@ -22,6 +39,8 @@ class MovieBoxSourceResolverTest {
         var search = JSONArray().put(JSONObject().put("subjectId", "101").put("subjectType", if (target.series) 2 else 1)
             .put("title", target.title).put("releaseDate", "${target.year}-01-01"))
         var rows = JSONArray().put(row(480)).put(row(1080))
+        var nativeSearch = JSONArray()
+        var listingTitle = target.title
         var playback = JSONArray()
         var mpd = "<MPD mediaPresentationDuration=\"PT100M\"><Period><AdaptationSet><Representation height=\"720\"/></AdaptationSet></Period></MPD>"
         var redirectGuest = false
@@ -29,15 +48,16 @@ class MovieBoxSourceResolverTest {
         fun row(height: Int, episode: Int = target.episode ?: 0, url: String = "https://bcdn.hakunaymatata.com/fixture/$height.mp4") =
             JSONObject().put("se", target.season ?: 0).put("ep", episode).put("resolution", height).put("requireMemberType", 0)
                 .put("resourceLink", url).put("duration", 6000)
-        fun resolver() = MovieBoxSourceResolver(signingKey = key, now = { 1_700_000_000_123L }, read = { request, _ ->
+        fun resolver(identityYear: suspend (AlternateSourceTarget) -> Int? = { null }) = MovieBoxSourceResolver(
+            signingKey = key, now = { 1_700_000_000_123L }, identityYear = identityYear, read = { request, _ ->
             requests += request
             val url = request.url.toHttpUrl()
             if (firstHostFails && url.host == "api6.aoneroom.com") throw AlternateSourceException("Unavailable", httpCode = 503)
             val data = when {
-                url.encodedPath.endsWith("/search") -> JSONObject().put("items", search)
+                url.encodedPath.endsWith("/search") -> JSONObject().put("items", if (url.host.startsWith("h5-")) search else nativeSearch)
                 url.encodedPath.endsWith("visitor-login") -> JSONObject().put("token", "guest-fixture")
                 url.encodedPath.endsWith("resource/v2") -> JSONObject().put("subjectId", "101").put("subjectType", if (target.series) 2 else 1)
-                    .put("subjectTitle", target.title).put("list", rows)
+                    .put("subjectTitle", listingTitle).put("list", rows)
                 url.encodedPath.endsWith("play-info/v2") -> JSONObject().put("streams", playback)
                 else -> null
             }
@@ -78,11 +98,87 @@ class MovieBoxSourceResolverTest {
         assertTrue(f.requests.any { it.url.toHttpUrl().queryParameter("epFrom") == "2" })
     }
 
-    @Test fun wrongYearNeverCreatesGuestSession() = runBlocking {
+    @Test fun wrongYearNeverResolvesPlaybackResources() = runBlocking {
         val f = Fixture()
         f.search.getJSONObject(0).put("releaseDate", "2020-01-01")
         assertTrue(f.resolver().resolve(movie).isEmpty())
-        assertEquals(1, f.requests.size)
+        assertFalse(f.requests.any { it.url.contains("/resource/") || it.url.contains("/play-info/") })
+    }
+
+    @Test fun seriesPremiereYearDisambiguatesDifferentShowsWithDuplicateSeasonRecords() = runBlocking {
+        val target = AlternateSourceTarget("Friends", true, 1668, 1994, 5, 10)
+        val f = Fixture(target)
+        f.search = JSONArray().put(JSONObject().put("subjectId", "101").put("subjectType", 2)
+            .put("title", "Friends S5").put("releaseDate", "1998-09-24"))
+            .put(JSONObject().put("subjectId", "101").put("subjectType", 2)
+                .put("title", "Friends S1").put("releaseDate", "1994-09-22"))
+            .put(JSONObject().put("subjectId", "102").put("subjectType", 2)
+                .put("title", "Friends S1-S7").put("releaseDate", "2002-02-04"))
+        assertEquals(listOf(1080, 480), f.resolver().resolve(target).map { it.height })
+        assertTrue(f.requests.filter { it.url.contains("resource/v2") }.all {
+            it.url.toHttpUrl().queryParameter("subjectId") == "101" &&
+                it.url.toHttpUrl().queryParameter("se") == "5" && it.url.toHttpUrl().queryParameter("epFrom") == "10"
+        })
+        f.requests.clear()
+        try { f.resolver().resolve(target.copy(year = null)); fail("Ambiguous shows must require identity") }
+        catch (e: AlternateSourceException) { assertEquals(AlternateSourceFailure.IDENTITY, e.kind) }
+        assertFalse(f.requests.any { it.url.contains("resource/v2") })
+        var yearLookups = 0
+        assertEquals(2, f.resolver(identityYear = { requested ->
+            assertEquals(1668, requested.tmdbId); yearLookups++; 1994
+        }).resolve(target.copy(year = null)).size)
+        assertEquals(1, yearLookups)
+    }
+
+    @Test fun qualityTagsAreIgnoredInCatalogueAndResourceTitlesButIdentityRemainsStrict() = runBlocking {
+        val target = AlternateSourceTarget("Ramayana: Rise of a Legend", false, year = 2026)
+        val f = Fixture(target)
+        for (suffix in listOf("[CAM]", " [WEB-DL][1080p]", " [hDCaM]")) {
+            f.search.getJSONObject(0).put("title", target.title + suffix)
+            f.listingTitle = target.title + suffix
+            assertEquals(listOf(1080, 480), f.resolver().resolve(target).map { it.height })
+        }
+        f.search.getJSONObject(0).put("title", target.title + "[English]")
+        f.requests.clear()
+        assertTrue(f.resolver().resolve(target).isEmpty())
+        assertFalse(f.requests.any { it.url.contains("resource/v2") })
+        f.search.getJSONObject(0).put("title", target.title + "[CAM]").put("releaseDate", "2025-01-01")
+        assertTrue(f.resolver().resolve(target).isEmpty())
+        f.search.getJSONObject(0).put("releaseDate", "2026-01-01")
+        f.listingTitle = "Ramayana: The Epic[CAM]"
+        try { f.resolver().resolve(target); fail("Wrong resource title accepted") }
+        catch (e: AlternateSourceException) { assertEquals(AlternateSourceFailure.IDENTITY, e.kind) }
+    }
+
+    @Test fun missingWebsiteMovieFallsBackToGuestCatalogueAndReusesTheSessionForPlayback() = runBlocking {
+        val target = AlternateSourceTarget("The Avengers", false, 24428, 2012)
+        val f = Fixture(target)
+        f.nativeSearch = JSONArray(f.search.toString()).put(JSONObject().put("subjectId", "1998")
+            .put("subjectType", 1).put("title", "The Avengers").put("releaseDate", "1998-08-14"))
+        f.search = JSONArray().put(JSONObject().put("subjectId", "unrelated").put("subjectType", 1)
+            .put("title", "Avengers Grimm").put("releaseDate", "2018-01-01"))
+        val result = f.resolver().resolve(target)
+        assertEquals(listOf(1080, 480), result.map { it.height })
+        assertEquals(1, f.requests.count { it.url.contains("visitor-login") })
+        val native = f.requests.single { it.url.contains("subject-api/search") }
+        assertEquals("Bearer guest-fixture", native.headers["Authorization"])
+        assertEquals("POST", native.method)
+        assertEquals(24, JSONObject(native.jsonBody!!).getInt("pageSize"))
+        assertTrue(f.requests.filter { it.url.contains("resource/v2") }.all { it.url.toHttpUrl().queryParameter("subjectId") == "101" })
+    }
+
+    @Test fun fallbackNeverAcceptsTheWrongYearOrAnAmbiguousNativeMatch() = runBlocking {
+        val f = Fixture().apply { search = JSONArray() }
+        f.nativeSearch = JSONArray().put(JSONObject().put("subjectId", "900").put("subjectType", 1)
+            .put("title", "Inception").put("releaseDate", "2020-01-01"))
+        assertTrue(f.resolver().resolve(movie).isEmpty())
+        assertFalse(f.requests.any { it.url.contains("resource/v2") })
+        f.requests.clear()
+        f.nativeSearch = JSONArray().put(JSONObject().put("subjectId", "101").put("subjectType", 1)
+            .put("title", "Inception").put("releaseDate", "2010-01-01"))
+            .put(JSONObject().put("subjectId", "102").put("subjectType", 1).put("title", "Inception").put("releaseDate", "2010-01-01"))
+        try { f.resolver().resolve(movie); fail("Ambiguous native titles accepted") }
+        catch (e: AlternateSourceException) { assertEquals(AlternateSourceFailure.IDENTITY, e.kind) }
     }
 
     @Test fun upgradeNoticeAndPreviewDoNotBecomePlayableSources() = runBlocking {

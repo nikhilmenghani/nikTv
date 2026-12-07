@@ -101,8 +101,7 @@ internal fun sourceServerSections(tiles: List<SourceServerStatus>, loading: Bool
 
 /** Failed/empty checks are not successful servers. A quality list counts once per server. */
 internal fun automaticSourceCandidate(state: AlternateSourcePickerState): AlternateStream? {
-    alternateEarlyStream(state.streams)?.let { return it }
-    return if (successfulSourceServers(state).size >= 3) state.streams.maxByOrNull(::sourceStreamHeight) else null
+    return if (successfulSourceServers(state).size >= 6) state.streams.maxByOrNull(::sourceStreamHeight) else null
 }
 internal fun successfulSourceServers(state: AlternateSourcePickerState): List<SourceServerStatus> =
     state.serverChecks.filter { it.state == ServerCheck.FOUND && it.streams.isNotEmpty() }
@@ -127,7 +126,9 @@ internal suspend fun resolveNextAlternateSources(source: com.nikhil.niktv.model.
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { emptyList() }
     val selected = source.streams.firstOrNull { it.id == source.selectedId }
-    val preferred = selected?.let { selectedAlternateTarget(requested, it) } ?: requested
+    val preferred = (selected?.let { selectedAlternateTarget(requested, it) } ?: requested).let {
+        if (it.provider == AlternateSourceProvider.MOVIEBOX) it.copy(movieBoxSelection = source.target.movieBoxSelection) else it
+    }
     status("Checking the selected server…")
     val first = safe(preferred)
     if (first.isNotEmpty()) return first

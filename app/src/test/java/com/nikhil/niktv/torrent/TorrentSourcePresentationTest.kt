@@ -1,0 +1,142 @@
+package com.nikhil.niktv.torrent
+
+import android.app.Application
+import androidx.lifecycle.viewModelScope
+import com.nikhil.niktv.data.TmdbEpisode
+import com.nikhil.niktv.discovery.DiscoveryCard
+import com.nikhil.niktv.ui.AlternateAutoplayOutcome
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class, manifest = Config.NONE)
+class TorrentSourcePresentationTest {
+    @Test fun openLibraryDetailsRestoresSavedSeasonEpisodeAndFocusWithoutSourceSearch() = runTest(scheduler) {
+        val entry = TorrentLibraryEntry("tmdb-tv:1668", tmdbId = 1668, title = "Friends", series = true,
+            season = 5, episode = 10, episodeName = "Saved title", positionMillis = 300_000, durationMillis = 1_333_000)
+        var seasonRequests = 0
+        model.detailSeasonsLookup = { (1..10).toList() }
+        model.detailEpisodesLookup = { _, season ->
+            seasonRequests++; assertEquals(5, season)
+            (1..24).map { TmdbEpisode(5, it, "Loaded episode $it", null, null, null) }
+        }
+        data.value = data.value.copy(library = TorrentLibraryState(continueWatching = listOf(entry)))
+        model.openLibraryDetails(entry, "home:continue-watching")
+        assertEquals(5, data.value.season)
+        assertEquals(10, data.value.episode!!.episodeNumber)
+        assertEquals("episode:5:10", data.value.returnFocus)
+        model.state.first { it.loading == null && it.episodes.size == 24 }
+        assertEquals(1, seasonRequests)
+        assertEquals("Loaded episode 10", data.value.episode!!.name)
+        assertEquals("episode:5:10", data.value.returnFocus)
+        assertEquals(0, alternateCalls)
+        assertEquals(0, torrentCalls)
+        assertNull(data.value.playing)
+        assertEquals(entry, data.value.library.continueWatching.single())
+    }
+
+    @Test fun openingSavedDetailsKeepsTheWatchedEpisodeEvenIfMetadataOmitsItsRow() = runTest(scheduler) {
+        val entry = TorrentLibraryEntry("tmdb-tv:1669", tmdbId = 1669, title = "Series", series = true, season = 5, episode = 10)
+        model.detailSeasonsLookup = { listOf(1, 5) }
+        model.detailEpisodesLookup = { _, _ -> listOf(TmdbEpisode(5, 1, "First", null, null, null)) }
+        model.openLibraryDetails(entry)
+        model.state.first { it.loading == null && it.episodes.size == 2 }
+        assertTrue(data.value.episodes.any { it.seasonNumber == 5 && it.episodeNumber == 10 })
+        assertEquals("episode:5:10", data.value.returnFocus)
+        assertEquals(0, alternateCalls)
+    }
+    private val scheduler = TestCoroutineScheduler()
+    private lateinit var model: TorrentPortalViewModel
+    private lateinit var data: MutableStateFlow<TorrentPortalState>
+    private val episode = TmdbEpisode(1, 1423, "Episode 1423", null, null, null)
+    private var torrentCalls = 0
+    private var alternateCalls = 0
+    private lateinit var finishAlternate: (AlternateAutoplayOutcome) -> Unit
+    private val pending = CompletableDeferred<TorrentSearchSnapshot>()
+    private val source = TorrentSource("fixture", "Episode file", "magnet:?xt=urn:btih:fixture",
+        null, 1234, 10, "1080p", "Fixture")
+
+    @Before fun setup() {
+        Dispatchers.setMain(StandardTestDispatcher(scheduler))
+        model = TorrentPortalViewModel(RuntimeEnvironment.getApplication())
+        model.viewModelScope.coroutineContext[Job]!!.cancelChildren()
+        @Suppress("UNCHECKED_CAST")
+        data = TorrentPortalViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
+            .get(model) as MutableStateFlow<TorrentPortalState>
+        data.value = TorrentPortalState(title = DiscoveryCard(8630, true, "Series"), season = 1,
+            seasons = listOf(1), episodes = listOf(episode))
+        model.alternateStarter = { _, completion -> alternateCalls++; finishAlternate = completion }
+        model.torrentSourcesLookup = { _, _, update ->
+            torrentCalls++
+            update(TorrentSearchSnapshot(pending = setOf("Fixture")))
+            pending.await()
+        }
+    }
+    @After fun cleanup() {
+        model.viewModelScope.cancel()
+        pending.cancel()
+        Dispatchers.resetMain()
+    }
+    @Test fun alternateSearchAndCancellationNeverCreateATorrentResultsPage() {
+        model.episode(episode); scheduler.runCurrent()
+        assertEquals(1, alternateCalls)
+        assertEquals(0, torrentCalls)
+        assertNull(data.value.sources)
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(listOf(episode), data.value.episodes)
+        finishAlternate(AlternateAutoplayOutcome.CANCELLED)
+        assertNull(data.value.sources)
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(0, torrentCalls)
+    }
+    @Test fun exhaustedServersOpenTorrentSheetAndDismissReopenDoesNotRepeatLookup() {
+        model.episode(episode); scheduler.runCurrent()
+        finishAlternate(AlternateAutoplayOutcome.UNAVAILABLE); scheduler.runCurrent()
+        assertEquals(1, torrentCalls)
+        assertTrue(data.value.sourcesOpen)
+        assertEquals(setOf("Fixture"), data.value.sources!!.pending)
+        assertTrue(model.back())
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(episode, data.value.episode)
+        assertEquals("episode:1:1423", data.value.returnFocus)
+        val result = TorrentSearchSnapshot(listOf(source))
+        pending.complete(result); scheduler.runCurrent()
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(result, data.value.sources)
+        model.showTorrentSources()
+        assertTrue(data.value.sourcesOpen)
+        assertEquals(1, torrentCalls)
+        assertEquals(listOf(episode), data.value.episodes)
+    }
+    @Test fun explicitTorrentSearchOpensOnlyItsSheetAndRefreshIsExplicit() {
+        model.episode(episode, preferAlternate = false); scheduler.runCurrent()
+        assertEquals(0, alternateCalls)
+        assertEquals(1, torrentCalls)
+        assertTrue(data.value.sourcesOpen)
+        pending.complete(TorrentSearchSnapshot(listOf(source))); scheduler.runCurrent()
+        model.dismissTorrentSources(); model.showTorrentSources(); scheduler.runCurrent()
+        assertEquals(1, torrentCalls)
+        model.torrentSources(); scheduler.runCurrent()
+        assertEquals(2, torrentCalls)
+    }
+    @Test fun anotherEpisodeStartsWithCleanServerStateInsteadOfOldTorrentResults() {
+        data.value = data.value.copy(episode = episode, sources = TorrentSearchSnapshot(listOf(source)), sourcesOpen = true)
+        model.episode(episode.copy(episodeNumber = 1424)); scheduler.runCurrent()
+        assertNull(data.value.sources)
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(1424, data.value.episode!!.episodeNumber)
+        assertEquals(1, alternateCalls)
+        assertEquals(0, torrentCalls)
+    }
+}

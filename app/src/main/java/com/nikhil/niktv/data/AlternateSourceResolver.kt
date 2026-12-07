@@ -46,6 +46,7 @@ data class AlternateSourceTarget(
     val provider: AlternateSourceProvider = AlternateSourceProvider.AUTO,
     val preferredHeight: Int? = null,
     val flixQuestProviderId: String? = null,
+    val movieBoxSelection: MovieBoxCatalogueItem? = null,
 )
 
 data class AlternateStream(
@@ -89,6 +90,7 @@ class AlternateSourceResolver(
     private val flixQuestApiUrl: String = BuildConfig.FLIXQUEST_API_URL,
     private val flixQuestTimeoutMillis: Long = 75_000L,
     private val providerPriority: (List<AlternateSourceProvider>) -> List<AlternateSourceProvider> = { it },
+    private val identityYearLookup: suspend (AlternateSourceTarget) -> Int? = { null },
 ) {
     private data class Cached(val expiresAt: Long, val streams: List<AlternateStream>)
     private val cache = object : LinkedHashMap<AlternateSourceTarget, Cached>(16, .75f, true) {
@@ -154,6 +156,19 @@ class AlternateSourceResolver(
                 catch (_: Exception) { throw AlternateSourceException("Could not load FlixQuest servers. Try again later.") }
             }, baseUrl = flixQuestApiUrl).providers()
         } ?: throw AlternateSourceException("FlixQuest servers took too long to load. Try again later.")
+    }
+
+    internal suspend fun movieBoxTitles(query: String, series: Boolean): List<MovieBoxCatalogueItem> = withContext(Dispatchers.IO) {
+        sourceLookupTimeoutOrNull(15_000L) {
+            MovieBoxSourceResolver { request, _ ->
+                awaitSourceLookupReady()
+                try { fetch(request).also { response ->
+                    if (response.code !in 200..299) throw AlternateSourceException("MovieBox search failed (HTTP ${response.code}).", httpCode = response.code)
+                } } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (safe: AlternateSourceException) { throw safe }
+                  catch (_: Exception) { throw AlternateSourceException("Could not search MovieBox. Try again later.") }
+            }.searchTitles(query, series)
+        } ?: throw AlternateSourceException("MovieBox search took too long. Try again.")
     }
 
     private suspend fun lookup(target: AlternateSourceTarget,
@@ -276,7 +291,7 @@ class AlternateSourceResolver(
             }, baseUrl = flixQuestApiUrl).resolve(target)
         }
         if (target.provider == AlternateSourceProvider.MOVIEBOX) {
-            return MovieBoxSourceResolver { request, phase ->
+            return MovieBoxSourceResolver(identityYear = identityYearLookup) { request, phase ->
                 read(requirePublicHttps(request.url), request.headers, request.maxBytes, phase,
                     request.method, request.jsonBody, request.timeoutMillis)
             }.resolve(target)

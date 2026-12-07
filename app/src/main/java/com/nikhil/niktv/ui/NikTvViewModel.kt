@@ -512,6 +512,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     }
                     if (infos != OfflineDownloadSnapshots.state.value) {
                         OfflineDownloadSnapshots.publish(infos)
+                        MediaDownloadBadges.publishOffline(store.captureScope(), downloads, infos)
                         _state.update { it.copy(offlineDownloadRevision = it.offlineDownloadRevision + 1L) }
                     }
                     delay(2_000L)
@@ -6516,6 +6517,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private val alternateIdentity by lazy { com.nikhil.niktv.data.AlternateTmdbIdentity(
         fetch = { path, query -> tmdb.discoveryJson(path, query) }, configured = { tmdb.configured }) }
     private val alternateResolver by lazy { com.nikhil.niktv.data.AlternateSourceResolver(identityLookup = alternateIdentity::resolve,
+        identityYearLookup = alternateIdentity::releaseYear,
         providerPriority = { rows -> com.nikhil.niktv.data.SourceConfidenceStore.order(getApplication(), store.captureScope(), rows) { it.name } }) }
     internal var alternateSourceLookup: suspend (com.nikhil.niktv.data.AlternateSourceTarget) -> List<com.nikhil.niktv.data.AlternateStream> =
         { target ->
@@ -6662,6 +6664,12 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         alternateResults.clear()
         alternateResolver.invalidateTitle(target)
         seriesServerPrefs.edit().remove(sourcePreferenceKey(target)).apply()
+        seriesServerPrefs.edit().remove("moviebox:${sourcePreferenceKey(target)}").apply()
+        _state.update { current -> current.copy(nowPlaying = current.nowPlaying?.let { playing ->
+            val alternate = playing.alternateSource
+            if (alternate != null && alternate.target.tmdbId == target.tmdbId && alternate.target.title == target.title)
+                playing.copy(alternateSource = alternate.copy(target = alternate.target.copy(movieBoxSelection = null))) else playing
+        }) }
         val source = request.series ?: request.item
         episodeSeasonCaches = episodeSeasonCaches.filterNot { it.profileKey == profile && it.seriesId == source.id }
         _state.value.session?.let { portal.invalidateTile(it, source) }
@@ -6688,6 +6696,52 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var alternateAutoplayCompletion: ((AlternateAutoplayOutcome) -> Unit)? = null
     private var alternateDownloadSelection: ((com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit)? = null
     private var alternateAutoplayJob: Job? = null
+    private var movieBoxCatalogueJob: Job? = null
+    private var movieBoxCatalogueGeneration = 0L
+    internal var movieBoxCatalogueLookup: suspend (String, Boolean) -> List<com.nikhil.niktv.data.MovieBoxCatalogueItem> =
+        { query, series -> alternateResolver.movieBoxTitles(query, series) }
+
+    fun openMovieBoxSearch() {
+        val target = _state.value.alternateSources?.target ?: return
+        chooseAlternateSourcesManually()
+        cancelAlternateSearch()
+        _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = MovieBoxCatalogueState(target.title))) }
+        searchMovieBox(target.title)
+    }
+    fun closeMovieBoxSearch() {
+        movieBoxCatalogueGeneration++
+        movieBoxCatalogueJob?.cancel(); movieBoxCatalogueJob = null
+        _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = null)) }
+    }
+    fun searchMovieBox(query: String) {
+        val picker = _state.value.alternateSources ?: return
+        if (query.isBlank()) return
+        movieBoxCatalogueJob?.cancel()
+        val lookup = ++movieBoxCatalogueGeneration
+        _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = MovieBoxCatalogueState(query, loading = true))) }
+        movieBoxCatalogueJob = viewModelScope.launch {
+            try {
+                val items = movieBoxCatalogueLookup(query.trim(), picker.target.series)
+                if (lookup == movieBoxCatalogueGeneration && alternateProfile() == picker.profileKey &&
+                    _state.value.alternateSources?.request == picker.request && _state.value.alternateSources?.movieBoxCatalogue?.query == query)
+                    _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = MovieBoxCatalogueState(query, items = items))) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+              catch (_: Exception) {
+                if (lookup == movieBoxCatalogueGeneration && alternateProfile() == picker.profileKey)
+                    _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = MovieBoxCatalogueState(query,
+                        error = "Could not search MovieBox. Try again."))) }
+            }
+        }
+    }
+    fun chooseMovieBoxTitle(item: com.nikhil.niktv.data.MovieBoxCatalogueItem) {
+        val picker = _state.value.alternateSources ?: return
+        if (item !in picker.movieBoxCatalogue?.items.orEmpty() || item.series != picker.target.series) return
+        seriesServerPrefs.edit().putString("moviebox:${sourcePreferenceKey(picker.target)}",
+            kotlinx.serialization.json.Json.encodeToString(com.nikhil.niktv.data.MovieBoxCatalogueItem.serializer(), item)).apply()
+        closeMovieBoxSearch()
+        findAlternateSources(picker.target.copy(provider = com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX,
+            movieBoxSelection = item), resumeAutomatically = !picker.downloadMode)
+    }
     private var alternateAutoplayDeadlineJob: Job? = null
     private fun completeAlternateAutoplay(outcome: AlternateAutoplayOutcome) {
         val completion = alternateAutoplayCompletion
@@ -6702,6 +6756,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun closeAlternateSources() {
+        movieBoxCatalogueGeneration++
+        movieBoxCatalogueJob?.cancel(); movieBoxCatalogueJob = null
         _state.value.alternateSources?.let { alternateResults.save(alternateResultOwner, it) }
         alternateDownloadSelection = null
         alternateAutoplayDeadlineJob?.cancel(); alternateAutoplayDeadlineJob = null
@@ -6714,6 +6770,12 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun openAlternateSources(request: AlternateSourceRequest) = openAlternateSourcesInternal(request, null)
+
+    fun searchAlternateSources(request: AlternateSourceRequest) {
+        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
+        chooseAlternateSourcesManually()
+        openAlternateSourcesInternal(request, null, resumeAutomatically = false, searchOnly = true)
+    }
 
     internal fun openAlternateDownloadSources(request: AlternateSourceRequest,
         selected: (com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit) =
@@ -6740,17 +6802,26 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     private fun openAlternateSourcesInternal(request: AlternateSourceRequest, resumeTarget: com.nikhil.niktv.data.AlternateSourceTarget?,
         resumeAutomatically: Boolean = resumeTarget != null, preserveCompletion: Boolean = false,
-        downloadSelection: ((com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit)? = null) {
+        downloadSelection: ((com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit)? = null,
+        searchOnly: Boolean = false) {
         if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
         val protected = alternateProtectedMedia(request)
-        if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically, preserveCompletion, downloadSelection) }) return
-        val target = resumeTarget ?: alternateTargetFor(request)
+        if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically, preserveCompletion, downloadSelection, searchOnly) }) return
+        val original = resumeTarget ?: alternateTargetFor(request)
+        val selection = original.movieBoxSelection ?: runCatching {
+            seriesServerPrefs.getString("moviebox:${sourcePreferenceKey(original)}", null)?.let {
+                kotlinx.serialization.json.Json.decodeFromString(com.nikhil.niktv.data.MovieBoxCatalogueItem.serializer(), it)
+            }
+        }.getOrNull()
+        val target = if (selection != null && selection.series == original.series) original.copy(
+            movieBoxSelection = selection, provider = com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX) else original
         val owner = store.captureScope()
         val current = _state.value.alternateSources
         if (current != null && current.profileKey == alternateProfile() && alternateResultOwner == owner &&
             (current.lookupTarget ?: current.target).copy(preferredHeight = null) == target.copy(preferredHeight = null) &&
             current.downloadMode == (downloadSelection != null)) {
             if (downloadSelection != null) alternateDownloadSelection = downloadSelection
+            if (searchOnly) _state.update { it.copy(alternateSources = it.alternateSources?.copy(automaticPlay = false, searchOnly = true)) }
             reopenAlternateSources()
             return
         }
@@ -6761,7 +6832,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (retained != null) {
             _state.update { it.copy(alternateSources = retained.copy(request = request,
                 resumePositionMillis = request.resumePositionMillis, downloadMode = downloadSelection != null,
-                minimized = false, automaticPlay = false)) }
+                minimized = false, automaticPlay = false, searchOnly = searchOnly)) }
             if (resumeAutomatically && downloadSelection == null && retained.streams.isNotEmpty())
                 chooseAlternateStream(alternateResumeStream(retained.streams, target.preferredHeight)!!.id)
             else if (resumeAutomatically && downloadSelection == null && alternateAutoplayCompletion != null) {
@@ -6771,7 +6842,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             return
         }
         _state.update { it.copy(alternateSources = AlternateSourcePickerState(request, target, alternateProfile(),
-            flixQuestProviders = alternateFlixQuestCatalog, automaticPlay = resumeAutomatically,
+            flixQuestProviders = alternateFlixQuestCatalog, automaticPlay = resumeAutomatically, searchOnly = searchOnly,
             resumePositionMillis = request.resumePositionMillis, downloadMode = downloadSelection != null)) }
         // Series tiles ask for the episode first. Exact episode/movie actions resolve immediately.
         if (!target.series || request.episode != null || request.item.episodeNumber != null) findAlternateSources(target, resumeAutomatically = resumeAutomatically)
@@ -6803,7 +6874,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     fun findAlternateSources(target: com.nikhil.niktv.data.AlternateSourceTarget, resumeAutomatically: Boolean = false) {
         val picker = _state.value.alternateSources ?: return
-        if (picker.downloadMode && resumeAutomatically) { findAlternateSources(target, false); return }
+        if ((picker.downloadMode || picker.searchOnly) && resumeAutomatically) { findAlternateSources(target, false); return }
         if (picker.profileKey != alternateProfile()) { closeAlternateSources(); return }
         val protected = alternateProtectedMedia(picker.request).copy(title = target.title)
         if (gateAdultAction(protected, picker.request.type) { findAlternateSources(target) }) return
@@ -6825,8 +6896,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     alternateProfile() == picker.profileKey
             } ?: return@launch
             val best = alternateResumeStream(ready.streams, ready.target.preferredHeight)
-            if (best != null) chooseAlternateStream(best.id)
-            else if (alternateAutoplayCompletion != null) {
+            // Partial results stay available for manual Play. Do not let the
+            // deadline bypass the six-server threshold while lookup continues.
+            if (best != null) return@launch
+            if (alternateAutoplayCompletion != null) {
                 completeAlternateAutoplay(AlternateAutoplayOutcome.UNAVAILABLE)
                 closeAlternateSources()
             } else {
@@ -6843,9 +6916,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             val early = _state.map { state -> state.alternateSources?.takeIf {
                 generation == alternateLookupGeneration && it.profileKey == picker.profileKey && it.automaticPlay
             }?.let(::automaticSourceCandidate) }.filterNotNull().first()
-            // Start immediately from a ready 1080p-or-better source. Choosing
-            // cancels the remaining lookup work; the player can refresh servers
-            // on demand rather than competing for playback bandwidth.
+            // Start the best result after six distinct servers succeed. Manual
+            // Play remains available before that; choosing cancels remaining work.
             if (generation == alternateLookupGeneration && alternateProfile() == picker.profileKey)
                 chooseAlternateStream(early.id)
         }

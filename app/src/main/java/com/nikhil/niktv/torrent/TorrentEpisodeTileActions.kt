@@ -16,7 +16,8 @@ import com.nikhil.niktv.ui.initialFocusEntry
 /** Same action targets for touch and remote; merely focusing an action never invokes it. */
 @Composable
 internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorrents: () -> Unit,
-    refreshMetadata: (() -> Unit)? = null, download: (() -> Unit)? = null, reset: (() -> Unit)? = null) {
+    refreshMetadata: (() -> Unit)? = null, download: (() -> Unit)? = null, reset: (() -> Unit)? = null,
+    searchAlternate: (() -> Unit)? = null) {
     val entry = remember { FocusRequester() }
     Column(Modifier.initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         playAlternate?.let { action ->
@@ -24,8 +25,12 @@ internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorre
                 modifier = Modifier.focusRequester(entry),
                 supportingText = "Automatically choose the best quality, or choose manually", onClick = action)
         }
+        searchAlternate?.let { action ->
+            TileSheetAction("Search alternate sources", Icons.Default.ManageSearch,
+                modifier = if (playAlternate == null) Modifier.focusRequester(entry) else Modifier, onClick = action)
+        }
         TileSheetAction("Search torrent files", Icons.Default.Search,
-            modifier = if (playAlternate == null) Modifier.focusRequester(entry) else Modifier,
+            modifier = if (playAlternate == null && searchAlternate == null) Modifier.focusRequester(entry) else Modifier,
             supportingText = "Skip server lookup and choose a torrent", onClick = searchTorrents)
         download?.let { action ->
             TileSheetAction("Download for later", Icons.Default.Download,

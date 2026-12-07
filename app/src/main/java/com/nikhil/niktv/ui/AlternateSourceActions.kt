@@ -3,6 +3,7 @@ package com.nikhil.niktv.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
@@ -33,6 +34,7 @@ internal val LocalChooseIptvMovieVersion = staticCompositionLocalOf<((com.nikhil
 internal val LocalResetTileSources = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
 
 internal val LocalPlayAlternateSource = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
+internal val LocalSearchAlternateSource = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
 
 internal fun alternateSourceSupportsVlc(source: com.nikhil.niktv.model.AlternatePlaybackSource?): Boolean =
     source?.streams?.firstOrNull { it.id == source.selectedId }?.vlcCompatible != false
@@ -69,12 +71,18 @@ internal fun AlternateSourceMenuItem(
     includeReset: Boolean = true
 ) {
     val play = LocalPlayAlternateSource.current
+    val search = LocalSearchAlternateSource.current
     val inferredType = type ?: LocalRecommendationTypeFor.current?.invoke(item, null)
     val request = alternateSourceRequest(item, inferredType, series, season, episode)
     if (play != null && request != null) NikDropdownMenuItem(
         text = { Text("Play from another source") },
         leadingIcon = { Icon(Icons.Default.AltRoute, contentDescription = null) },
         onClick = { dismiss(); play(request) }
+    )
+    if (search != null && request != null) NikDropdownMenuItem(
+        text = { Text("Search alternate sources") },
+        leadingIcon = { Icon(Icons.Default.ManageSearch, contentDescription = null) },
+        onClick = { dismiss(); search(request) }
     )
     if (includeReset) ResetTileMenuItem(item, type, dismiss, series, season, episode)
 }

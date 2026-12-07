@@ -61,6 +61,7 @@ class TorrentAlternateSourcesTest {
         val request = torrentAlternateRequest(card, episode)
         val target = alternateTargetFor(request)
         assertEquals(1396, target.tmdbId)
+        assertEquals(2008, target.year)
         assertEquals("Breaking Bad", target.title)
         assertEquals(2, target.season)
         assertEquals(9, target.episode)

@@ -58,6 +58,7 @@ internal fun PlayerMediaTileContent(item: MediaItem, current: Boolean, isTv: Boo
                     style = MaterialTheme.typography.labelSmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
+            MediaDownloadBadge(item)
         }
     }
 }

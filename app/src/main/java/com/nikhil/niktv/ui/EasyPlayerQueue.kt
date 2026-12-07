@@ -71,7 +71,8 @@ internal fun EasyPlayerQueue(items: List<MediaItem>, type: CatalogType?, playing
                         val episode = if (type == CatalogType.SERIES) item.episodeIdentityLabel() else null
                         val title = if (episode != null) item.episodeTitleWithoutIdentity().ifBlank { episode } else item.title
                         EasyMediaTile(EasyBrowseEntry(keys[index].toString(), title, Icons.Default.PlayArrow,
-                            episode?.takeUnless { it == title }, status = "Playing".takeIf { index == current }),
+                            episode?.takeUnless { it == title }, status = observedMediaDownloadBadge(item)?.label
+                                ?: "Playing".takeIf { index == current }),
                             open = { if (index == current) dismiss() else select(item, index) },
                             actions = toggleFavorite?.let { toggle -> listOf(easySaveAction(item.id in favoriteIds) { toggle(item) }) }.orEmpty(),
                             modifier = if (index == initial) Modifier.focusRequester(entry) else Modifier)

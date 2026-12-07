@@ -158,6 +158,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 LocalViewerLayout provides viewerLayout,
                 LocalOpenUserProfiles provides { openMain(PortalNavigationRequests.PROFILE_CHOOSER) },
                 LocalPlayAlternateSource provides alternateModel::playAlternateSourceAutomatically,
+                LocalSearchAlternateSource provides alternateModel::searchAlternateSources,
                 com.nikhil.niktv.ui.LocalResetTileSources provides alternateModel::resetTileSources,
                 LocalUpNextEpisodeTitle provides remember { alternateModel::observeUpNextEpisodeTitle },
                 LocalDirectPortalActions provides actions, LocalPortalFocusReturn provides portalFocus) {
@@ -177,7 +178,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                 onPlayItem = model::queueEpisode, onVideoFrameRendered = model::playbackStarted,
                                 onPlaybackEngineChanged = model::playbackEngine, startFullscreen = true)
                             }
-                            state.transfer?.storageWarning?.takeIf { !state.advanceRequested }?.let { warning ->
+                            (state.transfer?.storageWarning ?: state.nextStorageWarning?.let { "Next episode: $it" })?.let { warning ->
                                 Surface(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(16.dp).widthIn(max = 640.dp),
                                     shape = RoundedCornerShape(12.dp), color = Color(0xDC231C13), contentColor = Color(0xFFFFCC80)) {
                                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +242,10 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     AlternateSourceDialog(sources, alternateModel::minimizeAlternateSources,
                         alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually,
                         downloadTorrents = if (sources.downloadMode) ({ alternateModel.closeAlternateSources(); model.downloadTorrentInstead() }) else null,
-                        select = alternateModel::selectAlternateSource, reopen = alternateModel::reopenAlternateSources, pauseSearch = alternateModel::toggleAlternateSearchPause, cancelSearch = alternateModel::cancelAlternateSearch)
+                        select = alternateModel::selectAlternateSource, reopen = alternateModel::reopenAlternateSources, pauseSearch = alternateModel::toggleAlternateSearchPause, cancelSearch = alternateModel::cancelAlternateSearch,
+                openMovieBox = if (com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank()) alternateModel::openMovieBoxSearch else null,
+                searchMovieBox = alternateModel::searchMovieBox, chooseMovieBox = alternateModel::chooseMovieBoxTitle,
+                closeMovieBox = alternateModel::closeMovieBoxSearch, reset = { alternateModel.resetTileSources(sources.request) })
                 }
                 alternateState.alternateEpisodeTransition?.let { AlternateEpisodeProgress(alternateModel, it) }
                 ParentalPinPrompt(alternateModel)

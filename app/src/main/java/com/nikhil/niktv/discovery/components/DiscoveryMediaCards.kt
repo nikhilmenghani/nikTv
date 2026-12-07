@@ -505,6 +505,7 @@ internal fun ModernPosterCard(
                 if (fraction > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0xFF333333))) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color(0xFFE50914)))
                 }
+                com.nikhil.niktv.ui.MediaDownloadBadge(item, Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
             Text(
                 item.title,

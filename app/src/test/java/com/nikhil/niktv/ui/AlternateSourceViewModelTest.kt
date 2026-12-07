@@ -36,6 +36,94 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun searchOnlyKeepsSixReadyServersAndCompletedResultsManualUntilPlayIsPressed() {
+        val pending = deferred()
+        vm.alternateSourceLookup = { pending.await() }
+        vm.searchAlternateSources(AlternateSourceRequest(movie, CatalogType.MOVIES)); scheduler.runCurrent()
+        val links = (1..6).map { stream("manual-$it").copy(height = 1080) }
+        mutableState.value = mutableState.value.copy(alternateSources = vm.state.value.alternateSources!!.copy(
+            streams = links, serverChecks = links.map { SourceServerStatus(it.id, it.id, ServerCheck.FOUND, listOf(it)) }))
+        scheduler.runCurrent(); scheduler.advanceTimeBy(60_000); scheduler.runCurrent()
+        assertTrue(vm.state.value.alternateSources!!.searchOnly)
+        assertFalse(vm.state.value.alternateSources!!.automaticPlay)
+        assertNull(vm.state.value.nowPlaying)
+        pending.complete(links); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        vm.chooseAlternateStream(links.first().id); scheduler.runCurrent()
+        assertEquals(links.first().url, vm.state.value.nowPlaying!!.url)
+    }
+
+    @Test fun searchOnlyReopensCachedResultsWithoutLookupOrPlayback() {
+        var calls = 0
+        vm.alternateSourceLookup = { calls++; listOf(stream("cached").copy(height = 1080)) }
+        val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
+        vm.searchAlternateSources(request); scheduler.runCurrent(); vm.closeAlternateSources()
+        vm.searchAlternateSources(request); scheduler.runCurrent()
+        assertEquals(1, calls)
+        assertTrue(vm.state.value.alternateSources!!.searchOnly)
+        assertNull(vm.state.value.nowPlaying)
+    }
+
+    @Test fun searchOnlyTakesOverAnAutomaticLookupWithoutRepeatingItOrPlayingItsLateResult() {
+        var calls = 0
+        val pending = deferred()
+        val outcomes = mutableListOf<AlternateAutoplayOutcome>()
+        vm.alternateSourceLookup = { calls++; pending.await() }
+        val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
+        vm.openAlternateSourcesAutomatically(request, outcomes::add); scheduler.runCurrent()
+        vm.searchAlternateSources(request); scheduler.runCurrent()
+        pending.complete(listOf(stream("late-hd").copy(height = 1080))); scheduler.runCurrent()
+        scheduler.advanceTimeBy(60_000); scheduler.runCurrent()
+        assertEquals(1, calls)
+        assertNull(vm.state.value.nowPlaying)
+        assertTrue(outcomes.isEmpty())
+        assertTrue(vm.state.value.alternateSources!!.searchOnly)
+    }
+
+    @Test fun searchOnlyAlsoKeepsMovieBoxTitleSelectionAndRefreshManual() {
+        val selection = com.nikhil.niktv.data.MovieBoxCatalogueItem("101", movie.title, 2010, false)
+        vm.alternateSourceLookup = { listOf(stream("moviebox:101").copy(label = "1080p · MovieBox")) }
+        vm.movieBoxCatalogueLookup = { _, _ -> listOf(selection) }
+        val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
+        vm.searchAlternateSources(request); scheduler.runCurrent()
+        vm.openMovieBoxSearch(); scheduler.runCurrent(); vm.chooseMovieBoxTitle(selection); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        assertFalse(vm.state.value.alternateSources!!.automaticPlay)
+        vm.findAlternateSources(vm.state.value.alternateSources!!.target, resumeAutomatically = true); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        vm.resetTileSources(request); scheduler.runCurrent()
+    }
+    @Test fun manualMovieBoxSelectionPersistsForNextEpisodeAndResetRemovesTheReference() {
+        val request = AlternateSourceRequest(series.copy(id = "episode:1", seasonNumber = 1, episodeNumber = 1),
+            CatalogType.SERIES, series, 1, 1, releaseYear = 1994)
+        val selection = com.nikhil.niktv.data.MovieBoxCatalogueItem("101", "Friends", 1994, true)
+        val calls = mutableListOf<AlternateSourceTarget>()
+        vm.alternateSourceLookup = { target -> calls += target; listOf(stream("moviebox:101").copy(label = "1080p · MovieBox")) }
+        vm.movieBoxCatalogueLookup = { _, _ -> listOf(selection) }
+        vm.openAlternateSources(request); scheduler.runCurrent()
+        vm.openMovieBoxSearch(); scheduler.runCurrent()
+        assertEquals(listOf(selection), vm.state.value.alternateSources!!.movieBoxCatalogue!!.items)
+        vm.chooseMovieBoxTitle(selection); scheduler.runCurrent()
+        assertEquals(selection, vm.state.value.nowPlaying!!.alternateSource!!.target.movieBoxSelection)
+        vm.playNextEpisode(); scheduler.runCurrent()
+        assertEquals(2, calls.last().episode)
+        assertEquals(selection, calls.last().movieBoxSelection)
+        vm.resetTileSources(request); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying!!.alternateSource!!.target.movieBoxSelection)
+        vm.closePlayer(); vm.openAlternateSources(request); scheduler.runCurrent()
+        assertNull(calls.last().movieBoxSelection)
+    }
+
+    @Test fun dismissedMovieBoxSearchCannotReopenFromALateFailure() {
+        val pending = CompletableDeferred<Unit>()
+        vm.alternateSourceLookup = { listOf(stream("fixture")) }
+        vm.movieBoxCatalogueLookup = { _, _ -> withContext(NonCancellable) { pending.await() }; throw java.io.IOException("Fixture") }
+        vm.openAlternateSources(AlternateSourceRequest(movie, CatalogType.MOVIES)); scheduler.runCurrent()
+        vm.openMovieBoxSearch(); scheduler.runCurrent()
+        vm.closeMovieBoxSearch()
+        pending.complete(Unit); scheduler.runCurrent()
+        assertNull(vm.state.value.alternateSources!!.movieBoxCatalogue)
+    }
     @Test fun pauseAndResumeSearchKeepsTheSameLookupAndCancelRetainsItsAvailableChoices() {
         val first = deferred()
         var started = 0
@@ -226,7 +314,7 @@ class AlternateSourceViewModelTest {
         assertNull(vm.state.value.alternateEpisodeTransition)
     }
 
-    @Test fun automaticDeadlineUsesReadyLowerQualityAndIgnoresLateHigherQuality() {
+    @Test fun partialResultsAfterDeadlineRemainAvailableForImmediateManualPlay() {
         val delayed = deferred()
         vm.alternateSourceLookup = { withContext(NonCancellable) { delayed.await() } }
         val outcomes = mutableListOf<AlternateAutoplayOutcome>()
@@ -237,6 +325,10 @@ class AlternateSourceViewModelTest {
         scheduler.runCurrent()
         assertNull(vm.state.value.nowPlaying)
         scheduler.advanceTimeBy(30_000); scheduler.runCurrent()
+        assertNull(vm.state.value.nowPlaying)
+        assertTrue(vm.state.value.alternateSources!!.loading)
+        assertTrue(outcomes.isEmpty())
+        vm.chooseAlternateStream(ready.id); scheduler.runCurrent()
         assertEquals(ready.url, vm.state.value.nowPlaying?.url)
         assertEquals(listOf(AlternateAutoplayOutcome.PLAYING), outcomes)
         val active = vm.state.value.nowPlaying
@@ -267,16 +359,24 @@ class AlternateSourceViewModelTest {
         assertEquals("manual-1080", vm.state.value.alternateSources!!.streams.single().id)
     }
 
-    @Test fun automaticPlaybackStartsReadyHdWithoutWaitingForSlowerBetterSources() {
+    @Test fun automaticPlaybackWaitsForSixSuccessfulServersEvenWithReadyHd() {
         val late = deferred()
         val outcomes = mutableListOf<AlternateAutoplayOutcome>()
         vm.alternateSourceLookup = { withContext(NonCancellable) { late.await() } }
         vm.openAlternateSourcesAutomatically(AlternateSourceRequest(movie, CatalogType.MOVIES), outcomes::add)
         scheduler.runCurrent()
         val hd = stream("ready-hd").copy(height = 1080)
-        mutableState.value = mutableState.value.copy(alternateSources = mutableState.value.alternateSources!!.copy(streams = listOf(hd)))
+        val links = listOf(hd) + (2..6).map { stream("ready-$it").copy(height = 720) }
+        val checks = links.map { SourceServerStatus(it.id, it.id, ServerCheck.FOUND, listOf(it)) }
+        mutableState.value = mutableState.value.copy(alternateSources = mutableState.value.alternateSources!!.copy(
+            streams = links.take(5), serverChecks = checks.take(5)))
         scheduler.runCurrent()
-        assertEquals("Ready HD must start before the full lookup completes", hd.url, vm.state.value.nowPlaying?.url)
+        assertNull(vm.state.value.nowPlaying)
+        assertTrue(outcomes.isEmpty())
+        mutableState.value = mutableState.value.copy(alternateSources = mutableState.value.alternateSources!!.copy(
+            streams = links, serverChecks = checks))
+        scheduler.runCurrent()
+        assertEquals("The sixth successful server starts the best available result", hd.url, vm.state.value.nowPlaying?.url)
         assertEquals(listOf(AlternateAutoplayOutcome.PLAYING), outcomes)
         val active = vm.state.value.nowPlaying!!
         late.complete(listOf(stream("late-4k").copy(height = 2160)))

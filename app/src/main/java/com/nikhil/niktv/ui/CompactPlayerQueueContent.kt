@@ -40,6 +40,7 @@ internal fun CompactPlayerQueueContent(
                 Text("Playing", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp), color = Color(0xFFFFB3B9))
             }
+            if (!live) MediaDownloadBadge(item)
             if (pinned) Icon(Icons.Default.PushPin, "Pinned", Modifier.size(14.dp), tint = Color.LightGray)
             if (favorite) Icon(Icons.Default.Favorite, "Favorite", Modifier.size(14.dp), tint = Color(0xFFFF727A))
             availabilityFlag?.let { Icon(Icons.Default.Flag, it.label, Modifier.size(14.dp), tint = IptvAvailabilityAmber) }

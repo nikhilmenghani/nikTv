@@ -27,8 +27,14 @@ class MovieBoxPlaybackDeviceTest {
         awaitSetupRecovery(instrumentation.targetContext)
         check(movieBoxSigningKey().isNotBlank()) { "MovieBox GitHub configuration is not available on this device." }
         val resolver = AlternateSourceResolver()
-        for (target in listOf(AlternateSourceTarget("Inception", false, 27205, 2010, provider = AlternateSourceProvider.MOVIEBOX),
-            AlternateSourceTarget("Breaking Bad", true, 1396, 2008, 1, 1, AlternateSourceProvider.MOVIEBOX))) {
+        val targets = when (InstrumentationRegistry.getArguments().getString("movieBoxTitle")) {
+            "avengers" -> listOf(AlternateSourceTarget("The Avengers", false, 24428, 2012, provider = AlternateSourceProvider.MOVIEBOX))
+            "ramayana" -> listOf(AlternateSourceTarget("Ramayana: Rise of a Legend", false, year = 2026, provider = AlternateSourceProvider.MOVIEBOX))
+            "friends" -> listOf(AlternateSourceTarget("Friends", true, 1668, 1994, 5, 10, AlternateSourceProvider.MOVIEBOX))
+            else -> listOf(AlternateSourceTarget("Inception", false, 27205, 2010, provider = AlternateSourceProvider.MOVIEBOX),
+                AlternateSourceTarget("Breaking Bad", true, 1396, 2008, 1, 1, AlternateSourceProvider.MOVIEBOX))
+        }
+        for (target in targets) {
             val stream = resolver.resolve(target).maxByOrNull { it.height ?: 0 }
             assertNotNull("No MovieBox stream for ${target.title}", stream)
             val chosen = stream!!
@@ -64,7 +70,7 @@ class MovieBoxPlaybackDeviceTest {
                 fail("${target.title}: $message")
             }
             try {
-                await("Full media did not render") { player.duration > 3_000_000 && player.currentPosition > 1_000 &&
+                await("Full media did not render") { player.duration > (if (target.series) 20 * 60_000 else 3_000_000) && player.currentPosition > 1_000 &&
                     (player.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 0 }
                 var previousFrames = 0
                 instrumentation.runOnMainSync {

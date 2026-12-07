@@ -8,6 +8,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AlternateTmdbIdentityTest {
+    @Test fun missingPremiereYearUsesTheExactIdAndCachesAcrossEpisodes() = runBlocking {
+        var calls = 0
+        val lookup = AlternateTmdbIdentity(fetch = { path, query ->
+            calls++; assertEquals("/tv/1668", path); assertTrue(query.isEmpty())
+            response("""{"id":1668,"first_air_date":"1994-09-22"}""")
+        })
+        val target = AlternateSourceTarget("Friends", true, 1668, season = 5, episode = 10)
+        assertEquals(1994, lookup.releaseYear(target))
+        assertEquals(1994, lookup.releaseYear(target.copy(season = 6, episode = 1)))
+        assertEquals(1, calls)
+        assertEquals(2001, lookup.releaseYear(target.copy(year = 2001)))
+        assertNull(lookup.releaseYear(target.copy(tmdbId = null)))
+        assertEquals(1, calls)
+    }
+    @Test fun missingYearNeverUsesAnotherIdentityAndMetadataFailureIsRecoverable() = runBlocking {
+        val target = AlternateSourceTarget("Friends", true, 1668)
+        val wrong = AlternateTmdbIdentity(fetch = { _, _ -> response("""{"id":99,"first_air_date":"1994-09-22"}""") })
+        assertNull(wrong.releaseYear(target))
+        var fail = true
+        val retry = AlternateTmdbIdentity(fetch = { _, _ ->
+            if (fail) throw java.io.IOException("Offline")
+            response("""{"id":1668,"first_air_date":"1994-09-22"}""")
+        })
+        assertNull(retry.releaseYear(target))
+        fail = false
+        assertEquals(1994, retry.releaseYear(target))
+    }
+
     private val numeric = AlternateSourceTarget("1917", false)
     private fun response(value: String) = Json.parseToJsonElement(value).jsonObject
 
