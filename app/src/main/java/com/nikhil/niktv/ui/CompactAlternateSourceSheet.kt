@@ -138,7 +138,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                         val selected = pickedServer?.id == server.id
                         var focused by remember { mutableStateOf(false) }
                         val shape = RoundedCornerShape(10.dp)
-                        val entry = cardFocus.getOrPut(server.id) { FocusRequester() }
+                        val entry = remember(cardFocus, server.id) { cardFocus.getOrPut(server.id) { FocusRequester() } }
                         Surface(onClick = { choose(server.streams.first().id) },
                             modifier = Modifier.width(width).height(if (short) 44.dp else 48.dp)
                                 .focusRequester(entry).onFocusChanged { focused = it.isFocused }

@@ -100,13 +100,13 @@ class StalkerSearchReadReuseTest {
         val app = RuntimeEnvironment.getApplication()
         val other = StalkerPortalClient(app)
         try {
-            val record = StalkerPortalClient::class.java.getDeclaredMethod("recordRateLimit", java.lang.Long::class.java).apply { isAccessible = true }
+            val record = StalkerPortalClient::class.java.getDeclaredMethod("recordRateLimit", java.lang.Long::class.java, PortalProfile::class.java).apply { isAccessible = true }
             val clear = StalkerPortalClient::class.java.getDeclaredMethod("clearRateLimitStrikes").apply { isAccessible = true }
-            record.invoke(client, 3600L)
+            record.invoke(client, 3600L, session.profile)
             val deadline = client.cooldownDeadlineMillis()
             clear.invoke(other)
             assertEquals(deadline, other.cooldownDeadlineMillis())
-            record.invoke(other, 30L)
+            record.invoke(other, 30L, session.profile)
             assertTrue(other.cooldownDeadlineMillis()!! >= deadline!!)
             app.getSharedPreferences("portal_traffic_guard", Context.MODE_PRIVATE).edit().putLong("blocked_until", 1L).commit()
             clear.invoke(client)

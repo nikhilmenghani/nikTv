@@ -96,6 +96,8 @@ class PlayfyPortalNavigationTest {
         ProfilePortalAccess.setAllowed(context, general, ProfilePortalAccess.TORRENTS, true)
         assertFalse(ProfilePortalAccess.TORRENTS in ProfilePortalAccess.hidden(context, general))
         assertTrue(ProfilePortalAccess.TORRENTS in ProfilePortalAccess.hidden(context, kids))
+        assertTrue(com.nikhil.niktv.torrent.TorrentPlaybackPreferences.enabled(context, kids))
+        com.nikhil.niktv.torrent.TorrentPlaybackPreferences.set(context, kids, false)
         val profile = UserProfile(general.profileId, "Torrent viewer")
         ProfileSetupStore.save(context, ProfileSetupDraft(profile, "101", existing = true,
             selected = setOf(ProfilePortalAccess.TORRENTS), startingPortal = ProfilePortalAccess.TORRENTS, torrentPrefetchNext = true))
