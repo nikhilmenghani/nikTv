@@ -16,6 +16,14 @@ import androidx.compose.ui.unit.dp
 internal fun sheetActionColumns(width: Float, fontScale: Float, portraitPhone: Boolean): Int =
     if (portraitPhone) 1 else ((width + 8f) / (224f * fontScale.coerceAtLeast(1f) + 8f)).toInt().coerceIn(1, 3)
 
+/** Use the fewest rows that fit, sharing actions evenly instead of leaving an orphan. */
+internal fun sheetActionRowSizes(count: Int, maxColumns: Int): List<Int> {
+    if (count <= 0) return emptyList()
+    val columns = maxColumns.coerceAtLeast(1)
+    val rows = (count - 1) / columns + 1
+    return List(rows) { row -> count / rows + if (row < count % rows) 1 else 0 }
+}
+
 @Composable
 internal fun actionOptionsSheetWidth(): Dp =
     (LocalConfiguration.current.screenWidthDp * .94f).dp.coerceAtMost(960.dp)
@@ -41,30 +49,34 @@ internal fun AdaptiveSheetActions(modifier: Modifier = Modifier, content: @Compo
         CompositionLocalProvider(LocalTileActionWidth provides cellWidth) {
             Layout(content = content) { children, constraints ->
                 val width = constraints.maxWidth
-                val actualColumns = columns.coerceAtMost(children.count { it.parentData is ActionCellData }.coerceAtLeast(1))
-                val cell = ((width - gap * (actualColumns - 1)) / actualColumns).coerceAtLeast(1)
                 val placed = mutableListOf<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>()
                 var y = 0
-                var column = 0
-                var rowHeight = 0
-                fun finishRow() {
-                    if (column > 0) { y += rowHeight + gap; column = 0; rowHeight = 0 }
-                }
-                children.forEach { child ->
-                    if (child.parentData is ActionCellData) {
-                        val item = child.measure(constraints.copy(minWidth = cell, maxWidth = cell, minHeight = 0))
-                        placed += Triple(item, column * (cell + gap), y)
-                        rowHeight = maxOf(rowHeight, item.height)
-                        column++
-                        if (column == actualColumns) finishRow()
+                var index = 0
+                while (index < children.size) {
+                    if (children[index].parentData is ActionCellData) {
+                        val start = index
+                        while (index < children.size && children[index].parentData is ActionCellData) index++
+                        // A full-width field/divider separates independent action groups.
+                        val rowSizes = sheetActionRowSizes(index - start, columns)
+                        val actualColumns = rowSizes.first()
+                        val cell = ((width - gap * (actualColumns - 1)) / actualColumns).coerceAtLeast(1)
+                        var action = start
+                        rowSizes.forEach { rowSize ->
+                            val inset = (width - (cell * rowSize + gap * (rowSize - 1))) / 2
+                            var rowHeight = 0
+                            repeat(rowSize) { column ->
+                                val item = children[action++].measure(constraints.copy(minWidth = cell, maxWidth = cell, minHeight = 0))
+                                placed += Triple(item, inset + column * (cell + gap), y)
+                                rowHeight = maxOf(rowHeight, item.height)
+                            }
+                            y += rowHeight + gap
+                        }
                     } else {
-                        finishRow()
-                        val item = child.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0))
+                        val item = children[index++].measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0))
                         placed += Triple(item, 0, y)
                         y += item.height + gap
                     }
                 }
-                finishRow()
                 layout(width, (y - gap).coerceAtLeast(0)) {
                     placed.forEach { (item, x, top) -> item.placeRelative(x, top) }
                 }

@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.discovery.*
+import com.nikhil.niktv.model.DashboardSurface
 import com.nikhil.niktv.torrent.TorrentEpisodeTileActions
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,7 +29,7 @@ class AdaptiveSheetActionsDeviceTest {
         ins.setInTouchMode(false)
         ins.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
         fun nodes(): List<AccessibilityNodeInfo> {
-            ins.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             val result = mutableListOf<AccessibilityNodeInfo>()
             fun visit(n: AccessibilityNodeInfo?) { n ?: return; result += n; repeat(n.childCount) { visit(n.getChild(it)) } }
             visit(ins.uiAutomation.rootInActiveWindow)
@@ -89,7 +91,16 @@ class AdaptiveSheetActionsDeviceTest {
                     var last = bounds(labels[0]); var stable = 0
                     await("Action bounds settle") { val now = bounds(labels[0]); stable = if(now == last) stable + 1 else 0; last = now; stable >= 4 }
                     val first = bounds(labels[0]); val second = bounds(labels[1])
-                    NavigationAuditEvidence.capture("adaptive-sheet-$layout-$family-before")
+                    val visible = labels.filter { action(it) != null }.map(::bounds)
+                    if (visible.size == labels.size) {
+                        val rows = visible.groupBy { it.top }.toSortedMap().values
+                        assertTrue("$layout/$family rows share actions evenly: ${rows.map { it.size }}",
+                            rows.maxOf { it.size } - rows.minOf { it.size } <= 1)
+                        if (layout != "portrait" && rows.first().size == 3)
+                            assertEquals("Seven options avoid a lone last action", listOf(3, 2, 2), rows.map { it.size })
+                    }
+                    assertTrue("Visible actions keep equal widths", visible.map { it.width() }.distinct().size == 1)
+                    capture("adaptive-sheet-$layout-$family-before")
                     assertEquals("$layout/$family first=$first second=$second", layout == "portrait", first.top != second.top)
                     assertTrue(action(labels[0])!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
                     await("First action owns focus") { action(labels[0])?.isFocused == true }
@@ -104,12 +115,87 @@ class AdaptiveSheetActionsDeviceTest {
                         ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
                         await("Up returns to first row") { action(labels[0])?.isFocused == true }
                     }
-                    NavigationAuditEvidence.capture("adaptive-sheet-$layout-$family")
+                    capture("adaptive-sheet-$layout-$family")
                     assertFalse("Navigation does not run an action", chosen)
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Action returns to its episode") { chosen && action("Episode")?.isFocused == true }
                 } finally { ins.runOnMainSync { host.finish() } }
             }
         } finally { ins.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE); ins.setInTouchMode(true) }
+    }
+
+    @Test fun portalOptionsBalanceFourChoicesThroughTheProductionHeader() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        fun action(label: String): AccessibilityNodeInfo? {
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                node ?: return null
+                if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
+                repeat(node.childCount) { find(node.getChild(it))?.let { match -> return match } }
+                return null
+            }
+            var node = find(ins.uiAutomation.rootInActiveWindow)
+            while (node != null && !node.isFocusable) node = node.parent
+            return node
+        }
+        fun await(message: String, check: () -> Boolean) {
+            val deadline = SystemClock.uptimeMillis() + 8000
+            while (SystemClock.uptimeMillis() < deadline) { ins.waitForIdleSync(); if (check()) return; SystemClock.sleep(40) }
+            capture("balanced-portals-failure")
+            assertTrue(message, check())
+        }
+        fun bounds(label: String) = Rect().also { requireNotNull(action(label)).getBoundsInScreen(it) }
+        val names = listOf("Xtream", "Stalker", "Sports", "Torrents")
+        var selected: String? = null
+        try {
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                val tab = remember { FocusRequester() }
+                val play = remember { FocusRequester() }
+                CompositionLocalProvider(LocalDirectPortalActions provides names.map { name ->
+                    DirectPortalAction(name, Icons.Default.PlayArrow, name == "Xtream", id = name) { selected = name }
+                }) {
+                    Box(Modifier.fillMaxSize().initialFocusEntry(tab)) {
+                        DiscoveryTopNavigation(DashboardSurface.HOME, "Test", tab, play, {}, {}, {}, {}, false, {}, null)
+                    }
+                }
+            } } }
+            val trigger = "Profile and portals: Test"
+            await("Production header is ready") { action(trigger) != null }
+            await("Header initial entry has completed") { action("Home")?.isFocused == true }
+            assertTrue(action(trigger)!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Profile owns focus") { action(trigger)?.isFocused == true }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected portal receives focus") { action("Xtream")?.isFocused == true }
+            var last = bounds("Xtream"); var stable = 0
+            await("Portal sheet settles") { val now = bounds("Xtream"); stable = if (last == now) stable + 1 else 0; last = now; stable >= 4 }
+            val cards = names.map(::bounds)
+            assertEquals("Four choices use two balanced rows", listOf(2, 2), cards.groupBy { it.top }.toSortedMap().values.map { it.size })
+            assertEquals(1, cards.map { it.width() }.distinct().size)
+            assertTrue("Switch profile remains full width below the portals", bounds("Switch profile").width() > cards[0].width())
+            capture("balanced-portals-selected")
+            for ((key, target) in listOf(KeyEvent.KEYCODE_DPAD_RIGHT to "Stalker", KeyEvent.KEYCODE_DPAD_DOWN to "Torrents",
+                KeyEvent.KEYCODE_DPAD_LEFT to "Sports", KeyEvent.KEYCODE_DPAD_UP to "Xtream")) {
+                ins.sendKeyDownUpSync(key)
+                await("D-pad reaches $target") { action(target)?.isFocused == true }
+                assertEquals("Focus never resizes an option", cards[names.indexOf(target)], bounds(target))
+            }
+            assertNull("Moving between portals never switches one", selected)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("Back closes the sheet and restores the profile") { action("Xtream") == null && action(trigger)?.isFocused == true }
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+
+    private fun capture(label: String) {
+        NavigationAuditEvidence.capture(label)
+        // Private cache remains readable through run-as on older Fire OS builds.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (extension in listOf("png", "txt")) {
+            val file = java.io.File(context.externalCacheDir, "navigation-audit/$label.$extension")
+            if (file.exists()) file.copyTo(java.io.File(context.cacheDir, "$label.$extension"), overwrite = true)
+        }
     }
 }
