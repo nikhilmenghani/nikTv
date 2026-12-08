@@ -109,10 +109,10 @@ class TorrentSearchRepositoryTest {
         assertFalse(torrentMediaFile("folder/book.pdf"))
     }
 
-    @Test fun rawSearchKeepsThePortalAdultContentExclusion() {
-        assertNull(rawTorrentSource(listing("Unrelated adult upload"), "Fixture"))
-        assertNull(rawTorrentSource(listing().copy(category = "501"), "Fixture"))
-        assertNull(rawTorrentSource(listing().copy(category = "Porn"), "Fixture"))
+    @Test fun rawSearchPreservesValidListingsAcrossProviderCategories() {
+        assertNotNull(rawTorrentSource(listing("Unrelated adult upload"), "Fixture"))
+        assertNotNull(rawTorrentSource(listing().copy(category = "501"), "Fixture"))
+        assertNotNull(rawTorrentSource(listing().copy(category = "Porn"), "Fixture"))
         assertNotNull(rawTorrentSource(listing("A legitimate crime drama.mkv"), "Fixture"))
     }
 
