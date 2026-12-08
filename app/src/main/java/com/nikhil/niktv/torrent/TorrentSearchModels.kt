@@ -53,11 +53,14 @@ internal data class TorrentSource(
     val provider: String,
     val seasonPack: Boolean = false,
     val kind: TorrentContentKind = TorrentContentKind.VIDEO,
-    val detailUrl: String? = null
+    val detailUrl: String? = null,
+    val addon: StremioPlayback? = null
 ) {
-    val key: String get() = detailUrl ?: infoHash.ifBlank { torrentUrl.orEmpty() }
-    val source: String get() = magnetUri.ifBlank { torrentUrl ?: detailUrl.orEmpty() }
-    val playable: Boolean get() = seeders > 0 && source.isNotBlank()
+    val key: String get() = addon?.id ?: detailUrl ?: infoHash.ifBlank { torrentUrl.orEmpty() }
+    val source: String get() = addon?.url ?: magnetUri.ifBlank { torrentUrl ?: detailUrl.orEmpty() }
+    val playable: Boolean get() = (addon != null || seeders > 0) && source.isNotBlank()
+    val availabilityLabel: String get() = if (addon?.url != null) "Direct video" else if (seeders < 0) "Peers checked on connection" else "$seeders seeders"
+    val sizeLabel: String get() = if (sizeBytes > 0) torrentSize(sizeBytes) else if (addon?.url != null) "Size not provided" else "Size checked on connection"
 }
 
 internal data class TorrentSearchSnapshot(
@@ -175,12 +178,12 @@ internal fun matchingTorrentMagnet(value: String?, hash: String): String? = runC
 }.getOrNull()
 
 internal fun mergeTorrentSources(rows: List<TorrentSource>, requireSeeders: Boolean = true): List<TorrentSource> = rows.filter {
-    it.source.isNotBlank() && if (requireSeeders) it.seeders > 0 else it.seeders >= 0
+    it.source.isNotBlank() && (it.addon != null || if (requireSeeders) it.seeders > 0 else it.seeders >= 0)
 }
     .groupBy(TorrentSource::key).values.map { duplicates ->
         val best = duplicates.maxBy(TorrentSource::seeders)
         best.copy(torrentUrl = best.torrentUrl ?: duplicates.firstNotNullOfOrNull { it.torrentUrl },
             provider = duplicates.flatMap { it.provider.split(" · ") }.distinct().sorted().joinToString(" · "))
-    }.sortedWith(compareByDescending<TorrentSource> { it.seeders }
+    }.sortedWith(compareByDescending<TorrentSource> { it.addon != null }.thenByDescending { it.seeders }
         .thenByDescending { it.quality?.removeSuffix("p")?.toIntOrNull() ?: 0 }.thenBy { it.sizeBytes })
         .take(200)

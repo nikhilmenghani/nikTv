@@ -579,8 +579,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         contentPadding = PaddingValues(bottom = if (phone) bottomChrome + 16.dp else 20.dp)) {
                         items(results.filteredByProvider(sourceProviderFilter), key = { it.key }) { source ->
                             TorrentListCard(source.title,
-                                listOfNotNull(source.kind.label, source.quality, torrentSize(source.sizeBytes),
-                                    "${source.seeders} seeders", source.provider).joinToString(" · "),
+                                listOfNotNull(source.kind.label, source.quality, source.sizeLabel,
+                                    source.availabilityLabel, source.provider).joinToString(" · "),
                                 entryModifier("source:${source.key}"),
                                 actionIcon = if (source.playable) Icons.Default.PlayArrow else Icons.Default.Download,
                                 onClick = { if (source.playable) model.source(source) else model.download(source) },
@@ -952,7 +952,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TileSheetAction(if (source.kind.media) "Play" else "Choose file to play", Icons.Default.PlayArrow, Modifier,
-                        enabled = source.seeders > 0) { close(); model.source(source) }
+                        enabled = source.playable) { close(); model.source(source) }
                     if (source.kind.media && playAlternate != null)
                         TileSheetAction("Play from another source", Icons.Default.AltRoute, supportingText = "Choose a server and video quality") {
                             val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
@@ -964,7 +964,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             close(); request?.let(searchAlternate)
                         }
                     TileSheetAction("Download for later", Icons.Default.Download, Modifier) { close(); model.download(source) }
-                    TileSheetAction("Copy magnet link", Icons.Default.ContentCopy, supportingText = "Resolve and copy this torrent's magnet link") {
+                    if (source.addon?.url == null) TileSheetAction("Copy magnet link", Icons.Default.ContentCopy, supportingText = "Resolve and copy this torrent's magnet link") {
                         close(); model.copyMagnet(source)
                     }
                     com.nikhil.niktv.ui.LocalResetTileSources.current?.let { reset ->
@@ -1391,8 +1391,8 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = scroll,
                 verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                 items(sources.filteredByProvider(provider), key = { it.key }) { source ->
-                    TorrentListCard(source.title, listOfNotNull(source.quality, torrentSize(source.sizeBytes),
-                        "${source.seeders} seeders", source.provider).joinToString(" · "), sourceModifier(source),
+                    TorrentListCard(source.title, listOfNotNull(source.quality, source.sizeLabel,
+                        source.availabilityLabel, source.provider).joinToString(" · "), sourceModifier(source),
                         actionIcon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
                         transferSource = source.infoHash, onClick = { choose(source) }, onLongClick = { options(source) })
                 }

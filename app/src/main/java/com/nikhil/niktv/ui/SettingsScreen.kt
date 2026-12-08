@@ -1771,7 +1771,10 @@ internal fun ModernSettingsScreen(
             SettingsLinkRow(SettingsPage.RESET, "Disconnect or delete a user profile explicitly")
 
         }
-        if (activePage == SettingsPage.TORRENT_SOURCES) MyTorrentClubUrlSettings()
+        if (activePage == SettingsPage.TORRENT_SOURCES) {
+            StremioAddonSettings()
+            MyTorrentClubUrlSettings()
+        }
         TmdbCredentialSettingsSection()
         SettingsSection("Data & reset") {
             SettingsControlRow("User profiles", description = "Manage people or explicitly delete a user profile across devices.", onClick = openUserProfiles)

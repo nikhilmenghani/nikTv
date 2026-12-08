@@ -26,7 +26,7 @@ internal fun torrentPrefetchGate(current: TorrentStreamStatus?, paused: Boolean,
 
 internal fun torrentPrefetchCandidates(snapshot: TorrentSearchSnapshot, preferredQuality: String?,
     preferSameQuality: Boolean): List<TorrentSource> = if (!snapshot.finished) emptyList() else
-    mergeTorrentSources(snapshot.results).sortedWith(
+    mergeTorrentSources(snapshot.results).filter { it.addon?.url == null }.sortedWith(
         compareByDescending<TorrentSource> { preferSameQuality && preferredQuality != null && it.quality.equals(preferredQuality, true) }
             .thenByDescending(TorrentSource::seeders).thenBy { it.sizeBytes }).take(3)
 
@@ -123,7 +123,7 @@ internal suspend fun prepareTorrentEpisode(
                 catch (_: Exception) { if (!adopted.get()) engine.close() }
             }
             val files = engine.prepare(source.source)
-            val file = selectTorrentEpisodeFile(files, target.episode)
+            val file = (if (source.addon != null) selectStremioTorrentFile(files, source.addon) else selectTorrentEpisodeFile(files, target.episode))
                 ?: throw IOException("This source does not identify exactly one matching episode.")
             selectedFile = file
             val url = engine.play(file.index)

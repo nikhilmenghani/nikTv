@@ -34,12 +34,27 @@ internal class TorrentSearchRepository(
     private val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(7, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build(),
     private val requestSpacingOverrideMillis: Long? = null,
-    adapters: List<TorrentSearchSource> = defaultTorrentSearchSources
+    adapters: List<TorrentSearchSource> = defaultTorrentSearchSources,
+    private val addonConfigurations: () -> List<StremioAddon> = {
+        if (adapters === defaultTorrentSearchSources) StremioAddonPreferences.current else emptyList()
+    }
 ) {
     private val sources = adapters.associateBy { it.provider }.also { require(it.size == adapters.size) { "Duplicate torrent provider" } }
     private val detailHttp = http.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
     private val detailMutex = Mutex()
     private val resolvedDetails = LinkedHashMap<String, TorrentResolvedLink>()
+    private val addons = StremioAddonClient(http)
+    private val imdbIds = mutableMapOf<String, String>()
+    private val imdbMutex = Mutex()
+
+    private suspend fun imdbId(card: DiscoveryCard): String = imdbMutex.withLock {
+        imdbIds[card.key]?.let { return@withLock it }
+        val id = tmdb.discoveryJson("/${if (card.series) "tv" else "movie"}/${card.id}/external_ids")
+            .text("imdb_id")?.takeIf { it.matches(Regex("tt[0-9]{5,12}")) }
+            ?: throw IOException("This title has no IMDb ID for Stremio add-ons.")
+        imdbIds[card.key] = id
+        id
+    }
 
     suspend fun titles(query: String, series: Boolean): List<DiscoveryCard> {
         check(tmdb.configured) { "TMDB is not configured. Connect your account and try again." }
@@ -81,7 +96,9 @@ internal class TorrentSearchRepository(
         require(!card.series || episode != null) { "Choose an episode before searching for streams." }
         require(!card.adult) { "This title is not available in this portal." }
         val providers = sources.values.filter { !card.series || it.supportsSeries }.map { it.provider }
-        var snapshot = TorrentSearchSnapshot(pending = providers.map { it.label }.toSet(), searchedProviders = providers.map { it.label }.toSet())
+        val configuredAddons = addonConfigurations().filter { it.enabled }
+        val labels = providers.map { it.label }.toSet() + configuredAddons.map { it.label }
+        var snapshot = TorrentSearchSnapshot(pending = labels, searchedProviders = labels)
         val updates = Mutex()
         onUpdate(snapshot)
         val queries = if (card.series) listOf(
@@ -122,7 +139,18 @@ internal class TorrentSearchRepository(
                 onUpdate(snapshot)
             }
         } }
-        jobs.forEach { it.join() }
+        val addonJobs = configuredAddons.map { addon -> launch {
+            var failure: String? = null
+            val results = try { addons.streams(addon, imdbId(card), card, episode) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { failure = "Could not load add-on streams. Check the manifest URL, account and network in Torrent sources settings."; emptyList() }
+            updates.withLock {
+                snapshot = snapshot.copy(results = mergeTorrentSources(snapshot.results + results), pending = snapshot.pending - addon.label,
+                    errors = if (failure == null) snapshot.errors else snapshot.errors + (addon.label to failure!!))
+                onUpdate(snapshot)
+            }
+        } }
+        (jobs + addonJobs).forEach { it.join() }
         snapshot
     }
 

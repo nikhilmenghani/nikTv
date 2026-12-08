@@ -1159,6 +1159,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
     fun source(source: TorrentSource) {
         if (mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD) { download(source); return }
+        if (source.addon?.url != null) { playStremioHttp(source); return }
         // Listing categories are hints. The actual metadata filenames decide playback.
         downloadTarget = TorrentDownloadTarget(mutable.value.title, mutable.value.episode, source)
         mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.STREAM, returnFocus = "source:${source.key}") }
@@ -1198,6 +1199,14 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         }
     }
     fun download(source: TorrentSource) {
+        if (source.addon?.url != null) {
+            val card = mutable.value.title ?: return
+            val episode = mutable.value.episode
+            val stream = requireNotNull(source.addon)
+            downloadServer(card, episode, com.nikhil.niktv.data.AlternateStream(stream.id, source.provider,
+                requireNotNull(stream.url), stream.headers, stremioVideoFormat(stream.url)))
+            return
+        }
         val card = mutable.value.title
         if (owner == null) { mutable.update { it.copy(error = "Open a profile before downloading.") }; return }
         val episode = mutable.value.episode
@@ -1273,7 +1282,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             val remembered = pendingResume?.let { saved -> files.singleOrNull { file ->
                 file.name.substringAfterLast('/').substringAfterLast('\\') == saved.fileName && file.sizeBytes == saved.sizeBytes
             } }
-            val automatic = if (episode != null) matching?.singleOrNull() else remembered ?: files.singleOrNull()
+            val addon = mutable.value.selectedSource?.takeIf { it.source == source.trim() }?.addon
+            val automatic = if (addon != null) selectStremioTorrentFile(files, addon)
+                ?: throw java.io.IOException("The add-on's selected media file is not available in this torrent.")
+                else if (episode != null) matching?.singleOrNull() else remembered ?: files.singleOrNull()
             if (automatic != null && (automatic.media || mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD))
                 selectFile(selected, automatic, token)
         }
@@ -1371,9 +1383,41 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             nextTarget = null, nextStatus = null, nextReady = false, advanceRequested = false) }
         planNextEpisode()
     }
+
+    private fun stremioVideoFormat(url: String): String = when (url.substringBefore('?').substringAfterLast('.').lowercase()) {
+        "m3u8" -> "hls"
+        "mpd" -> "dash"
+        else -> "mp4"
+    }
+
+    private fun playStremioHttp(source: TorrentSource) {
+        val playback = source.addon ?: return
+        val url = playback.url ?: return
+        val card = mutable.value.title ?: return
+        val episode = mutable.value.episode
+        pauseHomeLoading(); stopNextPreparation(); nextPlanJob?.cancel(); stopTransfer()
+        downloadTarget = null
+        val position = pendingResume?.positionMillis ?: 0L
+        pendingResume = null; offlineMetadata = null
+        // Persist title/episode progress, never the signed HTTP URL or headers.
+        lastSource = null; retrySource = null
+        lastFile = TorrentVideoFile(-1, "stremio.${stremioVideoFormat(url)}", source.sizeBytes)
+        val media = if (episode != null) episodeMedia(TorrentEpisodeTarget(card, episode)) else card.media.copy(id = "torrent:tmdb:movie:${card.id}")
+        videoStarted = false
+        mutable.update { it.copy(selectedSource = source, sourcesOpen = false, files = emptyList(), transfer = null,
+            loading = null, error = null, transferPurpose = TorrentTransferPurpose.STREAM,
+            playing = makePlaying(media, url, requireNotNull(lastFile), position, card, episode).copy(
+                playbackFormat = stremioVideoFormat(url), streamRequestHeaders = playback.headers, sidecarSubtitles = playback.subtitles)) }
+        planNextEpisode()
+    }
     fun retry(position: Long) {
         val current = mutable.value
         val media = current.playing ?: return
+        if (current.selectedSource?.addon?.url != null) {
+            mutable.update { it.copy(playing = media.copy(resumePositionMillis = position.coerceAtLeast(0),
+                playbackAttemptId = java.util.UUID.randomUUID().toString(), decoderSessionId = java.util.UUID.randomUUID().toString())) }
+            return
+        }
         val file = lastFile ?: return
         // A healthy torrent lease already owns its loopback route. Reopening the
         // player's connection must not try to select/start the torrent twice.
@@ -1492,10 +1536,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         episodeQueue = if (card?.series == true) mutable.value.episodes.map { episodeMedia(TorrentEpisodeTarget(card, it)) } else emptyList(),
         resumePositionMillis = position, progressKey = media.id, playbackFormat = file.name.substringAfterLast('.', "mp4"),
         directFullscreen = true, externalPlayback = true, userScope = owner,
-        sidecarSubtitles = engine?.subtitles.orEmpty().map {
+        sidecarSubtitles = (engine?.subtitles.orEmpty().map {
             PlaybackSidecarSubtitle(id = "torrent-subtitle:${it.index}:${it.name.hashCode()}", label = it.label,
                 language = it.language, url = it.url, fileName = it.name.substringAfterLast('/').substringAfterLast('\\'))
-        })
+        } + mutable.value.selectedSource?.addon?.subtitles.orEmpty()).distinctBy { it.url })
 
     private fun planNextEpisode() {
         nextPlanJob?.cancel(); stopNextPreparation()

@@ -30,7 +30,10 @@ internal interface TorrentSearchSource {
 
 /** Add adapters here; search scheduling and playback use their declared capabilities. */
 internal val defaultTorrentSearchSources: List<TorrentSearchSource> by lazy {
-    listOf(TorrentClawSearchSource(), ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(), LeetxSearchSource(),
+    // TorrentClaw withholds playback links without an API key; no key setup is implemented.
+    // 1337x requires browser verification that this HTTP-only adapter cannot complete.
+    // Keep their adapter definitions for isolated fixtures, but do not offer or query them.
+    listOf(ApiBaySearchSource(), BitsearchSearchSource(), TorrentsCsvSearchSource(),
         MyTorrentClubSearchSource())
 }
 
