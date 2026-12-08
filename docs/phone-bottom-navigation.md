@@ -10,8 +10,11 @@ selected-tab background. The device capture and REA evidence are retained under
 `PortalPhoneDock` and `PortalPhoneNavigationItem` share this presentation across
 discovery, torrents, sports and Easy navigation. Existing destinations and actions
 are retained. NikTV uses its red accent for the active icon, per the requested
-adaptation of the purple reference. The gradient covers the navigation inset where the phone host passes
-it to the dock. Directional focus adds a single outline using the item's own shape;
+adaptation of the purple reference. A transparent-to-black scrim begins 24dp
+above the controls, darkens behind the icons and reaches black near the labels.
+This keeps the artwork-backed fade while reducing brightness differences across
+tabs. The scrim covers the navigation inset where the phone host passes it to the dock.
+Directional focus adds a single outline using the item's own shape;
 touch selection only changes the icon/label styling. Portals returns focus to its
 trigger, including hosts that do not supply an external requester.
 

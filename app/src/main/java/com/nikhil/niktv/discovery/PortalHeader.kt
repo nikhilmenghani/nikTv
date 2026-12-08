@@ -3,7 +3,6 @@ package com.nikhil.niktv.discovery
 import com.nikhil.niktv.ui.NikMenuSheet
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -16,12 +15,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -98,8 +100,16 @@ internal fun PortalPhoneHeader(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 internal fun PortalPhoneDock(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
-    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
-        0f to Color.Transparent, .35f to Color.Black.copy(alpha = .65f), 1f to Color.Black)).then(modifier)) {
+    Box(Modifier.fillMaxWidth().drawBehind {
+        // Start the fade above the controls, keeping artwork visible without bright
+        // patches behind individual tabs. Clamp to black below the label band.
+        val fade = 24.dp.toPx()
+        drawRect(Brush.verticalGradient(
+            0f to Color.Transparent, (1f / 3f) to Color.Black.copy(alpha = .75f),
+            (2f / 3f) to Color.Black.copy(alpha = .9f), 1f to Color.Black,
+            startY = -fade, endY = 48.dp.toPx()),
+            topLeft = Offset(0f, -fade), size = Size(size.width, size.height + fade))
+    }.then(modifier)) {
         Row(Modifier.fillMaxWidth().selectableGroup(), content = content)
     }
 }
