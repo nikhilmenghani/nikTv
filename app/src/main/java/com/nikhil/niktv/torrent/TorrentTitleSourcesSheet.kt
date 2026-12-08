@@ -35,6 +35,8 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val closeFocus = remember(session) { FocusRequester() }
     val menuFocus = remember(session) { FocusRequester() }
     val qualityFocus = remember(session) { FocusRequester() }
+    val optionsEntry = remember(session) { FocusRequester() }
+    var returnOption by remember(session) { mutableStateOf("refresh") }
     var panel by remember(session) { mutableStateOf<String?>(null) }
     var provider by remember(session) { mutableStateOf<String?>(null) }
     var quality by remember(session) { mutableStateOf<String?>(null) }
@@ -46,6 +48,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val order = remember(session) { mutableMapOf<String, Int>() }
     ranked.forEach { if (it.key !in order) order[it.key] = order.size }
     val rows = ranked.sortedBy { order.getValue(it.key) }
+    val sourceCount = "${rows.size} ${if (rows.size == 1) "source" else "sources"}"
     val searching = !state.sourceSearchStopped && state.loading != null
     val total = sources.providerChoices().size
     val checked = (total - sources.pending.size).coerceAtLeast(0)
@@ -54,7 +57,10 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
         (if (panel == "quality") qualityFocus else menuFocus).requestFocus()
         panel = null
     }
-    TileOptionsSheet({ if (panel != null) closePanel() else close() }, maxHeightFraction = 1f,
+    fun backPanel() {
+        if (panel == "providers" || panel == "diagnostics") panel = "options" else closePanel()
+    }
+    TileOptionsSheet({ if (panel != null) backPanel() else close() }, maxHeightFraction = 1f,
         sheetMaxWidth = if (config.screenWidthDp < 600) androidx.compose.ui.unit.Dp.Unspecified else 940.dp,
         swipeToDismiss = false, scrollContent = false,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -66,7 +72,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) "Download sources" else "Torrent playback sources",
                     Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                SourcePickerButton("Torrent source options", { panel = "options" }, Modifier.size(44.dp).focusRequester(menuFocus),
+                SourcePickerButton("Torrent source options", { returnOption = "refresh"; panel = "options" }, Modifier.size(44.dp).focusRequester(menuFocus),
                     icon = Icons.Default.MoreVert, iconOnly = true)
                 SourcePickerButton("Close torrent sources", close, Modifier.size(44.dp).focusRequester(closeFocus),
                     icon = Icons.Default.Close, iconOnly = true)
@@ -79,7 +85,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                         state.sourceSearchStopped -> "Search stopped · ${rows.size} results kept"
                         searching -> "Finding sources · ${rows.size} results"
                         rows.isEmpty() -> "No matching sources"
-                        else -> "${rows.size} sources · Search finished" }, fontSize = 12.sp, color = Color(0xFFB8C0CE))
+                        else -> "$sourceCount · Search finished" }, fontSize = 12.sp, color = Color(0xFFB8C0CE))
                     if (total > 0) Text("$checked / $total providers checked" +
                         listOfNotNull(provider, quality).takeIf { it.isNotEmpty() }?.joinToString(prefix = " · ", separator = " · ").orEmpty(),
                         fontSize = 11.sp, color = Color(0xFFB8C0CE))
@@ -122,10 +128,13 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
             }
         }
     }
-    if (panel == "options") NikMenuSheet(true, ::closePanel, title = "Torrent source options") {
-        SourcePickerButton("Refresh torrent results", { closePanel(); refresh() }, Modifier.fillMaxWidth(), icon = Icons.Default.Refresh)
-        SourcePickerButton("Providers", { panel = "providers" }, Modifier.fillMaxWidth(), icon = Icons.Default.FilterList)
-        SourcePickerButton("Search diagnostics", { panel = "diagnostics" }, Modifier.fillMaxWidth(), icon = Icons.Default.Info)
+    if (panel == "options") NikMenuSheet(true, ::closePanel, title = "Torrent source options", initialFocus = optionsEntry) {
+        SourcePickerButton("Refresh torrent results", { closePanel(); refresh() },
+            Modifier.fillMaxWidth().then(if (returnOption == "refresh") Modifier.focusRequester(optionsEntry) else Modifier), icon = Icons.Default.Refresh)
+        SourcePickerButton("Providers", { returnOption = "providers"; panel = "providers" },
+            Modifier.fillMaxWidth().then(if (returnOption == "providers") Modifier.focusRequester(optionsEntry) else Modifier), icon = Icons.Default.FilterList)
+        SourcePickerButton("Search diagnostics", { returnOption = "diagnostics"; panel = "diagnostics" },
+            Modifier.fillMaxWidth().then(if (returnOption == "diagnostics") Modifier.focusRequester(optionsEntry) else Modifier), icon = Icons.Default.Info)
         picked?.let { source -> SourcePickerButton("Selected source actions", { closePanel(); options(source) }, Modifier.fillMaxWidth(), icon = Icons.Default.MoreHoriz) }
         Text("Recommendation uses seed counts, episode specificity and quality. Peers and buffering are verified after Play.",
             fontSize = 12.sp, color = Color(0xFFB8C0CE))
@@ -133,7 +142,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     if (panel == "providers") {
         val entry = remember { FocusRequester() }
         val active = provider?.takeIf { it in sources.providerChoices() }
-        NikMenuSheet(true, ::closePanel, title = "Torrent providers", initialFocus = entry) {
+        NikMenuSheet(true, ::backPanel, title = "Torrent providers", initialFocus = entry) {
         SourcePickerButton("All providers", { provider = null; closePanel() },
             Modifier.fillMaxWidth().then(if (active == null) Modifier.focusRequester(entry) else Modifier), chosen = provider == null)
         sources.providerChoices().forEach { name ->
@@ -155,7 +164,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
         }
         }
     }
-    if (panel == "diagnostics") NikMenuSheet(true, ::closePanel, title = "Torrent search diagnostics") {
+    if (panel == "diagnostics") NikMenuSheet(true, ::backPanel, title = "Torrent search diagnostics") {
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         sources.providerChoices().forEach { name ->
             Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium)

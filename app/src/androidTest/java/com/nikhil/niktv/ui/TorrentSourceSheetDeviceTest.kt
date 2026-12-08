@@ -25,13 +25,15 @@ class TorrentSourceSheetDeviceTest {
         ins.setInTouchMode(false)
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val landscape = InstrumentationRegistry.getArguments().getString("landscape") == "true"
+        if (landscape) ins.runOnMainSync { host.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         lateinit var vm: TorrentPortalViewModel
         lateinit var state: MutableStateFlow<TorrentPortalState>
         fun row(hash: String, name: String, seeds: Int, quality: String) = TorrentSource(hash, name,
             "magnet:?xt=urn:btih:$hash", null, 2_000_000_000, seeds, quality, "Fixture provider")
         val best = row("a".repeat(40), "Fixture movie with a long release name 1080p WEB-DL x265", 44, "1080p")
         val weak = row("b".repeat(40), "Fixture movie 2160p BluRay", 2, "2160p")
-        val other = row("c".repeat(40), "Fixture movie 720p WEB-DL", 12, "720p")
+        val other = row("c".repeat(40), "Fixture movie 720p WEB-DL", 12, "720p").copy(provider = "Second fixture provider")
         assertEquals(best, recommendedTorrentPlaybackSource(listOf(weak, best, other)))
         fun nodes(): List<AccessibilityNodeInfo> {
             ins.uiAutomation.clearCache()
@@ -59,6 +61,7 @@ class TorrentSourceSheetDeviceTest {
             assertTrue("Clicked $label", target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         }
         try {
+            if (landscape) await("Landscape layout attached") { host.resources.configuration.screenWidthDp > host.resources.configuration.screenHeightDp }
             ins.runOnMainSync {
                 vm = TorrentPortalViewModel(ins.targetContext.applicationContext as Application,
                     collectionSource = { _, _, _, _ -> error("Unexpected fixture collection lookup") })
@@ -67,12 +70,13 @@ class TorrentSourceSheetDeviceTest {
                 state = TorrentPortalViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
                     .get(vm) as MutableStateFlow<TorrentPortalState>
                 state.value = TorrentPortalState(home = false, title = DiscoveryCard(12, false, "Fixture movie"),
-                    sources = TorrentSearchSnapshot(listOf(weak, best, other), searchedProviders = setOf("Fixture provider")))
+                    sources = TorrentSearchSnapshot(listOf(weak, best, other), searchedProviders = setOf("Fixture provider", "Second fixture provider")))
                 host.setContent { MaterialTheme(colorScheme = NikColors) { TorrentPortalScreen(vm, "fixture", {}, {}) } }
             }
             click("Sources")
             await("Production Sources action opens the chooser") { node("Torrent playback sources") != null }
             await("Safe entry focus") { focused("Close torrent sources") }
+            SystemClock.sleep(300) // Allow the sheet's entrance animation to settle for screenshots.
             NavigationAuditEvidence.capture("torrent-source-entry")
             val label = "${weak.title}, ${weak.quality}, ${weak.availabilityLabel}"
             click(label)
@@ -82,6 +86,7 @@ class TorrentSourceSheetDeviceTest {
             while (!card.isFocusable && card.parent != null) card = card.parent
             assertTrue(card.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("Card focused") { focused(label) }
+            ins.waitForIdleSync(); SystemClock.sleep(100)
             NavigationAuditEvidence.capture("torrent-source-card-focus")
             ins.runOnMainSync { state.value = state.value.copy(sources = state.value.sources!!.copy(
                 results = state.value.sources!!.results + row("d".repeat(40), "Late 2160p release", 500, "2160p"))) }
@@ -98,6 +103,17 @@ class TorrentSourceSheetDeviceTest {
             await("D-pad returns to Quality") { focused("Quality") }
             click("Torrent source options")
             await("Options opened") { node("Refresh torrent results") != null }
+            click("Providers")
+            await("Providers opened") { node("All providers") != null }
+            click("Second fixture provider")
+            await("Provider filter hides other providers") { node(label) == null && node("1 source · Search finished") != null }
+            click("Torrent source options"); click("Providers")
+            await("Selected provider receives entry focus") { focused("Second fixture provider") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("Nested Back returns to Providers action") { focused("Providers") }
+            click("Providers"); click("All providers")
+            await("All providers restores all releases") { node(label) != null }
+            click("Torrent source options")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Options restore their trigger") { focused("Torrent source options") }
             NavigationAuditEvidence.capture("torrent-source-options-return")
