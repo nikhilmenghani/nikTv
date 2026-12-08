@@ -42,7 +42,7 @@ class TorrentSourceSheetDeviceTest {
         assertEquals(listOf(small, best, big, unknown), sortedTorrentPlaybackSources(listOf(unknown, big, best, small), TorrentSourceSort.SIZE_ASCENDING))
         assertEquals(listOf(big, best, small, unknown), sortedTorrentPlaybackSources(listOf(unknown, big, best, small), TorrentSourceSort.SIZE_DESCENDING))
         fun nodes(): List<AccessibilityNodeInfo> {
-            ins.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             val rows = mutableListOf<AccessibilityNodeInfo>()
             fun walk(n: AccessibilityNodeInfo?) { n ?: return; rows += n; repeat(n.childCount) { walk(n.getChild(it)) } }
             walk(ins.uiAutomation.rootInActiveWindow)
@@ -99,6 +99,11 @@ class TorrentSourceSheetDeviceTest {
             while (!card.isFocusable && card.parent != null) card = card.parent
             assertTrue(card.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("Card focused") { focused(label) }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right from the last source in its row reaches Play") { focused("Play") }
+            assertNull("The shortcut never autoplays", vm.state.value.playing)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left from shortcut Play returns to selected source") { focused(label) }
             ins.waitForIdleSync(); SystemClock.sleep(100)
             NavigationAuditEvidence.capture("torrent-source-card-focus")
             ins.runOnMainSync { state.value = state.value.copy(sources = state.value.sources!!.copy(

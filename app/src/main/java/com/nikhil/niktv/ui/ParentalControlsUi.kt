@@ -167,7 +167,7 @@ internal fun ParentalPinDialog(
     confirmationLabel: String = "Confirm new PIN",
     checking: Boolean = false, verificationError: String? = null, retry: (() -> Unit)? = null,
     offline: (() -> Unit)? = null, notice: String? = null,
-    digitFocus: FocusRequester? = null
+    digitFocus: FocusRequester? = null, autoConfirm: Boolean = false
 ) {
     val defaultDigitFocus = remember { FocusRequester() }
     val firstDigit = digitFocus ?: defaultDigitFocus
@@ -186,6 +186,10 @@ internal fun ParentalPinDialog(
         retainConfirmation = confirmation != null
     }
     val ready = validParentalPin(pin) && (confirmation == null || validParentalPin(confirmation))
+    val submit by rememberUpdatedState(confirm)
+    LaunchedEffect(pin, autoConfirm) {
+        if (autoConfirm && confirmation == null && !blocked && validParentalPin(pin)) submit()
+    }
     val input = remember { PinKeypadBuffer(pin, confirmation) }
     SideEffect { input.synchronize(pin, confirmation) }
     fun set(value: String) {

@@ -275,9 +275,12 @@ internal class AbibliPlaybackLease internal constructor(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         // Do not join a listener/native/network thread on the player or UI thread.
-        runCatching { socket?.close() }
-        asyncRunner.closeAll()
-        upstream.close()
+        PlaybackResourceCleanup.run {
+            try {
+                runCatching { socket?.close() }
+                asyncRunner.closeAll()
+            } finally { upstream.close() }
+        }
     }
     override fun toString() = "AbibliPlaybackLease(closed=${closed.get()})"
     companion object {

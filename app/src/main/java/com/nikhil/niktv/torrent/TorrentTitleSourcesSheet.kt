@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.nikhil.niktv.ui.*
+import kotlinx.coroutines.launch
 
 /** Shares the compact playback chooser's selection/action pattern; cards never start playback. */
 @Composable
@@ -39,6 +41,11 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val providersFocus = remember(session) { FocusRequester() }
     val sortFocus = remember(session) { FocusRequester() }
     val optionsEntry = remember(session) { FocusRequester() }
+    val playFocus = remember(session) { FocusRequester() }
+    val sourceFocus = remember(session) { mutableMapOf<String, FocusRequester>() }
+    fun sourceRequester(key: String) = sourceFocus.getOrPut(key) { FocusRequester() }
+    var playReturnKey by remember(session) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var returnOption by remember(session) { mutableStateOf("refresh") }
     var panel by remember(session) { mutableStateOf<String?>(null) }
     var providersFromOptions by remember(session) { mutableStateOf(false) }
@@ -108,13 +115,24 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                 if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else LinearProgressIndicator(progress = { checked.toFloat() / total }, modifier = Modifier.fillMaxWidth())
             }
-            LazyVerticalGrid(columns = GridCells.Fixed(if (config.screenWidthDp >= 600) 2 else 1),
+            val columns = if (config.screenWidthDp >= 600) 2 else 1
+            LazyVerticalGrid(columns = GridCells.Fixed(columns),
                 state = grid, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
-                items(rows, key = { it.key }) { source ->
+                itemsIndexed(rows, key = { _, source -> source.key }) { index, source ->
                     TorrentSourceChoice(source, selected = source.key == picked?.key, recommended = source.key == best?.key,
-                        modifier = sourceModifier(source), select = { select(source) }, options = { select(source); options(source) })
+                        modifier = sourceModifier(source).focusRequester(sourceRequester(source.key))
+                            .onPreviewKeyEvent { event ->
+                                val rowEnd = index % columns == columns - 1 || index == rows.lastIndex
+                                if (rowEnd && event.key == Key.DirectionRight) {
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        playReturnKey = picked?.key ?: source.key
+                                        playFocus.requestFocus()
+                                    }
+                                    true
+                                } else false
+                            }, select = { select(source) }, options = { select(source); options(source) })
                 }
                 if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(if (searching) "Results appear as each provider responds." else "Try another filter or refresh in Source options.",
@@ -137,7 +155,23 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                 SourcePickerButton(if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) "Download" else "Play", { picked?.let(choose) },
                     enabled = picked?.playable == true, chosen = true, compact = true,
                     icon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
-                    modifier = Modifier.weight(1f), retainFocusWhenDisabled = true, fitLabel = true)
+                    modifier = Modifier.weight(1f).focusRequester(playFocus).onPreviewKeyEvent { event ->
+                        val target = playReturnKey
+                        if (event.key == Key.DirectionLeft && target != null) {
+                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                                val index = rows.indexOfFirst { it.key == target }
+                                if (index >= 0) scope.launch {
+                                    if (grid.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                                        grid.scrollToItem(index)
+                                        withFrameNanos { }
+                                    }
+                                    sourceRequester(target).requestFocus()
+                                    playReturnKey = null
+                                } else { playReturnKey = null; sortFocus.requestFocus() }
+                            }
+                            true
+                        } else false
+                    }, retainFocusWhenDisabled = true, fitLabel = true)
             }
         }
     }

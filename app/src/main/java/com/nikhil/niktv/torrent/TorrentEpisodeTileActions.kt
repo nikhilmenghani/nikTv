@@ -26,7 +26,7 @@ internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorre
     val resolvePrefetch = LocalEpisodePrefetchActions.current
     val prefetch = request?.let { resolvePrefetch?.invoke(it) }
     val entry = remember { FocusRequester() }
-    AdaptiveSheetActions(Modifier.initialFocusEntry(entry)) {
+    AdaptiveSheetActions(Modifier.initialFocusEntry(entry, enabled = searchAlternate == null)) {
         prefetch?.let { EpisodePrefetchMenuActions(it, dismiss, sheetActions = true, entry = entry) }
         playAlternate?.let { action ->
             TileSheetAction("Play from another source", Icons.Default.AltRoute,
@@ -35,7 +35,7 @@ internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorre
         }
         searchAlternate?.let { action ->
             TileSheetAction("Search alternate sources", Icons.Default.ManageSearch,
-                modifier = if (prefetch == null && playAlternate == null) Modifier.focusRequester(entry) else Modifier, onClick = action)
+                preferredEntry = true, onClick = action)
         }
         searchMovieBox?.let { action ->
             TileSheetAction("Search MovieBox", Icons.Default.ManageSearch,

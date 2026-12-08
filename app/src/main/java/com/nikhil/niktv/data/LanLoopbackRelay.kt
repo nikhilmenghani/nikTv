@@ -94,7 +94,9 @@ internal class LanLoopbackRelay(private val rootUrl: String, private val headers
         if (!closed.compareAndSet(false, true)) return
         // Synchronous calls are no longer in OkHttp's dispatcher once headers
         // arrive, even while VLC is waiting on the response body.
-        activeCalls.forEach(Call::cancel)
-        client.connectionPool.evictAll()
+        PlaybackResourceCleanup.run {
+            activeCalls.forEach { runCatching { it.cancel() } }
+            client.connectionPool.evictAll()
+        }
     }
 }

@@ -45,7 +45,8 @@ class AbibliPlaybackLeaseTest {
                 responseCloses.incrementAndGet(); responseClosed.release()
             }
         }
-        override fun close() { closes.incrementAndGet() }
+        val closed = java.util.concurrent.CountDownLatch(1)
+        override fun close() { closes.incrementAndGet(); closed.countDown() }
     }
     private fun lease(upstream: Upstream, expiresAt: Long = 1_900_003_600_000, now: () -> Long = { 1_900_000_000_000 }) =
         AbibliPlaybackLease(AbibliPlaybackSpec("ABC123"), "client-fixture",
@@ -86,6 +87,7 @@ class AbibliPlaybackLeaseTest {
             assertTrue(upstream.requests.take(3).all { it.first.queryParameter("session") == "old" })
             assertNull(upstream.requests.last().first.queryParameter("session"))
         }
+        assertTrue("Upstream cleanup completes off the caller thread", upstream.closed.await(2, TimeUnit.SECONDS))
         assertEquals(1, upstream.closes.get())
     }
     @Test fun renewalIsSerializedAndUpdatesPreviouslyIssuedChildPlaylistUrls() {
@@ -138,6 +140,7 @@ class AbibliPlaybackLeaseTest {
             val route = mediaUri(request(first.url).text).substringAfterLast('/')
             assertEquals(404, request(second.url.substringBeforeLast('/') + "/$route").status)
         } finally { first.close(); first.close(); second.close() }
+        assertTrue("Upstream cleanup completes off the caller thread", upstream.closed.await(2, TimeUnit.SECONDS))
         assertEquals(1, upstream.closes.get())
         try { request(first.url); fail("Listener still reachable") } catch (_: IOException) { }
     }

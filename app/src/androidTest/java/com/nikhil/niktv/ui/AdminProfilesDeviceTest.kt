@@ -17,6 +17,88 @@ import org.junit.Test
 
 /** Isolated synthetic account; no token, portal or provider request is used. */
 class AdminProfilesDeviceTest {
+    @Test fun compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val users = UserSyncStore.get(context)
+        val manager = AccountSyncManager.get(context)
+        val oldAccount = users.selectedAccount.value
+        val oldPullOnly = manager.manualPullOnly.value
+        val profiles = runBlocking(Dispatchers.IO) {
+            manager.requestManualPullOnly(true).join()
+            users.selectAccount("9912081357")
+            users.initializeDefaults("9912081357")
+            users.setAdminVerifier(ProfilePin.create("1357"))
+            users.profiles.first()
+        }
+        ProfileAdministration.lock()
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                UserProfilesScreen(profiles, AccountSyncState(accountId = "9912081357", initialized = true), null,
+                    onSelect = {}, onDelete = {}, onAccount = {}, onSync = {}, allProfiles = profiles)
+            } } }
+            await("Hidden admin logo") { find("NikTV") != null }
+            var logo = requireNotNull(find("NikTV"))
+            while (!logo.isFocusable && logo.parent != null) logo = logo.parent
+            assertTrue(logo.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            try {
+                val until = SystemClock.uptimeMillis() + ADMIN_HOLD_MILLIS + 4000
+                while (find("Admin access") == null && SystemClock.uptimeMillis() < until) Thread.sleep(100)
+            } finally { ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)) }
+            await("Admin keypad") { find("Admin access") != null && find("1") != null }
+            digits("0000")
+            await("Incorrect PIN submits automatically") { find("Incorrect Admin PIN") != null }
+            assertFalse(ProfileAdministration.allowed("9912081357"))
+            digits("135")
+            assertNull("Three digits must not unlock", find("Admin profiles"))
+            digits("7")
+            await("Fourth digit opens Admin without OK") { find("Admin profiles") != null && find("Add profile") != null }
+            val labels = listOf("Add profile", "Sync now", "Done") +
+                listOf("Manage ${profiles.first().name}", "Password for ${profiles.first().name}", "Delete ${profiles.first().name}")
+            val sizes = labels.map { label -> android.graphics.Rect().also(action(label)::getBoundsInScreen) }
+            val first = sizes.first()
+            sizes.forEach {
+                assertTrue("Equal action width: $sizes", kotlin.math.abs(first.width() - it.width()) <= 2)
+                assertTrue("Equal action height: $sizes", kotlin.math.abs(first.height() - it.height()) <= 2)
+            }
+            assertTrue(action("Add profile").performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            ins.waitForIdleSync()
+            assertTrue("D-pad reaches Sync", action("Sync now").isFocused)
+            NavigationAuditEvidence.capture("compact-admin-panel")
+            activate("Manage ${profiles.first().name}")
+            await("Compact profile editor") { find("Slate profile color") != null }
+            val colors = listOf("Red", "Blue", "Green", "Purple", "Teal", "Orange", "Pink", "Indigo", "Cyan", "Gold", "Coral", "Slate")
+            fun swatch(label: String): AccessibilityNodeInfo {
+                var node = requireNotNull(find("$label profile color"))
+                while (!node.isFocusable && node.parent != null) node = node.parent
+                return node
+            }
+            val swatches = colors.map { android.graphics.Rect().also(swatch(it)::getBoundsInScreen) }
+            assertTrue("Equal compact swatches", swatches.all { it.width() == swatches.first().width() && it.height() == swatches.first().height() })
+            activate("Teal profile color")
+            await("Chosen color is indicated") {
+                val check = find("✓") ?: return@await false
+                val mark = android.graphics.Rect().also(check::getBoundsInScreen)
+                android.graphics.Rect().also(swatch("Teal")::getBoundsInScreen).contains(mark)
+            }
+            assertTrue(swatch("Teal").performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("D-pad reaches adjacent color") { action("Orange profile color").isFocused }
+            NavigationAuditEvidence.capture("compact-profile-editor")
+        } finally {
+            ProfileAdministration.lock()
+            ins.runOnMainSync { host.finish() }
+            runBlocking(Dispatchers.IO) {
+                oldAccount?.let { users.selectAccount(it) }
+                manager.requestManualPullOnly(oldPullOnly).join()
+            }
+        }
+    }
     private val ins get() = InstrumentationRegistry.getInstrumentation()
     private fun find(label: String): AccessibilityNodeInfo? {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()

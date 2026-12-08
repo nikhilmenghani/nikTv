@@ -112,6 +112,8 @@ internal fun SettingsCategoryIndex(modifier: Modifier = Modifier, scrollState: S
     }
 }
 
+internal val LocalCompactSettingsRows = staticCompositionLocalOf { false }
+
 /** The entire row is one target, including its decorative switch/value. */
 @Composable
 internal fun SettingsControlRow(
@@ -129,6 +131,7 @@ internal fun SettingsControlRow(
     val shape = NikDesign.settingsRowShape
     val rail = LocalSettingsRailFocus.current
     val tv = LocalSettingsTv.current
+    val dense = LocalCompactSettingsRows.current
     val interaction = if (checked != null && onToggle != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
         else if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier
     Surface(modifier = modifier.fillMaxWidth()
@@ -137,14 +140,14 @@ internal fun SettingsControlRow(
         .remoteFocusFrame(shape).clip(shape).then(interaction), shape = shape,
         color = Color.Transparent, contentColor = Color.White) {
         BoxWithConstraints {
-            val stackValue = maxWidth < 520.dp
-            Row(Modifier.heightIn(min = if (tv) 68.dp else 60.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            val stackValue = maxWidth < if (dense) 340.dp else 520.dp
+            Row(Modifier.heightIn(min = if (dense) 44.dp else if (tv) 68.dp else 60.dp)
+                .padding(horizontal = if (dense) 10.dp else 16.dp, vertical = if (dense) 6.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 leadingIcon?.let { Icon(it, null, Modifier.size(22.dp), tint = SettingsMuted) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, color = if (danger) MaterialTheme.colorScheme.error else Color(0xFFF3F5F8),
-                        fontSize = if (tv) 17.sp else 15.sp, lineHeight = if (tv) 23.sp else 21.sp,
+                        fontSize = if (dense) 14.sp else if (tv) 17.sp else 15.sp, lineHeight = if (dense) 18.sp else if (tv) 23.sp else 21.sp,
                         fontWeight = FontWeight.Medium)
                     description?.takeIf { it.isNotBlank() }?.let {
                         Text(it, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)

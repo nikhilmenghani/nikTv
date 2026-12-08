@@ -803,7 +803,7 @@ internal fun UserProfilesScreen(
         return
     }
     if (adminPin && !setupAdmin) ParentalPinDialog("Admin access", adminCode, { adminCode = it; adminError = null }, adminError,
-        dismiss = { adminPin = false; adminCode = "" }, digitFocus = adminDigitFocus,
+        dismiss = { adminPin = false; adminCode = "" }, digitFocus = adminDigitFocus, autoConfirm = true,
         notice = if (adminVerifier == null) {
             if (BuildConfig.DEBUG) "First setup: enter 2564, then choose your separate Admin PIN."
             else "Set up the Admin PIN in NikTV Dev and sync it first."

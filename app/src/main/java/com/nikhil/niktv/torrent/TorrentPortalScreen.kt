@@ -970,7 +970,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             close(); request?.let(playAlternate)
                         }
                     if (source.kind.media && searchAlternate != null)
-                        TileSheetAction("Search alternate sources", Icons.Default.ManageSearch) {
+                        TileSheetAction("Search alternate sources", Icons.Default.ManageSearch, preferredEntry = true) {
                             val request = torrentAlternateRequest(source, state.title, state.episode, state.series)
                             close(); request?.let(searchAlternate)
                         }
@@ -1026,7 +1026,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     val request = torrentAlternateRequest(entry)
                     close(); playAlternate(request)
                 }
-                if (searchAlternate != null) TileSheetAction("Search alternate sources", Icons.Default.ManageSearch) {
+                if (searchAlternate != null) TileSheetAction("Search alternate sources", Icons.Default.ManageSearch, preferredEntry = true) {
                     val request = torrentAlternateRequest(entry)
                     close(); searchAlternate(request)
                 }

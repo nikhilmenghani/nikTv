@@ -38,25 +38,30 @@ internal fun tileActionSheetWidth(): androidx.compose.ui.unit.Dp {
 /** Content-sized rows keep visual and remote/touch bounds inside the sheet. */
 @Composable
 internal fun TileActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val menuEntry = remember { TileMenuEntry() }
+    CompositionLocalProvider(LocalTileMenuEntry provides menuEntry) {
     TileOptionsSheet(close, maxHeightFraction = 1f,
-        sheetMaxWidth = actionOptionsSheetWidth(), scrollContent = false) {
+        sheetMaxWidth = actionOptionsSheetWidth(), scrollContent = false,
+        modifier = Modifier.tileMenuEntry(menuEntry)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TileSheetHeader(close, title)
             HorizontalDivider(color = Color(0xFF343945))
             AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
         }
     }
+    }
 }
 
 @Composable
 internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifier = Modifier,
-    enabled: Boolean = true, supportingText: String? = null, onClick: () -> Unit) {
+    enabled: Boolean = true, supportingText: String? = null, preferredEntry: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val directionalInput = playerUsesDirectionalInput()
     val showFocus = focused && directionalInput
     val shape = RoundedCornerShape(10.dp)
     Surface(onClick = onClick, enabled = enabled, shape = shape,
-        modifier = modifier.sheetActionCell().fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        modifier = (if (preferredEntry) modifier.preferredTileMenuAction() else modifier)
+            .sheetActionCell().fillMaxWidth().onFocusChanged { focused = it.isFocused },
         color = if (showFocus) Color(0xFF354052) else Color(0xFF272D39),
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
         border = BorderStroke(if (showFocus) 2.dp else 1.dp, if (showFocus) Color.White else Color(0xFF414B5D))) {

@@ -49,8 +49,9 @@ internal class AlternateHeaderPlaybackLease private constructor(stream: Alternat
     }
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        relay.close()
-        stop()
+        PlaybackResourceCleanup.run {
+            try { relay.close() } finally { stop() }
+        }
     }
     companion object {
         suspend fun open(stream: AlternateStream): AlternatePlaybackLease = withContext(Dispatchers.IO) {

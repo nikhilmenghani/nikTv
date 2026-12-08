@@ -90,6 +90,7 @@ internal fun AlternateSourceMenuItem(
     )
     if (search != null && request != null) NikDropdownMenuItem(
         text = { Text("Search alternate sources") },
+        modifier = androidx.compose.ui.Modifier.preferredTileMenuAction(),
         leadingIcon = { Icon(Icons.Default.ManageSearch, contentDescription = null) },
         onClick = { dismiss(); search(request) }
     )

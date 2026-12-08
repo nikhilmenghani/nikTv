@@ -2,6 +2,9 @@ package com.nikhil.niktv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -17,6 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -141,6 +149,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
         }
     }
     BackHandler(enabled = !WindowInsets.isImeVisible && !addingPortal && !settingPassword && pendingSafety == null) { previous() }
+    CompositionLocalProvider(LocalCompactSettingsRows provides true) {
     ProfileSetupFocusScope {
     val target = if (step == 0) nameFocus else if (entryPortal == null) addPortalFocus else portalFocus
     Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10), contentColor = Color.White) {
@@ -148,12 +157,13 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
             .initialFocusEntry(target, remote), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (initial.existing) "Manage profile" else "Add profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(if (initial.existing) "Manage profile" else "Add profile", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(if (step == 0) "1 of 2 · Profile details" else "2 of 2 · Portals & preferences",
                         color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                 }
-                if (step > 0) NikTvTextActionButton(::previous) { Text("Previous") }
-                NikTvTextActionButton(::leave) { Text("Cancel") }
+                if (step > 0) AdminPanelAction("Previous", ::previous, Modifier.width(104.dp))
+                Spacer(Modifier.width(8.dp))
+                AdminPanelAction("Cancel", ::leave, Modifier.width(104.dp))
             }
             key(step) {
                 Column(Modifier.widthIn(max = if (step == 0) 720.dp else 1000.dp).fillMaxWidth().weight(1f)
@@ -162,24 +172,26 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                         // changed footer or header can be painted as an interim target.
                         if (pendingStepFocus && runCatching { target.requestFocus() }.getOrDefault(false)) pendingStepFocus = false
                     }
-                    .verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    .verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (step == 0) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(64.dp).background(Color(draft.profile.color), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                Text(draft.profile.avatar.ifBlank { draft.profile.name.take(1).uppercase().ifBlank { "N" } }, fontSize = 28.sp)
+                        BoxWithConstraints {
+                        val wide = maxWidth >= 560.dp
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(48.dp).background(Color(draft.profile.color), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                Text(draft.profile.avatar.ifBlank { draft.profile.name.take(1).uppercase().ifBlank { "N" } }, fontSize = 24.sp)
                             }
                             ProfileSetupTextField("Display name", draft.profile.name,
                                 { change(draft.copy(profile = draft.profile.copy(name = it.take(60)))) }, nameFocus, Modifier.weight(1f))
+                            if (wide) ProfileSetupTextField("Initials or emoji", draft.profile.avatar,
+                                { change(draft.copy(profile = draft.profile.copy(avatar = it.take(8)))) }, remember { FocusRequester() }, Modifier.width(180.dp))
                         }
-                        ProfileSetupTextField("Initials or emoji", draft.profile.avatar,
+                        if (!wide) ProfileSetupTextField("Initials or emoji", draft.profile.avatar,
                             { change(draft.copy(profile = draft.profile.copy(avatar = it.take(8)))) }, remember { FocusRequester() })
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Red" to 0xFFE50914L, "Blue" to 0xFF1565C0L, "Green" to 0xFF2E7D32L, "Purple" to 0xFF7B1FA2L).forEach { (name, color) ->
-                                NikTvSecondaryActionButton({ change(draft.copy(profile = draft.profile.copy(color = color))) }, Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { Text(if (draft.profile.color == color) "✓ $name" else name) }
-                            }
                         }
+                        }
+                        ProfileColorChoices(draft.profile.color) { color -> change(draft.copy(profile = draft.profile.copy(color = color))) }
                         if (!initial.existing) SettingsPickerRow("Profile type", listOf(UserProfileType.GENERAL to "General", UserProfileType.KIDS to "Kids"),
                             draft.profile.type, { type -> change(draft.copy(profile = draft.profile.copy(type = type),
                                 content = if (type == UserProfileType.KIDS) XtreamContentPolicy.kids() else XtreamContentPolicy())) })
@@ -283,24 +295,23 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (step == 0) {
-                        onDelete?.let { NikTvTextActionButton(it, enabled = !saving) { Text("Delete profile") } }
-                        NikTvPrimaryActionButton({
+                        onDelete?.let { AdminPanelAction("Delete profile", it, Modifier.width(132.dp), enabled = !saving) }
+                        Spacer(Modifier.weight(1f))
+                        AdminPanelAction("Next", {
                             keyboard?.hide()
                             entryPortal = readyPortals.firstOrNull { it.key in draft.selected }?.key ?: readyPortals.firstOrNull()?.key
                             pendingStepFocus = remote
                             step = 1
                         },
-                            Modifier.weight(1f), enabled = draft.profile.name.isNotBlank()) { Text("Next") }
+                            Modifier.width(132.dp), primary = true, enabled = draft.profile.name.isNotBlank())
                     } else {
-                        NikTvPrimaryActionButton({ save() }, Modifier.weight(1f), enabled = canSave) {
-                            if (saving) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                            Text(when {
+                        Spacer(Modifier.weight(1f))
+                        AdminPanelAction(when {
                                 saving -> "Saving…"
                                 !initial.existing -> "Create & open"
                                 opensDashboard -> "Save & open"
                                 else -> "Save changes"
-                            })
-                        }
+                            }, { save() }, Modifier.width(132.dp), primary = true, enabled = canSave)
                     }
                 }
             }
@@ -330,6 +341,39 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
         change(securedDraft)
         save(securedDraft)
     })
+    }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ProfileColorChoices(selectedColor: Long, choose: (Long) -> Unit) {
+    val colors = listOf("Red" to 0xFFE50914L, "Blue" to 0xFF1565C0L, "Green" to 0xFF2E7D32L,
+        "Purple" to 0xFF7B1FA2L, "Teal" to 0xFF00897BL, "Orange" to 0xFFEF6C00L,
+        "Pink" to 0xFFC2185BL, "Indigo" to 0xFF3949ABL, "Cyan" to 0xFF00838FL,
+        "Gold" to 0xFFF9A825L, "Coral" to 0xFFE64A5DL, "Slate" to 0xFF546E7AL)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        colors.forEach { (name, value) ->
+            var focused by remember { mutableStateOf(false) }
+            val directional = playerUsesDirectionalInput()
+            val chosen = value == selectedColor
+            val showFocus = focused && directional
+            val shape = RoundedCornerShape(10.dp)
+            Surface(color = Color(value), shape = shape,
+                border = BorderStroke(if (showFocus || chosen) 2.dp else 1.dp,
+                    if (showFocus) Color.White else if (chosen) Color.White.copy(alpha = .65f) else Color.White.copy(alpha = .16f)),
+                modifier = Modifier.size(44.dp).onFocusChanged { focused = it.isFocused }
+                    .clip(shape).selectable(chosen, role = Role.RadioButton, onClick = { choose(value) })
+                    .semantics {
+                        contentDescription = "$name profile color"
+                        stateDescription = if (chosen) "Selected" else "Not selected"
+                    }) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (chosen) Text("✓", fontSize = 20.sp,
+                        color = if (Color(value).luminance() > .45f) Color.Black else Color.White)
+                }
+            }
+        }
     }
 }
 

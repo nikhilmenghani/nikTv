@@ -14,6 +14,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,26 +97,26 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
     }, onDelete = editing?.let { profile -> { deleting = profile } },
         load = { ProfileSetupStore.load(context, editing) })
     else Surface(Modifier.fillMaxSize(), color = NikColors.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
+        val wide = maxWidth >= 560.dp
+        val actionWidth = 112.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        Column(Modifier.fillMaxSize().initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.AdminPanelSettings, null)
                 Column(Modifier.weight(1f)) {
-                    Text("Admin profiles", style = MaterialTheme.typography.titleLarge)
-                    Text("Admin changes sync to GitHub independently of viewing history.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text("Admin profiles", fontSize = 18.sp)
+                    Text("Profile changes sync to GitHub", fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                NikTvSecondaryActionButton(close) { Text("Done") }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NikTvPrimaryActionButton({ editing = null; editorOpen = true }, Modifier.weight(1f).focusRequester(entry)) {
-                    Icon(Icons.Default.PersonAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add profile")
-                }
-                NikTvSecondaryActionButton({ scope.launch {
+            Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdminPanelAction("Add profile", { editing = null; editorOpen = true },
+                    (if (wide) Modifier.width(actionWidth) else Modifier.weight(1f)).focusRequester(entry), primary = true)
+                AdminPanelAction(if (sync.syncing) "Syncing…" else if (sync.error != null) "Retry sync" else "Sync now", { scope.launch {
                     account?.let(manager::requestAdminConfigurationSync)
-                } }, Modifier.weight(1f), enabled = !sync.syncing) {
-                    Text(if (sync.syncing) "Syncing..." else if (sync.error != null) "Retry sync" else "Sync now")
-                }
+                } }, if (wide) Modifier.width(actionWidth) else Modifier.weight(1f), enabled = !sync.syncing)
+                AdminPanelAction("Done", close, if (wide) Modifier.width(actionWidth) else Modifier.weight(1f))
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             sync.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -123,18 +124,13 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(profiles, key = { it.id }) { profile ->
                     Surface(color = NikColors.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(profile.name, style = MaterialTheme.typography.titleMedium)
-                            Text(if (profile.pinVerifier == null) "Password not set" else "Password set", style = MaterialTheme.typography.labelMedium)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NikTvSecondaryActionButton({ editing = profile; editorOpen = true }, Modifier.weight(1f).semantics { contentDescription = "Manage ${profile.name}" }) { Text("Manage") }
-                                NikTvSecondaryActionButton({ pinStatus = profile }, Modifier.weight(1f).semantics { contentDescription = "Password for ${profile.name}" }) { Text("Password") }
-                                NikTvSecondaryActionButton({ deleting = profile }, Modifier.weight(1f).semantics { contentDescription = "Delete ${profile.name}" }) { Text("Delete") }
-                            }
-                        }
+                        AdminProfileCard(profile, wide, actionWidth,
+                            manage = { editing = profile; editorOpen = true },
+                            password = { pinStatus = profile }, delete = { deleting = profile })
                     }
                 }
             }
+        }
         }
     }
     pinStatus?.let { profile ->
@@ -174,4 +170,44 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
             catch (_: Exception) { error = "Could not delete the profile. Try again."; deleting = null }
         } }) { Text("Delete profile") } },
         dismissButton = { NikTvSecondaryActionButton({ deleting = null }) { Text("Cancel") } }) }
+}
+
+@Composable
+internal fun AdminPanelAction(label: String, click: () -> Unit, modifier: Modifier = Modifier,
+    primary: Boolean = false, enabled: Boolean = true) {
+    val size = 44.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val content: @Composable RowScope.() -> Unit = {
+        Text(label, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+    if (primary) NikTvPrimaryActionButton(click, modifier.height(size), enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), content = content)
+    else NikTvSecondaryActionButton(click, modifier.height(size), enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), content = content)
+}
+
+@Composable
+internal fun AdminProfileCard(profile: UserProfile, wide: Boolean, actionWidth: androidx.compose.ui.unit.Dp,
+    manage: () -> Unit, password: () -> Unit, delete: () -> Unit) {
+    val identity: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(profile.name, fontSize = 16.sp, maxLines = 2)
+            Text(if (profile.pinVerifier == null) "Password not set" else "Password set", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val actions: @Composable RowScope.() -> Unit = {
+        val cell = if (wide) Modifier.width(actionWidth) else Modifier.weight(1f)
+        AdminPanelAction("Manage", manage, cell.semantics { contentDescription = "Manage ${profile.name}" })
+        AdminPanelAction("Password", password, cell.semantics { contentDescription = "Password for ${profile.name}" })
+        AdminPanelAction("Delete", delete, cell.semantics { contentDescription = "Delete ${profile.name}" })
+    }
+    if (wide) Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { identity() }
+        actions()
+    } else Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        identity()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+    }
 }

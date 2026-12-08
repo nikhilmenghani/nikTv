@@ -186,7 +186,7 @@ internal fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modi
             if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(if (fitLabel) 16.dp else 18.dp))
             if (!iconOnly) {
                 if (icon != null) Spacer(Modifier.width(if (fitLabel) 4.dp else 6.dp))
-                if (fitLabel) BasicText(label, Modifier.weight(1f),
+                if (fitLabel) BasicText(label, Modifier.weight(1f, fill = false),
                     style = LocalTextStyle.current.copy(color = LocalContentColor.current, fontSize = 12.sp, lineHeight = 16.sp,
                         fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center),
