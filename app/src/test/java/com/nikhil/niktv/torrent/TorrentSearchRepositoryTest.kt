@@ -25,8 +25,10 @@ class TorrentSearchRepositoryTest {
     private fun listing(title: String = "Big.Buck.Bunny.2008.1080p.WEB-DL", seeds: Int = 12,
         magnet: String? = null) = RawTorrentListing(title, hash, 600_000_000L, seeds, magnet)
 
-    @Test fun productionRegistryContainsEveryProviderExactlyOnce() {
-        assertEquals(TorrentSearchProvider.entries.toSet(), defaultTorrentSearchSources.map { it.provider }.toSet())
+    @Test fun productionRegistryContainsOnlyUsableProvidersExactlyOnce() {
+        assertEquals(setOf(TorrentSearchProvider.APIBAY, TorrentSearchProvider.BITSEARCH,
+            TorrentSearchProvider.CSV, TorrentSearchProvider.MYTORRENTCLUB),
+            defaultTorrentSearchSources.map { it.provider }.toSet())
         assertEquals(defaultTorrentSearchSources.size, defaultTorrentSearchSources.map { it.provider }.toSet().size)
         defaultTorrentSearchSources.forEach { source ->
             assertTrue("${source.provider}: negative request interval", source.requestIntervalMillis >= 0)

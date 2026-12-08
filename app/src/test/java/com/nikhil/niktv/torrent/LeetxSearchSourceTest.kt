@@ -45,7 +45,7 @@ class LeetxSearchSourceTest {
     @Test fun parsesRowsWithoutInventingHashesAndKeepsDistinctStableFocusKeys() {
         val rows = adapter.parse("<table>${row()}${row(43)}${row()}</table>")
         assertEquals(2, rows.size)
-        val result = sourceFromListing(rows.first(), movie, null, "1337x")!!
+        val result = sourceFromListing(rows.first(), movie, null, "1337x", adapter.detailResolver)!!
         assertEquals(1_610_612_736L, result.sizeBytes)
         assertEquals(1234, result.seeders)
         assertEquals("1080p", result.quality)
@@ -53,7 +53,7 @@ class LeetxSearchSourceTest {
         assertEquals("", result.magnetUri)
         assertEquals("https://1337x.to/torrent/42/Big-Buck-Bunny/", result.source)
         assertTrue(result.playable)
-        val merged = mergeTorrentSources(rows.mapNotNull { sourceFromListing(it, movie, null, "1337x") })
+        val merged = mergeTorrentSources(rows.mapNotNull { sourceFromListing(it, movie, null, "1337x", adapter.detailResolver) })
         assertEquals(2, merged.size)
         assertEquals(2, merged.map { it.key }.toSet().size)
         assertEquals(result.key, result.copy(infoHash = hash, magnetUri = torrentMagnet(hash, result.title)).key)
@@ -63,20 +63,20 @@ class LeetxSearchSourceTest {
         val series = movie.copy(series = true, title = "Example Show")
         val episode = TmdbEpisode(2, 3, "Episode", null, null, null)
         val row = adapter.parse("<table>${row(title = "Example Show S02E03 1080p", category = 41)}</table>").single()
-        assertNotNull(sourceFromListing(row, series, episode, "1337x"))
-        assertNull(sourceFromListing(row, series, episode.copy(episodeNumber = 4), "1337x"))
+        assertNotNull(sourceFromListing(row, series, episode, "1337x", adapter.detailResolver))
+        assertNull(sourceFromListing(row, series, episode.copy(episodeNumber = 4), "1337x", adapter.detailResolver))
         assertNull(sourceFromListing(row, series, episode, "Other provider"))
-        assertNull(sourceFromListing(row.copy(seeds = 0), series, episode, "1337x"))
-        assertNotNull(rawTorrentSource(row.copy(seeds = 0), "1337x"))
-        assertNull(sourceFromListing(row.copy(detailUrl = "https://example.com/torrent/1/file/"), series, episode, "1337x"))
+        assertNull(sourceFromListing(row.copy(seeds = 0), series, episode, "1337x", adapter.detailResolver))
+        assertNotNull(rawTorrentSource(row.copy(seeds = 0), "1337x", adapter.detailResolver))
+        assertNull(sourceFromListing(row.copy(detailUrl = "https://example.com/torrent/1/file/"), series, episode, "1337x", adapter.detailResolver))
     }
 
     @Test fun skipsMalformedAndExcludedRowsAndClassifiesFiles() {
         assertTrue(adapter.parse("<table>${row(category = 48)}${row(size = "unknown")}${row(seeds = "?")}</table>").isEmpty())
-        val book = rawTorrentSource(adapter.parse("<table>${row(title = "Public domain book.epub", category = 36)}</table>").single(), "1337x")!!
+        val book = rawTorrentSource(adapter.parse("<table>${row(title = "Public domain book.epub", category = 36)}</table>").single(), "1337x", adapter.detailResolver)!!
         assertEquals(TorrentContentKind.FILE, book.kind)
-        assertEquals(TorrentContentKind.VIDEO, rawTorrentSource(adapter.parse("<table>${row(title = "A film", category = 42)}</table>").single(), "1337x")!!.kind)
-        assertEquals(TorrentContentKind.AUDIO, rawTorrentSource(adapter.parse("<table>${row(title = "Recording", category = 23)}</table>").single(), "1337x")!!.kind)
+        assertEquals(TorrentContentKind.VIDEO, rawTorrentSource(adapter.parse("<table>${row(title = "A film", category = 42)}</table>").single(), "1337x", adapter.detailResolver)!!.kind)
+        assertEquals(TorrentContentKind.AUDIO, rawTorrentSource(adapter.parse("<table>${row(title = "Recording", category = 23)}</table>").single(), "1337x", adapter.detailResolver)!!.kind)
         assertTrue(adapter.parse("<html>No results were returned</html>").isEmpty())
     }
 
