@@ -1,6 +1,8 @@
 package com.nikhil.niktv.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -164,7 +166,7 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
 @Composable
 internal fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, chosen: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, compact: Boolean = false, iconOnly: Boolean = false,
-    retainFocusWhenDisabled: Boolean = false) {
+    retainFocusWhenDisabled: Boolean = false, fitLabel: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     val directionalInput = playerUsesDirectionalInput()
     val showFocus = focused && directionalInput
@@ -179,12 +181,17 @@ internal fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modi
         color = when { showFocus -> Color(0xFF354052); chosen -> Color(0xFF55202D); else -> Color(0xFF272D39) },
         border = BorderStroke(if (showFocus) 2.dp else 1.dp,
             when { showFocus -> Color.White; chosen -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
-        Row(Modifier.heightIn(min = if (dense) 40.dp else if (compact) 44.dp else 48.dp).padding(horizontal = if (iconOnly) 0.dp else 8.dp),
+        Row(Modifier.heightIn(min = if (dense) 40.dp else if (compact) 44.dp else 48.dp).padding(horizontal = if (iconOnly) 0.dp else if (fitLabel) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(18.dp))
+            if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(if (fitLabel) 16.dp else 18.dp))
             if (!iconOnly) {
-                if (icon != null) Spacer(Modifier.width(6.dp))
-                Text(label, fontSize = if (compact) 12.sp else 13.sp, lineHeight = 16.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
+                if (icon != null) Spacer(Modifier.width(if (fitLabel) 4.dp else 6.dp))
+                if (fitLabel) BasicText(label, Modifier.weight(1f),
+                    style = LocalTextStyle.current.copy(color = LocalContentColor.current, fontSize = 12.sp, lineHeight = 16.sp,
+                        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(9.sp, 12.sp, .5.sp))
+                else Text(label, fontSize = if (compact) 12.sp else 13.sp, lineHeight = 16.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = if (actionWidth != null) 2 else 1, softWrap = actionWidth != null)
             }
         }

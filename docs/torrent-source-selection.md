@@ -14,6 +14,8 @@ shows each provider's returned-result count and an All providers total. Counts a
 independent of the quality filter. Refresh and diagnostics live under the three-dot
 menu. Phone portrait uses one column; wider screens use two. The selected release
 title wraps across the full footer width above its actions.
+Providers, Quality, Sort and Play/Download retain their icons and use four equal
+width action cells with matching heights. Labels fit within those cells on phones.
 
 Recommendations prioritize playable video, direct HTTP transport, then seed-health
 bands (20+, 5+, 1+, unknown, zero), individual episodes over season packs, quality,

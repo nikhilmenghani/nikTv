@@ -3,6 +3,7 @@ package com.nikhil.niktv.discovery
 import com.nikhil.niktv.ui.NikMenuSheet
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,11 +98,9 @@ internal fun PortalPhoneHeader(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 internal fun PortalPhoneDock(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
-    DiscoveryGlassPanel(modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
-        artwork = LocalMobileGlassArtwork.current, backdropBounds = LocalMobileGlassBounds.current,
-        fitArtwork = LocalMobileGlassFit.current, topAligned = LocalMobileGlassTopAligned.current,
-        fillWidth = LocalMobileGlassFillWidth.current) {
-        Row(Modifier.padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp), content = content)
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+        0f to Color.Transparent, .35f to Color.Black.copy(alpha = .65f), 1f to Color.Black)).then(modifier)) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), content = content)
     }
 }
 

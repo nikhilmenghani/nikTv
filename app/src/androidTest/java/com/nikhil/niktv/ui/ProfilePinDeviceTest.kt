@@ -136,11 +136,37 @@ class ProfilePinDeviceTest {
             assertNull(find { it.text?.toString() == "Set password" })
             enter("2564")
             assertNull("PIN entry must never create an editable IME field", find { it.isEditable })
-            activate("Unlock")
             await("Override opens the cached profile") { request.result.isCompleted }
             assertTrue(kotlinx.coroutines.runBlocking { request.result.await() })
             assertNull(request.newPinVerifier)
         } finally { ins.runOnMainSync { host.finish() } }
+    }
+    @Test fun fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried() {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val profile = UserProfile("auto-pin-fixture", "Auto PIN fixture", pinVerifier = ProfilePin.create("1357"))
+        for (hardware in listOf(true, false)) {
+            val request = ProfilePinRequest(profile, deleting = false)
+            val host = host()
+            try {
+                ins.setInTouchMode(false)
+                ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { ProfilePinPrompt(request) } } }
+                await("Unlock keypad is ready") { focused("1") }
+                enter("135")
+                ins.waitForIdleSync()
+                assertFalse("Three digits cannot submit", request.result.isCompleted)
+                enter("0")
+                await("Wrong fourth digit is checked automatically") {
+                    find { it.text?.toString() == "Incorrect PIN. Try again." } != null && focused("1")
+                }
+                assertFalse(request.result.isCompleted)
+                if (hardware) enter("1357") else "1357".forEach { activate(it.toString()) }
+                await("Fourth correct digit unlocks without OK or Unlock") { request.result.isCompleted }
+                assertTrue(kotlinx.coroutines.runBlocking { request.result.await() })
+                assertEquals(profile.pinVerifier, request.authorizedVerifier)
+                assertNull(request.newPinVerifier)
+                NavigationAuditEvidence.capture("profile-pin-auto-${if (hardware) "keyboard" else "keypad"}")
+            } finally { ins.runOnMainSync { host.finish() } }
+        }
     }
     @Test fun firstEntrySetsAnyChosenPasswordInsteadOfUnlocking() {
         val context = ins.targetContext

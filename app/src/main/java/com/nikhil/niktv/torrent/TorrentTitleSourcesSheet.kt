@@ -122,24 +122,22 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                 }
             }
             HorizontalDivider(color = Color(0xFF343945))
-            val portraitPhone = config.screenWidthDp < 600 && !short
             Column(Modifier.fillMaxWidth()) {
                 Text(picked?.title ?: "Choose a source", fontSize = 12.sp, lineHeight = 16.sp, softWrap = true)
                 picked?.let { Text("${it.quality ?: "Auto"} · ${it.availabilityLabel}",
                     fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE)) }
             }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SourcePickerButton("Providers", { providersFromOptions = false; panel = "providers" }, Modifier.focusRequester(providersFocus),
-                    icon = if (portraitPhone) null else Icons.Default.FilterList, compact = true, chosen = provider != null)
-                SourcePickerButton("Quality", { panel = "quality" }, Modifier.focusRequester(qualityFocus),
-                    icon = if (portraitPhone) null else Icons.Default.Tune, compact = true)
-                SourcePickerButton("Sort", { panel = "sort" }, Modifier.focusRequester(sortFocus),
-                    icon = if (portraitPhone) null else Icons.Default.Sort, compact = true, chosen = sort != TorrentSourceSort.RECOMMENDED)
+            Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourcePickerButton("Providers", { providersFromOptions = false; panel = "providers" }, Modifier.weight(1f).focusRequester(providersFocus),
+                    icon = Icons.Default.FilterList, compact = true, chosen = provider != null, fitLabel = true)
+                SourcePickerButton("Quality", { panel = "quality" }, Modifier.weight(1f).focusRequester(qualityFocus),
+                    icon = Icons.Default.Tune, compact = true, fitLabel = true)
+                SourcePickerButton("Sort", { panel = "sort" }, Modifier.weight(1f).focusRequester(sortFocus),
+                    icon = Icons.Default.Sort, compact = true, chosen = sort != TorrentSourceSort.RECOMMENDED, fitLabel = true)
                 SourcePickerButton(if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) "Download" else "Play", { picked?.let(choose) },
                     enabled = picked?.playable == true, chosen = true, compact = true,
                     icon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
-                    retainFocusWhenDisabled = true)
+                    modifier = Modifier.weight(1f), retainFocusWhenDisabled = true, fitLabel = true)
             }
         }
     }

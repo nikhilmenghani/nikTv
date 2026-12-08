@@ -3,6 +3,7 @@ package com.nikhil.niktv.ui
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import com.nikhil.niktv.data.ProfilePin
+import com.nikhil.niktv.data.validParentalPin
 import com.nikhil.niktv.data.UserProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -87,13 +88,45 @@ internal fun ProfilePinPrompt(request: ProfilePinRequest) {
     val digitFocus = remember(request) { FocusRequester() }
     DisposableEffect(request) { onDispose { request.result.complete(false) } }
     LaunchedEffect(request, attempt) { request.checkRemotePassword() }
+    fun submit() {
+        if (busy || request.result.isCompleted || request.checking || request.checkError != null || !validParentalPin(pin)) return
+        if (setting && pin != confirmation) {
+            error = "The PINs do not match."
+            return
+        }
+        val enteredPin = pin
+        val verifier = profile.pinVerifier
+        busy = true
+        scope.launch {
+            try {
+                if (setting) {
+                    val created = withContext(Dispatchers.Default) { ProfilePin.create(enteredPin) }
+                    if (!request.completeSetup(created, enteredPin)) {
+                        error = "The profile changed. Enter its existing password."
+                        digitFocus.requestFocus()
+                    }
+                } else {
+                    val accepted = withContext(Dispatchers.Default) { ProfilePin.verifies(verifier, enteredPin) }
+                    if (!accepted || !request.completeUnlock(verifier)) {
+                        error = "Incorrect PIN. Try again."
+                        digitFocus.requestFocus()
+                    }
+                }
+                pin = ""
+            } finally { busy = false }
+        }
+    }
+    // Login submits once the fourth digit arrives; setup and deletion retain explicit confirmation.
+    LaunchedEffect(pin, setting, request.checking, request.checkError, profile.pinVerifier) {
+        if (!setting && !request.deleting && validParentalPin(pin)) submit()
+    }
     ParentalPinDialog(
         title = when {
             request.checking || request.checkError != null -> "Check password for ${profile.name}"
             setting -> "Set password for ${profile.name}"
             else -> "Unlock ${profile.name}"
         },
-        pin = pin, onPin = { if (!busy) pin = it }, error = error, digitFocus = digitFocus,
+        pin = pin, onPin = { if (!busy) { pin = it; error = null } }, error = error, digitFocus = digitFocus,
         confirmation = confirmation.takeIf { setting }, onConfirmation = { if (!busy) confirmation = it },
         pinLabel = if (setting) "New password (4 digits)" else "PIN", confirmationLabel = "Confirm password",
         confirmLabel = if (setting) "Set password" else "Unlock",
@@ -101,35 +134,7 @@ internal fun ProfilePinPrompt(request: ProfilePinRequest) {
         offline = if (request.allowOffline) ({ request.useOffline() }) else null,
         notice = if (request.usingOffline && profile.pinVerifier == null)
             "Use the override PIN to open this cached profile offline." else null,
-        dismiss = { request.result.complete(false) }, confirm = {
-            if (!busy) {
-                if (setting && pin != confirmation) {
-                    error = "The PINs do not match."
-                    return@ParentalPinDialog
-                }
-                busy = true
-                scope.launch {
-                    try {
-                        if (setting) {
-                            val verifier = withContext(Dispatchers.Default) { ProfilePin.create(pin) }
-                            if (!request.completeSetup(verifier, pin)) {
-                                error = "The profile changed. Enter its existing password."
-                                digitFocus.requestFocus()
-                            }
-                        } else {
-                            val verifier = profile.pinVerifier
-                            val accepted = withContext(Dispatchers.Default) { ProfilePin.verifies(verifier, pin) }
-                            if (!accepted || !request.completeUnlock(verifier)) {
-                                error = "Incorrect PIN. Try again."
-                                // Transfer to a surviving key before clearing input disables Unlock.
-                                digitFocus.requestFocus()
-                            }
-                        }
-                        pin = ""
-                    } finally { busy = false }
-                }
-            }
-        })
+        dismiss = { request.result.complete(false) }, confirm = ::submit)
 }
 
 @Composable

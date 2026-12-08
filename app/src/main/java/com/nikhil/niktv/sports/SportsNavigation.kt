@@ -7,6 +7,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import com.nikhil.niktv.discovery.PortalPhoneNavigationItem
 import androidx.compose.material3.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.*
@@ -142,27 +144,20 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
     PortalPhoneDock(modifier) {
         sportsMainTabs(hubSource).filter { it != SportsTab.HIGHLIGHTS || highlightsEnabled }.forEach { destination ->
             val active = destination == tab
-            var focused by remember(destination) { mutableStateOf(false) }
-            Surface(onClick = { select(destination) },
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(requesters.getValue(destination))
+            val icon = if (active) destination.navigationIcon else when (destination) {
+                SportsTab.EVENTS -> Icons.Outlined.SportsCricket
+                SportsTab.CHANNELS -> Icons.Outlined.LiveTv
+                SportsTab.CATEGORIES -> Icons.Outlined.Category
+                SportsTab.HIGHLIGHTS -> Icons.Outlined.VideoLibrary
+            }
+            PortalPhoneNavigationItem(destination.hubTitle(hubSource), icon, active,
+                click = { select(destination) },
+                modifier = Modifier.weight(1f).focusRequester(requesters.getValue(destination))
                     .onPreviewKeyEvent {
                         if (it.type == KeyEventType.KeyDown && it.key in listOf(Key.DirectionUp, Key.DirectionDown) && content != null) {
                             runCatching { content.requestFocus() }; true
                         } else false
-                    }
-                    .onFocusChanged { focused = it.isFocused }
-                    .semantics { selected = active; contentDescription = destination.hubTitle(hubSource) }
-                    .discoveryTabIndicator(active, Color(0xFFFF6778)),
-                shape = RoundedCornerShape(8.dp), color = if (active) Color(0x663D3E45) else Color.Transparent,
-                border = BorderStroke(2.dp, if (focused) Color.White else Color.Transparent),
-                contentColor = if (active) Color.White else SportsMuted) {
-                Column(Modifier.padding(horizontal = 2.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Icon(destination.navigationIcon, null, Modifier.size(22.dp), tint = if (active) Color(0xFFFF6778) else SportsMuted)
-                    Text(destination.hubTitle(hubSource), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
-                }
-            }
+                    })
         }
         if (com.nikhil.niktv.discovery.LocalDirectPortalActions.current.size > 1) SportsPortalMenu(Modifier.weight(1f), portalEntryFocus)
     }
@@ -171,7 +166,6 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
 @Composable
 private fun SportsPortalMenu(modifier: Modifier, entryFocus: FocusRequester?) {
     var expanded by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
     val portals = com.nikhil.niktv.discovery.LocalDirectPortalActions.current
     val ownTrigger = remember { FocusRequester() }
     val trigger = entryFocus ?: ownTrigger
@@ -182,16 +176,8 @@ private fun SportsPortalMenu(modifier: Modifier, entryFocus: FocusRequester?) {
         expanded = false
     }
     Box(modifier) {
-        Surface(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .focusRequester(trigger).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Portals" },
-            shape = RoundedCornerShape(8.dp), color = Color.Transparent,
-            border = androidx.compose.foundation.BorderStroke(2.dp, if (focused) Color.White else Color.Transparent)) {
-            Column(Modifier.padding(horizontal = 2.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(Icons.Default.Subscriptions, null, Modifier.size(22.dp), tint = Color(0xFFB1B1B9))
-                Text("Portals", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB1B1B9), fontWeight = FontWeight.Medium)
-            }
-        }
+        PortalPhoneNavigationItem("Portals", Icons.Outlined.Subscriptions, false,
+            Modifier.fillMaxWidth().focusRequester(trigger), tab = false, click = { expanded = true })
         NikMenuSheet(expanded,
             ::close, title = "Portals",
             modifier = Modifier.initialFocusEntry(selectedItem)) {

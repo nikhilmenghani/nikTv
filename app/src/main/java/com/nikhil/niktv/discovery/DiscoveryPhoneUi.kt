@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -122,10 +123,13 @@ internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?
     LaunchedEffect(portals.size) { if (portals.size <= 1) portalsOpen = false }
     val portalFocusReturn = LocalPortalFocusReturn.current
     val tabFocus = LocalDiscoveryPhoneTabFocus.current
+    val ownPortalTrigger = remember { FocusRequester() }
+    val trigger = portalTrigger ?: ownPortalTrigger
     val selectedPortal = remember { FocusRequester() }
+    val selectedPortalId = portals.firstOrNull { it.selected }?.id ?: portals.firstOrNull()?.id
     fun closePortals() {
+        runCatching { trigger.requestFocus() }
         portalsOpen = false
-        if (portalTrigger != null) runCatching { portalTrigger.requestFocus() }
     }
     PortalPhoneDock(modifier) {
         val tabs = DiscoveryPhoneDestination.entries.filter {
@@ -133,50 +137,32 @@ internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?
         }
         (tabs + if (portals.size > 1) listOf(DiscoveryPhoneDestination.PROVIDERS) else emptyList()).forEach { destination ->
             val active = destination == selected
-            var focused by remember(destination) { mutableStateOf(false) }
             val icon = when (destination) {
-                DiscoveryPhoneDestination.HOME -> Icons.Default.Home
-                DiscoveryPhoneDestination.LIVE -> Icons.Default.LiveTv
-                DiscoveryPhoneDestination.MOVIES -> Icons.Default.Movie
-                DiscoveryPhoneDestination.SERIES -> Icons.Default.Tv
-                DiscoveryPhoneDestination.PROVIDERS -> Icons.Default.Subscriptions
-                DiscoveryPhoneDestination.LIBRARY -> Icons.Default.VideoLibrary
+                DiscoveryPhoneDestination.HOME -> if (active) Icons.Default.Home else Icons.Outlined.Home
+                DiscoveryPhoneDestination.LIVE -> if (active) Icons.Default.LiveTv else Icons.Outlined.LiveTv
+                DiscoveryPhoneDestination.MOVIES -> if (active) Icons.Default.Movie else Icons.Outlined.Movie
+                DiscoveryPhoneDestination.SERIES -> if (active) Icons.Default.Tv else Icons.Outlined.Tv
+                DiscoveryPhoneDestination.PROVIDERS -> if (active) Icons.Default.Subscriptions else Icons.Outlined.Subscriptions
+                DiscoveryPhoneDestination.LIBRARY -> if (active) Icons.Default.VideoLibrary else Icons.Outlined.VideoLibrary
             }
             Box(Modifier.weight(1f)) {
-            Surface(onClick = { if (destination == DiscoveryPhoneDestination.PROVIDERS) portalsOpen = true else select(destination) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            PortalPhoneNavigationItem(destination.title, icon, active,
+                click = { if (destination == DiscoveryPhoneDestination.PROVIDERS) portalsOpen = true else select(destination) },
+                tab = destination != DiscoveryPhoneDestination.PROVIDERS,
+                modifier = Modifier.fillMaxWidth()
                     .then(tabModifier(destination))
-                    .then(if (destination == DiscoveryPhoneDestination.PROVIDERS && portalTrigger != null)
-                        Modifier.focusRequester(portalTrigger) else Modifier)
-                    .then(tabFocus[destination]?.let { Modifier.focusRequester(it) } ?: Modifier)
-                    .onFocusChanged { focused = it.isFocused }
-                    .semantics { this.selected = active; contentDescription = destination.title
-                        if (destination != DiscoveryPhoneDestination.PROVIDERS) role = Role.Tab }
-                    .discoveryTabIndicator(active, Color(0xFFFF6778)),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(2.dp, if (focused) Color.White else Color.Transparent),
-                color = if (active) Color(0x663D3E45) else Color.Transparent,
-                contentColor = if (active) Color.White else Color(0xFFB1B1B9)) {
-                Column(Modifier.padding(horizontal = 2.dp, vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Icon(icon, null, Modifier.size(22.dp), tint = if (active) Color(0xFFFF6778) else Color(0xFFB1B1B9))
-                    BasicText(destination.title, modifier = Modifier.fillMaxWidth(),
-                        style = LocalTextStyle.current.copy(color = if (active) Color.White else Color(0xFFB1B1B9),
-                            fontSize = 11.sp, lineHeight = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
-                        maxLines = 1, softWrap = false,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = .5.sp))
-                }
-            }
+                    .then(if (destination == DiscoveryPhoneDestination.PROVIDERS)
+                        Modifier.focusRequester(trigger) else Modifier)
+                    .then(tabFocus[destination]?.let { Modifier.focusRequester(it) } ?: Modifier))
             if (destination == DiscoveryPhoneDestination.PROVIDERS) NikMenuSheet(expanded = portalsOpen,
                 onDismissRequest = ::closePortals, title = "Portals",
-                modifier = if (portalTrigger != null) Modifier.initialFocusEntry(selectedPortal) else Modifier) {
+                modifier = Modifier.initialFocusEntry(selectedPortal)) {
                 portals.forEach { portal ->
                     com.nikhil.niktv.ui.NikDropdownMenuItem(
                         text = { Text(portal.name) },
                         leadingIcon = { Icon(portal.icon, null) },
                         trailingIcon = if (portal.selected) ({ Icon(Icons.Default.Check, "Selected portal") }) else null,
-                        modifier = Modifier.then(if (portalTrigger != null && portal.selected)
+                        modifier = Modifier.then(if (portal.id == selectedPortalId)
                             Modifier.focusRequester(selectedPortal) else Modifier).semantics { this.selected = portal.selected },
                         onClick = {
                             closePortals()

@@ -925,7 +925,6 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         }
     }
         if (phone && state.title == null) Column(Modifier.align(Alignment.BottomCenter)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .onSizeChanged { bottomChrome = with(chromeDensity) { it.height.toDp() } }) {
             val preferred = displayedTitles.firstOrNull { it.key == focusedTitle } ?: displayedTitles.firstOrNull()
             TorrentPhoneDock(browseTab, myListSelected, { openRoot(DashboardSurface.HOME) },
@@ -1265,7 +1264,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 else -> Unit
             }
         },
-        modifier = Modifier.layout { measurable, constraints ->
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, if (keyboardVisible) 0 else placeable.height) {
                 if (!keyboardVisible) placeable.placeRelative(0, 0)

@@ -82,6 +82,13 @@ class TorrentSourceSheetDeviceTest {
             click("Sources")
             await("Production Sources action opens the chooser") { node("Torrent playback sources") != null }
             await("Safe entry focus") { focused("Close torrent sources") }
+            val footerBounds = listOf("Providers", "Quality", "Sort", "Play").map { name ->
+                var action = requireNotNull(node(name))
+                while (!action.isClickable && action.parent != null) action = action.parent
+                android.graphics.Rect().also(action::getBoundsInScreen)
+            }
+            assertTrue("Footer actions have equal widths", footerBounds.maxOf { it.width() } - footerBounds.minOf { it.width() } <= 1)
+            assertTrue("Footer actions have equal heights", footerBounds.maxOf { it.height() } - footerBounds.minOf { it.height() } <= 1)
             SystemClock.sleep(300) // Allow the sheet's entrance animation to settle for screenshots.
             NavigationAuditEvidence.capture("torrent-source-entry")
             val label = "${weak.title}, ${weak.quality}, ${weak.availabilityLabel}"
