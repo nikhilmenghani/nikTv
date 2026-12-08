@@ -6564,9 +6564,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private fun sourcePreferenceKey(target: com.nikhil.niktv.data.AlternateSourceTarget) =
         "${store.captureScope()}|${seriesSourceKey(alternateProfile(), target)}"
     private fun preferredSourceServers(target: com.nikhil.niktv.data.AlternateSourceTarget): List<String> =
-        if (!target.series) emptyList() else seriesServerPrefs.getString(sourcePreferenceKey(target), "").orEmpty().split(',').filter { it.isNotBlank() }
+        seriesServerPrefs.getString(sourcePreferenceKey(target), "").orEmpty().split(',').filter { it.isNotBlank() }
     private fun rememberSourceServer(target: com.nikhil.niktv.data.AlternateSourceTarget, stream: com.nikhil.niktv.data.AlternateStream) {
-        if (!target.series || target.provider != com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) return
+        if (target.provider != com.nikhil.niktv.data.AlternateSourceProvider.FLIXQUEST) return
         val id = stream.id.takeIf { it.startsWith("flixquest:") }?.substringAfter(':')?.substringBefore(':') ?: return
         seriesServerPrefs.edit().putString(sourcePreferenceKey(target), (listOf(id) + preferredSourceServers(target)).distinct().take(64).joinToString(",")).apply()
     }
