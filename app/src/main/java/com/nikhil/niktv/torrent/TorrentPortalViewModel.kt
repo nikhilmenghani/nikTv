@@ -1302,7 +1302,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 file.name.substringAfterLast('/').substringAfterLast('\\') == saved.fileName && file.sizeBytes == saved.sizeBytes
             } }
             val addon = mutable.value.selectedSource?.takeIf { it.source == source.trim() }?.addon
-            val automatic = if (addon != null) selectStremioTorrentFile(files, addon)
+            val automatic = if (addon != null) selectStremioTorrentFile(files, addon, episode)
                 ?: throw java.io.IOException("The add-on's selected media file is not available in this torrent.")
                 else if (episode != null) matching?.singleOrNull() else remembered ?: files.singleOrNull()
             if (automatic != null && (automatic.media || mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD))

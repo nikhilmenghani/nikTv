@@ -21,24 +21,32 @@ import kotlin.coroutines.resumeWithException
 
 /** Separate transport metadata: direct video URLs are never interpreted as .torrent downloads. */
 internal data class StremioPlayback(val id: String, val fileIndex: Int? = null, val url: String? = null,
-    val headers: Map<String, String> = emptyMap(), val subtitles: List<PlaybackSidecarSubtitle> = emptyList()) {
+    val headers: Map<String, String> = emptyMap(), val subtitles: List<PlaybackSidecarSubtitle> = emptyList(),
+    val fileName: String? = null) {
     override fun toString() = "StremioPlayback($id, fileIndex=$fileIndex, http=${url != null})"
 }
 
 internal class StremioAddonClient(private val http: OkHttpClient) {
     private val manifests = ConcurrentHashMap<String, Pair<Long, JsonObject>>()
-    suspend fun streams(addon: StremioAddon, imdb: String, card: DiscoveryCard, episode: TmdbEpisode?): List<TorrentSource> = withContext(Dispatchers.Default) {
-        val manifest = manifests[addon.manifestUrl]?.takeIf { System.currentTimeMillis() - it.first < 900_000 }?.second
+    private suspend fun manifest(addon: StremioAddon): JsonObject {
+        val value = manifests[addon.manifestUrl]?.takeIf { System.currentTimeMillis() - it.first < 900_000 }?.second
             ?: json(addon.manifestUrl).also { manifests[addon.manifestUrl] = System.currentTimeMillis() to it }
-        if (manifest["behaviorHints"]?.jsonObject?.get("configurationRequired")?.jsonPrimitive?.booleanOrNull == true)
+        if (((value["behaviorHints"] as? JsonObject)?.get("configurationRequired") as? JsonPrimitive)?.booleanOrNull == true)
             throw IOException("Configure this add-on and save its installation URL in Torrent sources settings.")
+        return value
+    }
+
+    /** Setup checks only the manifest; it never searches for or starts media. */
+    suspend fun validate(addon: StremioAddon) = withContext(Dispatchers.Default) {
+        val value = manifest(addon)
+        if (!supportsStreams(value, "movie", "tt0000000") && !supportsStreams(value, "series", "tt0000000"))
+            throw IOException("This add-on does not provide IMDb movie or episode streams.")
+    }
+
+    suspend fun streams(addon: StremioAddon, imdb: String, card: DiscoveryCard, episode: TmdbEpisode?): List<TorrentSource> = withContext(Dispatchers.Default) {
+        val manifest = manifest(addon)
         val type = if (card.series) "series" else "movie"
-        val resources = manifest["resources"] as? JsonArray ?: throw IOException("Invalid add-on manifest.")
-        val supported = resources.any { resource ->
-            if (resource is JsonPrimitive) resource.contentOrNull == "stream" && supports(manifest, type, imdb)
-            else (resource as? JsonObject)?.let { it.text("name") == "stream" && supports(it, type, imdb) } == true
-        }
-        if (!supported) return@withContext emptyList()
+        if (!supportsStreams(manifest, type, imdb)) return@withContext emptyList()
         val video = if (card.series) "$imdb:${requireNotNull(episode).seasonNumber}:${episode.episodeNumber}" else imdb
         val address = addon.manifestUrl.toHttpUrl().newBuilder().removePathSegment(addon.manifestUrl.toHttpUrl().pathSegments.lastIndex)
             .addPathSegment("stream").addPathSegment(type).addPathSegment("$video.json").build().toString()
@@ -49,9 +57,17 @@ internal class StremioAddonClient(private val http: OkHttpClient) {
         parsed
     }
 
+    private fun supportsStreams(manifest: JsonObject, type: String, id: String): Boolean {
+        val resources = manifest["resources"] as? JsonArray ?: throw IOException("Invalid add-on manifest.")
+        return supports(manifest, type, id) && resources.any { resource ->
+            if (resource is JsonPrimitive) resource.contentOrNull == "stream"
+            else (resource as? JsonObject)?.let { it.text("name") == "stream" && supports(it, type, id) } == true
+        }
+    }
+
     private fun supports(value: JsonObject, type: String, id: String): Boolean =
-        ((value["types"] as? JsonArray)?.any { it.jsonPrimitive.contentOrNull == type } != false) &&
-            ((value["idPrefixes"] as? JsonArray)?.any { it.jsonPrimitive.contentOrNull?.let(id::startsWith) == true } != false)
+        ((value["types"] as? JsonArray)?.any { (it as? JsonPrimitive)?.contentOrNull == type } != false) &&
+            ((value["idPrefixes"] as? JsonArray)?.any { (it as? JsonPrimitive)?.contentOrNull?.let(id::startsWith) == true } != false)
 
     private suspend fun json(address: String): JsonObject {
         val body = suspendCancellableCoroutine<String> { continuation ->
@@ -120,14 +136,24 @@ internal fun parseStremioStream(row: JsonObject, addon: StremioAddon, card: Disc
             tracker.startsWith("udp://") || tracker.startsWith("https://") || tracker.startsWith("http://")
         }
     }.distinct().take(30).joinToString("") { "&tr=" + URLEncoder.encode(it, "UTF-8") } }.orEmpty()
-    val identity = addon.id + ":" + MessageDigest.getInstance("SHA-256").digest("$hash|$index|$url|$headers".toByteArray())
+    val fileName = hint?.text("filename")?.takeIf { torrentMediaFile(it) }
+    val fileIdentity = "$hash|$index|$url|$headers" + fileName?.takeIf { hash != null && index == null }?.let { "|$it" }.orEmpty()
+    val identity = addon.id + ":" + MessageDigest.getInstance("SHA-256").digest(fileIdentity.toByteArray())
         .joinToString("") { "%02x".format(it) }
     return TorrentSource(hash.orEmpty(), description, magnet, null,
         hint?.long("videoSize")?.coerceAtLeast(0) ?: 0, -1, torrentQuality(description), addon.label,
-        kind = TorrentContentKind.VIDEO, addon = StremioPlayback(identity, index, if (hash == null) url else null, headers, subtitles))
+        kind = TorrentContentKind.VIDEO, addon = StremioPlayback(identity, index, if (hash == null) url else null, headers, subtitles, fileName))
 }
 
 /** The add-on identifies a file in a pack. Never silently substitute another episode. */
-internal fun selectStremioTorrentFile(files: List<TorrentVideoFile>, playback: StremioPlayback): TorrentVideoFile? =
-    if (playback.fileIndex != null) files.singleOrNull { it.index == playback.fileIndex && it.media }
-    else files.filter { it.media }.maxByOrNull { it.sizeBytes }
+internal fun selectStremioTorrentFile(files: List<TorrentVideoFile>, playback: StremioPlayback,
+    episode: TmdbEpisode? = null): TorrentVideoFile? {
+    if (playback.fileIndex != null) return files.singleOrNull { it.index == playback.fileIndex && it.media }
+    playback.fileName?.let { name ->
+        fun String.path() = replace('\\', '/')
+        return files.singleOrNull { it.media && it.name.path() == name.path() }
+            ?: files.singleOrNull { it.media && it.name.path().substringAfterLast('/') == name.path().substringAfterLast('/') }
+    }
+    if (episode != null) return selectTorrentEpisodeFile(files.filter { it.media }, episode)
+    return files.filter { it.media }.maxByOrNull { it.sizeBytes }
+}

@@ -359,16 +359,20 @@ internal fun sourceFromListing(row: RawTorrentListing, card: DiscoveryCard, epis
         seasonPack = episode != null && torrentSeasonPack(row.title, episode.seasonNumber), detailResolver = detailResolver)
 }
 
-internal fun rawTorrentSource(row: RawTorrentListing, provider: String,
-    detailResolver: TorrentDetailResolver? = defaultTorrentSearchSources.firstOrNull { it.provider.label == provider }?.detailResolver): TorrentSource? {
-    val category = row.category?.toIntOrNull()
-    if (category != null && category in 500..599) return null
-    if (com.nikhil.niktv.data.adultContentLabel(row.category.orEmpty()) ||
-        com.nikhil.niktv.data.adultContentLabel(row.title) ||
-        Regex("(?i)\\b(?:nude clips|nudist|sex videos)\\b").containsMatchIn(row.title)) return null
-    return validatedListingSource(row, provider, requireSeeders = false,
-        kind = torrentContentKind(row.title, row.category), detailResolver = detailResolver)
-}
+internal fun rawTorrentSource(
+    row: RawTorrentListing,
+    provider: String,
+    detailResolver: TorrentDetailResolver? =
+        defaultTorrentSearchSources.firstOrNull {
+            it.provider.label == provider
+        }?.detailResolver
+): TorrentSource? = validatedListingSource(
+    row,
+    provider,
+    requireSeeders = false,
+    kind = torrentContentKind(row.title, row.category),
+    detailResolver = detailResolver
+)
 
 private fun validatedListingSource(row: RawTorrentListing, provider: String, requireSeeders: Boolean,
     seasonPack: Boolean = false, kind: TorrentContentKind = TorrentContentKind.VIDEO,

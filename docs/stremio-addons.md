@@ -1,8 +1,13 @@
 # Stremio stream add-ons
 
 The Torrent portal can request movie and episode streams from Stremio HTTP add-ons.
-Torrentio's public manifest is enabled by default. Configure sources under Settings →
+Torrentio is the supported Stremio source, with its public manifest enabled by default. Configure it under Settings →
 Library & backup → Search & refresh → Torrent sources → Stremio add-ons.
+
+Use the Torrentio switch to include or exclude it from source searches. Its
+configured installation URL remains editable and encrypted. Saved configurations
+from the retired additional-addon setup are filtered on load, while the existing
+Torrentio URL and enabled/disabled choice are retained.
 
 Save the complete configured `manifest.json` installation URL. Configuration path
 segments and query parameters are retained when constructing resource requests.
@@ -17,8 +22,10 @@ Supported behavior:
   `/stream/series/{imdbId}:{season}:{episode}.json` under each configured base.
 - Manifest stream resources, types and ID-prefix restrictions are respected.
 - Torrent streams retain trackers and the explicit file index. Without an index,
-  the largest supported media file is selected. An unavailable explicit index
-  fails rather than substituting another episode.
+  a supplied media filename is matched exactly or by unique basename. Otherwise
+  episodes require one matching episode file, and movies use the largest supported
+  media file. An unavailable explicit index or filename fails rather than
+  substituting another episode.
 - Direct HTTP video streams retain request headers and supplied sidecar subtitles.
 - Unknown size/seeder fields remain unknown and do not reject add-on streams.
 - Source identity includes add-on and selected file/HTTP transport identity.

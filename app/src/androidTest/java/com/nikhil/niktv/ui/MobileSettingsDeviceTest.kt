@@ -318,6 +318,42 @@ class MobileSettingsDeviceTest {
         assertEquals(0, mutations.get())
     }
 
+    @Test fun torrentioIsTheOnlyStremioSetupShownInSettings() = fixture(360) { closed, mutations ->
+        fun open(label: String) {
+            await("Available $label") { button(label) != null }
+            button(label)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            instrumentation.waitForIdleSync()
+            assertTrue("Activate $label", button(label)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            instrumentation.waitForIdleSync()
+        }
+        open("Library & backup")
+        open("Search & refresh")
+        open("Torrent sources")
+        await("Torrentio configuration visible") { button("Torrentio") != null || button("Enable Torrentio") != null }
+        assertNull(button("Set up MediaFusion"))
+        assertNull(button("Set up Comet"))
+        assertNull(button("Custom add-on"))
+        val enabled = button("Torrentio") != null
+        if (enabled) {
+            instrumentation.setInTouchMode(false)
+            button("Torrentio")!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            assertTrue(button("Torrentio")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Torrentio row receives focus") { focused("Torrentio") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Manifest row is reachable") { focused("Torrentio manifest URL") }
+            NavigationAuditEvidence.capture("torrentio-only-manifest-focus")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Manifest editor opens") { editableField(focusedOnly = true) }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Cancel receives focus") { focused("Cancel") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Cancel returns to manifest row") { !editableField() && focused("Torrentio manifest URL") }
+        }
+        NavigationAuditEvidence.capture("torrentio-only-settings")
+        assertFalse(closed.get())
+        assertEquals(0, mutations.get())
+    }
+
     @Test fun phoneLandscapeKeepsTabletRailAndPickerWithinShortViewport() = fixture(640, heightDp = 360) { closed, mutations ->
         assertNotNull("Landscape phone opens the tablet rail and content together", button("Playback engine"))
         assertFitsPane("Playback")

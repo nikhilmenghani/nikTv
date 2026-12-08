@@ -808,7 +808,7 @@ internal fun ModernSettingsScreen(
             SettingsGroupHeading("Provider searches", "Search behavior for the current profile. Cached titles remain available while typing.")
             ProviderSearchSetting(state.automaticProviderSearch,
                 change = { enabled -> scope.launch { searchSettings.setAutomaticProviderSearch(enabled) } })
-            SettingsLinkRow(SettingsPage.TORRENT_SOURCES, "Torrent website addresses")
+            SettingsLinkRow(SettingsPage.TORRENT_SOURCES, "Torrent websites & Stremio add-ons")
             SettingsGroupHeading("Cached lists & updates", "These refresh preferences apply to this device.")
             if (com.nikhil.niktv.data.NewEpisodeNotifications.supported(context)) {
                 var backgroundEpisodes by remember { mutableStateOf(com.nikhil.niktv.data.NewEpisodeNotificationScheduler.enabled(context)) }

@@ -132,7 +132,7 @@ internal suspend fun prepareTorrentEpisode(
                 catch (_: Exception) { if (!adopted.get()) engine.close() }
             }
             val files = engine.prepare(source.source)
-            val file = (if (source.addon != null) selectStremioTorrentFile(files, source.addon) else selectTorrentEpisodeFile(files, target.episode))
+            val file = (if (source.addon != null) selectStremioTorrentFile(files, source.addon, target.episode) else selectTorrentEpisodeFile(files, target.episode))
                 ?: throw IOException("This source does not identify exactly one matching episode.")
             selectedFile = file
             val url = engine.play(file.index)
