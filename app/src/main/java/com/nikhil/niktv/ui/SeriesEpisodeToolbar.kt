@@ -205,10 +205,10 @@ internal fun SeriesEpisodeToolbar(
 }
 
 @Composable
-internal fun EpisodeSortMenuGroup(scrollable: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun EpisodeSortMenuGroup(scrollable: Boolean = false, content: @Composable () -> Unit) {
     NikPopupSurface(Modifier.fillMaxWidth()) {
         ProvideTextStyle(MaterialTheme.typography.bodySmall) {
-            Column(Modifier.padding(vertical = 2.dp)
+            AdaptiveSheetActions(Modifier.padding(vertical = 2.dp)
                 .then(if (scrollable) Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()) else Modifier), content = content)
         }
     }

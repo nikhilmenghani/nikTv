@@ -6,6 +6,12 @@ import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.MediaItem
 import com.nikhil.niktv.ui.AlternateSourceRequest
 
+internal fun torrentPrefetchRequestMatches(target: TorrentEpisodeTarget, request: AlternateSourceRequest): Boolean =
+    request.type == CatalogType.SERIES &&
+        (request.series?.externalTmdbId ?: request.item.externalTmdbId) == target.card.id &&
+        (request.season ?: request.item.seasonNumber) == target.episode.seasonNumber &&
+        (request.episode ?: request.item.episodeNumber) == target.episode.episodeNumber
+
 /** Resolve by series and episode identity, never by a displayed or generic title. */
 internal fun torrentEpisodeForRequest(card: DiscoveryCard?, episodes: List<TmdbEpisode>,
     request: AlternateSourceRequest): TmdbEpisode? {

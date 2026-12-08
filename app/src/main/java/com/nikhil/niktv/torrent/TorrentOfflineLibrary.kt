@@ -45,7 +45,7 @@ internal object TorrentOfflineLibrary {
         .joinToString("") { "%02x".format(it) }
 
     suspend fun register(context: Context, owner: UserScope, handle: OfflineDownloadHandle,
-        card: DiscoveryCard, episode: TmdbEpisode?, file: TorrentVideoFile, infoHash: String?): OfflineMediaDownload = withContext(Dispatchers.IO) {
+        card: DiscoveryCard, episode: TmdbEpisode?, file: TorrentVideoFile, infoHash: String?, alternateTarget: AlternateSourceTarget? = null): OfflineMediaDownload = withContext(Dispatchers.IO) {
         val metadata = torrentLibraryEntry(card, episode, file, infoHash)
         val title = if (episode == null) card.title else "${card.title} · S${episode.seasonNumber}:E${episode.episodeNumber} · ${episode.name.orEmpty()}"
         val media = card.media.copy(id = torrentOfflineMediaId(card, episode), title = title,
@@ -54,7 +54,7 @@ internal object TorrentOfflineLibrary {
             episodeAirDate = episode?.airDate, description = episode?.overview ?: card.overview)
         val entry = OfflineMediaDownload(requestId = handle.requestId, downloadId = handle.downloadId, profileKey = TORRENT_OFFLINE_PROFILE,
             catalogType = if (card.series) CatalogType.SERIES else CatalogType.MOVIES, media = media,
-            series = card.media.takeIf { card.series }, fileType = handle.fileType)
+            series = card.media.takeIf { card.series }, fileType = handle.fileType, alternateTarget = alternateTarget)
         check(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
             .putString(key(owner, handle.requestId), json.encodeToString(metadata)).commit())
         check(ProfileStore(context).upsertOfflineDownload(entry, owner))
@@ -77,6 +77,13 @@ internal object TorrentOfflineLibrary {
     suspend fun metadata(context: Context, owner: UserScope, entry: OfflineMediaDownload): TorrentLibraryEntry? = withContext(Dispatchers.IO) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(key(owner, entry.requestId), null)
             ?.let { runCatching { json.decodeFromString<TorrentLibraryEntry>(it) }.getOrNull() }
+    }
+
+    suspend fun copyMetadata(context: Context, owner: UserScope, old: OfflineMediaDownload, replacement: OfflineMediaDownload) = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        prefs.getString(key(owner, old.requestId), null)?.let { value ->
+            check(prefs.edit().putString(key(owner, replacement.requestId), value).commit())
+        }
     }
 
     suspend fun forget(context: Context, owner: UserScope, entry: OfflineMediaDownload) = withContext(Dispatchers.IO) {

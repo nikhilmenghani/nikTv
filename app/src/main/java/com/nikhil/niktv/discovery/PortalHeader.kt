@@ -117,7 +117,7 @@ internal fun PortalOptionsMenu(expanded: Boolean, close: () -> Unit, modifier: M
         close,
         modifier = modifier,
         title = "Menu",
-        sheetWidth = minOf(360.dp, com.nikhil.niktv.ui.tileActionSheetWidth()),
+        sheetWidth = com.nikhil.niktv.ui.actionOptionsSheetWidth(),
         content = content)
 }
 

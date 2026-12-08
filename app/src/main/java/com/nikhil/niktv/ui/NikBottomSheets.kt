@@ -79,7 +79,7 @@ internal fun NikMenuSheet(
     title: String = "Options",
     initialFocus: androidx.compose.ui.focus.FocusRequester? = null,
     scrollContent: Boolean = true,
-    sheetWidth: Dp = tileActionSheetWidth(),
+    sheetWidth: Dp = actionOptionsSheetWidth(),
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!expanded) return
@@ -92,8 +92,9 @@ internal fun NikMenuSheet(
                         Text(title, style = MaterialTheme.typography.titleMedium)
                     }
                     HorizontalDivider(color = Color(0xFF343945))
-                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)
-                        .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+                    if (scrollContent) AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())) { content() }
+                    else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                         CompositionLocalProvider(LocalTileActionWidth provides maxWidth) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
                         }

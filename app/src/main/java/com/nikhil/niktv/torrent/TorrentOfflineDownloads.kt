@@ -165,7 +165,7 @@ internal object TorrentOfflineDownloads {
             synchronized(lock) {
                 val latest = requireNotNull(load(context, job.id))
                 check(latest.state != "cancelled" && job.id !in cancelled) { "Download cancelled" }
-                save(context, latest.copy(state = "complete", source = "", outputUri = uri, bytes = job.sizeBytes,
+                save(context, latest.copy(state = "complete", outputUri = uri, bytes = job.sizeBytes,
                     error = null, seeders = 0, leechers = 0, bytesPerSecond = 0))
                 file.delete()
             }

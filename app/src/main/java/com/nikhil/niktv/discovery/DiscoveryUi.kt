@@ -1506,7 +1506,7 @@ internal fun DiscoveryHero(card: DiscoveryCard?, rank: Int?, height: Dp, landsca
     categoryActions: (@Composable () -> Unit)? = null, trailerMedia: MediaItem? = null,
     emptyTitle: String = "Discover something to watch", contentInset: Dp = 0.dp,
     openDetails: Boolean = false, stableSeriesHero: Boolean = false, showListAction: Boolean = true,
-    trailingActions: (@Composable () -> Unit)? = null) {
+    trailingActions: (@Composable () -> Unit)? = null, showTrailerAction: Boolean = true, inlineCategoryActions: Boolean = false) {
     val hasCarousel = carousel && count > 1
     if (portraitPhone) {
         val context = LocalContext.current
@@ -1515,7 +1515,7 @@ internal fun DiscoveryHero(card: DiscoveryCard?, rank: Int?, height: Dp, landsca
             playRequester, infoRequester, play, add, info, previous, next, hasCarousel, index, count,
             playLabel, playEnabled, reduceMotion, onFocus, onDown, phoneHeader, showSynopsis, compactDetail, categoryActions,
             shadeArtworkBounds = compactDetail, trailerMedia = trailerMedia, emptyTitle = emptyTitle,
-            openDetails = openDetails, showListAction = showListAction)
+            openDetails = openDetails, showListAction = showListAction, showTrailerAction = showTrailerAction, inlineCategoryActions = inlineCategoryActions)
         return
     }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -1590,10 +1590,10 @@ internal fun DiscoveryHero(card: DiscoveryCard?, rank: Int?, height: Dp, landsca
             }
             if (showListAction) DiscoveryAction(if (inList) "In My List" else "My List", if (inList) Icons.Default.Check else Icons.Default.Add,
                 iconOnly = true, modifier = Modifier.widthIn(min = detailActionHeight).heightIn(min = detailActionHeight), enabled = card != null, onFocus = onFocus, onClick = add)
-            if (!openDetails) DiscoveryTrailerAction(card, iconOnly = true, onFocus = onFocus, modifier = Modifier.widthIn(min = detailActionHeight).heightIn(min = detailActionHeight), mediaOverride = trailerMedia)
+            if (!openDetails && showTrailerAction) DiscoveryTrailerAction(card, iconOnly = true, onFocus = onFocus, modifier = Modifier.widthIn(min = detailActionHeight).heightIn(min = detailActionHeight), mediaOverride = trailerMedia)
             if (!detail && !openDetails) DiscoveryAction("Info", Icons.Default.Info, iconOnly = true,
                 modifier = Modifier.heightIn(min = detailActionHeight).widthIn(min = detailActionHeight).focusRequester(infoRequester), enabled = card != null, onFocus = onFocus, onClick = info)
-            if (landscape) categoryActions?.invoke()
+            if (landscape || inlineCategoryActions) categoryActions?.invoke()
             // Keep carousel arrows compact and its counter width reserved while feeds load.
             if (landscape && hasCarousel) CompositionLocalProvider(LocalCollapsingDiscoveryActions provides false) {
                 DiscoveryCarouselControls(index, count, onFocus, previous, next, compact = !detail)
@@ -1607,7 +1607,7 @@ internal fun DiscoveryHero(card: DiscoveryCard?, rank: Int?, height: Dp, landsca
                 else -> false
             }
         }
-        if (landscape) CompositionLocalProvider(LocalCollapsingDiscoveryActions provides true, LocalHeroActionSizing provides true) {
+        if (landscape || inlineCategoryActions) CompositionLocalProvider(LocalCollapsingDiscoveryActions provides true, LocalHeroActionSizing provides true) {
             // A single, fixed-height action row cannot reflow the page when a label expands.
             Row(Modifier.fillMaxWidth().then(if (trailingActions == null) Modifier.horizontalScroll(rememberScrollState()) else Modifier).then(actionNavigation)
                 .focusProperties {
@@ -1627,9 +1627,9 @@ internal fun DiscoveryHero(card: DiscoveryCard?, rank: Int?, height: Dp, landsca
         } else FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth().then(actionNavigation)) { actions() }
 
-        if (!landscape && (hasCarousel || categoryActions != null)) FlowRow(Modifier.padding(top = 8.dp),
+        if (!landscape && (hasCarousel || (categoryActions != null && !inlineCategoryActions))) FlowRow(Modifier.padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            categoryActions?.invoke()
+            if (!inlineCategoryActions) categoryActions?.invoke()
             if (hasCarousel) DiscoveryCarouselControls(index, count, onFocus, previous, next)
         }
     }

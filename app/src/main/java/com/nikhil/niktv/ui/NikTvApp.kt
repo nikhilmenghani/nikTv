@@ -383,6 +383,8 @@ internal fun NikTvAuthenticatedApp(vm: NikTvViewModel, checkingForRequiredUpdate
         LocalOpenProviderMetadataLookup provides { item, type -> metadataLookup = item to type },
         LocalPlayAlternateSource provides vm::playAlternateSourceAutomatically,
         LocalSearchAlternateSource provides vm::searchAlternateSources,
+                LocalRedownloadOffline provides vm::redownloadOffline,
+        LocalSearchMovieBox provides if (com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank()) vm::searchMovieBoxSources else null,
         LocalResetTileSources provides vm::resetTileSources,
         LocalRefreshProviderCategories provides { type -> vm.refreshProviderCategories(type) },
         com.nikhil.niktv.discovery.LocalOpenDiscovery provides vm::openDiscovery,
@@ -607,37 +609,27 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     onPlaybackIntentChanged = { vm.setPlaybackIntent(playback.playbackAttemptId, it) },
                     onDownload = {
                         val present = state.offlineDownloads.any { download ->
-                            download.profileKey == (state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey()) &&
-                                download.catalogType == state.nowPlaying?.catalogType &&
-                                download.media.id == state.nowPlaying?.media?.id &&
+                            playerOfflineEntryMatches(download, playback) &&
                                 downloadInfos[download.key]?.status !in
                                     setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)
                         }
                         if (present) confirmPlayerDownloadRemoval = true else vm.downloadNowPlaying()
                     },
                     offlineDownloadPresent = state.offlineDownloads.any { download ->
-                        download.profileKey == (state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey()) &&
-                            download.catalogType == state.nowPlaying?.catalogType &&
-                            download.media.id == state.nowPlaying?.media?.id &&
+                        playerOfflineEntryMatches(download, playback) &&
                             downloadInfos[download.key]?.status == OfflineDownloadStatus.COMPLETE
                     },
                     offlineDownloadInProgress = state.offlineDownloads.firstOrNull { download ->
-                        download.profileKey == (state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey()) &&
-                            download.catalogType == state.nowPlaying?.catalogType &&
-                            download.media.id == state.nowPlaying?.media?.id
+                        playerOfflineEntryMatches(download, playback)
                     }?.let { observedOfflineDownloadInfo(it)?.status }
                         ?.let { it == OfflineDownloadStatus.DOWNLOADING || it == OfflineDownloadStatus.QUEUED } == true,
                     offlineDownloadProgress = state.offlineDownloads.firstOrNull { download ->
-                        download.profileKey == (state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey()) &&
-                            download.catalogType == state.nowPlaying?.catalogType &&
-                            download.media.id == state.nowPlaying?.media?.id
+                        playerOfflineEntryMatches(download, playback)
                     }?.let { observedOfflineDownloadInfo(it) }
                         ?.takeIf { it.status == OfflineDownloadStatus.DOWNLOADING || it.status == OfflineDownloadStatus.QUEUED }
                         ?.percent?.div(100f),
                     offlineDownloadProgressText = state.offlineDownloads.firstOrNull { download ->
-                        download.profileKey == (state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey()) &&
-                            download.catalogType == state.nowPlaying?.catalogType &&
-                            download.media.id == state.nowPlaying?.media?.id
+                        playerOfflineEntryMatches(download, playback)
                     }?.let { observedOfflineDownloadInfo(it) }
                         ?.takeIf { it.status == OfflineDownloadStatus.DOWNLOADING || it.status == OfflineDownloadStatus.QUEUED }
                         ?.progressLabel(),
@@ -963,7 +955,6 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
             state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::minimizeAlternateSources,
                 vm::findAlternateSources, vm::chooseAlternateStream, vm::preferAlternateSeriesServer,
                 vm::chooseAlternateSourcesManually, select = vm::selectAlternateSource, reopen = vm::reopenAlternateSources, pauseSearch = vm::toggleAlternateSearchPause, cancelSearch = vm::cancelAlternateSearch,
-                openMovieBox = if (com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank()) vm::openMovieBoxSearch else null,
                 searchMovieBox = vm::searchMovieBox, chooseMovieBox = vm::chooseMovieBoxTitle,
                 closeMovieBox = vm::closeMovieBoxSearch, reset = { vm.resetTileSources(sources.request) }) }
             if (

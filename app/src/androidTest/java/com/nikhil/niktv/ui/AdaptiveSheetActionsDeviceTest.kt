@@ -1,0 +1,115 @@
+package com.nikhil.niktv.ui
+
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.torrent.TorrentEpisodeTileActions
+import org.junit.Assert.*
+import org.junit.Test
+
+class AdaptiveSheetActionsDeviceTest {
+    @Test fun sharedMenusUseReadableColumnsAndKeepDpadGeometryAcrossLayouts() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        ins.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+        fun nodes(): List<AccessibilityNodeInfo> {
+            ins.uiAutomation.clearCache()
+            val result = mutableListOf<AccessibilityNodeInfo>()
+            fun visit(n: AccessibilityNodeInfo?) { n ?: return; result += n; repeat(n.childCount) { visit(n.getChild(it)) } }
+            visit(ins.uiAutomation.rootInActiveWindow)
+            return result
+        }
+        fun action(label: String): AccessibilityNodeInfo? {
+            var n = nodes().firstOrNull { it.text?.toString() == label || it.contentDescription?.toString() == label }
+            while (n != null && !n.isFocusable) n = n.parent
+            return n
+        }
+        fun await(message: String, check: () -> Boolean) {
+            val deadline = SystemClock.uptimeMillis() + 8000
+            while (SystemClock.uptimeMillis() < deadline) { ins.waitForIdleSync(); if (check()) return; SystemClock.sleep(40) }
+            NavigationAuditEvidence.capture("adaptive-sheet-failure")
+            assertTrue(message, check())
+        }
+        fun bounds(label: String) = Rect().also { requireNotNull(action(label)).getBoundsInScreen(it) }
+        try {
+            for (layout in listOf("portrait", "landscape", "tablet", "tv")) for (family in listOf("torrent", "iptv", "menu")) {
+                val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+                var chosen = false
+                val labels = listOf("Play from another source", "Search alternate sources", "Search MovieBox", "Search torrent files", "Download for later", "Refresh TMDB info", "Reset this tile")
+                try {
+                    ins.runOnMainSync { host.setContent {
+                        val configuration = Configuration(LocalConfiguration.current).apply {
+                            screenWidthDp = when(layout) { "portrait" -> 390; "landscape" -> 640; else -> 1000 }
+                            screenHeightDp = if(layout == "portrait") 800 else if(layout == "landscape") 360 else 680
+                            smallestScreenWidthDp = if(layout in listOf("portrait", "landscape")) 390 else 680
+                            uiMode = if(layout == "tv") Configuration.UI_MODE_TYPE_TELEVISION else Configuration.UI_MODE_TYPE_NORMAL
+                        }
+                        CompositionLocalProvider(LocalConfiguration provides configuration) { MaterialTheme(colorScheme = NikColors) {
+                            val origin = remember { FocusRequester() }
+                            var open by remember { mutableStateOf(false) }
+                            fun close() { origin.requestFocus(); open = false }
+                            Column(Modifier.initialFocusEntry(origin)) {
+                                Button({ open = true }, Modifier.focusRequester(origin)) { Text("Episode") }
+                            }
+                            when(family) {
+                                "torrent" -> if(open) TileActionSheet("Series · S5:E10", ::close) {
+                                    TorrentEpisodeTileActions({ chosen = true; close() }, { chosen = true; close() },
+                                        refreshMetadata = { chosen = true; close() }, download = { chosen = true; close() }, reset = { close() },
+                                        searchAlternate = { chosen = true; close() }, searchMovieBox = { chosen = true; close() })
+                                }
+                                "iptv" -> TileActionsDropdown(open, ::close) {
+                                    labels.forEach { label -> NikDropdownMenuItem({ Text(label) }, { chosen = true; close() }) }
+                                }
+                                else -> NikMenuSheet(open, ::close, title = "Episode options") {
+                                    TextField("", {}, label = { Text("Filter options") }, modifier = Modifier.fillMaxWidth())
+                                    labels.forEach { label -> SourcePickerButton(label, { chosen = true; close() }, Modifier.fillMaxWidth(), icon = Icons.Default.PlayArrow) }
+                                }
+                            }
+                        } }
+                    } }
+                    await("Episode starts with focus") { action("Episode")?.isFocused == true }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Action menu is open") { action(labels[0]) != null && action(labels[1]) != null }
+                    // Wait for the sheet's entrance to settle before comparing geometry.
+                    var last = bounds(labels[0]); var stable = 0
+                    await("Action bounds settle") { val now = bounds(labels[0]); stable = if(now == last) stable + 1 else 0; last = now; stable >= 4 }
+                    val first = bounds(labels[0]); val second = bounds(labels[1])
+                    NavigationAuditEvidence.capture("adaptive-sheet-$layout-$family-before")
+                    assertEquals("$layout/$family first=$first second=$second", layout == "portrait", first.top != second.top)
+                    assertTrue(action(labels[0])!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                    await("First action owns focus") { action(labels[0])?.isFocused == true }
+                    assertEquals("Focus outline does not resize its card", first, bounds(labels[0]))
+                    ins.sendKeyDownUpSync(if(layout == "portrait") KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("Neighbor action is reachable") { action(labels[1])?.isFocused == true }
+                    if(layout != "portrait") {
+                        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                        await("Left returns to first column") { action(labels[0])?.isFocused == true }
+                        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                        await("Down reaches another row") { labels.drop(1).any { action(it)?.isFocused == true } }
+                        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                        await("Up returns to first row") { action(labels[0])?.isFocused == true }
+                    }
+                    NavigationAuditEvidence.capture("adaptive-sheet-$layout-$family")
+                    assertFalse("Navigation does not run an action", chosen)
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Action returns to its episode") { chosen && action("Episode")?.isFocused == true }
+                } finally { ins.runOnMainSync { host.finish() } }
+            }
+        } finally { ins.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE); ins.setInTouchMode(true) }
+    }
+}

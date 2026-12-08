@@ -160,6 +160,7 @@ internal fun VlcPlayerScreen(
     offlineDownloadInProgress: Boolean = false,
     offlineDownloadProgress: Float? = null,
     offlineDownloadProgressText: String? = null,
+    downloadRemovable: Boolean = true,
     initialSubtitleDelayMs: Long = 0L,
     initialExternalSubtitleFile: File? = null,
     onRetry: (Long) -> Unit,
@@ -210,6 +211,7 @@ internal fun VlcPlayerScreen(
     val compactMobileControls = playerConfiguration.usesPhoneLayout(playerTelevision)
     val shortWideControls = playerConfiguration.usesShortWideLayout(playerTelevision)
     val compactPlayerSpacing = compactMobileControls || shortWideControls
+    val hideTransportForSettings = compactPlayerSpacing && extraControlsOpen
     val smallTouchDevice = !playerTelevision && playerConfiguration.smallestScreenWidthDp < 600
     val livePlaybackClock = remember(media.progressKey) { LivePlaybackClock() }
     var livePlaybackElapsedMillis by remember(media.progressKey) { mutableLongStateOf(0L) }
@@ -930,6 +932,7 @@ internal fun VlcPlayerScreen(
                     // VLC retains its software decoder fallback and device exclusions.
                     setHWDecoderEnabled(true, false)
                     addOption(":network-caching=$networkCacheMillis")
+                    if (!playbackRequested && media.catalogType != CatalogType.LIVE_TV) addOption(":start-paused")
                     requireNotNull(vlcHeaderOptions(media.streamRequestHeaders))
                         .forEach(::addOption)
                 }
@@ -942,7 +945,14 @@ internal fun VlcPlayerScreen(
             // Check on the main thread after asynchronous media preparation.
             // Home may have been pressed while the stream was opening.
             if (!tvBackgroundPolicy || playbackLifecycleOwner.lifecycle.currentState.isAtLeast(
-                    androidx.lifecycle.Lifecycle.State.STARTED) == true) focus.request(playbackRequested)
+                    androidx.lifecycle.Lifecycle.State.STARTED) == true) {
+                if (!playbackRequested && media.catalogType != CatalogType.LIVE_TV) {
+                    // Opening paused must still read metadata and decode a seek frame.
+                    // start-paused keeps audio/time stopped without acquiring audio focus.
+                    focus.request(false, apply = false)
+                    preparedSession.command { it.play() }
+                } else focus.request(playbackRequested)
+            }
             awaitCancellation()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -1014,7 +1024,8 @@ internal fun VlcPlayerScreen(
             if (pendingResume > 0L && media.catalogType != CatalogType.LIVE_TV) {
                 val actual = player.time.coerceAtLeast(0L)
                 val seekableNow = player.isSeekable
-                val decision = resume.sample(android.os.SystemClock.elapsedRealtime(), streamWasPlaying && error == null,
+                val decision = resume.sample(android.os.SystemClock.elapsedRealtime(),
+                    (streamWasPlaying || (!playbackRequested && knownDuration > 0L && seekableNow)) && error == null,
                     playbackRequested && focus.shouldPlay, seekableNow, knownDuration, nativeClockPosition, nativeClockSequence)
                 when (decision.kind) {
                     VlcResumeSeekPolicy.Kind.ISSUE_SEEK -> {
@@ -1620,7 +1631,7 @@ internal fun VlcPlayerScreen(
         }
         PlayerControlsLayer(transition = controlsTransition) {
             val primaryActionRequester = if (error != null) errorRetryRequester else playRequester
-            val topDownRequester = if (seekable) progressRequester else primaryActionRequester
+            val topDownRequester = if (seekable) progressRequester else if (hideTransportForSettings) extraControlsRequester else primaryActionRequester
             val firstMediaActionRequester = if (media.catalogType == CatalogType.LIVE_TV && recordingThisChannel) {
                 recordingPauseRequester
             } else {
@@ -1641,6 +1652,7 @@ internal fun VlcPlayerScreen(
             }
             val controlRowScrollState = rememberScrollState()
             val playbackDetailLines = buildList {
+                add(playerSourceInformation(media))
                 add("${if (media.offlinePlayback) "Offline" else if (onChooseAlternateSource != null) "Alternate source" else "IPTV stream"} · ${media.playbackFormat.ifBlank { mediaFormatLabel(media.url) }}")
                 add("Player · VLC · Video fit · ${resizeMode.label}")
                 add("Picture · ${activeAppearanceProfile.name} · Controls · ${controlsTimeoutSeconds}s")
@@ -1764,15 +1776,18 @@ internal fun VlcPlayerScreen(
                                     value = audioTracks.firstOrNull { it.first == selectedAudioTrackId }?.second ?: "Default"
                                 ))
                         }
-                        if (media.catalogType != CatalogType.LIVE_TV && onChooseAlternateSource == null) {
+                        if (media.catalogType != CatalogType.LIVE_TV && (onChooseAlternateSource == null || playingDownloadStream(media) != null)) {
                             add(PlayerSettingAction(
                                     kind = PlayerSettingKind.DOWNLOAD,
                                     requester = downloadRequester,
                                     icon = if (offlineDownloadPresent && !displayedDownloadInProgress) Icons.Default.DownloadDone else Icons.Default.DownloadForOffline,
-                                    contentDescription = if (offlineDownloadPresent) "Cancel or remove offline download" else "Download for offline playback",
+                                    contentDescription = if (offlineDownloadPresent && !downloadRemovable) "Saved in Offline downloads"
+                                        else if (offlineDownloadPresent) "Cancel or remove offline download" else "Download for offline playback",
                                     onClick = {
-                                        if (!offlineDownloadPresent) downloadRequested = true
-                                        onDownload()
+                                        if (!offlineDownloadPresent || downloadRemovable) {
+                                            if (!offlineDownloadPresent) downloadRequested = true
+                                            onDownload()
+                                        }
                                     },
                                     selected = offlineDownloadPresent,
                                     progress = offlineDownloadProgress.takeIf { displayedDownloadInProgress },
@@ -1971,7 +1986,7 @@ internal fun VlcPlayerScreen(
                                     .focusRequester(progressRequester)
                                     .focusProperties {
                                         up = backRequester
-                                        down = primaryActionRequester
+                                        down = if (hideTransportForSettings) extraControlsRequester else primaryActionRequester
                                     }
                                     .playerControlFocus(
                                         shape = RoundedCornerShape(14.dp),
@@ -2031,6 +2046,7 @@ internal fun VlcPlayerScreen(
 
                                 PlayerBottomActions(controlRowScrollState) {
 
+                                if (!hideTransportForSettings) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 0.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                                 if (media.previousEpisode != null) {
                                     PlayerChromeIconButton(
@@ -2169,10 +2185,11 @@ internal fun VlcPlayerScreen(
                                     )
                                 }
 
-                                Spacer(Modifier.weight(1f))
+                                }
+                                if (!extraControlsOpen) Spacer(Modifier.weight(1f))
                                 PlayerSettingsRibbon(
                                     visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
-                                    toggle = extraControlsRequester, left = if (media.catalogType == CatalogType.LIVE_TV) downloadRequester else if (introAvailable) skipIntroRequester else lastPlaybackActionRequester,
+                                    toggle = extraControlsRequester, left = if (hideTransportForSettings) extraControlsRequester else if (media.catalogType == CatalogType.LIVE_TV) downloadRequester else if (introAvailable) skipIntroRequester else lastPlaybackActionRequester,
                                     up = if (seekable) progressRequester else backRequester,
                                     onDismiss = { extraControlsOpen = false }, onFocused = { controlsFocused = it }
                                 )
@@ -2182,7 +2199,7 @@ internal fun VlcPlayerScreen(
                                     contentDescription = if (extraControlsOpen) "Hide extra controls" else "More controls",
                                     onClick = {
                                         if (extraControlsOpen) { runCatching { extraControlsRequester.requestFocus() }; extraControlsOpen = false }
-                                        else { settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
+                                        else { runCatching { extraControlsRequester.requestFocus() }; settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
                                     },
                                     selected = extraControlsOpen,
                                     modifier = Modifier.focusRequester(extraControlsRequester)

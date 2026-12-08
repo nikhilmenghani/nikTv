@@ -111,7 +111,7 @@ class AlternateSourceInputDeviceTest {
             assertEquals("Opting out does not resize or move the control", original, settledBounds("Autoplay paused"))
             ins.runOnMainSync { picker.value = picker.value.copy(loading = false,
                 streams = listOf(com.nikhil.niktv.data.AlternateStream("fixture-hd", "1080p", "https://fixture.invalid/play", height = 1080))) }
-            await("Focused target survives lookup completion") { action("Autoplay paused")?.isFocused == true }
+            await("An available 1080p source focuses Play") { action("Play")?.isFocused == true }
             val finalBounds = settledBounds("Autoplay paused")
             evidence("after", "Autoplay paused")
             assertEquals("Focus frame width stays consistent", original.width(), finalBounds.width())

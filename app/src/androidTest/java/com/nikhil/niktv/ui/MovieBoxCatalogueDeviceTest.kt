@@ -16,7 +16,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MovieBoxCatalogueDeviceTest {
-    @Test fun movieBoxChoicesSupportDpadAndReturnDirectlyToSourceOptionsAcrossLayouts() {
+    @Test fun dedicatedMovieBoxChoicesSupportDpadAndReturnToTheirSourceControlsAcrossLayouts() {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         for (layout in listOf("phone", "tablet", "tv")) {
@@ -26,7 +26,8 @@ class MovieBoxCatalogueDeviceTest {
             var chosen: MovieBoxCatalogueItem? = null
             var picker by mutableStateOf(AlternateSourcePickerState(
                 AlternateSourceRequest(MediaItem("series", "Friends", null, null), CatalogType.SERIES),
-                AlternateSourceTarget("Friends", true), "fixture", loading = false))
+                AlternateSourceTarget("Friends", true, provider = AlternateSourceProvider.MOVIEBOX), "fixture", loading = false,
+                movieBoxCatalogue = MovieBoxCatalogueState("Friends", items = choices)))
             fun nodes(): List<AccessibilityNodeInfo> {
                 ins.uiAutomation.clearCache()
                 val result = mutableListOf<AccessibilityNodeInfo>()
@@ -58,19 +59,10 @@ class MovieBoxCatalogueDeviceTest {
                     }
                     CompositionLocalProvider(LocalConfiguration provides config) { MaterialTheme(colorScheme=NikColors) {
                         AlternateSourceDialog(picker,{}, {}, {},
-                            openMovieBox={picker=picker.copy(movieBoxCatalogue=MovieBoxCatalogueState("Friends",items=choices))},
                             searchMovieBox={},closeMovieBox={picker=picker.copy(movieBoxCatalogue=null)},
                             chooseMovieBox={chosen=it;picker=picker.copy(movieBoxCatalogue=null)})
                     } }
                 } }
-                await("Source options available") { action("Source options") != null }
-                assertTrue(action("Source options")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-                await("Source options owns remote focus before activation") { focused("Source options") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("MovieBox option appears") { action("Search MovieBox") != null }
-                if (focused("Close Source options")) ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("MovieBox is reachable in options") { focused("Search MovieBox") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Search receives initial focus") { focused("Search MovieBox") && picker.movieBoxCatalogue != null }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                 await("First series reference reachable") { focused("1994 · Series") }

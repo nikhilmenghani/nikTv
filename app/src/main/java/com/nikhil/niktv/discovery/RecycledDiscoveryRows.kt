@@ -327,7 +327,6 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     var onPopupAnchor: (androidx.compose.ui.unit.IntRect) -> Unit = {}
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val images = DiscoveryTileArtworkLoader()
-    private var visibleJob: Job? = null
     private var warmed = false
     private var lastInputAt = 0L
     private val pool = RecycledViewPool().apply { setMaxRecycledViews(0, 16) }
@@ -363,14 +362,12 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         override fun getItemViewType(position: Int) = if (getItem(position).isHero) 1 else 0
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) = RowHolder(type == 1)
         override fun onBindViewHolder(holder: RowHolder, index: Int) { holder.bind(getItem(index)) }
-        override fun onViewRecycled(holder: RowHolder) { holder.cards.submitList(emptyList()) }
-        override fun onViewDetachedFromWindow(holder: RowHolder) { holder.stopMotion(); reportHeroActivity() }
+        override fun onViewRecycled(holder: RowHolder) { holder.cancelVisibility(); holder.cards.submitList(emptyList()) }
+        override fun onViewDetachedFromWindow(holder: RowHolder) { holder.cancelVisibility(); holder.stopMotion(); reportHeroActivity() }
         override fun onFailedToRecycleView(holder: RowHolder): Boolean { holder.stopMotion(); return true }
         override fun onViewAttachedToWindow(holder: RowHolder) {
             holder.refreshTileLayers()
-            val row = holder.rowId
-            visibleJob?.cancel()
-            visibleJob = work.launch { delay(400); if (holder.itemView.isAttachedToWindow && holder.rowId == row) onVisible(row) }
+            holder.scheduleVisibility()
         }
         override fun onCurrentListChanged(previous: MutableList<NativeDiscoveryRow>, current: MutableList<NativeDiscoveryRow>) {
             if (!viewportInitialized && current.isNotEmpty()) {
@@ -690,6 +687,19 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         if (hero) { clipChildren = false; clipToPadding = false }
     }) {
         var rowId = ""
+        private var visibilityJob: Job? = null
+        fun cancelVisibility() { visibilityJob?.cancel(); visibilityJob = null }
+        fun scheduleVisibility() {
+            cancelVisibility()
+            if (hero) return
+            val row = rowId
+            // Neighbouring rows can attach in the same frame. Their independent
+            // metadata loads must not cancel one another's visibility callback.
+            visibilityJob = work.launch {
+                delay(400)
+                if (itemView.isAttachedToWindow && rowId == row) onVisible(row)
+            }
+        }
         private var restoreHorizontal = false
         private var horizontalLayoutPending = false
         private var awaitingSkeletonCards = false
@@ -787,8 +797,10 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         fun bind(row: NativeDiscoveryRow) {
             if (hero) { rowId = row.id; return }
             val wasLoadingFocus = title.isFocused
-            if (rowId != row.id) { restoreHorizontal = true; horizontalLayoutPending = false; cards.submitList(emptyList()); horizontal.stopScroll(); horizontal.scrollToPosition(0) }
+            if (rowId != row.id) { cancelVisibility(); restoreHorizontal = true; horizontalLayoutPending = false; cards.submitList(emptyList()); horizontal.stopScroll(); horizontal.scrollToPosition(0) }
+            val changedRow = rowId != row.id
             rowId = row.id; title.text = row.title; title.tag = "${row.id}:loading"
+            if (changedRow && itemView.isAttachedToWindow) scheduleVisibility()
             val pendingContent = showSkeletons && row.loading && row.items.isEmpty()
             skeleton?.tag = "${row.id}:skeleton"
             awaitingSkeletonCards = !pendingContent && row.items.isNotEmpty() && skeleton?.visibility == View.VISIBLE

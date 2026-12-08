@@ -127,6 +127,12 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             val viewerLayout by rememberViewerLayout(scope)
             val state by model.state.collectAsStateWithLifecycle()
             val alternateState by alternateModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(alternateState.error, alternateState.nowPlaying?.playbackAttemptId) {
+                if (alternateState.nowPlaying != null && alternateState.error != null) {
+                    android.widget.Toast.makeText(this@TorrentActivity, alternateState.error, android.widget.Toast.LENGTH_LONG).show()
+                    alternateModel.dismissError()
+                }
+            }
             DisposableEffect(model, alternateModel) {
                 model.alternateStarter = alternateModel::openAlternateSourcesAutomatically
                 model.alternateDownloadStarter = alternateModel::openAlternateDownloadSources
@@ -159,6 +165,9 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 LocalOpenUserProfiles provides { openMain(PortalNavigationRequests.PROFILE_CHOOSER) },
                 LocalPlayAlternateSource provides alternateModel::playAlternateSourceAutomatically,
                 LocalSearchAlternateSource provides alternateModel::searchAlternateSources,
+                LocalRedownloadOffline provides alternateModel::redownloadOffline,
+                LocalEpisodePrefetchActions provides { request -> if (state.nextTarget == null) null else model.nextEpisodeDownloadActions(request) },
+                LocalSearchMovieBox provides if (com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank()) alternateModel::searchMovieBoxSources else null,
                 com.nikhil.niktv.ui.LocalResetTileSources provides alternateModel::resetTileSources,
                 LocalUpNextEpisodeTitle provides remember { alternateModel::observeUpNextEpisodeTitle },
                 LocalDirectPortalActions provides actions, LocalPortalFocusReturn provides portalFocus) {
@@ -218,6 +227,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                             TorrentPortalScreen(model, viewer?.name ?: "Profile", { openMain(PortalNavigationRequests.PROFILE_CHOOSER) }, ::finish, entryFocus)
                         }
                     alternateState.nowPlaying?.let { playback ->
+                        val offlineEntry = alternateState.offlineDownloads.firstOrNull { playerOfflineEntryMatches(it, playback) }
+                        val offlineInfo = offlineEntry?.let { observedOfflineDownloadInfo(it) }
                         Surface(Modifier.fillMaxSize(), color = NikColors.background) {
                             PlayerScreen(media = playback, onBack = { model.alternateClosed(playback); alternateModel.closePlayer() },
                                 onRetry = { alternateModel.retryPlayback(it, playback) },
@@ -230,6 +241,12 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                 },
                                 onChooseAlternateSource = { position, reader -> alternateModel.openPlayingAlternateSources(position, playback, reader) },
                                 alternateSourceChooserOpen = alternateState.alternateSources?.minimized == false,
+                                onDownload = alternateModel::downloadNowPlaying,
+                                offlineDownloadPresent = offlineInfo?.status == OfflineDownloadStatus.COMPLETE,
+                                offlineDownloadInProgress = offlineInfo?.status in setOf(OfflineDownloadStatus.QUEUED, OfflineDownloadStatus.DOWNLOADING),
+                                offlineDownloadProgress = offlineInfo?.percent?.div(100f),
+                                offlineDownloadProgressText = offlineInfo?.progressLabel(),
+                                downloadRemovable = false,
                                 onPlaybackIntentChanged = { alternateModel.setPlaybackIntent(playback.playbackAttemptId, it) },
                                 playbackEngine = alternateState.playbackEngine,
                                 onPlaybackEngineChanged = alternateModel::setPlaybackEngine,
@@ -243,7 +260,6 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                         alternateModel::findAlternateSources, alternateModel::chooseAlternateStream, alternateModel::preferAlternateSeriesServer, alternateModel::chooseAlternateSourcesManually,
                         downloadTorrents = if (sources.downloadMode) ({ alternateModel.closeAlternateSources(); model.downloadTorrentInstead() }) else null,
                         select = alternateModel::selectAlternateSource, reopen = alternateModel::reopenAlternateSources, pauseSearch = alternateModel::toggleAlternateSearchPause, cancelSearch = alternateModel::cancelAlternateSearch,
-                openMovieBox = if (com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank()) alternateModel::openMovieBoxSearch else null,
                 searchMovieBox = alternateModel::searchMovieBox, chooseMovieBox = alternateModel::chooseMovieBoxTitle,
                 closeMovieBox = alternateModel::closeMovieBoxSearch, reset = { alternateModel.resetTileSources(sources.request) })
                 }

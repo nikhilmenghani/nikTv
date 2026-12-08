@@ -330,6 +330,7 @@ fun PlayerScreen(
     offlineDownloadInProgress: Boolean = false,
     offlineDownloadProgress: Float? = null,
     offlineDownloadProgressText: String? = null,
+    downloadRemovable: Boolean = true,
     onPlayItem: (NikMediaItem) -> Unit = {},
     onPlayQueueItem: ((NikMediaItem, Int) -> Unit)? = null,
     pinnedQueueIds: List<String> = emptyList(),
@@ -415,6 +416,7 @@ fun PlayerScreen(
     val compactMobileControls = playerConfiguration.usesPhoneLayout(playerTelevision)
     val shortWideControls = playerConfiguration.usesShortWideLayout(playerTelevision)
     val compactPlayerSpacing = compactMobileControls || shortWideControls
+    val hideTransportForSettings = compactPlayerSpacing && extraControlsOpen
     val smallTouchDevice = !playerTelevision && playerConfiguration.smallestScreenWidthDp < 600
     var downloadRequested by remember(media.progressKey) { mutableStateOf(false) }
     LaunchedEffect(downloadRequested, offlineDownloadInProgress) {
@@ -502,6 +504,7 @@ fun PlayerScreen(
             offlineDownloadInProgress = offlineDownloadInProgress,
             offlineDownloadProgress = offlineDownloadProgress,
             offlineDownloadProgressText = offlineDownloadProgressText,
+            downloadRemovable = downloadRemovable,
             initialSubtitleDelayMs = subtitleDelayMs,
             initialExternalSubtitleFile = externalSubtitleFile,
             onRetry = onRetry,
@@ -2313,7 +2316,7 @@ fun PlayerScreen(
         PlayerControlsLayer(transition = controlsTransition) {
             val seekable = duration > 0L && (media.catalogType != CatalogType.LIVE_TV || liveWindowSeekingAvailable)
             val primaryActionRequester = if (playbackError != null || startupTimedOut) errorRetryFocusRequester else playPauseFocusRequester
-            val topDownRequester = if (seekable) progressFocusRequester else primaryActionRequester
+            val topDownRequester = if (seekable) progressFocusRequester else if (hideTransportForSettings) extraControlsRequester else primaryActionRequester
             val firstMediaActionRequester = if (media.catalogType == CatalogType.LIVE_TV && recordingThisChannel) {
                 recordingPauseFocusRequester
             } else {
@@ -2336,6 +2339,7 @@ fun PlayerScreen(
             }
             val controlRowScrollState = rememberScrollState()
             val playbackDetailLines = buildList {
+                add(playerSourceInformation(media))
                 videoDetails.takeIf { it.isNotBlank() }?.let { add(it) }
                 decoderTelemetry.active?.let { add("Video decoder · ${it.description}") }
                 add("${if (media.offlinePlayback) "Offline" else if (onChooseAlternateSource != null) "Alternate source" else "IPTV stream"} · ${media.playbackFormat.ifBlank { mediaFormatLabel(media.url) }}")
@@ -2460,15 +2464,18 @@ fun PlayerScreen(
                                     value = audioTracks.firstOrNull { it.group.isTrackSelected(it.trackIndex) }?.label ?: "Default"
                                 ))
                         }
-                        if (media.catalogType != CatalogType.LIVE_TV && onChooseAlternateSource == null) {
+                        if (media.catalogType != CatalogType.LIVE_TV && (onChooseAlternateSource == null || playingDownloadStream(media) != null)) {
                             add(PlayerSettingAction(
                                     kind = PlayerSettingKind.DOWNLOAD,
                                     requester = downloadFocusRequester,
                                     icon = if (offlineDownloadPresent && !displayedDownloadInProgress) Icons.Default.DownloadDone else Icons.Default.DownloadForOffline,
-                                    contentDescription = if (offlineDownloadPresent) "Cancel or remove offline download" else "Download for offline playback",
+                                    contentDescription = if (offlineDownloadPresent && !downloadRemovable) "Saved in Offline downloads"
+                                        else if (offlineDownloadPresent) "Cancel or remove offline download" else "Download for offline playback",
                                     onClick = {
-                                        if (!offlineDownloadPresent) downloadRequested = true
-                                        onDownload()
+                                        if (!offlineDownloadPresent || downloadRemovable) {
+                                            if (!offlineDownloadPresent) downloadRequested = true
+                                            onDownload()
+                                        }
                                     },
                                     selected = offlineDownloadPresent,
                                     progress = offlineDownloadProgress.takeIf { displayedDownloadInProgress },
@@ -2683,7 +2690,7 @@ fun PlayerScreen(
                                     .focusRequester(progressFocusRequester)
                                     .focusProperties {
                                         up = backFocusRequester
-                                        down = primaryActionRequester
+                                        down = if (hideTransportForSettings) extraControlsRequester else primaryActionRequester
                                     }
                                     .playerControlFocus(
                                         shape = RoundedCornerShape(14.dp),
@@ -2744,6 +2751,7 @@ fun PlayerScreen(
 
                                 PlayerBottomActions(controlRowScrollState) {
 
+                                if (!hideTransportForSettings) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 0.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                                     if (media.previousEpisode != null) {
                                         PlayerChromeIconButton(
@@ -2899,10 +2907,11 @@ fun PlayerScreen(
                                     )
                                 }
 
+                                }
                                 if (!extraControlsOpen) Spacer(Modifier.weight(1f))
                                 PlayerSettingsRibbon(
                                     visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
-                                    toggle = extraControlsRequester, left = if (media.catalogType == CatalogType.LIVE_TV && showLiveRecordingAndGuide) downloadFocusRequester else if (introAvailable) skipIntroFocusRequester else if (showWatchLive) watchLiveFocusRequester else lastPlaybackActionRequester,
+                                    toggle = extraControlsRequester, left = if (hideTransportForSettings) extraControlsRequester else if (media.catalogType == CatalogType.LIVE_TV && showLiveRecordingAndGuide) downloadFocusRequester else if (introAvailable) skipIntroFocusRequester else if (showWatchLive) watchLiveFocusRequester else lastPlaybackActionRequester,
                                     up = if (seekable) progressFocusRequester else backFocusRequester,
                                     onDismiss = { extraControlsOpen = false }, onFocused = { controlsFocused = it }
                                 )
@@ -2912,7 +2921,7 @@ fun PlayerScreen(
                                     contentDescription = if (extraControlsOpen) "Hide extra controls" else "More controls",
                                     onClick = {
                                         if (extraControlsOpen) { runCatching { extraControlsRequester.requestFocus() }; extraControlsOpen = false }
-                                        else { settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
+                                        else { runCatching { extraControlsRequester.requestFocus() }; settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
                                     },
                                     selected = extraControlsOpen,
                                     modifier = Modifier.focusRequester(extraControlsRequester)

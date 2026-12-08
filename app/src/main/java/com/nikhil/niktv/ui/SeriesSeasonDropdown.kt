@@ -29,15 +29,17 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
     val selectedEntry = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val host = LocalView.current
+    val television = rememberPlayerTvDevice()
     val inputMode = LocalInputModeManager.current
     fun open() {
         // Prepare the surviving origin in the parent window before the popup
         // switches input ownership. Doing this in the popup focuses Back first.
-        inputMode.requestInputMode(InputMode.Keyboard)
-        requester.requestFocus()
+        if (television || inputMode.inputMode == InputMode.Keyboard) requester.requestFocus()
         expanded = true
     }
-    fun restore() { scope.launch { repeat(30) {
+    fun restore() {
+        if (!television && inputMode.inputMode != InputMode.Keyboard) return
+        scope.launch { repeat(30) {
         withFrameNanos { }
         if (host.hasWindowFocus() && runCatching { requester.requestFocus() }.getOrDefault(false)) return@launch
     } } }

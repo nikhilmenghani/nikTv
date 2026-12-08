@@ -11,26 +11,39 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.ui.TileSheetAction
+import com.nikhil.niktv.ui.AdaptiveSheetActions
+import com.nikhil.niktv.ui.AlternateSourceRequest
+import com.nikhil.niktv.ui.LocalEpisodePrefetchActions
+import com.nikhil.niktv.ui.EpisodePrefetchMenuActions
 import com.nikhil.niktv.ui.initialFocusEntry
 
 /** Same action targets for touch and remote; merely focusing an action never invokes it. */
 @Composable
 internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorrents: () -> Unit,
     refreshMetadata: (() -> Unit)? = null, download: (() -> Unit)? = null, reset: (() -> Unit)? = null,
-    searchAlternate: (() -> Unit)? = null) {
+    searchAlternate: (() -> Unit)? = null, searchMovieBox: (() -> Unit)? = null,
+    request: AlternateSourceRequest? = null, dismiss: () -> Unit = {}) {
+    val resolvePrefetch = LocalEpisodePrefetchActions.current
+    val prefetch = request?.let { resolvePrefetch?.invoke(it) }
     val entry = remember { FocusRequester() }
-    Column(Modifier.initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    AdaptiveSheetActions(Modifier.initialFocusEntry(entry)) {
+        prefetch?.let { EpisodePrefetchMenuActions(it, dismiss, sheetActions = true, entry = entry) }
         playAlternate?.let { action ->
             TileSheetAction("Play from another source", Icons.Default.AltRoute,
-                modifier = Modifier.focusRequester(entry),
+                modifier = if (prefetch == null) Modifier.focusRequester(entry) else Modifier,
                 supportingText = "Automatically choose the best quality, or choose manually", onClick = action)
         }
         searchAlternate?.let { action ->
             TileSheetAction("Search alternate sources", Icons.Default.ManageSearch,
-                modifier = if (playAlternate == null) Modifier.focusRequester(entry) else Modifier, onClick = action)
+                modifier = if (prefetch == null && playAlternate == null) Modifier.focusRequester(entry) else Modifier, onClick = action)
+        }
+        searchMovieBox?.let { action ->
+            TileSheetAction("Search MovieBox", Icons.Default.ManageSearch,
+                modifier = if (prefetch == null && playAlternate == null && searchAlternate == null) Modifier.focusRequester(entry) else Modifier,
+                onClick = action)
         }
         TileSheetAction("Search torrent files", Icons.Default.Search,
-            modifier = if (playAlternate == null && searchAlternate == null) Modifier.focusRequester(entry) else Modifier,
+            modifier = if (prefetch == null && playAlternate == null && searchAlternate == null && searchMovieBox == null) Modifier.focusRequester(entry) else Modifier,
             supportingText = "Skip server lookup and choose a torrent", onClick = searchTorrents)
         download?.let { action ->
             TileSheetAction("Download for later", Icons.Default.Download,

@@ -31,8 +31,7 @@ internal val nativeSourceProviders get() = listOf(AlternateSourceProvider.AUTO, 
     AlternateSourceProvider.FLIXQUEST,
     AlternateSourceProvider.STREAMING_UNITY, AlternateSourceProvider.ATLANTIC_ATHENA,
     AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL, AlternateSourceProvider.ONLYFLIX,
-    AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI, AlternateSourceProvider.HDHUB4U) +
-    if (movieBoxSigningKey().isNotBlank()) listOf(AlternateSourceProvider.MOVIEBOX) else emptyList()
+    AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI, AlternateSourceProvider.HDHUB4U)
 enum class AlternatePlaybackRoute { NATIVE, VIDY_EMBEDDED, CINEJOY_WEB, CNO_WEB }
 
 @kotlinx.serialization.Serializable
@@ -101,7 +100,7 @@ class AlternateSourceResolver(
 
     internal suspend fun resolveWithProgress(target: AlternateSourceTarget,
         progress: (AlternateSourceProvider, Boolean?, List<AlternateStream>) -> Unit): List<AlternateStream> = withContext(Dispatchers.IO) {
-        if (target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
+        if (target.provider != AlternateSourceProvider.MOVIEBOX && target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
         if (target.title.isBlank()) throw AlternateSourceException("This title has no searchable name.")
         if (target.series && (target.season == null || target.season < 0 || target.episode == null || target.episode < 1)) {
             throw AlternateSourceException("Choose a season and episode before looking for an alternate source.")
@@ -173,7 +172,7 @@ class AlternateSourceResolver(
 
     private suspend fun lookup(target: AlternateSourceTarget,
         progress: (AlternateSourceProvider, Boolean?, List<AlternateStream>) -> Unit): List<AlternateStream> {
-        if (target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
+        if (target.provider != AlternateSourceProvider.MOVIEBOX && target.provider !in nativeSourceProviders) throw AlternateSourceException("This browser source is no longer supported. Choose a native source.")
         if (target.provider != AlternateSourceProvider.AUTO) {
             awaitSourceLookupReady()
             progress(target.provider, null, emptyList())
@@ -188,10 +187,7 @@ class AlternateSourceResolver(
             val providers = listOf(AlternateSourceProvider.MOVY, AlternateSourceProvider.AUTO,
                 AlternateSourceProvider.ATLANTIC_ATHENA, AlternateSourceProvider.RIVE_PRIMEVIDS, AlternateSourceProvider.RIVE_CITADEL,
                 AlternateSourceProvider.ONLYFLIX, AlternateSourceProvider.SEVEN_MOVIES, AlternateSourceProvider.ABIBLI,
-                AlternateSourceProvider.HDHUB4U).let { sources ->
-                    if (AlternateSourceProvider.MOVIEBOX in nativeSourceProviders)
-                        sources.toMutableList().apply { add(1, AlternateSourceProvider.MOVIEBOX) } else sources
-                }.let(providerPriority)
+                AlternateSourceProvider.HDHUB4U).let(providerPriority)
             val searches = providers.map { provider ->
                 // Reserve slots in provider priority order, then yield before any
                 // potentially blocking adapter work. IO scheduling must not let

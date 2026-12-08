@@ -44,7 +44,7 @@ class PlaybackEngineFixtureTest {
             if (node == null) return null
             val description = node.contentDescription?.toString().orEmpty()
             if ((if (prefix) description.startsWith(text) else description == text) ||
-                node.text?.toString()?.lineSequence()?.any { it == text } == true) return node
+                node.text?.toString()?.lineSequence()?.any { if (prefix) it.startsWith(text) else it == text } == true) return node
             for (i in 0 until node.childCount) walk(node.getChild(i))?.let { return it }
             return null
         }
@@ -362,19 +362,26 @@ class PlaybackEngineFixtureTest {
                 val frames = AtomicInteger()
                 val retries = AtomicInteger()
                 val title = "Compact controls fixture"
+                val downloadClicks = AtomicInteger()
                 try {
                     main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
                         val media = remember { PlayingMedia(NikItem("ribbon", title, null, null), "${server.base}/movie.mp4",
-                            CatalogType.MOVIES, progressKey = "ribbon-$sports-$engine", profileKey = "isolated-ribbon") }
+                            CatalogType.MOVIES, progressKey = "ribbon-$sports-$engine", profileKey = "isolated-ribbon",
+                            alternateSource = com.nikhil.niktv.model.AlternatePlaybackSource(
+                                com.nikhil.niktv.data.AlternateSourceTarget(title, false),
+                                listOf(com.nikhil.niktv.data.AlternateStream("moviebox:fixture", "1080p · MovieBox", "${server.base}/movie.mp4", format = "mp4", height = 1080)),
+                                "moviebox:fixture", "isolated-ribbon")) }
                         if (sports) com.nikhil.niktv.sports.player.PlayerScreen(media, onBack = {},
                             onRetry = { retries.incrementAndGet() }, onRetryAlternateDecoder = { retries.incrementAndGet() }, onPlaybackAuthorizationFailure = { retries.incrementAndGet() },
                             onPlayPrevious = {}, onPlayNext = {}, onProgress = { _, _, _ -> },
                             playbackEngine = engine, controlsTimeoutSeconds = 0, startFullscreen = true,
-                            onVideoFrameRendered = { frames.incrementAndGet() })
+                            onVideoFrameRendered = { frames.incrementAndGet() },
+                            onChooseAlternateSource = { _, _ -> }, onDownload = { downloadClicks.incrementAndGet() })
                         else PlayerScreen(media, onBack = {}, onRetry = { retries.incrementAndGet() },
                             onRetryAlternateDecoder = { retries.incrementAndGet() }, onPlaybackAuthorizationFailure = { retries.incrementAndGet() }, onPlayPrevious = {}, onPlayNext = {},
                             onProgress = { _, _, _ -> }, playbackEngine = engine, controlsTimeoutSeconds = 0, startFullscreen = true,
-                            onVideoFrameRendered = { frames.incrementAndGet() })
+                            onVideoFrameRendered = { frames.incrementAndGet() },
+                            onChooseAlternateSource = { _, _ -> }, onDownload = { downloadClicks.incrementAndGet() })
                     } } }
                     await("$sports/$engine renders the local fixture") { frames.get() > 0 }
                     showStabilityControls(activity, title)
@@ -388,7 +395,10 @@ class PlaybackEngineFixtureTest {
                     await("Inline settings are mounted") { control("Subtitles") != null && control("Video fit:", true) != null }
                     instrumentation.waitForIdleSync()
                     NavigationAuditEvidence.capture("bottom-settings-production-open-$sports-$engine")
-                    assertEquals("Settings do not change the transport height", play.height(), rect("Pause").height())
+                    val configuration = context.resources.configuration
+                    val compact = configuration.usesPhoneLayout(false) || configuration.usesShortWideLayout(false)
+                    if (compact) assertNull("Phone settings use the transport's space", control("Pause"))
+                    else assertEquals("Tablet settings retain transport size", play.height(), rect("Pause").height())
                     assertTrue("Settings share the bottom transport baseline (including pixel rounding)",
                         kotlin.math.abs(play.centerY() - rect("Subtitles").centerY()) <= 1)
                     assertEquals("Settings leave seek in place", seek, rect("Current playback time ", true))
@@ -396,6 +406,8 @@ class PlaybackEngineFixtureTest {
                     NavigationAuditEvidence.capture("bottom-settings-${if (sports) "sports" else "iptv"}-${engine.name.lowercase()}-quick")
                     instrumentation.setInTouchMode(false)
                     if (!sports) {
+                        clickControl("Download for offline playback")
+                        assertEquals("The active source exposes a working Download action", 1, downloadClicks.get())
                         clickControl("Playback speed")
                         await("The real speed popup is open") { control("Playback speed adjustment") != null }
                         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -435,11 +447,14 @@ class PlaybackEngineFixtureTest {
                     await("Inline controls include existing stream info and timeout") { control("Playback information") != null && control("Controls timeout:", true) != null }
                     clickControl("Playback information")
                     await("Real information dialog opens") { control("Details for the current stream") != null }
+                    NavigationAuditEvidence.capture("current-source-info-$sports-$engine")
+                    await("Information includes the active source") { control("Source · ", true) != null }
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Info returns to its tool") { control("Details for the current stream") == null && focused("Playback information") }
                     NavigationAuditEvidence.capture("bottom-settings-${if (sports) "sports" else "iptv"}-${engine.name.lowercase()}")
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Closing returns directly to the surviving settings trigger") { control("Subtitles") == null && focused("More controls") }
+                    assertNotNull("Transport returns when settings collapse", control("Pause"))
                     assertEquals("Settings never reload or reauthenticate the stream", 0, retries.get())
                 } finally { main { activity.finish() }; instrumentation.setInTouchMode(true) }
             }

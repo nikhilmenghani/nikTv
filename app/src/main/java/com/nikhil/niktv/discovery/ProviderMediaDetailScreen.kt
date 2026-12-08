@@ -74,7 +74,7 @@ internal val LocalProviderMoreInfo = staticCompositionLocalOf<(() -> Unit)?> { n
 internal val LocalProviderInfoFocus = staticCompositionLocalOf<FocusRequester?> { null }
 
 @Composable
-internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)? = null, related: (() -> Unit)? = null) {
+internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)? = null, related: (() -> Unit)? = null, trailer: DiscoveryCard? = null) {
     val info = LocalProviderMoreInfo.current
     val infoFocus = LocalProviderInfoFocus.current
     var expanded by remember { mutableStateOf(false) }
@@ -92,6 +92,7 @@ internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)
         DiscoveryAction("More", Icons.Default.MoreHoriz, iconOnly = true,
             modifier = modifier.focusRequester(anchor).then(infoFocus?.let { Modifier.focusRequester(it) } ?: Modifier)) { expanded = true }
         SeriesActionsMenu(expanded, { expanded = false }) {
+            if (trailer != null) DiscoveryTrailerAction(trailer, sheetAction = true)
             info?.let { EpisodeSortMenuItem("More info", Icons.Default.Info) { expanded = false; it() } }
             cast?.let { EpisodeSortMenuItem("Cast", Icons.Default.People) { expanded = false; it() } }
             related?.let { EpisodeSortMenuItem("Related", Icons.Default.Movie) { expanded = false; it() } }
@@ -306,7 +307,7 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                     focusHint = false,
                     modifier = Modifier.focusRequester(backRequester), onClick = close)
                 Spacer(Modifier.weight(1f))
-                if (phone) {
+                if (phone && type != CatalogType.MOVIES) {
                     val viewer = LocalSelectedUserProfile.current
                     DiscoveryAction("Switch profile: ${viewer?.name.orEmpty()}",
                         visualLabel = viewer?.avatar?.ifBlank { viewer.name.take(1).uppercase() } ?: "N",
@@ -421,7 +422,7 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                 onDown = { if (type == CatalogType.SERIES) down() else if (related.isNotEmpty()) focus(relatedEntry) else if (people.isNotEmpty()) focus(castEntry) else down() },
                 onUp = { if (wideSeries) { if (heroUp != null) { heroUp(); true } else runCatching { backRequester.requestFocus() }.getOrDefault(false) } else false },
                 previous = {}, next = {}, carousel = false, index = 0, count = 0, playLabel = playLabel, playEnabled = playEnabled,
-                portraitPhone = phone, phoneHeader = if (phone) toolbar else null, showSynopsis = !wideSeries, compactDetail = true,
+                portraitPhone = phone, phoneHeader = if (phone) toolbar else null, showTrailerAction = type != CatalogType.MOVIES, inlineCategoryActions = type == CatalogType.MOVIES, showSynopsis = !wideSeries, compactDetail = true,
                 categoryActions = ({
                     if (wideSeries && !metadata.card.overview.isNullOrBlank()) DiscoveryAction("Description", Icons.Default.Info,
                         iconOnly = true,
@@ -429,7 +430,8 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                     val extraActions = LocalProviderSynopsisActions.current
                     if (extraActions != null) extraActions()
                     else DetailMoreActions(cast = if (people.isNotEmpty()) ({ focus(castEntry) }) else null,
-                        related = if (related.isNotEmpty()) ({ focus(relatedEntry) }) else null)
+                        related = if (related.isNotEmpty()) ({ focus(relatedEntry) }) else null,
+                        trailer = metadata.card.takeIf { type == CatalogType.MOVIES && !it.adult })
                     if (!wideSeries) LocalProviderEpisodeControls.current?.invoke()
                 }))
             progressLabel?.let {

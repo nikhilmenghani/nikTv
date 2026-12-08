@@ -30,6 +30,7 @@ class SeasonDropdownFocusDeviceTest {
         val back = FocusRequester()
         val backFocused = mutableStateOf(false)
         val selected = mutableStateOf(2)
+        var mode: androidx.compose.ui.input.InputMode? = null
         fun node(label: String): AccessibilityNodeInfo? {
             if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             fun walk(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -60,6 +61,7 @@ class SeasonDropdownFocusDeviceTest {
         }
         try {
             ins.runOnMainSync { host.setContent {
+                mode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
                 MaterialTheme(colorScheme = NikColors) {
                     Column {
                         NikTvSecondaryActionButton({}, Modifier.focusRequester(back)
@@ -73,11 +75,17 @@ class SeasonDropdownFocusDeviceTest {
             ins.runOnMainSync { back.requestFocus() }
             await("Back initially focused") { backFocused.value }
             tapSeason()
-            await("Selected season focused in popup") { focused("Season 2") && node("Season 1") != null }
+            await("Touch opens season choices") { node("Season 1") != null }
+            ins.waitForIdleSync()
+            assertEquals("Touch must not be forced into keyboard focus mode", androidx.compose.ui.input.InputMode.Touch, mode)
             assertFalse("Back must not remain highlighted behind the menu", backFocused.value)
             NavigationAuditEvidence.capture("season-touch-selected")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await("Dismiss returns to season origin") { node("Season 1") == null && focused("Season 2") }
+            await("Touch dismiss closes choices") { node("Season 1") == null }
+            ins.setInTouchMode(false)
+            await("Owner window regains focus before D-pad") { var ready = false; ins.runOnMainSync { ready = host.window.decorView.hasWindowFocus() }; ready }
+            ins.runOnMainSync { season.requestFocus() }
+            await("D-pad returns to season origin") { focused("Season 2") }
             assertFalse(backFocused.value)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("D-pad reopens with selected season focused") { focused("Season 2") && node("Season 1") != null }

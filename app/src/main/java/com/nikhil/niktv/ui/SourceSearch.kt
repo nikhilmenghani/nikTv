@@ -132,6 +132,10 @@ internal suspend fun resolveNextAlternateSources(source: com.nikhil.niktv.model.
     status("Checking the selected server…")
     val first = safe(preferred)
     if (first.isNotEmpty()) return first
+    if (preferred.provider == AlternateSourceProvider.MOVIEBOX) {
+        status("Episode unavailable on MovieBox. Search MovieBox again or choose alternate sources.")
+        return emptyList()
+    }
     status("Episode unavailable on this server. Checking other sources…")
     if (preferred.provider == AlternateSourceProvider.FLIXQUEST) {
         val servers = try { catalog() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
@@ -142,5 +146,5 @@ internal suspend fun resolveNextAlternateSources(source: com.nikhil.niktv.model.
         if (found.isNotEmpty()) return found
     }
     return if (preferred.provider != AlternateSourceProvider.AUTO)
-        safe(requested.copy(provider = AlternateSourceProvider.AUTO, flixQuestProviderId = null)) else emptyList()
+        safe(requested.copy(provider = AlternateSourceProvider.AUTO, flixQuestProviderId = null, movieBoxSelection = null)) else emptyList()
 }

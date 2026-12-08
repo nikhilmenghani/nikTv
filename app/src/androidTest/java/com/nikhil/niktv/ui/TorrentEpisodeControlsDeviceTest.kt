@@ -81,24 +81,24 @@ class TorrentEpisodeControlsDeviceTest {
                 await("Episode sheet enters first action") { focused("Play from another source") }
             }
             openSheet()
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            navigateSheetDpadTo("Search alternate sources")
             await("Manual server search is reachable independently of Play") { focused("Search alternate sources") }
             assertEquals(0, manualSearch.get())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Manual search returns to its exact episode") { ownerReady() && focused("Episode 4886") && manualSearch.get() == 1 }
             openSheet()
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            navigateSheetDpadTo("Search alternate sources")
             await("Manual search remains before torrent search") { focused("Search alternate sources") }
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            navigateSheetDpadTo("Search torrent files")
             await("Search action reachable") { focused("Search torrent files") }
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            navigateSheetDpadTo("Download for later")
             await("Download action reachable") { focused("Download for later") }
             assertEquals(0, download.get())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Download returns to exact episode") { ownerReady() && focused("Episode 4886") && download.get() == 1 }
             assertEquals(0, refresh.get())
             openSheet()
-            repeat(4) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+            navigateSheetDpadTo("Refresh TMDB info")
             await("Refresh action reachable") { focused("Refresh TMDB info") }
             NavigationAuditEvidence.capture("torrent-per-episode-refresh-download")
             assertEquals(0, refresh.get())
@@ -156,7 +156,7 @@ class TorrentEpisodeControlsDeviceTest {
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Open magnet is the first detail option") { focused("Open magnet or torrent") }
             NavigationAuditEvidence.capture("torrent-series-detail-menu")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            navigateSheetDpadTo("Prefetch next episode · On")
             await("Prefetch is reachable by D-pad") { focused("Prefetch next episode · On") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Prefetch selection closes the sheet") { node("Open magnet or torrent") == null }
@@ -191,7 +191,7 @@ class TorrentEpisodeControlsDeviceTest {
                 focusControl("Series options", options)
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Each detail opening focuses Open magnet") { focused("Open magnet or torrent") }
-                repeat(down) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+                navigateSheetDpadTo(label)
                 await("$label reachable by D-pad") { focused(label) }
                 if (label == "Refresh TMDB info") NavigationAuditEvidence.capture("torrent-series-detail-menu-metadata-actions")
                 assertEquals("Focus alone must not invoke $label", 0, calls.get())

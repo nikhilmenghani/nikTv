@@ -321,6 +321,7 @@ fun PlayerScreen(
     offlineDownloadInProgress: Boolean = false,
     offlineDownloadProgress: Float? = null,
     offlineDownloadProgressText: String? = null,
+    downloadRemovable: Boolean = true,
     onPlayItem: (NikMediaItem) -> Unit = {},
     onPlayQueueItem: ((NikMediaItem, Int) -> Unit)? = null,
     pinnedQueueIds: List<String> = emptyList(),
@@ -427,6 +428,7 @@ fun PlayerScreen(
     val compactMobileControls = playerConfiguration.usesPhoneLayout(playerTelevision)
     val shortWideControls = playerConfiguration.usesShortWideLayout(playerTelevision)
     val compactPlayerSpacing = compactMobileControls || shortWideControls
+    val hideTransportForSettings = compactPlayerSpacing && extraControlsOpen
     val smallTouchDevice = !playerTelevision && playerConfiguration.smallestScreenWidthDp < 600
     var downloadRequested by remember(media.progressKey) { mutableStateOf(false) }
     LaunchedEffect(downloadRequested, offlineDownloadInProgress) {
@@ -487,6 +489,7 @@ fun PlayerScreen(
 
         (requestedEngine == PlaybackEngine.VLC && (vlcHeaderOptions(media.streamRequestHeaders) == null ||
             !alternateSourceSupportsVlc(media.alternateSource)))) PlaybackEngine.MEDIA3 else requestedEngine
+    val displayedPlayerChoice = if (requestedEngine != effectiveEngine) effectiveEngine else selectedPlayerChoice
     if (effectiveEngine == PlaybackEngine.VLC) {
         CompositionLocalProvider(LocalPausedMultiPlaybackPreview provides returnedPreview) {
         VlcPlayerScreen(
@@ -521,6 +524,7 @@ fun PlayerScreen(
             offlineDownloadInProgress = offlineDownloadInProgress,
             offlineDownloadProgress = offlineDownloadProgress,
             offlineDownloadProgressText = offlineDownloadProgressText,
+            downloadRemovable = downloadRemovable,
             initialSubtitleDelayMs = subtitleDelayMs,
             initialExternalSubtitleFile = externalSubtitleFile,
             initialExternalSubtitleEnabled = externalSubtitleEnabled,
@@ -2380,7 +2384,7 @@ fun PlayerScreen(
         }
         PlayerControlsLayer(transition = controlsTransition) {
             val seekable = duration > 0L && media.catalogType != CatalogType.LIVE_TV
-            val topDownRequester = if (seekable) progressFocusRequester else playPauseFocusRequester
+            val topDownRequester = if (seekable) progressFocusRequester else if (hideTransportForSettings) extraControlsRequester else playPauseFocusRequester
             val firstMediaActionRequester = if (media.catalogType == CatalogType.LIVE_TV && recordingThisChannel) {
                 recordingPauseFocusRequester
             } else {
@@ -2401,6 +2405,7 @@ fun PlayerScreen(
                 else -> playPauseFocusRequester
             }
             val lastQuickActionRequester = when {
+                hideTransportForSettings -> extraControlsRequester
                 showEasyList -> easyListRequester
                 !easyPlayer && media.catalogType == CatalogType.LIVE_TV -> downloadFocusRequester
                 introAvailable -> skipIntroFocusRequester
@@ -2408,6 +2413,7 @@ fun PlayerScreen(
             }
             val controlRowScrollState = rememberScrollState()
             val playbackDetailLines = buildList {
+                add(playerSourceInformation(media))
                 videoDetails.takeIf { it.isNotBlank() }?.let { add(it) }
                 decoderTelemetry.active?.let { add("Video decoder · ${it.description}") }
                 add("${if (media.externalPlayback) "Opened video" else if (media.offlinePlayback) "Offline" else if (onChooseAlternateSource != null) "Alternate source" else "IPTV stream"} · ${media.playbackFormat.ifBlank { mediaFormatLabel(media.url) }}")
@@ -2537,15 +2543,19 @@ fun PlayerScreen(
                                     value = audioTracks.firstOrNull { it.group.isTrackSelected(it.trackIndex) }?.label ?: "Default"
                                 ))
                         }
-                        if (!media.externalPlayback && media.catalogType != CatalogType.LIVE_TV && onChooseAlternateSource == null) {
+                        if (!media.externalPlayback && media.catalogType != CatalogType.LIVE_TV &&
+                            (onChooseAlternateSource == null || playingDownloadStream(media) != null)) {
                             add(PlayerSettingAction(
                                     kind = PlayerSettingKind.DOWNLOAD,
                                     requester = downloadFocusRequester,
                                     icon = if (offlineDownloadPresent && !displayedDownloadInProgress) Icons.Default.DownloadDone else Icons.Default.DownloadForOffline,
-                                    contentDescription = if (offlineDownloadPresent) "Cancel or remove offline download" else "Download for offline playback",
+                                    contentDescription = if (offlineDownloadPresent && !downloadRemovable) "Saved in Offline downloads"
+                                        else if (offlineDownloadPresent) "Cancel or remove offline download" else "Download for offline playback",
                                     onClick = {
-                                        if (!offlineDownloadPresent) downloadRequested = true
-                                        onDownload()
+                                        if (!offlineDownloadPresent || downloadRemovable) {
+                                            if (!offlineDownloadPresent) downloadRequested = true
+                                            onDownload()
+                                        }
                                     },
                                     selected = offlineDownloadPresent,
                                     progress = offlineDownloadProgress.takeIf { displayedDownloadInProgress },
@@ -2591,8 +2601,8 @@ fun PlayerScreen(
                                 kind = PlayerSettingKind.PLAYER,
                                 requester = playerSwitchFocusRequester,
                                 icon = Icons.Default.SmartDisplay,
-                                badgeText = selectedPlayerChoice.playerChoiceBadge(),
-                                contentDescription = "Player: ${selectedPlayerChoice.playerChoiceLabel()}",
+                                badgeText = displayedPlayerChoice.playerChoiceBadge(),
+                                contentDescription = "Player: ${displayedPlayerChoice.playerChoiceLabel()}",
                                 onClick = { playerPickerVisible = true },
                                 selected = false
                             ))
@@ -2773,7 +2783,7 @@ fun PlayerScreen(
                                     .focusRequester(progressFocusRequester)
                                     .focusProperties {
                                         up = backFocusRequester
-                                        down = playPauseFocusRequester
+                                        down = if (hideTransportForSettings) extraControlsRequester else playPauseFocusRequester
                                     }
                                     .playerControlFocus(
                                         shape = RoundedCornerShape(14.dp),
@@ -2832,6 +2842,7 @@ fun PlayerScreen(
 
                                 PlayerBottomActions(controlRowScrollState) {
 
+                                if (!hideTransportForSettings) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 0.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                                     if (media.previousEpisode != null) {
                                         PlayerChromeIconButton(
@@ -2979,6 +2990,7 @@ fun PlayerScreen(
                                     )
                                 }
 
+                                }
                                 if (!extraControlsOpen) Spacer(Modifier.weight(1f))
                                 PlayerSettingsRibbon(
                                     visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
@@ -2992,7 +3004,7 @@ fun PlayerScreen(
                                     contentDescription = if (extraControlsOpen) "Hide extra controls" else "More controls",
                                     onClick = {
                                         if (extraControlsOpen) { runCatching { extraControlsRequester.requestFocus() }; extraControlsOpen = false }
-                                        else { settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
+                                        else { runCatching { extraControlsRequester.requestFocus() }; settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
                                     },
                                     selected = extraControlsOpen,
                                     modifier = Modifier.focusRequester(extraControlsRequester)
@@ -3129,13 +3141,14 @@ fun PlayerScreen(
                 decoderPickerVisible = false; controlsVisible = true; settingsRibbon.restore(decoderFocusRequester)
             })
         if (playerPickerVisible) PlayerEngineQuickOverlay(
-            selectedEngine = selectedPlayerChoice,
+            selectedEngine = displayedPlayerChoice,
+            unavailable = playerEngineUnavailableReasons(media),
             onDismiss = {
                 playerPickerVisible = false
                 controlsVisible = true
                 val origin = if (playerPickerFromError) errorPlayerFocusRequester else playerSwitchFocusRequester
                 playerPickerFromError = false
-                coroutineScope.launch { delay(80L); runCatching { origin.requestFocus() } }
+                settingsRibbon.restore(origin)
             },
             onSelect = { selectedEngine ->
                 val fromError = playerPickerFromError

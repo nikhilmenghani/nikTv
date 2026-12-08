@@ -38,6 +38,7 @@ internal data class TorrentPortalState(
     val episodeMetadataLoading: Boolean = false,
     val sources: TorrentSearchSnapshot? = null, val selectedSource: TorrentSource? = null,
     val sourcesOpen: Boolean = false,
+    val sourceSearchStopped: Boolean = false,
     val advancedSearch: Boolean = false, val directSources: TorrentSearchSnapshot? = null,
     val directSearchRevision: Long = 0,
     val fileDownloads: List<TorrentDownloadJob> = emptyList(),
@@ -48,6 +49,7 @@ internal data class TorrentPortalState(
     val prefetchEnabled: Boolean = false, val nextTarget: TorrentEpisodeTarget? = null,
     val nextStatus: String? = null, val nextReady: Boolean = false, val nextFailed: Boolean = false,
     val nextStorageWarning: String? = null,
+    val nextDownloadPaused: Boolean = false, val nextDownloadCancelled: Boolean = false,
     val advanceRequested: Boolean = false
 ) {
     val surface: DashboardSurface get() = rootSurface
@@ -114,6 +116,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     private var preparedNext: PreparedTorrentEpisode? = null
     private var nextPrefetchSourceKey: String? = null
     private val nextForeground = MutableStateFlow(false)
+    private val nextDownloadPolicy = NextEpisodeDownloadPolicy()
     private var videoStarted = false
     private val episodeCache = mutableMapOf<Pair<Int, Int>, List<TmdbEpisode>>()
     private val episodeMetadataCache = TorrentEpisodeMetadataCache(java.io.File(app.cacheDir, "torrent_episode_metadata"))
@@ -1003,7 +1006,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         pendingServerDownload = card to value
         val starter = alternateDownloadStarter
         if (starter == null) { downloadEpisodeUsingTorrent(value); return }
-        starter(torrentAlternateRequest(card, value)) { _, stream -> downloadServer(card, value, stream) }
+        starter(torrentAlternateRequest(card, value)) { target, stream -> downloadServer(card, value, stream, target) }
     }
 
     fun downloadTorrentInstead() {
@@ -1027,7 +1030,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         pendingServerDownload = card to null
         val starter = alternateDownloadStarter
         if (starter == null) { downloadTorrentInstead(); return }
-        starter(torrentAlternateRequest(card)) { _, stream -> downloadServer(card, null, stream) }
+        starter(torrentAlternateRequest(card)) { target, stream -> downloadServer(card, null, stream, target) }
     }
 
     fun downloadEpisodeUsingTorrent(value: TmdbEpisode) {
@@ -1043,7 +1046,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         findSources(preferAlternate = false)
     }
 
-    private fun downloadServer(card: DiscoveryCard, episode: TmdbEpisode?, stream: com.nikhil.niktv.data.AlternateStream) {
+    private fun downloadServer(card: DiscoveryCard, episode: TmdbEpisode?, stream: com.nikhil.niktv.data.AlternateStream, target: com.nikhil.niktv.data.AlternateSourceTarget) {
         val captured = owner ?: return
         if (!com.nikhil.niktv.data.alternateStreamDownloadable(stream)) {
             mutable.update { it.copy(notice = "This source cannot be downloaded. Choose another server or a torrent.") }; return
@@ -1067,7 +1070,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                             handle = OfflineMediaDownloads.enqueue(app, torrentOfflineMediaId(card, episode), title,
                                 stream.url, stream.headers, stream.format, stream.abibli)
                             TorrentOfflineLibrary.register(app, captured, requireNotNull(handle), card, episode,
-                                TorrentVideoFile(-1, "$title.mp4", 0L), null)
+                                TorrentVideoFile(-1, "$title.mp4", 0L), null,
+                                com.nikhil.niktv.ui.selectedAlternateTarget(target, stream).copy(preferredHeight = stream.height))
                         } catch (failure: Exception) {
                             handle?.let { OfflineMediaDownloads.remove(app, it.requestId, it.downloadId) }
                             throw failure
@@ -1091,6 +1095,19 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     fun showTorrentSources() {
         if (mutable.value.sources != null) mutable.update { it.copy(sourcesOpen = true) }
         else torrentSources()
+    }
+
+    fun selectTorrentSource(source: TorrentSource) {
+        if (mutable.value.sources?.results?.any { it.key == source.key } == true)
+            mutable.update { it.copy(selectedSource = source) }
+    }
+
+    /** Keep partial results usable and reject callbacks from the cancelled search. */
+    fun stopTorrentSourceSearch() {
+        if (!mutable.value.sourcesOpen || mutable.value.loading == null) return
+        generation++
+        job?.cancel(); job = null
+        mutable.update { it.copy(loading = null, sourceSearchStopped = true) }
     }
 
     fun dismissTorrentSources() {
@@ -1123,7 +1140,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val card = mutable.value.title ?: return
         val episode = mutable.value.episode
         mutable.update { it.copy(sources = if (preferAlternate) null else TorrentSearchSnapshot(emptyList(), emptySet(), emptyMap()),
-            sourcesOpen = !preferAlternate, files = emptyList()) }
+            sourcesOpen = !preferAlternate, sourceSearchStopped = false, selectedSource = null, files = emptyList()) }
         launch("Checking offline copy…") { token ->
             val offline = if (explicitSourceChoice) null else completedDownload(card, episode)
             if (token != generation) return@launch
@@ -1204,7 +1221,9 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             val episode = mutable.value.episode
             val stream = requireNotNull(source.addon)
             downloadServer(card, episode, com.nikhil.niktv.data.AlternateStream(stream.id, source.provider,
-                requireNotNull(stream.url), stream.headers, stremioVideoFormat(stream.url)))
+                requireNotNull(stream.url), stream.headers, stremioVideoFormat(stream.url)),
+                com.nikhil.niktv.data.AlternateSourceTarget(card.title, card.series, card.id,
+                    card.date?.take(4)?.toIntOrNull(), episode?.seasonNumber, episode?.episodeNumber))
             return
         }
         val card = mutable.value.title
@@ -1554,7 +1573,9 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 if (mutable.value.playing?.progressKey != activeMedia) return@launch
                 val offline = target?.let { completedDownload(it.card, it.episode) }
                 if (mutable.value.playing?.progressKey != activeMedia) return@launch
+                target?.let { nextDownloadPolicy.select("${it.card.id}:${it.episode.seasonNumber}:${it.episode.episodeNumber}") }
                 mutable.update { it.copy(nextTarget = target,
+                    nextDownloadPaused = nextDownloadPolicy.paused.value, nextDownloadCancelled = nextDownloadPolicy.cancelled,
                     nextReady = offline != null, nextStatus = if (offline != null) "Next episode is available offline" else null,
                     playing = it.playing?.copy(nextEpisode = target?.let(::episodeMedia))) }
                 if (target != null && offline == null && mutable.value.prefetchEnabled && videoStarted) startNextPreparation(background = true)
@@ -1571,28 +1592,69 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val captured = owner ?: return
         viewModelScope.launch { TorrentPlaybackPreferences.set(getApplication(), captured, enabled) }
     }
+    fun nextEpisodeDownloadActions(request: com.nikhil.niktv.ui.AlternateSourceRequest): com.nikhil.niktv.ui.EpisodePrefetchActions? {
+        val target = mutable.value.nextTarget ?: return null
+        if (engine == null || !torrentPrefetchRequestMatches(target, request) ||
+            (nextPrepareJob?.isActive != true && preparedNext == null && !mutable.value.nextFailed && !nextDownloadPolicy.cancelled && !nextDownloadPolicy.paused.value)) return null
+        fun current() = mutable.value.nextTarget?.let { torrentPrefetchRequestMatches(it, request) } == true
+        return com.nikhil.niktv.ui.EpisodePrefetchActions(nextDownloadPolicy.paused.value, nextDownloadPolicy.cancelled,
+            pauseOrResume = {
+                if (current()) {
+                    if (nextDownloadPolicy.paused.value || nextDownloadPolicy.cancelled) {
+                        nextDownloadPolicy.resume()
+                        mutable.update { it.copy(nextDownloadPaused = false, nextDownloadCancelled = false, nextStatus = "Resuming next episode download…") }
+                        startNextPreparation(background = true)
+                    } else {
+                        nextDownloadPolicy.pause()
+                        com.nikhil.niktv.ui.MediaDownloadBadges.pause(owner, episodeMedia(target), nextPrefetchSourceKey)
+                        mutable.update { it.copy(nextDownloadPaused = true, nextStatus = "Next episode download paused") }
+                    }
+                }
+            }, cancel = {
+                if (current()) {
+                    nextDownloadPolicy.cancel()
+                    stopNextPreparation()
+                    mutable.update { it.copy(nextDownloadPaused = false, nextDownloadCancelled = true,
+                        advanceRequested = false, nextStatus = "Next episode download cancelled") }
+                }
+            }, redownload = {
+                if (current()) {
+                    val sourceKey = nextPrefetchSourceKey
+                    stopNextPreparation()
+                    nextDownloadPolicy.redownload()
+                    com.nikhil.niktv.ui.MediaDownloadBadges.publish(owner, episodeMedia(target),
+                        com.nikhil.niktv.ui.MediaDownloadBadgeState(null), source = sourceKey)
+                    mutable.update { it.copy(nextDownloadPaused = false, nextDownloadCancelled = false, nextStatus = "Redownloading next episode…") }
+                    startNextPreparation(background = true)
+                }
+            })
+    }
     private fun startNextPreparation(background: Boolean) {
         if (mutable.value.nextReady && preparedNext == null) return
         val target = mutable.value.nextTarget ?: return
         val currentEngine = engine ?: return
         if (preparedNext != null || nextPrepareJob?.isActive == true) return
         nextForeground.value = !background
-        mutable.update { it.copy(nextStatus = "Looking for the next episode…", nextReady = false, nextFailed = false) }
+        if (!nextDownloadPolicy.canStart(background)) {
+            mutable.update { it.copy(nextStatus = "Next episode download cancelled", nextDownloadCancelled = true) }
+            return
+        }
+        mutable.update { it.copy(nextStatus = if (nextDownloadPolicy.paused.value) "Next episode download paused" else "Looking for the next episode…", nextReady = false, nextFailed = false) }
         nextPrepareJob = viewModelScope.launch {
             try {
                 val prepared = prepareTorrentEpisode(getApplication(), repository, target, currentEngine.status,
                     background, mutable.value.selectedSource?.quality, { message ->
-                        if (engine === currentEngine) mutable.update { it.copy(nextStatus = message) }
+                        if (engine === currentEngine && !nextDownloadPolicy.cancelled) mutable.update { it.copy(nextStatus = message) }
                     }, foreground = nextForeground, streamCacheOwner = streamOptions().streamCacheOwner,
                     onProgress = { status, sourceKey ->
-                        if (engine === currentEngine && mutable.value.nextTarget == target) {
+                        if (engine === currentEngine && mutable.value.nextTarget == target && !nextDownloadPolicy.cancelled) {
                             nextPrefetchSourceKey = sourceKey
                             com.nikhil.niktv.ui.MediaDownloadBadges.publish(owner, episodeMedia(target),
                                 com.nikhil.niktv.ui.mediaDownloadBadgeState(status.downloadedBytes, status.totalBytes,
                                     ready = mutable.value.nextReady, paused = status.backgroundPaused, warning = status.storageWarning), source = sourceKey)
                             mutable.update { it.copy(nextStorageWarning = status.storageWarning) }
                         }
-                    })
+                    }, userPaused = nextDownloadPolicy.paused, freshDownload = nextDownloadPolicy.freshDownload)
                 if (engine !== currentEngine || mutable.value.nextTarget != target) { prepared.close(); return@launch }
                 preparedNext = prepared
                 val transfer = prepared.engine.status.value
@@ -1603,7 +1665,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 if (mutable.value.advanceRequested) switchToPreparedNext()
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
-                if (engine === currentEngine) mutable.update { it.copy(nextReady = false, nextFailed = true,
+                if (engine === currentEngine && !nextDownloadPolicy.cancelled) mutable.update { it.copy(nextReady = false, nextFailed = true,
                     nextStatus = "Next episode needs another source. ${error.message.orEmpty()}") }
             }
         }
@@ -1611,7 +1673,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     fun nextEpisode() {
         val target = mutable.value.nextTarget ?: return
         if (mutable.value.advanceRequested) return
-        mutable.update { it.copy(advanceRequested = true) }
+        nextDownloadPolicy.resume()
+        mutable.update { it.copy(advanceRequested = true, nextDownloadPaused = false, nextDownloadCancelled = false) }
         val playingKey = mutable.value.playing?.progressKey
         viewModelScope.launch {
             val local = completedDownload(target.card, target.episode)
@@ -1627,7 +1690,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
     fun retryNext() {
         stopNextPreparation()
-        mutable.update { it.copy(advanceRequested = true) }
+        nextDownloadPolicy.resume()
+        mutable.update { it.copy(advanceRequested = true, nextDownloadPaused = false, nextDownloadCancelled = false) }
         nextForeground.value = true
         startNextPreparation(background = false)
     }

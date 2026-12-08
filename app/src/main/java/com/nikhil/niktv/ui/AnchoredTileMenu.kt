@@ -46,22 +46,10 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
     val compact = compactTileOptionsLayout()
     val gap = if (compact) 6.dp else 8.dp
     TileOptionsSheet(onDismissRequest, maxHeightFraction = 1f,
-        sheetMaxWidth = tileActionSheetWidth(), scrollContent = false) {
+        sheetMaxWidth = actionOptionsSheetWidth(), scrollContent = false) {
         Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
             TileSheetHeader(onDismissRequest)
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                val columns = if (compact) (maxWidth / 140.dp).toInt().coerceIn(2, 3)
-                    else (maxWidth / 240.dp).toInt().coerceIn(1, 3)
-                val cellWidth = with(LocalDensity.current) {
-                    ((maxWidth.roundToPx() - gap.roundToPx() * (columns - 1)) / columns).toDp()
-                }
-                CompositionLocalProvider(LocalTileActionWidth provides cellWidth) {
-                    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns,
-                        horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        content()
-                    }
-                }
-            }
+            AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content)
         }
     }
 }

@@ -10,6 +10,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class, manifest = Config.NONE)
 class AlternateAutoSourceTest {
+    @Test fun movieBoxIsNeverAGeneralAlternateProvider() {
+        assertFalse(AlternateSourceProvider.MOVIEBOX in nativeSourceProviders)
+        assertTrue(AlternateSourceProvider.AUTO in nativeSourceProviders)
+    }
+
     @Test fun autoFailureReportsEveryCheckedGroupRatherThanOnlyMovy() = runBlocking {
         val resolver = AlternateSourceResolver(fetch = { request ->
             val body = when {

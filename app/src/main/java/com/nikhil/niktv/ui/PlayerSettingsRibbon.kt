@@ -53,8 +53,15 @@ private val LocalPlayerActionScroll = staticCompositionLocalOf<ScrollState?> { n
 /** Transport stays fixed; only the bounded settings viewport may scroll. */
 @Composable
 internal fun RowScope.PlayerBottomActions(scroll: ScrollState, content: @Composable RowScope.() -> Unit) {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val television = rememberPlayerTvDevice()
+    val dockHeight = when {
+        configuration.usesPhoneLayout(television) -> 58.dp
+        configuration.usesShortWideLayout(television) -> 64.dp
+        else -> 66.dp
+    }
     CompositionLocalProvider(LocalPlayerActionScroll provides scroll) {
-        Row(Modifier.weight(1f).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Row(Modifier.weight(1f).heightIn(min = dockHeight).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }

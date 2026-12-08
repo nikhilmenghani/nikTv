@@ -6701,17 +6701,22 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     internal var movieBoxCatalogueLookup: suspend (String, Boolean) -> List<com.nikhil.niktv.data.MovieBoxCatalogueItem> =
         { query, series -> alternateResolver.movieBoxTitles(query, series) }
 
-    fun openMovieBoxSearch() {
-        val target = _state.value.alternateSources?.target ?: return
-        chooseAlternateSourcesManually()
-        cancelAlternateSearch()
-        _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = MovieBoxCatalogueState(target.title))) }
-        searchMovieBox(target.title)
-    }
     fun closeMovieBoxSearch() {
         movieBoxCatalogueGeneration++
         movieBoxCatalogueJob?.cancel(); movieBoxCatalogueJob = null
         _state.update { it.copy(alternateSources = it.alternateSources?.copy(movieBoxCatalogue = null)) }
+    }
+    /** Direct catalogue entry: do not start the automatic multi-provider lookup first. */
+    fun searchMovieBoxSources(request: AlternateSourceRequest) {
+        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
+        if (gateAdultAction(alternateProtectedMedia(request), request.type) { searchMovieBoxSources(request) }) return
+        closeAlternateSources()
+        alternateResultOwner = store.captureScope()
+        val target = alternateTargetFor(request).copy(provider = com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX)
+        _state.update { it.copy(alternateSources = AlternateSourcePickerState(request, target, alternateProfile(),
+            searchOnly = true, resumePositionMillis = request.resumePositionMillis,
+            movieBoxCatalogue = MovieBoxCatalogueState(target.title))) }
+        searchMovieBox(target.title)
     }
     fun searchMovieBox(query: String) {
         val picker = _state.value.alternateSources ?: return
@@ -6807,8 +6812,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
         val protected = alternateProtectedMedia(request)
         if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically, preserveCompletion, downloadSelection, searchOnly) }) return
-        val original = resumeTarget ?: alternateTargetFor(request)
-        val selection = original.movieBoxSelection ?: runCatching {
+        val original = (resumeTarget ?: alternateTargetFor(request)).let {
+            if (it.provider == com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX) it else it.copy(movieBoxSelection = null)
+        }
+        val selection = if (original.provider != com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX) null else original.movieBoxSelection ?: runCatching {
             seriesServerPrefs.getString("moviebox:${sourcePreferenceKey(original)}", null)?.let {
                 kotlinx.serialization.json.Json.decodeFromString(com.nikhil.niktv.data.MovieBoxCatalogueItem.serializer(), it)
             }
@@ -6853,6 +6860,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val source = playing.alternateSource ?: return
         val retained = _state.value.alternateSources?.takeIf { !it.downloadMode &&
             it.profileKey == source.profileKey && alternateResultOwner == store.captureScope() &&
+            (it.target.provider == com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX) ==
+                (source.target.provider == com.nikhil.niktv.data.AlternateSourceProvider.MOVIEBOX) &&
             alternateProgressKey(it.profileKey, it.target) == alternateProgressKey(source.profileKey, source.target) }
         if (retained != null) {
             alternatePositionReader = positionReader?.let { AlternatePositionReader(playing.playbackAttemptId,
@@ -7089,7 +7098,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     private var alternatePlaybackLease: com.nikhil.niktv.data.AlternatePlaybackLease? = null
     internal var alternatePlaybackPreparation: suspend (com.nikhil.niktv.data.AlternateStream) -> com.nikhil.niktv.data.AlternatePlaybackLease? =
-        { stream -> stream.abibli?.let { com.nikhil.niktv.data.AbibliPlaybackLease.open(it) } }
+        { stream -> when {
+            stream.abibli != null -> com.nikhil.niktv.data.AbibliPlaybackLease.open(stream.abibli)
+            alternateStreamNeedsHeaderBridge(stream) -> com.nikhil.niktv.data.AlternateHeaderPlaybackLease.open(stream)
+            else -> null
+        } }
     private var alternatePlaybackLeaseWatcher: Job? = null
     private fun releaseAlternatePlaybackLease() {
         alternatePlaybackLeaseWatcher?.cancel(); alternatePlaybackLeaseWatcher = null
@@ -7123,7 +7136,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val beforePreparation = _state.value.nowPlaying
         val lease = try { alternatePlaybackPreparation(stream) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { throw com.nikhil.niktv.data.AlternateSourceException("Abibli could not start playback. Retry or choose another source.") }
+            catch (_: Exception) { throw com.nikhil.niktv.data.AlternateSourceException("This stream could not be prepared. Retry or choose another source.") }
         if (!latestPlaybackRequest.isCurrent(requestId) || picker.profileKey != alternateProfile() ||
             userScope != store.captureScope()) { lease?.close(); return }
         val item = alternateEpisodeMedia(picker.request, target)
@@ -7305,8 +7318,21 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun downloadNowPlaying() {
-        if (_state.value.nowPlaying?.alternateSource != null) return
         val playing = _state.value.nowPlaying ?: return
+        if (playing.alternateSource != null) {
+            launchForViewer {
+                runCatching { enqueuePlayingSourceDownload(getApplication(), playing) }
+                    .onSuccess { entry -> if (store.captureScope() == playing.userScope) _state.update {
+                        it.copy(offlineDownloads = listOf(entry) + it.offlineDownloads.filterNot { saved -> saved.key == entry.key },
+                            offlineDownloadRevision = it.offlineDownloadRevision + 1)
+                    } }
+                    .onFailure { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        if (store.captureScope() == playing.userScope) _state.update { it.copy(error = error.message ?: "Unable to start offline download") }
+                    }
+            }
+            return
+        }
         if (playing.catalogType == CatalogType.LIVE_TV) {
             _state.update { it.copy(error = "Live recording needs a start/stop or duration and is not available as an offline download.") }
             return
@@ -7337,6 +7363,33 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             }.onFailure { failure ->
                 _state.update { it.copy(error = failure.message ?: "Unable to start offline download") }
             }
+        }
+    }
+
+    internal var offlineAlternateSourceLookup: suspend (com.nikhil.niktv.data.AlternateSourceTarget) -> List<com.nikhil.niktv.data.AlternateStream> = { target ->
+        alternateResolver.invalidate(target)
+        alternateResolver.resolve(target)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun redownloadOffline(entry: OfflineMediaDownload) {
+        val owner = store.captureScope() ?: return
+        if (_state.value.nowPlaying?.offlinePlayback == true) {
+            _state.update { it.copy(error = "Stop offline playback before redownloading a file.") }; return
+        }
+        launchForViewer {
+            try {
+                val fresh = redownloadOfflineMedia(getApplication(), owner, entry, offlineAlternateSourceLookup) {
+                    val session = _state.value.session?.takeIf { it.profile.cacheKey() == entry.profileKey }
+                    session?.let { portal.playableUrl(it, entry.media, entry.catalogType) }
+                }
+                if (store.captureScope() == owner) _state.update { it.copy(
+                    offlineDownloads = listOf(fresh) + it.offlineDownloads.filterNot { old -> old.key == fresh.key },
+                    offlineDownloadRevision = it.offlineDownloadRevision + 1) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) { if (store.captureScope() == owner) _state.update {
+                it.copy(error = failure.message ?: "Could not redownload. Your previous download was kept.")
+            } }
         }
     }
 
@@ -8499,7 +8552,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val request = AlternateSourceRequest(playing.media, playing.catalogType, playing.series,
             transition.target.season, transition.target.episode, resumePositionMillis = 0)
         openAlternateSourcesInternal(request, transition.target.copy(provider = com.nikhil.niktv.data.AlternateSourceProvider.AUTO,
-            flixQuestProviderId = null), resumeAutomatically = false)
+            flixQuestProviderId = null, movieBoxSelection = null), resumeAutomatically = false)
     }
 
     fun closePlayer() {

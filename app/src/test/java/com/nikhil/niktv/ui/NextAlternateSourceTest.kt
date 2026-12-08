@@ -7,6 +7,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NextAlternateSourceTest {
+    @Test fun movieBoxEpisodeFailureStaysInItsOwnPlaybackFlow() = runBlocking {
+        val selected = MovieBoxCatalogueItem("friends", "Friends", 1994, true)
+        val movieBox = source.copy(target = target.copy(provider = AlternateSourceProvider.MOVIEBOX, movieBoxSelection = selected),
+            streams = listOf(active.copy(id = "moviebox:episode", label = "1080p · MovieBox")), selectedId = "moviebox:episode")
+        val calls = mutableListOf<AlternateSourceTarget>()
+        val links = resolveNextAlternateSources(movieBox, target, { error("No general provider catalogue") },
+            lookup = { calls += it; emptyList() }, status = {})
+        assertTrue(links.isEmpty())
+        assertEquals(1, calls.size)
+        assertEquals(AlternateSourceProvider.MOVIEBOX, calls.single().provider)
+        assertEquals(selected, calls.single().movieBoxSelection)
+    }
+
     private val target = AlternateSourceTarget("Series", true, season = 1, episode = 2)
     private val active = AlternateStream("flixquest:chosen:1080", "1080p · FlixQuest", "https://fixture.invalid/one", height = 1080)
     private val source = AlternatePlaybackSource(target.copy(episode = 1), listOf(active), active.id, "fixture")

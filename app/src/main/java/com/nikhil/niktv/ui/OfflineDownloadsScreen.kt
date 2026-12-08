@@ -40,6 +40,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -142,6 +143,7 @@ internal fun OfflineDownloadsScreen(
     close: () -> Unit
 ) {
     val context = LocalContext.current
+    val redownload = LocalRedownloadOffline.current
     val profileKey = state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey()
     val owner = LocalViewingOwner.current
     // The ViewModel already scopes downloads to the person. A portal is not required
@@ -285,6 +287,7 @@ internal fun OfflineDownloadsScreen(
                                 else Toast.makeText(context, "The offline file is not available to share", Toast.LENGTH_SHORT).show()
                             },
                             remove = { pendingRemoval = entry },
+                            redownload = redownload?.let { action -> { action(entry) } },
                             progress = info.percent?.takeIf { info.status == OfflineDownloadStatus.DOWNLOADING }
                         )
                     }
@@ -368,11 +371,17 @@ private fun shareOfflineVideo(context: Context, uri: android.net.Uri, title: Str
 private fun OfflineMediaCard(
     title: String, subtitle: String, detail: String, icon: ImageVector,
     playable: Boolean, initialFocus: FocusRequester?, playModifier: Modifier,
-    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null
+    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, redownload: (() -> Unit)? = null
 ) {
     val playFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
     val deleteFocus = remember { FocusRequester() }
+    var options by remember { mutableStateOf(false) }
+    fun dismissOptions() { options = false; runCatching { deleteFocus.requestFocus() } }
+    TileActionsDropdown(options, ::dismissOptions) {
+        redownload?.let { action -> NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { dismissOptions(); action() }) }
+        NikDropdownMenuItem(text = { Text("Remove download") }, onClick = { dismissOptions(); remove() })
+    }
     Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF151820),
         border = BorderStroke(1.dp, Color.White.copy(alpha = .08f)), modifier = Modifier.fillMaxWidth()) {
         Column {
@@ -404,13 +413,13 @@ private fun OfflineMediaCard(
                     Icon(Icons.Default.Share, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp)); Text("Share", style = MaterialTheme.typography.labelMedium)
                 }
-                NikTvSecondaryActionButton(onClick = remove,
+                NikTvSecondaryActionButton(onClick = { if (redownload != null) options = true else remove() },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f)
                         .then(if (!playable && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
                         .focusRequester(deleteFocus).focusProperties { if (playable) left = shareFocus }) {
-                    Icon(Icons.Default.DeleteOutline, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp)); Text("Remove", style = MaterialTheme.typography.labelMedium)
+                    Icon(if (redownload != null) Icons.Default.MoreVert else Icons.Default.DeleteOutline, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp)); Text(if (redownload != null) "More" else "Remove", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

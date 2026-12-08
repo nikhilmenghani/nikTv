@@ -39,7 +39,8 @@ internal fun Modifier.playerChoiceFocusEntry(initial: FocusRequester): Modifier 
 internal fun PlayerEngineQuickOverlay(
     selectedEngine: PlaybackEngine,
     onSelect: (PlaybackEngine) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    unavailable: Map<PlaybackEngine, String> = emptyMap()
 ) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -50,6 +51,7 @@ internal fun PlayerEngineQuickOverlay(
     val requesters = remember(options) { options.map { FocusRequester() } }
     val closeRequester = remember { FocusRequester() }
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val enabledIndices = options.indices.filter { options[it] !in unavailable }.toSet()
     NikChoiceSheet(onDismissRequest = onDismiss,
         title = {
             Column {
@@ -71,14 +73,14 @@ internal fun PlayerEngineQuickOverlay(
                             val active = engine == selected
                             val shape = RoundedCornerShape(10.dp)
                             Surface(
-                                onClick = { onSelect(engine) },
+                                onClick = { onSelect(engine) }, enabled = engine !in unavailable,
                                 modifier = Modifier.weight(1f).height(if (compactPhone) 48.dp else 56.dp)
                                     .focusRequester(requesters[index])
                                     .focusProperties {
-                                        left = if (column > 0) requesters[index - 1] else FocusRequester.Cancel
-                                        right = if (column < engines.lastIndex) requesters[index + 1] else FocusRequester.Cancel
-                                        up = if (row > 0) requesters[index - columns] else FocusRequester.Cancel
-                                        down = requesters.getOrNull(index + columns) ?: closeRequester
+                                        left = playerPickerNeighbor(index, columns, -1, 0, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
+                                        right = playerPickerNeighbor(index, columns, 1, 0, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
+                                        up = playerPickerNeighbor(index, columns, 0, -1, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
+                                        down = playerPickerNeighbor(index, columns, 0, 1, enabledIndices)?.let { requesters[it] } ?: closeRequester
                                     }
                                     .playerControlFocus(shape) {}
                                     .semantics { this.selected = active },
@@ -86,7 +88,7 @@ internal fun PlayerEngineQuickOverlay(
                                 color = if (active) Color(0xFF303A49) else Color.White.copy(alpha = .055f),
                                 border = BorderStroke(if (active) 1.5.dp else 1.dp,
                                     if (active) Color(0xFF9AA9BD) else Color.White.copy(alpha = .10f)),
-                                contentColor = Color.White
+                                contentColor = if (engine in unavailable) Color(0xFF7E8797) else Color.White
                             ) {
                                 Box(Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                                     Text(engine.playerChoiceLabel(), style = MaterialTheme.typography.labelMedium,
@@ -97,10 +99,31 @@ internal fun PlayerEngineQuickOverlay(
                         repeat(columns - engines.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+                unavailable.forEach { (engine, reason) -> Text("${engine.playerChoiceLabel()}: $reason",
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C0CE)) }
             }
         },
         confirmButton = {
             NikTvActionButton("Close", modifier = Modifier.width(96.dp).height(44.dp)
                 .focusRequester(closeRequester).focusProperties { up = requesters[selectedIndex] }, onClick = onDismiss)
         })
+}
+
+internal fun playerPickerNeighbor(index: Int, columns: Int, dx: Int, dy: Int, enabled: Set<Int>): Int? {
+    val row = index / columns
+    val column = index % columns
+    return if (dy == 0) enabled.filter { it / columns == row && (it % columns - column) * dx > 0 }
+        .minByOrNull { kotlin.math.abs(it - index) }
+    else enabled.filter { (it / columns - row) * dy > 0 }
+        .minWithOrNull(compareBy<Int> { kotlin.math.abs(it / columns - row) }.thenBy { kotlin.math.abs(it % columns - column) })
+}
+
+internal fun playerEngineUnavailableReasons(media: com.nikhil.niktv.model.PlayingMedia): Map<PlaybackEngine, String> = buildMap {
+    if (media.separateAudioUrl != null) {
+        put(PlaybackEngine.VLC, "This source uses separate audio and video. Use ExoPlayer.")
+        put(PlaybackEngine.MPV, "This source uses separate audio and video. Use ExoPlayer.")
+    } else if (!alternateSourceSupportsVlc(media.alternateSource))
+        put(PlaybackEngine.VLC, "This source has incompatible stream timing. Choose MPV or ExoPlayer.")
+    else if (vlcHeaderOptions(media.streamRequestHeaders) == null)
+        put(PlaybackEngine.VLC, "This stream requires headers VLC cannot send. Choose MPV or ExoPlayer.")
 }

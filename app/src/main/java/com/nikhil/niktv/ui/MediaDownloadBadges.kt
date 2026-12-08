@@ -23,9 +23,9 @@ internal data class MediaDownloadBadgeState(val percent: Int?, val ready: Boolea
     val warning: String? = null, val offline: Boolean = false) {
     val label: String get() = when {
         complete -> "Downloaded"
+        paused -> "Paused" + (percent?.let { " · $it%" } ?: "")
         ready -> "Ready to play" + (percent?.let { " · $it%" } ?: "")
         cached -> "Cached" + (percent?.let { " · $it%" } ?: "")
-        paused -> "Paused" + (percent?.let { " · $it%" } ?: "")
         percent != null -> "Downloading · $percent%"
         else -> "Preparing download"
     }
@@ -58,6 +58,13 @@ internal object MediaDownloadBadges {
                 while (size > 256) remove(this.keys.first())
             }
         }
+    }
+    fun pause(owner: UserScope?, item: MediaItem, source: String? = null) {
+        owner ?: return
+        val keys = listOfNotNull(Key(owner, mediaKey(item)), source?.let { Key(owner, sourceKey(it)) })
+        values.update { old -> old.toMutableMap().apply {
+            keys.forEach { key -> put(key, (get(key) ?: MediaDownloadBadgeState(null)).copy(paused = true, cached = false)) }
+        } }
     }
     fun cached(owner: UserScope?, item: MediaItem, series: MediaItem? = null, source: String? = null) {
         owner ?: return
@@ -120,9 +127,9 @@ internal fun MediaDownloadBadge(item: MediaItem? = null, modifier: Modifier = Mo
     value?.let { badge -> Surface(modifier, shape = RoundedCornerShape(5.dp), color = Color(0xE51A3735), contentColor = Color(0xFFAAE8D8)) {
         val text = if (!compact || badge.percent == null) badge.label else when {
             badge.complete -> "Downloaded"
+            badge.paused -> "Paused · ${badge.percent}%"
             badge.ready -> "Ready · ${badge.percent}%"
             badge.cached -> "Cached · ${badge.percent}%"
-            badge.paused -> "Paused · ${badge.percent}%"
             else -> "↓ ${badge.percent}%"
         }
         Text(text, Modifier.padding(horizontal = 5.dp, vertical = 2.dp), fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)

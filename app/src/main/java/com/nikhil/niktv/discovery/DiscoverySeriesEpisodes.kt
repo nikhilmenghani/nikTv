@@ -41,6 +41,8 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
     val card = state.detail ?: return
     val alternateSource = LocalPlayAlternateSource.current
     val searchAlternateSource = LocalSearchAlternateSource.current
+    val searchMovieBox = LocalSearchMovieBox.current
+    val prefetch = LocalEpisodePrefetchActions.current
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val wide = configuration.smallestScreenWidthDp >= 600 || context.isTvLikeDevice(configuration) ||
@@ -335,6 +337,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                         description = episode.overview, seasonNumber = episode.season,
                         episodeNumber = episode.number), CatalogType.SERIES, card.media,
                         episode.season, episode.number, releaseYear = card.date?.take(4)?.toIntOrNull())
+                    prefetch?.invoke(alternateRequest)?.let { EpisodePrefetchMenuActions(it, { options = false }) }
                     alternateSource?.let { playAlternate ->
                         EpisodeSortMenuItem("Play from another source", Icons.Default.PlayArrow, onClick = {
                             options = false
@@ -343,6 +346,11 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                     }
                     searchAlternateSource?.let { search ->
                         EpisodeSortMenuItem("Search alternate sources", Icons.Default.ManageSearch, onClick = {
+                            options = false; search(alternateRequest)
+                        })
+                    }
+                    searchMovieBox?.let { search ->
+                        EpisodeSortMenuItem("Search MovieBox", Icons.Default.ManageSearch, onClick = {
                             options = false; search(alternateRequest)
                         })
                     }

@@ -40,18 +40,20 @@ internal fun NikDropdownMenuItem(
         return
     }
     var focused by remember { mutableStateOf(false) }
+    val directionalInput = playerUsesDirectionalInput()
+    val showFocus = focused && directionalInput
     val shape = RoundedCornerShape(9.dp)
     val background by animateColorAsState(
         when {
-            selected && focused -> Color(0xFFFA1537)
+            selected && showFocus -> Color(0xFFFA1537)
             selected -> Color(0xFFE50925)
-            focused -> Color.White.copy(alpha = 0.12f)
+            showFocus -> Color.White.copy(alpha = 0.12f)
             else -> Color.Transparent
         },
         label = "popupMenuItemBackground"
     )
     val outline by animateColorAsState(
-        if (focused) Color.White.copy(alpha = 0.38f) else Color.Transparent,
+        if (showFocus) Color.White.copy(alpha = 0.38f) else Color.Transparent,
         label = "popupMenuItemOutline"
     )
 

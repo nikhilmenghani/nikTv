@@ -36,6 +36,49 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class AlternateSourceViewModelTest {
+    @Test fun aSavedMovieBoxReferenceCannotRedirectOrSupplyAGeneralAlternateSearch() {
+        val calls = mutableListOf<AlternateSourceTarget>()
+        val choice = com.nikhil.niktv.data.MovieBoxCatalogueItem("chosen", movie.title, 2010, false)
+        vm.movieBoxCatalogueLookup = { _, _ -> listOf(choice) }
+        vm.alternateSourceLookup = { target -> calls += target
+            listOf(stream(if (target.provider == AlternateSourceProvider.MOVIEBOX) "moviebox:chosen" else "generic:chosen")) }
+        val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
+        vm.searchMovieBoxSources(request); scheduler.runCurrent()
+        vm.chooseMovieBoxTitle(choice); scheduler.runCurrent()
+        vm.chooseAlternateStream("moviebox:chosen"); scheduler.runCurrent()
+        val movieBoxPlaying = vm.state.value.nowPlaying!!
+        vm.searchAlternateSources(request); scheduler.runCurrent()
+        assertEquals(AlternateSourceProvider.AUTO, calls.last().provider)
+        assertNull(calls.last().movieBoxSelection)
+        assertEquals(listOf("generic:chosen"), vm.state.value.alternateSources!!.streams.map { it.id })
+        vm.openPlayingAlternateSources(1000, movieBoxPlaying); scheduler.runCurrent()
+        assertEquals(AlternateSourceProvider.MOVIEBOX, vm.state.value.alternateSources!!.target.provider)
+        assertEquals(listOf("moviebox:chosen"), vm.state.value.alternateSources!!.streams.map { it.id })
+    }
+
+    @Test fun directMovieBoxSearchSkipsAllOtherServersAndKeepsEpisodeSelectionManual() {
+        var serverCalls = 0
+        val queries = mutableListOf<Pair<String, Boolean>>()
+        val chosen = com.nikhil.niktv.data.MovieBoxCatalogueItem("friends-1994", "Friends", 1994, true)
+        vm.alternateSourceLookup = { serverCalls++; listOf(stream("moviebox:chosen").copy(label = "1080p · MovieBox")) }
+        vm.movieBoxCatalogueLookup = { title, series -> queries += title to series; listOf(chosen) }
+        val request = AlternateSourceRequest(series.copy(id = "episode:10", seasonNumber = 5, episodeNumber = 10),
+            CatalogType.SERIES, series, 5, 10, releaseYear = 1994)
+        vm.searchMovieBoxSources(request); scheduler.runCurrent()
+        assertEquals(0, serverCalls)
+        assertEquals(listOf(series.title to true), queries)
+        assertEquals(listOf(chosen), vm.state.value.alternateSources!!.movieBoxCatalogue!!.items)
+        vm.chooseMovieBoxTitle(chosen); scheduler.runCurrent()
+        assertEquals(1, serverCalls)
+        assertEquals(5, vm.state.value.alternateSources!!.target.season)
+        assertEquals(10, vm.state.value.alternateSources!!.target.episode)
+        assertTrue(vm.state.value.alternateSources!!.searchOnly)
+        assertFalse(vm.state.value.alternateSources!!.automaticPlay)
+        assertNull(vm.state.value.nowPlaying)
+        vm.chooseAlternateStream("moviebox:chosen"); scheduler.runCurrent()
+        assertNotNull(vm.state.value.nowPlaying)
+    }
+
     @Test fun searchOnlyKeepsSixReadyServersAndCompletedResultsManualUntilPlayIsPressed() {
         val pending = deferred()
         vm.alternateSourceLookup = { pending.await() }
@@ -85,8 +128,8 @@ class AlternateSourceViewModelTest {
         vm.alternateSourceLookup = { listOf(stream("moviebox:101").copy(label = "1080p · MovieBox")) }
         vm.movieBoxCatalogueLookup = { _, _ -> listOf(selection) }
         val request = AlternateSourceRequest(movie, CatalogType.MOVIES)
-        vm.searchAlternateSources(request); scheduler.runCurrent()
-        vm.openMovieBoxSearch(); scheduler.runCurrent(); vm.chooseMovieBoxTitle(selection); scheduler.runCurrent()
+        vm.searchMovieBoxSources(request); scheduler.runCurrent()
+        vm.chooseMovieBoxTitle(selection); scheduler.runCurrent()
         assertNull(vm.state.value.nowPlaying)
         assertFalse(vm.state.value.alternateSources!!.automaticPlay)
         vm.findAlternateSources(vm.state.value.alternateSources!!.target, resumeAutomatically = true); scheduler.runCurrent()
@@ -100,10 +143,10 @@ class AlternateSourceViewModelTest {
         val calls = mutableListOf<AlternateSourceTarget>()
         vm.alternateSourceLookup = { target -> calls += target; listOf(stream("moviebox:101").copy(label = "1080p · MovieBox")) }
         vm.movieBoxCatalogueLookup = { _, _ -> listOf(selection) }
-        vm.openAlternateSources(request); scheduler.runCurrent()
-        vm.openMovieBoxSearch(); scheduler.runCurrent()
+        vm.searchMovieBoxSources(request); scheduler.runCurrent()
         assertEquals(listOf(selection), vm.state.value.alternateSources!!.movieBoxCatalogue!!.items)
         vm.chooseMovieBoxTitle(selection); scheduler.runCurrent()
+        vm.chooseAlternateStream("moviebox:101"); scheduler.runCurrent()
         assertEquals(selection, vm.state.value.nowPlaying!!.alternateSource!!.target.movieBoxSelection)
         vm.playNextEpisode(); scheduler.runCurrent()
         assertEquals(2, calls.last().episode)
@@ -119,7 +162,7 @@ class AlternateSourceViewModelTest {
         vm.alternateSourceLookup = { listOf(stream("fixture")) }
         vm.movieBoxCatalogueLookup = { _, _ -> withContext(NonCancellable) { pending.await() }; throw java.io.IOException("Fixture") }
         vm.openAlternateSources(AlternateSourceRequest(movie, CatalogType.MOVIES)); scheduler.runCurrent()
-        vm.openMovieBoxSearch(); scheduler.runCurrent()
+        vm.searchMovieBoxSources(AlternateSourceRequest(movie, CatalogType.MOVIES)); scheduler.runCurrent()
         vm.closeMovieBoxSearch()
         pending.complete(Unit); scheduler.runCurrent()
         assertNull(vm.state.value.alternateSources!!.movieBoxCatalogue)

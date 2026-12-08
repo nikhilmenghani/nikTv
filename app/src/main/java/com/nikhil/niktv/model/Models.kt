@@ -493,6 +493,7 @@ data class OfflineMediaDownload(
     val media: MediaItem,
     val series: MediaItem? = null,
     val fileType: String = "",
+    val alternateTarget: com.nikhil.niktv.data.AlternateSourceTarget? = null,
     @EncodeDefault val queuedAtMillis: Long = System.currentTimeMillis()
 ) {
     val key: String get() = "$profileKey:${catalogType.name}:${media.id}"

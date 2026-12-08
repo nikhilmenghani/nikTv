@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -36,7 +37,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     search: (AlternateSourceTarget) -> Unit, commit: (String) -> Unit, prefer: (Boolean) -> Unit,
     pause: () -> Unit, downloadTorrents: (() -> Unit)?, select: (String) -> Unit, reopen: () -> Unit,
     pauseSearch: () -> Unit, cancelSearch: () -> Unit,
-    openMovieBox: (() -> Unit)? = null, reset: (() -> Unit)? = null, menuReturn: FocusRequester? = null) {
+    reset: (() -> Unit)? = null, menuReturn: FocusRequester? = null) {
     val config = LocalConfiguration.current
     val tv = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     val phone = config.usesPhoneLayout(tv)
@@ -61,18 +62,29 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     if (state.minimized) return
 
     var panel by remember(state.request) { mutableStateOf<String?>(null) }
+    var exploring by remember(state.request, state.lookupTarget) { mutableStateOf(false) }
+    var readyFocusApplied by remember(state.request, state.lookupTarget) { mutableStateOf(false) }
+    val readyToPlay = picked != null && (successfulSourceServers(state).size >= 6 || streams.any { sourceStreamHeight(it) >= 1080 })
     val localMenuFocus = remember { FocusRequester() }
     val menuFocus = menuReturn ?: localMenuFocus
     val qualityFocus = remember { FocusRequester() }
     val minimizeFocus = remember { FocusRequester() }
     val pauseFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
     val cardFocus = remember(state.request, state.lookupTarget) { mutableMapOf<String, FocusRequester>() }
     val initial = remember(state.request) {
-        when { state.automaticPlay -> pauseFocus
+        when { readyToPlay -> playFocus
+            state.automaticPlay -> pauseFocus
             chosenServer != null -> cardFocus.getOrPut(chosenServer.id) { FocusRequester() }
             else -> minimizeFocus }
     }
     val scroll = rememberScrollState()
+    LaunchedEffect(readyToPlay, panel, state.movieBoxCatalogue) {
+        if (readyToPlay && !readyFocusApplied && panel == null && state.movieBoxCatalogue == null) {
+            readyFocusApplied = true
+            if (!exploring) playFocus.requestFocus()
+        }
+    }
     val checked = state.serverChecks.count { it.state == ServerCheck.FOUND || it.state == ServerCheck.FAILED }
     val status = when { state.searchPaused -> "Search paused · ${servers.size} servers ready"
         state.searchCancelled -> "Search cancelled · ${servers.size} servers ready"
@@ -84,7 +96,10 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         sheetMaxWidth = if (phone) androidx.compose.ui.unit.Dp.Unspecified else 940.dp,
         scrollContent = false, contentPadding = PaddingValues(horizontal = if (phone) 12.dp else 16.dp, vertical = 8.dp),
         properties = DialogProperties(dismissOnClickOutside = panel == null),
-        modifier = Modifier.initialFocusEntry(initial)) {
+        modifier = Modifier.initialFocusEntry(initial).onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && it.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)) exploring = true
+            false
+        }) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (state.downloadMode) "Download for later" else "Playback sources", Modifier.weight(1f),
@@ -139,7 +154,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                         var focused by remember { mutableStateOf(false) }
                         val shape = RoundedCornerShape(10.dp)
                         val entry = remember(cardFocus, server.id) { cardFocus.getOrPut(server.id) { FocusRequester() } }
-                        Surface(onClick = { choose(server.streams.first().id) },
+                        Surface(onClick = { exploring = true; choose(server.streams.first().id) },
                             modifier = Modifier.width(width).height(if (short) 44.dp else 48.dp)
                                 .focusRequester(entry).onFocusChanged { focused = it.isFocused }
                                 .semantics { this.selected = selected; contentDescription = "${sourceServerDisplayName(server)}: ${server.streams.size} links, ${alternateQualityLabel(server.streams.first())}" },
@@ -168,9 +183,10 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                     Text(pickedServer?.let(::sourceServerDisplayName) ?: "Choose a server", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (picked != null) Text(alternateQualityLabel(picked), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
                 }
-                SourcePickerButton("Quality", { panel = "quality" }, Modifier.focusRequester(qualityFocus), enabled = picked != null,
+                SourcePickerButton("Quality", { exploring = true; panel = "quality" }, Modifier.focusRequester(qualityFocus), enabled = picked != null,
                     icon = Icons.Default.Tune, compact = true)
                 SourcePickerButton(if (state.downloadMode) "Download" else "Play", { picked?.let { commit(it.id) } }, enabled = picked != null,
+                    modifier = Modifier.focusRequester(playFocus),
                     chosen = true, icon = if (state.downloadMode) Icons.Default.Download else Icons.Default.PlayArrow, compact = true)
             }
         }
@@ -188,11 +204,11 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         }
     }
     if (panel == "options") NikMenuSheet(true, ::closePanel, title = "Source options") {
-        openMovieBox?.let { open -> SourcePickerButton("Search MovieBox", { closePanel(); open() }, Modifier.fillMaxWidth(), icon = Icons.Default.Search) }
         reset?.let { action -> SourcePickerButton("Reset this tile", { closePanel(); action() }, Modifier.fillMaxWidth(), icon = Icons.Default.RestartAlt) }
         SourcePickerButton("Refresh server results", { closePanel(); search(state.target) }, Modifier.fillMaxWidth(), icon = Icons.Default.Refresh)
         if (!state.downloadMode) SourcePickerButton("Edit title or episode", { panel = "edit" }, Modifier.fillMaxWidth(), icon = Icons.Default.Edit)
-        SourcePickerButton("Choose sources", { panel = "providers" }, Modifier.fillMaxWidth(), icon = Icons.Default.Tune)
+        if (state.target.provider != AlternateSourceProvider.MOVIEBOX)
+            SourcePickerButton("Choose sources", { panel = "providers" }, Modifier.fillMaxWidth(), icon = Icons.Default.Tune)
         SourcePickerButton("Server diagnostics", { panel = "diagnostics" }, Modifier.fillMaxWidth(), icon = Icons.Default.Info)
         if (state.target.series && !state.downloadMode) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(state.preferSeriesServer, prefer); Text("Prefer chosen server for this series", fontSize = 13.sp)

@@ -150,12 +150,12 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
     search: (AlternateSourceTarget) -> Unit, play: (String) -> Unit, prefer: (Boolean) -> Unit = {},
     chooseManually: () -> Unit = {}, downloadTorrents: (() -> Unit)? = null,
     select: (String) -> Unit = {}, reopen: () -> Unit = {}, pauseSearch: () -> Unit = {}, cancelSearch: () -> Unit = {},
-    openMovieBox: (() -> Unit)? = null, searchMovieBox: (String) -> Unit = {},
+    searchMovieBox: (String) -> Unit = {},
     chooseMovieBox: (com.nikhil.niktv.data.MovieBoxCatalogueItem) -> Unit = {}, closeMovieBox: () -> Unit = {},
     reset: (() -> Unit)? = null) {
     val movieBoxReturn = remember { FocusRequester() }
     CompactAlternateSourceSheet(state, close, search, play, prefer, chooseManually, downloadTorrents, select, reopen, pauseSearch, cancelSearch,
-        openMovieBox, reset, movieBoxReturn)
+        reset, movieBoxReturn)
     state.movieBoxCatalogue?.let { MovieBoxCatalogueSheet(it, {
         runCatching { movieBoxReturn.requestFocus() }; closeMovieBox()
     }, searchMovieBox, chooseMovieBox) }
@@ -166,22 +166,26 @@ internal fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modi
     enabled: Boolean = true, chosen: Boolean = false, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, compact: Boolean = false, iconOnly: Boolean = false,
     retainFocusWhenDisabled: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
+    val directionalInput = playerUsesDirectionalInput()
+    val showFocus = focused && directionalInput
+    val actionWidth = LocalTileActionWidth.current
     val config = LocalConfiguration.current
     val dense = config.smallestScreenWidthDp >= 600 || config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (dense) 40.dp else 48.dp) {
     Surface(onClick = { if (enabled) click() }, enabled = enabled || (retainFocusWhenDisabled && focused),
-        modifier = modifier.onFocusChanged { focused = it.isFocused }.semantics { selected = chosen },
+        modifier = modifier.then(if (!iconOnly && actionWidth != null) Modifier.sheetActionCell() else Modifier)
+            .onFocusChanged { focused = it.isFocused }.semantics { selected = chosen },
         shape = RoundedCornerShape(10.dp), contentColor = if (enabled) Color.White else Color(0xFF7E8797),
-        color = when { focused -> Color(0xFF354052); chosen -> Color(0xFF55202D); else -> Color(0xFF272D39) },
-        border = BorderStroke(if (focused) 2.dp else 1.dp,
-            when { focused -> Color.White; chosen -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
+        color = when { showFocus -> Color(0xFF354052); chosen -> Color(0xFF55202D); else -> Color(0xFF272D39) },
+        border = BorderStroke(if (showFocus) 2.dp else 1.dp,
+            when { showFocus -> Color.White; chosen -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
         Row(Modifier.heightIn(min = if (dense) 40.dp else if (compact) 44.dp else 48.dp).padding(horizontal = if (iconOnly) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(18.dp))
             if (!iconOnly) {
                 if (icon != null) Spacer(Modifier.width(6.dp))
                 Text(label, fontSize = if (compact) 12.sp else 13.sp, lineHeight = 16.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1, softWrap = false)
+                    maxLines = if (actionWidth != null) 2 else 1, softWrap = actionWidth != null)
             }
         }
     }

@@ -14,11 +14,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal enum class TorrentPrefetchGate { CANCEL, PAUSE, RUN }
 
 /** Hysteresis prevents a background transfer from repeatedly starting/stopping at one boundary. */
-internal fun torrentPrefetchGate(current: TorrentStreamStatus?, paused: Boolean, foreground: Boolean = false): TorrentPrefetchGate {
+internal fun torrentPrefetchGate(current: TorrentStreamStatus?, paused: Boolean, foreground: Boolean = false, userPaused: Boolean = false): TorrentPrefetchGate {
     if (foreground) return TorrentPrefetchGate.RUN
     if (current == null || current.error != null || current.totalBytes <= 0 ||
         current.stage.equals("Idle", true) || current.stage.equals("Closed", true) ||
         current.stage.equals("Stopped", true)) return TorrentPrefetchGate.CANCEL
+    if (userPaused) return TorrentPrefetchGate.PAUSE
     if (current.downloadedBytes >= current.totalBytes) return TorrentPrefetchGate.RUN
     val threshold = (if (paused) 6L else 3L) * 1024 * 1024
     return if (current.bufferedBytes >= threshold) TorrentPrefetchGate.RUN else TorrentPrefetchGate.PAUSE
@@ -63,15 +64,21 @@ internal suspend fun prepareTorrentEpisode(
     currentStatus: StateFlow<TorrentStreamStatus>?, background: Boolean,
     preferredQuality: String?, onStatus: (String) -> Unit,
     foreground: StateFlow<Boolean>? = null, streamCacheOwner: String? = null,
-    onProgress: (TorrentStreamStatus, String) -> Unit = { _, _ -> }
+    onProgress: (TorrentStreamStatus, String) -> Unit = { _, _ -> }, userPaused: StateFlow<Boolean>? = null,
+    freshDownload: Boolean = false
 ): PreparedTorrentEpisode {
+    val manual: Flow<Boolean> = userPaused ?: flowOf(false)
+    val priority: Flow<Boolean> = foreground ?: flowOf(false)
+    suspend fun awaitManualResume() {
+        if (background) combine(manual, priority) { paused, important -> !paused || important }.first { it }
+    }
+    awaitManualResume()
     onStatus("Finding sources for the next episode…")
     val snapshot = repository.searchSources(target.card, target.episode)
     val playback: Flow<TorrentStreamStatus?> = currentStatus ?: flowOf(null)
-    val priority: Flow<Boolean> = foreground ?: flowOf(false)
     if (background) {
         onStatus("Waiting for the current episode to buffer…")
-        combine(playback, priority) { status, important -> torrentPrefetchGate(status, paused = true, foreground = important) }.first {
+        combine(playback, priority, manual) { status, important, stopped -> torrentPrefetchGate(status, paused = true, foreground = important, userPaused = stopped) }.first {
             when (it) {
                 TorrentPrefetchGate.CANCEL -> throw CurrentTorrentUnavailable()
                 TorrentPrefetchGate.RUN -> true
@@ -85,25 +92,26 @@ internal suspend fun prepareTorrentEpisode(
     var lastFailure: Throwable? = null
     for (candidate in candidates) {
         currentCoroutineContext().ensureActive()
+        awaitManualResume()
         if (background && torrentPrefetchGate(currentStatus?.value, true, foreground?.value == true) == TorrentPrefetchGate.CANCEL)
             throw CurrentTorrentUnavailable()
         val engine = TorrentStreamEngine(context.applicationContext,
             TorrentEngineOptions(downloadLimitBytesPerSecond = if (background && foreground?.value != true) 256 * 1024 else 0,
-                streamCacheOwner = streamCacheOwner))
+                streamCacheOwner = streamCacheOwner.takeUnless { freshDownload }))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val adopted = AtomicBoolean(false)
         var handedOff = false
         var selectedFile: TorrentVideoFile? = null
         try {
             val source = repository.resolveSource(candidate)
-            var paused = background && torrentPrefetchGate(currentStatus?.value, true, foreground?.value == true) != TorrentPrefetchGate.RUN
+            var paused = background && torrentPrefetchGate(currentStatus?.value, true, foreground?.value == true, userPaused?.value == true) != TorrentPrefetchGate.RUN
             engine.setBackgroundPaused(paused)
             if (background) scope.launch {
                 try {
                     var promoted = false
-                    combine(playback, priority) { current, important -> current to important }.collect { (current, important) ->
+                    combine(playback, priority, manual) { current, important, stopped -> Triple(current, important, stopped) }.collect { (current, important, stopped) ->
                         if (important && !promoted) { engine.setDownloadLimit(0); promoted = true }
-                        if (!adopted.get()) when (torrentPrefetchGate(current, paused, promoted)) {
+                        if (!adopted.get()) when (torrentPrefetchGate(current, paused, promoted, stopped)) {
                             TorrentPrefetchGate.CANCEL -> { engine.close(); throw CurrentTorrentUnavailable() }
                             TorrentPrefetchGate.PAUSE -> { if (!paused) { paused = true; engine.setBackgroundPaused(true) } }
                             TorrentPrefetchGate.RUN -> { if (paused) { paused = false; engine.setBackgroundPaused(false) } }
@@ -116,7 +124,8 @@ internal suspend fun prepareTorrentEpisode(
                 try {
                     engine.status.collect { status ->
                         if (!adopted.get() && selectedFile?.sizeBytes == status.totalBytes) onProgress(status, candidate.infoHash)
-                        if (!adopted.get()) onStatus(if (status.backgroundPaused) "Paused while the current episode buffers…"
+                        if (!adopted.get()) onStatus(if (userPaused?.value == true) "Next episode download paused"
+                            else if (status.backgroundPaused) "Paused while the current episode buffers…"
                             else "${status.stage} · ${status.peers} peers · ${status.downloadBytesPerSecond / 1024} KiB/s")
                     }
                 } catch (_: CancellationException) { }

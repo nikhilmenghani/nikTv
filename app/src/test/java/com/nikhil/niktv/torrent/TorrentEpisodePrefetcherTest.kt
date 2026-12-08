@@ -35,6 +35,36 @@ class TorrentEpisodePrefetcherTest {
         assertEquals(TorrentPrefetchGate.CANCEL, torrentPrefetchGate(current(20 * mib, total = 0), false))
     }
 
+    @Test fun manualPauseWinsOverBufferingButExplicitPlaybackPromotesIt() {
+        assertEquals(TorrentPrefetchGate.PAUSE, torrentPrefetchGate(current(20 * mib), false, userPaused = true))
+        assertEquals(TorrentPrefetchGate.PAUSE, torrentPrefetchGate(current(0, 100 * mib), false, userPaused = true))
+        assertEquals(TorrentPrefetchGate.RUN, torrentPrefetchGate(null, false, foreground = true, userPaused = true))
+        assertEquals(TorrentPrefetchGate.CANCEL, torrentPrefetchGate(null, false, userPaused = true))
+    }
+
+    @Test fun cancellationIsLatchedForTheEpisodeAndRedownloadUsesFreshBytes() {
+        val policy = NextEpisodeDownloadPolicy()
+        policy.select("series:1:2")
+        policy.pause()
+        assertTrue(policy.paused.value)
+        policy.cancel()
+        policy.select("series:1:2")
+        assertTrue(policy.cancelled)
+        assertFalse(policy.canStart(background = true))
+        assertTrue(policy.canStart(background = false))
+        assertFalse(policy.paused.value)
+        policy.redownload()
+        assertTrue(policy.freshDownload)
+        assertFalse(policy.cancelled)
+        assertTrue(policy.canStart(background = true))
+        policy.pause(); policy.resume(); policy.select("series:1:2")
+        assertTrue(policy.freshDownload)
+        assertFalse(policy.paused.value)
+        policy.select("series:1:3")
+        assertFalse(policy.freshDownload)
+        assertFalse(policy.cancelled)
+    }
+
     @Test fun sameQualityIsPreferredOnlyForProtectedBackgroundPreparation() {
         fun source(hash: Char, seeds: Int, quality: String) = TorrentSource(hash.toString().repeat(40), "Episode", "magnet:?xt=urn:btih:${hash.toString().repeat(40)}", null, 1000, seeds, quality, "Fixture")
         val same = source('a', 3, "1080p")

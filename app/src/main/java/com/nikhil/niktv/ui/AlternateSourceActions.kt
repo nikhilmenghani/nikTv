@@ -35,9 +35,15 @@ internal val LocalResetTileSources = staticCompositionLocalOf<((AlternateSourceR
 
 internal val LocalPlayAlternateSource = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
 internal val LocalSearchAlternateSource = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
+internal val LocalSearchMovieBox = staticCompositionLocalOf<((AlternateSourceRequest) -> Unit)?> { null }
 
 internal fun alternateSourceSupportsVlc(source: com.nikhil.niktv.model.AlternatePlaybackSource?): Boolean =
     source?.streams?.firstOrNull { it.id == source.selectedId }?.vlcCompatible != false
+
+/** Only compatible native streams need the bridge; known native timing failures keep their guard. */
+internal fun alternateStreamNeedsHeaderBridge(stream: com.nikhil.niktv.data.AlternateStream): Boolean =
+    stream.route == com.nikhil.niktv.data.AlternatePlaybackRoute.NATIVE && stream.vlcCompatible &&
+        stream.abibli == null && !stream.format.equals("dash", true) && vlcHeaderOptions(stream.headers) == null
 
 /** Explicit live context wins over a surrounding movie/series screen's inferred type. */
 internal fun alternateSourceRequest(
@@ -72,8 +78,11 @@ internal fun AlternateSourceMenuItem(
 ) {
     val play = LocalPlayAlternateSource.current
     val search = LocalSearchAlternateSource.current
+    val movieBox = LocalSearchMovieBox.current
+    val prefetch = LocalEpisodePrefetchActions.current
     val inferredType = type ?: LocalRecommendationTypeFor.current?.invoke(item, null)
     val request = alternateSourceRequest(item, inferredType, series, season, episode)
+    request?.let { target -> prefetch?.invoke(target)?.let { EpisodePrefetchMenuActions(it, dismiss) } }
     if (play != null && request != null) NikDropdownMenuItem(
         text = { Text("Play from another source") },
         leadingIcon = { Icon(Icons.Default.AltRoute, contentDescription = null) },
@@ -83,6 +92,11 @@ internal fun AlternateSourceMenuItem(
         text = { Text("Search alternate sources") },
         leadingIcon = { Icon(Icons.Default.ManageSearch, contentDescription = null) },
         onClick = { dismiss(); search(request) }
+    )
+    if (movieBox != null && request != null) NikDropdownMenuItem(
+        text = { Text("Search MovieBox") },
+        leadingIcon = { Icon(Icons.Default.ManageSearch, contentDescription = null) },
+        onClick = { dismiss(); movieBox(request) }
     )
     if (includeReset) ResetTileMenuItem(item, type, dismiss, series, season, episode)
 }

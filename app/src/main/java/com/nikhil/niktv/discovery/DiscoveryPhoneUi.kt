@@ -235,7 +235,7 @@ internal fun DiscoveryPhoneHero(card: DiscoveryCard?, rank: Int?, height: Dp, de
     showSynopsis: Boolean = true, compactDetail: Boolean = false, categoryActions: (@Composable () -> Unit)? = null, showListAction: Boolean = true,
     artworkAlignment: Alignment = Alignment.Center, shadeArtworkBounds: Boolean = false, leftAligned: Boolean = false,
     supportingTitle: Boolean = false, fitArtwork: Boolean = false, trailerMedia: com.nikhil.niktv.model.MediaItem? = null,
-    emptyTitle: String = "Discover something to watch", openDetails: Boolean = false) {
+    emptyTitle: String = "Discover something to watch", openDetails: Boolean = false, showTrailerAction: Boolean = true, inlineCategoryActions: Boolean = false) {
     val context = LocalContext.current
     val navigationInset = LocalHeroNavigationInset.current
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -361,15 +361,16 @@ internal fun DiscoveryPhoneHero(card: DiscoveryCard?, rank: Int?, height: Dp, de
                                 modifier = Modifier.fillMaxSize().heightIn(min = 48.dp),
                                 horizontalPadding = 6.dp, onFocus = onFocus, onClick = add)
                         }
-                        if (detail) Box(Modifier.size(48.dp)) {
+                        if (detail && showTrailerAction) Box(Modifier.size(48.dp)) {
                             DiscoveryTrailerAction(card, iconOnly = true, onFocus = onFocus, compactLabel = compactDetail,
                                 modifier = Modifier.fillMaxSize().heightIn(min = 48.dp), mediaOverride = trailerMedia)
-                        } else if (!openDetails) DiscoveryTrailerAction(card, iconOnly = true, onFocus = onFocus, mediaOverride = trailerMedia)
+                        } else if (!detail && !openDetails && showTrailerAction) DiscoveryTrailerAction(card, iconOnly = true, onFocus = onFocus, mediaOverride = trailerMedia)
                         if (detail && compactDetail) LocalProviderSynopsisActions.current?.invoke()
+                        if (inlineCategoryActions) categoryActions?.invoke()
                         if (!detail && !openDetails) PhoneHeroIcon("Info", Icons.Default.Info, card != null, info,
                             Modifier.focusRequester(infoRequester).onFocusChanged { if (it.isFocused) onFocus() })
                     }
-                    categoryActions?.let { actions ->
+                    if (!inlineCategoryActions) categoryActions?.let { actions ->
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().onPreviewKeyEvent {
                                 if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) { onDown(); true } else false
