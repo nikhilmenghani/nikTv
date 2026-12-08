@@ -9,8 +9,11 @@ HTTP/debrid results use the existing direct-video playback path instead.
 The title/episode Sources action opens a compact chooser with selectable release
 cards, provider completion progress and a fixed Play/Download footer. Selecting a
 card does not start playback. Hold a card for its existing download/magnet actions.
-Provider filters, refresh and diagnostics live under the three-dot menu; Quality
-filters releases. Phone portrait uses one column; wider screens use two.
+Providers, Quality and Sort are available in the fixed footer. The provider picker
+shows each provider's returned-result count and an All providers total. Counts are
+independent of the quality filter. Refresh and diagnostics live under the three-dot
+menu. Phone portrait uses one column; wider screens use two. The selected release
+title wraps across the full footer width above its actions.
 
 Recommendations prioritize playable video, direct HTTP transport, then seed-health
 bands (20+, 5+, 1+, unknown, zero), individual episodes over season packs, quality,
@@ -21,6 +24,9 @@ It does not claim that a listing with seeders is already buffered or reachable.
 Late results append without reordering mounted cards. A manual selection remains
 selected when a better result arrives. Stop search cancels the lookup, rejects
 late callbacks and keeps partial results; refresh starts a new search.
+Explicit sorting supports Recommended, Most seeders, Smallest size and Largest
+size, within the active provider and quality filters. Unknown sizes/peer counts
+sort last in their respective modes. Sorting does not change a manual selection.
 
 `TorrentSourceSheetDeviceTest` uses local listings and the production movie Sources
 entry. It checks recommendation, selection without playback, late-result focus,

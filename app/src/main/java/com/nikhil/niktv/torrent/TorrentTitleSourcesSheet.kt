@@ -24,6 +24,7 @@ import com.nikhil.niktv.ui.*
 
 /** Shares the compact playback chooser's selection/action pattern; cards never start playback. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Unit, refresh: () -> Unit,
     choose: (TorrentSource) -> Unit, select: (TorrentSource) -> Unit, stop: () -> Unit,
     options: (TorrentSource) -> Unit, sourceModifier: (TorrentSource) -> Modifier = { Modifier }) {
@@ -35,30 +36,40 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val closeFocus = remember(session) { FocusRequester() }
     val menuFocus = remember(session) { FocusRequester() }
     val qualityFocus = remember(session) { FocusRequester() }
+    val providersFocus = remember(session) { FocusRequester() }
+    val sortFocus = remember(session) { FocusRequester() }
     val optionsEntry = remember(session) { FocusRequester() }
     var returnOption by remember(session) { mutableStateOf("refresh") }
     var panel by remember(session) { mutableStateOf<String?>(null) }
+    var providersFromOptions by remember(session) { mutableStateOf(false) }
     var provider by remember(session) { mutableStateOf<String?>(null) }
     var quality by remember(session) { mutableStateOf<String?>(null) }
+    var sort by remember(session) { mutableStateOf(TorrentSourceSort.RECOMMENDED) }
     val filtered = sources.filteredByProvider(provider).filter { quality == null || it.quality == quality }
     val ranked = rankedTorrentPlaybackSources(filtered)
     val best = recommendedTorrentPlaybackSource(filtered)
     val picked = filtered.firstOrNull { it.key == state.selectedSource?.key } ?: best
     // Append late arrivals without moving the control currently under the user's finger/focus.
-    val order = remember(session) { mutableMapOf<String, Int>() }
+    val order = remember(session, sort) { mutableMapOf<String, Int>() }
     ranked.forEach { if (it.key !in order) order[it.key] = order.size }
-    val rows = ranked.sortedBy { order.getValue(it.key) }
+    val rows = if (sort == TorrentSourceSort.RECOMMENDED) ranked.sortedBy { order.getValue(it.key) }
+        else sortedTorrentPlaybackSources(filtered, sort)
     val sourceCount = "${rows.size} ${if (rows.size == 1) "source" else "sources"}"
     val searching = !state.sourceSearchStopped && state.loading != null
     val total = sources.providerChoices().size
     val checked = (total - sources.pending.size).coerceAtLeast(0)
     val grid = rememberLazyGridState()
     fun closePanel() {
-        (if (panel == "quality") qualityFocus else menuFocus).requestFocus()
+        when {
+            panel == "quality" -> qualityFocus
+            panel == "sort" -> sortFocus
+            panel == "providers" && !providersFromOptions -> providersFocus
+            else -> menuFocus
+        }.requestFocus()
         panel = null
     }
     fun backPanel() {
-        if (panel == "providers" || panel == "diagnostics") panel = "options" else closePanel()
+        if ((panel == "providers" && providersFromOptions) || panel == "diagnostics") panel = "options" else closePanel()
     }
     TileOptionsSheet({ if (panel != null) backPanel() else close() }, maxHeightFraction = 1f,
         sheetMaxWidth = if (config.screenWidthDp < 600) androidx.compose.ui.unit.Dp.Unspecified else 940.dp,
@@ -111,16 +122,20 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                 }
             }
             HorizontalDivider(color = Color(0xFF343945))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(picked?.title ?: "Choose a source", fontSize = 12.sp, lineHeight = 16.sp,
-                        maxLines = if (short) 1 else 2, overflow = TextOverflow.Ellipsis)
-                    picked?.let { Text("${it.quality ?: "Auto"} · ${it.availabilityLabel}",
-                        fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFFB8C0CE)) }
-                }
+            val portraitPhone = config.screenWidthDp < 600 && !short
+            Column(Modifier.fillMaxWidth()) {
+                Text(picked?.title ?: "Choose a source", fontSize = 12.sp, lineHeight = 16.sp, softWrap = true)
+                picked?.let { Text("${it.quality ?: "Auto"} · ${it.availabilityLabel}",
+                    fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE)) }
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourcePickerButton("Providers", { providersFromOptions = false; panel = "providers" }, Modifier.focusRequester(providersFocus),
+                    icon = if (portraitPhone) null else Icons.Default.FilterList, compact = true, chosen = provider != null)
                 SourcePickerButton("Quality", { panel = "quality" }, Modifier.focusRequester(qualityFocus),
-                    icon = Icons.Default.Tune, compact = true)
+                    icon = if (portraitPhone) null else Icons.Default.Tune, compact = true)
+                SourcePickerButton("Sort", { panel = "sort" }, Modifier.focusRequester(sortFocus),
+                    icon = if (portraitPhone) null else Icons.Default.Sort, compact = true, chosen = sort != TorrentSourceSort.RECOMMENDED)
                 SourcePickerButton(if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) "Download" else "Play", { picked?.let(choose) },
                     enabled = picked?.playable == true, chosen = true, compact = true,
                     icon = if (state.transferPurpose == TorrentTransferPurpose.DOWNLOAD) Icons.Default.Download else Icons.Default.PlayArrow,
@@ -128,10 +143,19 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
             }
         }
     }
+    if (panel == "sort") {
+        val entry = remember { FocusRequester() }
+        NikMenuSheet(true, ::closePanel, title = "Sort torrent sources", initialFocus = entry) {
+            TorrentSourceSort.entries.forEach { value ->
+                SourcePickerButton(value.label, { closePanel(); sort = value },
+                    Modifier.fillMaxWidth().then(if (sort == value) Modifier.focusRequester(entry) else Modifier), chosen = sort == value)
+            }
+        }
+    }
     if (panel == "options") NikMenuSheet(true, ::closePanel, title = "Torrent source options", initialFocus = optionsEntry) {
         SourcePickerButton("Refresh torrent results", { closePanel(); refresh() },
             Modifier.fillMaxWidth().then(if (returnOption == "refresh") Modifier.focusRequester(optionsEntry) else Modifier), icon = Icons.Default.Refresh)
-        SourcePickerButton("Providers", { returnOption = "providers"; panel = "providers" },
+        SourcePickerButton("Providers", { returnOption = "providers"; providersFromOptions = true; panel = "providers" },
             Modifier.fillMaxWidth().then(if (returnOption == "providers") Modifier.focusRequester(optionsEntry) else Modifier), icon = Icons.Default.FilterList)
         SourcePickerButton("Search diagnostics", { returnOption = "diagnostics"; panel = "diagnostics" },
             Modifier.fillMaxWidth().then(if (returnOption == "diagnostics") Modifier.focusRequester(optionsEntry) else Modifier), icon = Icons.Default.Info)
@@ -143,10 +167,10 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
         val entry = remember { FocusRequester() }
         val active = provider?.takeIf { it in sources.providerChoices() }
         NikMenuSheet(true, ::backPanel, title = "Torrent providers", initialFocus = entry) {
-        SourcePickerButton("All providers", { provider = null; closePanel() },
+        SourcePickerButton("All providers (${sources.results.size})", { provider = null; closePanel() },
             Modifier.fillMaxWidth().then(if (active == null) Modifier.focusRequester(entry) else Modifier), chosen = provider == null)
         sources.providerChoices().forEach { name ->
-            SourcePickerButton(name, { provider = name; closePanel() },
+            SourcePickerButton("$name (${sources.results.count { it.offeredBy(name) }})", { provider = name; closePanel() },
                 Modifier.fillMaxWidth().then(if (active == name) Modifier.focusRequester(entry) else Modifier), chosen = provider == name)
         }
         }

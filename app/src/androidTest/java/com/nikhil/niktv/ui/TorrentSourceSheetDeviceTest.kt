@@ -35,6 +35,12 @@ class TorrentSourceSheetDeviceTest {
         val weak = row("b".repeat(40), "Fixture movie 2160p BluRay", 2, "2160p")
         val other = row("c".repeat(40), "Fixture movie 720p WEB-DL", 12, "720p").copy(provider = "Second fixture provider")
         assertEquals(best, recommendedTorrentPlaybackSource(listOf(weak, best, other)))
+        val unknown = other.copy(infoHash = "e".repeat(40), magnetUri = "magnet:?xt=urn:btih:${"e".repeat(40)}", seeders = -1, sizeBytes = 0)
+        val big = weak.copy(sizeBytes = 5_000_000_000)
+        val small = other.copy(sizeBytes = 500_000_000)
+        assertEquals(listOf(best, small, big, unknown), sortedTorrentPlaybackSources(listOf(unknown, big, best, small), TorrentSourceSort.SEEDERS))
+        assertEquals(listOf(small, best, big, unknown), sortedTorrentPlaybackSources(listOf(unknown, big, best, small), TorrentSourceSort.SIZE_ASCENDING))
+        assertEquals(listOf(big, best, small, unknown), sortedTorrentPlaybackSources(listOf(unknown, big, best, small), TorrentSourceSort.SIZE_DESCENDING))
         fun nodes(): List<AccessibilityNodeInfo> {
             ins.uiAutomation.clearCache()
             val rows = mutableListOf<AccessibilityNodeInfo>()
@@ -97,23 +103,49 @@ class TorrentSourceSheetDeviceTest {
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Quality menu restores its trigger") { focused("Quality") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("D-pad reaches Sort") { focused("Sort") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("D-pad reaches Play") { focused("Play") }
             NavigationAuditEvidence.capture("torrent-source-play-focus")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("D-pad returns to Sort") { focused("Sort") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             await("D-pad returns to Quality") { focused("Quality") }
+            click("Sort")
+            await("Sort picker opened") { node("Most seeders") != null }
+            click("Most seeders")
+            await("Sort returns to its trigger") { focused("Sort") }
+            assertEquals(weak.key, vm.state.value.selectedSource?.key)
+            click("Sort")
+            await("Selected sorting receives focus") { focused("Most seeders") }
+            click("Recommended")
+            click("Providers")
+            await("Direct Providers opens with total count") { node("All providers (4)") != null }
+            await("Provider counts attached") { node("Fixture provider (3)") != null && node("Second fixture provider (1)") != null }
+            NavigationAuditEvidence.capture("torrent-provider-counts")
+            click("Second fixture provider (1)")
+            await("Direct filtering returns to Providers") { focused("Providers") && node("1 source · Search finished") != null }
+            click("Providers")
+            await("Direct picker focuses chosen provider") { focused("Second fixture provider (1)") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("Direct picker Back restores main Providers") { focused("Providers") && node("Torrent providers") == null }
+            click("Providers"); click("All providers (4)")
             click("Torrent source options")
             await("Options opened") { node("Refresh torrent results") != null }
             click("Providers")
-            await("Providers opened") { node("All providers") != null }
-            click("Second fixture provider")
+            await("Providers opened") { node("All providers (4)") != null }
+            click("Second fixture provider (1)")
             await("Provider filter hides other providers") { node(label) == null && node("1 source · Search finished") != null }
-            click("Torrent source options"); click("Providers")
-            await("Selected provider receives entry focus") { focused("Second fixture provider") }
+            click("Torrent source options")
+            await("Options reopened") { node("Refresh torrent results") != null }
+            click("Providers")
+            await("Selected provider receives entry focus") { focused("Second fixture provider (1)") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Nested Back returns to Providers action") { focused("Providers") }
-            click("Providers"); click("All providers")
+            click("Providers"); click("All providers (4)")
             await("All providers restores all releases") { node(label) != null }
             click("Torrent source options")
+            await("Options ready before Back") { node("Refresh torrent results") != null }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Options restore their trigger") { focused("Torrent source options") }
             NavigationAuditEvidence.capture("torrent-source-options-return")
