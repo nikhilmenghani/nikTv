@@ -3,6 +3,7 @@ package com.nikhil.niktv.ui
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.InputDevice
@@ -26,6 +27,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -99,6 +104,14 @@ class PlayerPreviewOverlayDeviceTest {
             // A failed previous modal may still be releasing its native window.
             // Mount entry targets only after this fresh activity owns input.
             await("Fixture window owns input before mounting controls") { host.hasWindowFocus() }
+            // Match the actual full-screen players. A nonimmersive fixture can
+            // animate its system-bar insets while the undimmed dialog enters.
+            ins.runOnMainSync {
+                WindowCompat.getInsetsController(host.window, host.window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent {
                 val originalConfig = LocalConfiguration.current
@@ -133,6 +146,11 @@ class PlayerPreviewOverlayDeviceTest {
             await("Preview origin is attached before native remote entry") {
                 originAttached.get() && host.hasWindowFocus() && node("Preview origin") != null
             }
+            if (!ins.targetContext.isTvLikeDevice(host.resources.configuration)) await("The player fixture hides phone/tablet system bars") {
+                ViewCompat.getRootWindowInsets(host.window.decorView)?.let {
+                    !it.isVisible(WindowInsetsCompat.Type.statusBars()) && !it.isVisible(WindowInsetsCompat.Type.navigationBars())
+                } == true
+            }
             // Fire OS can reset the new native view to Touch mode after the
             // instrumentation flag was set. Enter through an actual remote key;
             // the shared group must select Origin without painting its first child.
@@ -143,25 +161,36 @@ class PlayerPreviewOverlayDeviceTest {
             }) { focused("Preview origin") && events.contains("origin") }
             assertFalse("Initial D-pad entry cannot flash the unrelated first child", events.contains("unrelated"))
             events.clear()
-            val originBefore = bounds("Preview origin", true)
+            val originBefore = UiGeometrySettler.stableBounds(ins, host,
+                readBounds = { node("Preview origin")?.let { bounds("Preview origin", true) } },
+                ready = { host.hasWindowFocus() && focused("Preview origin") })
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             val title = if (picture) "Picture mode" else "Video resize"
             val initial = if (picture) "Default" else "Fit"
             await("Selected mode receives entry focus") { node(title) != null && focused(initial) }
+            val before = UiGeometrySettler.stableBounds(ins, host,
+                readBounds = { node(initial)?.let { bounds(initial, true) } },
+                ready = { focused(initial) })
             val overlay = bounds("$title preview options")
-            val screen = ins.targetContext.resources.displayMetrics
-            assertTrue("A corner overlay must leave most video visible", overlay.width().toLong() * overlay.height() < screen.widthPixels.toLong() * screen.heightPixels * .55)
-            assertTrue("Overlay fits the screen", overlay.left >= 0 && overlay.top >= 0 && overlay.right <= screen.widthPixels && overlay.bottom <= screen.heightPixels)
-            val edgeGap = (12 * screen.density).toInt()
+            // Accessibility bounds are screen coordinates. Application-context
+            // DisplayMetrics can exclude bars or retain a previous orientation.
+            val screen = if (Build.VERSION.SDK_INT >= 30) Rect(host.windowManager.currentWindowMetrics.bounds)
+                else {
+                    val metrics = android.util.DisplayMetrics()
+                    @Suppress("DEPRECATION") host.windowManager.defaultDisplay.getRealMetrics(metrics)
+                    Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+                }
+            assertTrue("A corner overlay must leave most video visible", overlay.width().toLong() * overlay.height() < screen.width().toLong() * screen.height() * .55)
+            assertTrue("Overlay fits the current native window: overlay=$overlay screen=$screen", screen.contains(overlay))
+            val edgeGap = (12 * host.resources.displayMetrics.density).toInt()
             assertTrue("Compact overlay stays at the right edge instead of centering in its full-width window",
-                kotlin.math.abs((screen.widthPixels - overlay.right) - edgeGap) <= 2)
+                kotlin.math.abs((screen.right - overlay.right) - edgeGap) <= 2)
             val actionNames = if (picture) listOf("Settings", "Skip", "Apply") else listOf("Skip", "Save")
             val actionBounds = actionNames.map { bounds(it, true) }
             actionBounds.forEach { assertTrue("Footer action must stay inside the compact panel", overlay.contains(it)) }
             for (i in actionBounds.indices) for (j in i + 1 until actionBounds.size)
                 assertFalse("Footer buttons cannot overlap", Rect.intersects(actionBounds[i], actionBounds[j]))
             assertEquals("Footer actions share one height", 1, actionBounds.map { it.height() }.distinct().size)
-            val before = bounds(initial, true)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             val adjacent = if (picture) "Movie" else "Fill"
             await("Right reaches adjacent mode") { focused(adjacent) }
@@ -192,6 +221,12 @@ class PlayerPreviewOverlayDeviceTest {
             tap((overlay.left / 2f).coerceAtLeast(1f), overlay.exactCenterY())
             await("Outside tap closes the preview") { node(title) == null }
             assertEquals(2, skipped)
-        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+        } finally {
+            ins.runOnMainSync {
+                WindowCompat.getInsetsController(host.window, host.window.decorView).show(WindowInsetsCompat.Type.systemBars())
+                host.finish()
+            }
+            ins.setInTouchMode(true)
+        }
     }
 }

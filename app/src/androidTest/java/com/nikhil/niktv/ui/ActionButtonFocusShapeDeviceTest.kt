@@ -219,6 +219,11 @@ class ActionButtonFocusShapeDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
+        // A normal uiMode cannot remove Fire TV's physical Leanback/no-touch
+        // capabilities. Keep the real TV shape/modal checks above; project
+        // phone-versus-TV proportions only on touch-capable hardware.
+        org.junit.Assume.assumeFalse("Phone layout projection is not a physical-TV scenario",
+            context.isTvLikeDevice(context.resources.configuration))
         val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val phone = mutableStateOf(false)
