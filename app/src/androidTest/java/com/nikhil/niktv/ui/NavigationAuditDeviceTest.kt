@@ -336,7 +336,9 @@ class NavigationAuditDeviceTest {
                 NavigationAuditEvidence.capture("search-${if (series) "series" else "movie"}-results")
                 if (!phone) {
                     assertNull("Modern Search replaces the main menu tabs", find(root(), "Home"))
-                    focusLabel("Close search"); key(KeyEvent.KEYCODE_DPAD_CENTER)
+                    // While editing, Left/Right belong to the text cursor.
+                    // Native Back closes the editor and modern Search together.
+                    key(KeyEvent.KEYCODE_BACK)
                     await("Closing modern Search restores its surviving Search action") {
                         if (app.state.value.searchOpen) false else {
                             val tree = root()
