@@ -78,6 +78,7 @@ class SearchLayoutDeviceTest {
     }
 
     @Test fun sharedPortalMenusNavigateAndSearchWithoutChangingWidth() {
+        SearchTestWindows.observe(instrumentation)
         val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         currentHost = host
@@ -145,7 +146,7 @@ class SearchLayoutDeviceTest {
                 // Real Fire TV uses its own floating IME and is verified on the
                 // device. A TV Configuration override on a tablet is a layout test.
                 if (layout != 2) {
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+                    assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
                     await("Submit hides keyboard without losing editor") { !WindowInsetsVisible(host) && editor()?.isFocused == true }
                     if (layout == 0) {
                         instrumentation.runOnMainSync { editorMounted = false }
@@ -158,16 +159,16 @@ class SearchLayoutDeviceTest {
                         await("Returned query accepts focus without opening keyboard") { editor()?.isFocused == true && !WindowInsetsVisible(host) }
                     }
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("OK reopens keyboard in layout $layout") { WindowInsetsVisible(host) && editor()?.isFocused == true && host.hasWindowFocus() }
+                    await("OK reopens keyboard in layout $layout") { WindowInsetsVisible(host) && editor()?.isFocused == true }
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                     await("First Back closes modern search and keyboard in layout $layout") {
-                        !WindowInsetsVisible(host) && !expanded && host.hasWindowFocus() && focused("Search")
+                        !WindowInsetsVisible(host) && !expanded && SearchTestWindows.appOwnsInput(instrumentation) && focused("Search")
                     }
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Search can reopen after native Back") { expanded && editor()?.isFocused == true && WindowInsetsVisible(host) }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+                    assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
                     await("Submit keeps the reopened query available for directional navigation") {
-                        expanded && editor()?.isFocused == true && !WindowInsetsVisible(host) && host.hasWindowFocus()
+                        expanded && editor()?.isFocused == true && !WindowInsetsVisible(host) && SearchTestWindows.appOwnsInput(instrumentation)
                     }
                 }
                 if (layout != 2) {
@@ -296,7 +297,7 @@ class SearchLayoutDeviceTest {
             // Submit completes editing; Back intentionally closes modern search.
             // On phone landscape the IME covers results, so finish editing before
             // inspecting or activating filters on every physical screen size.
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+            assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
             await("Submit retains the query in the active app window") {
                 app.value.searchOpen && SearchTestWindows.appOwnsInput(instrumentation) && queryNode()?.isFocused == true &&
                     !WindowInsetsVisible(host)

@@ -334,6 +334,15 @@ internal fun DiscoverySearchContent(
         } else restoreQueryFocus = true
     }
 
+    fun submitEditedQuery() {
+        searchEditing = false
+        keyboard?.hide()
+        // The IME action already belongs to this stable field. Scheduling a
+        // redundant request can pull focus back after the user's next arrow.
+        restoreQueryFocus = !queryFocused
+        if (state.searchQuery.isNotBlank()) search(easy)
+    }
+
     // Keep the same editor focus target in both navigation and editing mode.
     // Removing/replacing a focused node lets the sidebar/header steal focus.
     LaunchedEffect(searchEditing) {
@@ -533,14 +542,10 @@ internal fun DiscoverySearchContent(
                                 imeAction = ImeAction.Search
                             ),
                             keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    searchEditing = false
-                                    keyboard?.hide()
-                                    restoreQueryFocus = true
-                                    if (state.searchQuery.isNotBlank()) {
-                                        search(easy)
-                                    }
-                                }
+                                onSearch = { submitEditedQuery() },
+                                onNext = { submitEditedQuery() },
+                                onDone = { submitEditedQuery() },
+                                onGo = { submitEditedQuery() }
                             ),
                             modifier = Modifier
                                 .weight(1f)

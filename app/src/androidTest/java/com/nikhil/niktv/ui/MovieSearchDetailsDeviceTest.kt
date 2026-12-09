@@ -184,7 +184,8 @@ class MovieSearchDetailsDeviceTest {
                     root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
                 }
                 await("Modern Search owns an active IME before submission") { SearchTestWindows.keyboardVisible(ins) }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+                assertTrue("The active editor accepts the IME Search action", SearchTestWindows.submitSearch(ins, host,
+                    if (tv) android.view.inputmethod.EditorInfo.IME_ACTION_NEXT else android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH))
                 await("Submit invokes the query's production Search action") { searchSubmits.get() == 1 }
                 await("Submit keeps Search open with the app query focused") {
                     app.value.searchOpen && SearchTestWindows.appOwnsInput(ins) &&
@@ -205,8 +206,14 @@ class MovieSearchDetailsDeviceTest {
             await("Search page owns the window before result navigation") { SearchTestWindows.appOwnsInput(ins) }
             if (!modern) assertNotNull("Legacy search retains the navigation tabs above its page", control("Movies"))
             NavigationAuditEvidence.capture("movie-search-layout-$modern-$tv")
-            val row = control(movie.title)!!
-            assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Query owns the starting focus for result navigation") {
+                root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+            }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters the selected Movies filter") { control("Search type: Movies")?.isFocused == true }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down reaches the provider action") { control("Search provider")?.isFocused == true }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Result owns D-pad focus") { control(movie.title)?.isFocused == true }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Selected details appear without dismissing search") { control("Play") != null }

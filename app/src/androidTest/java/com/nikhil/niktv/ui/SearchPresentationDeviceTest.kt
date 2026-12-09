@@ -27,6 +27,7 @@ class SearchPresentationDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         val previous = SearchLayoutPreferences.modern(ins.targetContext)
+        SearchTestWindows.observe(ins)
         val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         fun node(label: String): AccessibilityNodeInfo? {
@@ -49,6 +50,7 @@ class SearchPresentationDeviceTest {
             val deadline = SystemClock.uptimeMillis() + 6000
             while (SystemClock.uptimeMillis() < deadline) { if (check()) return; SystemClock.sleep(30) }
             NavigationAuditEvidence.capture("search-presentation-failure")
+            ins.sendStatus(0, android.os.Bundle().apply { putString("stream", SearchTestWindows.diagnostics(ins)) })
             fail(label)
         }
         try {
@@ -86,18 +88,15 @@ class SearchPresentationDeviceTest {
                 else {
                     assertNotNull("Legacy leaves the menu tabs visible", node("Movies"))
                     assertTrue("Legacy search is below the original menu", closeBounds.top >= originBounds.bottom)
-                    ins.runOnMainSync {
-                        androidx.core.view.WindowCompat.getInsetsController(host.window, host.window.decorView)
-                            .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+                    await("Legacy editor opens the keyboard") { SearchTestWindows.keyboardVisible(ins) }
+                    assertTrue("Legacy editor accepts the IME Search action", SearchTestWindows.submitSearch(ins, host,
+                        android.view.inputmethod.EditorInfo.IME_ACTION_NEXT))
+                    await("Legacy query regains input after submit") {
+                        open && SearchTestWindows.appOwnsInput(ins) &&
+                            host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != true
                     }
-                    await("Header window regains ownership after the IME closes") {
-                        host.hasWindowFocus() && androidx.core.view.ViewCompat.getRootWindowInsets(host.window.decorView)
-                            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) != true
-                    }
-                    var searchControl = checkNotNull(node("Search"))
-                    while (!searchControl.isFocusable && searchControl.parent != null) searchControl = searchControl.parent
-                    assertTrue(searchControl.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-                    await("Legacy Search owns focus before horizontal navigation") { focused("Search") }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                    await("Native Up reaches legacy Search before horizontal navigation") { focused("Search") }
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("Right from legacy Search reaches Home, not the editor below") { focused("Home") }
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)

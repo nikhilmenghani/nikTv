@@ -68,6 +68,10 @@ internal class PortalSearchActivation { var consumed = 0 }
         stopEditing(returnControl = inlineClose == null)
         inlineClose?.invoke()
     }
+    fun submitEditedQuery() {
+        stopEditing()
+        submit()
+    }
     fun activate() {
         editRequested()
         sawIme = false; sawImeWindow = false; showRequested = false
@@ -185,7 +189,9 @@ internal class PortalSearchActivation { var consumed = 0 }
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search,
             keyboardType = keyboardType, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
             showKeyboardOnFocus = false),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { stopEditing(); submit() }),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+            onSearch = { submitEditedQuery() }, onNext = { submitEditedQuery() },
+            onDone = { submitEditedQuery() }, onGo = { submitEditedQuery() }),
         decorationBox = { inner ->
             OutlinedTextFieldDefaults.DecorationBox(value = value, innerTextField = inner, enabled = true,
                 singleLine = true, visualTransformation = VisualTransformation.None, interactionSource = interactionSource,

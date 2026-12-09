@@ -34,6 +34,23 @@ internal object SearchTestWindows {
             root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) != null
     }
 
+    /** Invoke the same editor action as the IME's Search button. Remote Enter
+     * selects the Fire TV keyboard's current letter and is not an IME action. */
+    fun submitSearch(ins: Instrumentation, host: androidx.activity.ComponentActivity,
+        action: Int = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH): Boolean {
+        var accepted = false
+        ins.runOnMainSync {
+            val roots = if (Build.VERSION.SDK_INT >= 29)
+                android.view.inspector.WindowInspector.getGlobalWindowViews()
+            else listOf(host.window.decorView)
+            val editor = roots.asReversed().mapNotNull { it.findFocus() }
+                .firstOrNull { it.onCheckIsTextEditor() }
+            val input = editor?.onCreateInputConnection(android.view.inputmethod.EditorInfo())
+            accepted = input?.performEditorAction(action) == true
+        }
+        return accepted
+    }
+
     fun diagnostics(ins: Instrumentation): String {
         clearCache(ins)
         val active = ins.uiAutomation.rootInActiveWindow
