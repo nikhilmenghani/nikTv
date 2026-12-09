@@ -3815,92 +3815,10 @@ internal fun PictureModeQuickOverlay(
     onApply: () -> Unit,
     onSkip: () -> Unit
 ) {
-    val configuration = LocalConfiguration.current
-    val context = LocalContext.current
-    val isTv = context.isTvLikeDevice(configuration)
-    val compactPhone = configuration.usesPhoneLayout(isTv)
-    val columns = if (compactPhone) 2 else 4
-    val secondaryActionWidth = if (compactPhone) 76.dp else 96.dp
-    val settingsActionWidth = if (compactPhone) 108.dp else 112.dp
-    val actionHeight = 44.dp
-    val modeRequesters = remember(profiles.map { it.id }) { profiles.map { FocusRequester() } }
-    val skipRequester = remember { FocusRequester() }
-    val settingsRequester = remember { FocusRequester() }
-    val applyRequester = remember { FocusRequester() }
-    val entry = if (focusSettingsOnEnter) settingsRequester
-        else modeRequesters.getOrNull(profiles.indexOfFirst { it.id == preview.id }.coerceAtLeast(0)) ?: settingsRequester
-    NikChoiceSheet(onDismissRequest = onSkip,
-        modifier = Modifier.playerChoiceFocusEntry(entry),
-        title = {
-            Column {
-                Text("Picture mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text("Preview: ${preview.name}  •  Apply to save", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        text = {
-            Column(
-                Modifier.then(
-                    if (compactPhone) {
-                        Modifier
-                    } else {
-                        // Match the mode grid to the dialog/action width on
-                        // tablets and TVs. A fixed 420dp grid left an empty
-                        // column directly above the right-aligned Apply button.
-                        Modifier.fillMaxWidth()
-                    }
-                ),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                profiles.chunked(columns).forEachIndexed { row, rowModes ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        rowModes.forEachIndexed { column, profile ->
-                            val index = row * columns + column
-                            PlayerVisualChoiceButton(
-                                label = profile.name,
-                                selected = profile.id == preview.id,
-                                modifier = Modifier.weight(1f).focusRequester(modeRequesters[index]).focusProperties {
-                                    if (column > 0) left = modeRequesters[index - 1]
-                                    if (column < rowModes.lastIndex) right = modeRequesters[index + 1]
-                                    if (row > 0) up = modeRequesters[index - columns]
-                                    down = modeRequesters.getOrNull(index + columns) ?: applyRequester
-                                },
-                                onClick = { onPreview(profile) }
-                            )
-                        }
-                        repeat(columns - rowModes.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayerPictureModeActionButton(
-                    label = "Settings",
-                    icon = Icons.Default.Tune,
-                    modifier = Modifier.width(settingsActionWidth).height(actionHeight).focusRequester(settingsRequester)
-                        .focusProperties { right = skipRequester },
-                    onClick = onSettings
-                )
-                PlayerPictureModeActionButton(
-                    label = "Skip",
-                    modifier = Modifier.width(secondaryActionWidth).height(actionHeight).focusRequester(skipRequester)
-                        .focusProperties { left = settingsRequester; right = applyRequester },
-                    onClick = onSkip
-                )
-                PlayerPictureModeActionButton(
-                    label = "Apply",
-                    primary = true,
-                    modifier = Modifier.width(secondaryActionWidth).height(actionHeight).focusRequester(applyRequester)
-                        .focusProperties { left = skipRequester },
-                    onClick = onApply
-                )
-            }
-        })
+    com.nikhil.niktv.ui.PictureModeQuickOverlay(profiles, preview, focusSettingsOnEnter,
+        onPreview, onSettings, onApply, onSkip)
 }
+
 
 
 @Composable

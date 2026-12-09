@@ -3978,17 +3978,12 @@ internal fun PictureModeQuickOverlay(
     val skipRequester = remember { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
     val applyRequester = remember { FocusRequester() }
-    val entry = if (focusSettingsOnEnter) settingsRequester
-        else modeRequesters.getOrNull(profiles.indexOfFirst { it.id == preview.id }.coerceAtLeast(0)) ?: settingsRequester
-    NikChoiceSheet(onDismissRequest = onSkip,
+    val selectedModeRequester = modeRequesters.getOrNull(profiles.indexOfFirst { it.id == preview.id }.coerceAtLeast(0)) ?: settingsRequester
+    val entry = if (focusSettingsOnEnter) settingsRequester else selectedModeRequester
+    PlayerPreviewOverlay(title = "Picture mode", subtitle = "Preview: ${preview.name} | Apply to save",
+        onDismissRequest = onSkip,
         modifier = Modifier.playerChoiceFocusEntry(entry),
-        title = {
-            Column {
-                Text("Picture mode", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text("Preview: ${preview.name}  •  Apply to save", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        text = {
+        content = {
             Column(
                 Modifier.then(
                     if (compactPhone) {
@@ -4010,9 +4005,9 @@ internal fun PictureModeQuickOverlay(
                                 label = profile.name,
                                 selected = profile.id == preview.id,
                                 modifier = Modifier.weight(1f).focusRequester(modeRequesters[index]).focusProperties {
-                                    if (column > 0) left = modeRequesters[index - 1]
-                                    if (column < rowModes.lastIndex) right = modeRequesters[index + 1]
-                                    if (row > 0) up = modeRequesters[index - columns]
+                                    left = if (column > 0) modeRequesters[index - 1] else FocusRequester.Cancel
+                                    right = if (column < rowModes.lastIndex) modeRequesters[index + 1] else FocusRequester.Cancel
+                                    up = if (row > 0) modeRequesters[index - columns] else FocusRequester.Cancel
                                     down = modeRequesters.getOrNull(index + columns) ?: applyRequester
                                 },
                                 onClick = { onPreview(profile) }
@@ -4023,7 +4018,7 @@ internal fun PictureModeQuickOverlay(
                 }
             }
         },
-        confirmButton = {
+        actions = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -4033,20 +4028,20 @@ internal fun PictureModeQuickOverlay(
                     label = "Settings",
                     icon = Icons.Default.Tune,
                     modifier = Modifier.width(settingsActionWidth).height(actionHeight).focusRequester(settingsRequester)
-                        .focusProperties { right = skipRequester },
+                        .focusProperties { left = FocusRequester.Cancel; right = skipRequester; up = selectedModeRequester; down = FocusRequester.Cancel },
                     onClick = onSettings
                 )
                 PlayerPictureModeActionButton(
                     label = "Skip",
                     modifier = Modifier.width(secondaryActionWidth).height(actionHeight).focusRequester(skipRequester)
-                        .focusProperties { left = settingsRequester; right = applyRequester },
+                        .focusProperties { left = settingsRequester; right = applyRequester; up = selectedModeRequester; down = FocusRequester.Cancel },
                     onClick = onSkip
                 )
                 PlayerPictureModeActionButton(
                     label = "Apply",
                     primary = true,
                     modifier = Modifier.width(secondaryActionWidth).height(actionHeight).focusRequester(applyRequester)
-                        .focusProperties { left = skipRequester },
+                        .focusProperties { left = skipRequester; right = FocusRequester.Cancel; up = selectedModeRequester; down = FocusRequester.Cancel },
                     onClick = onApply
                 )
             }

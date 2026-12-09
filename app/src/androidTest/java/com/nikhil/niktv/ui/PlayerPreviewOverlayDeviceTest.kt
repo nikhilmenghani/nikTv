@@ -1,0 +1,129 @@
+package com.nikhil.niktv.ui
+
+import android.content.Intent
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Actual shared preview pickers, local background only; no provider access or saved profile changes. */
+class PlayerPreviewOverlayDeviceTest {
+    private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private fun node(label: String): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun visit(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (n == null || !n.refresh()) return null
+            if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
+            for (i in 0 until n.childCount) visit(n.getChild(i))?.let { return it }
+            return null
+        }
+        return visit(ins.uiAutomation.rootInActiveWindow)
+    }
+    private fun focused(label: String): Boolean {
+        var n = node(label)
+        while (n != null) { if (n.isFocused) return true; n = n.parent }
+        return false
+    }
+    private fun bounds(label: String, click: Boolean = false): Rect {
+        var n = checkNotNull(node(label)) { label }
+        if (click) while (!n.isClickable && n.parent != null) n = n.parent
+        return Rect().also { n.getBoundsInScreen(it) }
+    }
+    private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+    private fun await(label: String, check: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + 6000
+        while (SystemClock.uptimeMillis() < end) { if (check()) return; SystemClock.sleep(30) }
+        NavigationAuditEvidence.capture("preview-failure-$label")
+        fail(label)
+    }
+
+    @Test fun resizePreviewIsCompactSelectableAndReturnsDirectly() = exercise(false, false)
+    @Test fun picturePreviewIsCompactSelectableAndReturnsDirectly() = exercise(true, false)
+    @Test fun sportsPictureUsesSharedCompactPreview() = exercise(true, true)
+
+    private fun exercise(picture: Boolean, sports: Boolean) {
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val events = CopyOnWriteArrayList<String>()
+        var applied = 0
+        var skipped = 0
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                var open by remember { mutableStateOf(false) }
+                var mode by remember { mutableStateOf(VideoResizeMode.FIT) }
+                val profiles = remember { VideoAppearancePreferences.profiles(ins.targetContext) }
+                var profile by remember { mutableStateOf(profiles.first { it.id == "default" }) }
+                val origin = remember { FocusRequester() }
+                val dismiss = { open = false; skipped++; origin.requestFocus(); Unit }
+                Box(Modifier.fillMaxSize().background(Color(0xFF25475E)).initialFocusEntry(origin)) {
+                    Text("Visible video preview", Modifier.align(Alignment.Center))
+                    Row(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                        NikTvSecondaryActionButton({}, Modifier.onFocusChanged { if (it.isFocused) events.add("unrelated") }) { Text("Unrelated control") }
+                        NikTvSecondaryActionButton({ open = true }, Modifier.focusRequester(origin)
+                            .onFocusChanged { if (it.isFocused) events.add("origin") }) { Text("Preview origin") }
+                    }
+                    if (open && picture) {
+                        if (sports) com.nikhil.niktv.sports.player.PictureModeQuickOverlay(profiles, profile, false,
+                            { profile = it }, {}, { applied++; open = false; origin.requestFocus() }, dismiss)
+                        else PictureModeQuickOverlay(profiles, profile, false, { profile = it }, {},
+                            { applied++; open = false; origin.requestFocus() }, dismiss)
+                    } else if (open) VideoResizeQuickOverlay(mode, { mode = it },
+                        { applied++; open = false; origin.requestFocus() }, dismiss)
+                }
+            } } }
+            await("Origin focused") { focused("Preview origin") }
+            events.clear()
+            val originBefore = bounds("Preview origin", true)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            val title = if (picture) "Picture mode" else "Video resize"
+            val initial = if (picture) "Default" else "Fit"
+            await("Selected mode receives entry focus") { node(title) != null && focused(initial) }
+            val overlay = bounds("$title preview options")
+            val screen = ins.targetContext.resources.displayMetrics
+            assertTrue("A corner overlay must leave most video visible", overlay.width().toLong() * overlay.height() < screen.widthPixels.toLong() * screen.heightPixels * .55)
+            assertTrue("Overlay fits the screen", overlay.left >= 0 && overlay.top >= 0 && overlay.right <= screen.widthPixels && overlay.bottom <= screen.heightPixels)
+            val before = bounds(initial, true)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            val adjacent = if (picture) "Movie" else "Fill"
+            await("Right reaches adjacent mode") { focused(adjacent) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals("Preview does not apply settings automatically", 0, applied)
+            assertEquals("Focus does not resize a choice", before, bounds(initial, true))
+            NavigationAuditEvidence.capture("compact-preview-${if (picture) "picture" else "resize"}-${if (sports) "sports" else "shared"}")
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to exact origin") { node(title) == null && focused("Preview origin") }
+            assertEquals(originBefore, bounds("Preview origin", true))
+            assertEquals(1, skipped)
+            assertFalse("No intermediate unrelated control may receive focus", events.contains("unrelated"))
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Reopen keeps the previewed option selected") { focused(adjacent) }
+            // Footer Up returns to the currently previewed mode.
+            val action = node(if (picture) "Apply" else "Save")
+            var target = action
+            while (target != null && !target.isFocusable) target = target.parent
+            checkNotNull(target).performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Footer Up reaches current mode") { focused(adjacent) }
+            key(KeyEvent.KEYCODE_BACK)
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+}

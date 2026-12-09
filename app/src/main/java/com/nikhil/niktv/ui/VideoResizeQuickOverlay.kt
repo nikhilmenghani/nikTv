@@ -56,18 +56,12 @@ internal fun VideoResizeQuickOverlay(
     val requesters = remember { VideoResizeMode.entries.map { FocusRequester() } }
     val skipRequester = remember { FocusRequester() }
     val saveRequester = remember { FocusRequester() }
-    NikChoiceSheet(onDismissRequest = onSkip,
-        title = {
-            Column {
-                Text("Video resize", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text("Preview: ${preview.label}  •  Save to keep", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        text = {
+    PlayerPreviewOverlay(title = "Video resize", subtitle = "Preview: ${preview.label} | Save to keep",
+        onDismissRequest = onSkip,
+        modifier = Modifier.playerChoiceFocusEntry(requesters[preview.ordinal]),
+        content = {
             Column(
-                Modifier.playerChoiceFocusEntry(requesters[preview.ordinal])
-                    .then(if (compactPhone) Modifier else Modifier.fillMaxWidth()),
+                Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 VideoResizeMode.entries.chunked(columns).forEachIndexed { row, modes ->
@@ -90,14 +84,14 @@ internal fun VideoResizeQuickOverlay(
                 }
             }
         },
-        confirmButton = {
+        actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 NikTvActionButton("Skip", onClick = onSkip,
                     modifier = Modifier.width(96.dp).height(44.dp).focusRequester(skipRequester)
-                        .focusProperties { right = saveRequester; up = requesters[preview.ordinal] })
+                        .focusProperties { left = FocusRequester.Cancel; right = saveRequester; up = requesters[preview.ordinal]; down = FocusRequester.Cancel })
                 NikTvActionButton("Save", onClick = onSave, primary = true,
                     modifier = Modifier.width(96.dp).height(44.dp).focusRequester(saveRequester)
-                        .focusProperties { left = skipRequester; up = requesters[preview.ordinal] })
+                        .focusProperties { left = skipRequester; right = FocusRequester.Cancel; up = requesters[preview.ordinal]; down = FocusRequester.Cancel })
             }
         })
 }
