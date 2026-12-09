@@ -3899,7 +3899,9 @@ internal fun PlayerVisualChoiceButton(
         onClick = onClick,
         modifier = modifier
             .height(controlHeight)
-            .playerControlFocus(shape) {},
+            // Preview choices share a compact grid and own their exact bounds.
+            // Zooming a focused choice paints over its neighbours in a corner dialog.
+            .playerControlFocus(shape, scaleOnFocus = false, minimumTargetSize = controlHeight) {},
         shape = shape,
         color = if (selected) {
             Color(0xFF303A49)
