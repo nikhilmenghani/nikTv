@@ -686,7 +686,10 @@ private fun SubtitleSearchInput(
             }.pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (waitForUpOrCancellation(pass = PointerEventPass.Initial) != null) currentActivate()
+                    // The text field consumes its own selection gesture before
+                    // UP; activate on the same initial DOWN as other editors.
+                    currentActivate()
+                    waitForUpOrCancellation(pass = PointerEventPass.Initial)
                 }
             }
     )
