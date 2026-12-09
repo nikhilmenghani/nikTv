@@ -29,6 +29,7 @@ class MovieSearchDetailsDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         val previousLayout = SearchLayoutPreferences.modern(ins.targetContext)
+        SearchTestWindows.observe(ins)
         check(!TmdbClient().configured) { "This isolated fixture must not have metadata credentials" }
         val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
@@ -40,6 +41,7 @@ class MovieSearchDetailsDeviceTest {
             restoring = false, homeOpen = false, favoritesOpen = true, selectedType = CatalogType.MOVIES,
             rawCategoriesByType = mapOf(CatalogType.MOVIES to listOf(Category("movies", "Movies", CatalogType.MOVIES)))))
         var plays = 0
+        val searchSubmits = java.util.concurrent.atomic.AtomicInteger()
         val closeFocusEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
         ins.uiAutomation.setOnAccessibilityEventListener { event ->
             if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED) {
@@ -128,7 +130,7 @@ class MovieSearchDetailsDeviceTest {
                             closeSearch = { app.value = app.value.copy(searchOpen = false) },
                             setSearchType = { },
                             setSearchQuery = { },
-                            search = { },
+                            search = { searchSubmits.incrementAndGet() },
                             useRecentSearch = { },
                             deleteRecentSearch = { },
                             openSearchResult = { item -> app.value = app.value.copy(providerMovieDetails = ProviderMovieDetails(profile.cacheKey(), item, listOf(item))) },
@@ -180,14 +182,15 @@ class MovieSearchDetailsDeviceTest {
                 await("Modern Search activates its query editor") {
                     root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
                 }
+                await("Modern Search owns an active IME before submission") { SearchTestWindows.keyboardVisible(ins) }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
-                await("Submit keeps Search open and hides the keyboard") {
-                    app.value.searchOpen && host.hasWindowFocus() &&
-                        host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != true
+                await("Submit invokes the query's production Search action") { searchSubmits.get() == 1 }
+                await("Submit keeps Search open and returns input to the app window") {
+                    app.value.searchOpen && !SearchTestWindows.keyboardVisible(ins) && SearchTestWindows.appOwnsInput(ins)
                 }
             }
             await("Search result is visible") { control(movie.title) != null }
-            await("Search page owns the window before result navigation") { host.hasWindowFocus() }
+            await("Search page owns the window before result navigation") { SearchTestWindows.appOwnsInput(ins) }
             if (!modern) assertNotNull("Legacy search retains the navigation tabs above its page", control("Movies"))
             NavigationAuditEvidence.capture("movie-search-layout-$modern-$tv")
             val row = control(movie.title)!!

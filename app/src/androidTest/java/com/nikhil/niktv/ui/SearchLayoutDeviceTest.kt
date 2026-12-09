@@ -189,6 +189,7 @@ class SearchLayoutDeviceTest {
         host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
 
     @Test fun inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback() {
+        SearchTestWindows.observe(instrumentation)
         val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         currentHost = host
@@ -297,7 +298,7 @@ class SearchLayoutDeviceTest {
             // inspecting or activating filters on every physical screen size.
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
             await("Submit dismisses IME and returns the search window") {
-                !WindowInsetsVisible(host) && app.value.searchOpen && host.hasWindowFocus()
+                !SearchTestWindows.keyboardVisible(instrumentation) && app.value.searchOpen && SearchTestWindows.appOwnsInput(instrumentation)
             }
             await("Attached filters and results appear") { typeNode("Series") != null && label(series.title) != null && label(movie.title) != null }
             assertTrue("Filters are below the menu query", bounds(typeNode("Series")!!).top > bounds(queryNode()!!).bottom)
@@ -305,7 +306,7 @@ class SearchLayoutDeviceTest {
                 (24 * host.resources.displayMetrics.density).toInt())
             assertTrue(clickable(typeNode("Series")!!).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Filter preserves query and scopes results") { app.value.searchQuery == "friends" && label(movie.title) == null && label(series.title) != null }
-            await("Submit dismisses IME while keeping search open for filtering") { app.value.searchOpen && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false }
+            await("Submit dismisses IME while keeping search open for filtering") { app.value.searchOpen && !SearchTestWindows.keyboardVisible(instrumentation) && SearchTestWindows.appOwnsInput(instrumentation) }
             instrumentation.waitForIdleSync()
             assertEquals("Keyboard must not resize the artwork underlay", artworkWithKeyboard, artworkBounds.get())
             instrumentation.setInTouchMode(false)
