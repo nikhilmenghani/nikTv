@@ -410,8 +410,6 @@ class PlaybackEngineFixtureTest {
                     // remote input before asserting remote-only highlight/focus.
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
                     await("D-pad enters the visible transport on Pause") { focused("Pause") }
-                    val play = rect("Pause")
-                    val seek = rect("Current playback time ", true)
                     repeat(12) {
                         if (!focused("More controls")) {
                             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -419,6 +417,11 @@ class PlaybackEngineFixtureTest {
                         }
                     }
                     await("D-pad reaches the persistent settings trigger") { focused("More controls") }
+                    // Compare the same unfocused transport state before/after
+                    // Settings opens. Pause intentionally zooms while focused;
+                    // its earlier focused bounds are not a dock-layout baseline.
+                    val play = rect("Pause")
+                    val seek = rect("Current playback time ", true)
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Inline settings open without moving their persistent origin") { focused("Hide extra controls") }
                     navigateSetting("Subtitles", direction = android.view.KeyEvent.KEYCODE_DPAD_LEFT)
