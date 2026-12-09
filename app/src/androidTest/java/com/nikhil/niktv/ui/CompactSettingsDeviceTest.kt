@@ -44,7 +44,9 @@ class CompactSettingsDeviceTest {
     private fun await(message: String, test: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8_000
         while (!test() && SystemClock.uptimeMillis() < end) Thread.sleep(40)
-        assertTrue(message, test())
+        val passed = test()
+        if (!passed) NavigationAuditEvidence.capture("settings-failure-${message.take(50)}")
+        assertTrue(message, passed)
     }
     private fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
     private fun keyboardVisible() = instrumentation.uiAutomation.windows.any {
