@@ -29,7 +29,6 @@ class MovieSearchDetailsDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         val previousLayout = SearchLayoutPreferences.modern(ins.targetContext)
-        SearchLayoutPreferences.setModern(ins.targetContext, modern)
         check(!TmdbClient().configured) { "This isolated fixture must not have metadata credentials" }
         val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
@@ -70,6 +69,7 @@ class MovieSearchDetailsDeviceTest {
             assertTrue(message, condition())
         }
         try {
+            SearchLayoutPreferences.setModern(ins.targetContext, modern)
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent {
                 val configuration = Configuration(LocalConfiguration.current).apply {

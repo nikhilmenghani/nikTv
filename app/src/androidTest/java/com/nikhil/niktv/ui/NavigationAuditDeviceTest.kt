@@ -56,10 +56,27 @@ class NavigationAuditDeviceTest {
         fail(message)
     }
     private fun click(label: String) {
-        await("Control appears: $label") { find(root(), label) != null }
-        var node = find(root(), label)
-        while (node != null && !node.isClickable) node = node.parent
-        assertTrue("Activate $label", node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+        fun target(tree: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            tree ?: return null
+            if (tree.text?.toString() == label || tree.contentDescription?.toString() == label) {
+                var candidate: AccessibilityNodeInfo? = tree
+                while (candidate != null) {
+                    if (candidate.refresh() && candidate.isClickable && candidate.isEnabled && candidate.isVisibleToUser &&
+                        candidate.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) return candidate
+                    candidate = candidate.parent
+                }
+            }
+            for (i in 0 until tree.childCount) target(tree.getChild(i))?.let { return it }
+            return null
+        }
+        await("Live control appears: $label") { target(root()) != null }
+        val node = target(root())
+        val clicked = node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        if (!clicked) {
+            NavigationAuditEvidence.capture("failed-activate-$label")
+            focusTrace("activate-failed label=$label class=${node?.className} enabled=${node?.isEnabled} visible=${node?.isVisibleToUser} actions=${node?.actionList}")
+        }
+        assertTrue("Activate $label", clicked)
         instrumentation.waitForIdleSync()
     }
     private fun key(code: Int) { instrumentation.sendKeyDownUpSync(code); Thread.sleep(80) }
@@ -147,6 +164,7 @@ class NavigationAuditDeviceTest {
 
     @Test fun selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation() {
         val activity = host()
+        val previousSearchPresentation = SearchLayoutPreferences.modern(context)
         val profile = PortalProfile("Navigation audit", "https://navigation-audit.invalid", "")
         val movie = DiscoveryCard(8101, false, "Navigation movie", date = "2020-01-01", overview = "A fixed metadata fixture for navigation and layout.")
         val source = object : DiscoveryDataSource {
@@ -165,6 +183,7 @@ class NavigationAuditDeviceTest {
         val phone = usesDiscoveryPhoneLayout(context.resources.configuration,
             context.isTvLikeDevice(context.resources.configuration))
         try {
+            SearchLayoutPreferences.setModern(context, true)
             main {
                 app = NikTvViewModel(context.applicationContext as Application)
                 app.viewModelScope.coroutineContext.cancelChildren()
@@ -293,7 +312,10 @@ class NavigationAuditDeviceTest {
                     !app.state.value.searchOpen && app.state.value.movieMatchSelection == null && app.state.value.seriesMatchSelection == null
                 }
             }
-        } finally { main { discovery.pause(); app.viewModelScope.coroutineContext.cancelChildren(); activity.finish() } }
+        } finally {
+            SearchLayoutPreferences.setModern(context, previousSearchPresentation)
+            main { discovery.pause(); app.viewModelScope.coroutineContext.cancelChildren(); activity.finish() }
+        }
     }
 
     @Test fun settingsDestinationsAndOfflineSupportRemoteTraversalAndReturn() {
