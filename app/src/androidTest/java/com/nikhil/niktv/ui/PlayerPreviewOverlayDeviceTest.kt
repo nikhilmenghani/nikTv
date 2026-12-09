@@ -36,6 +36,7 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Actual shared preview pickers, local background only; no provider access or saved profile changes. */
 class PlayerPreviewOverlayDeviceTest {
@@ -98,6 +99,7 @@ class PlayerPreviewOverlayDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val events = CopyOnWriteArrayList<String>()
         val originAttached = AtomicBoolean()
+        val openings = AtomicInteger()
         var applied = 0
         var skipped = 0
         try {
@@ -130,7 +132,7 @@ class PlayerPreviewOverlayDeviceTest {
                     Text("Visible video preview", Modifier.align(Alignment.Center))
                     Row(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                         NikTvSecondaryActionButton({}, Modifier.onFocusChanged { if (it.isFocused) events.add("unrelated") }) { Text("Unrelated control") }
-                        NikTvSecondaryActionButton({ open = true }, Modifier.focusRequester(origin)
+                        NikTvSecondaryActionButton({ openings.incrementAndGet(); open = true }, Modifier.focusRequester(origin)
                             .onGloballyPositioned { originAttached.set(it.isAttached && it.size.width > 0 && it.size.height > 0) }
                             .onFocusChanged { if (it.isFocused) events.add("origin") }) { Text("Preview origin") }
                     }
@@ -165,6 +167,7 @@ class PlayerPreviewOverlayDeviceTest {
                 readBounds = { node("Preview origin")?.let { bounds("Preview origin", true) } },
                 ready = { host.hasWindowFocus() && focused("Preview origin") })
             key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Native OK opens the preview once") { openings.get() == 1 }
             val title = if (picture) "Picture mode" else "Video resize"
             val initial = if (picture) "Default" else "Fit"
             await("Selected mode receives entry focus") { node(title) != null && focused(initial) }
@@ -199,11 +202,18 @@ class PlayerPreviewOverlayDeviceTest {
             assertEquals("Focus does not resize a choice", before, bounds(initial, true))
             NavigationAuditEvidence.capture("compact-preview-${if (picture) "picture" else "resize"}-${if (sports) "sports" else "shared"}${if (narrow) "-narrow" else ""}")
             key(KeyEvent.KEYCODE_BACK)
-            await("Back returns to exact origin") { node(title) == null && focused("Preview origin") }
+            await("Back returns to exact origin") { node(title) == null && host.hasWindowFocus() && focused("Preview origin") }
             assertEquals(originBefore, bounds("Preview origin", true))
             assertEquals(1, skipped)
             assertFalse("No intermediate unrelated control may receive focus", events.contains("unrelated"))
+            UiGeometrySettler.stableBounds(ins, host,
+                readBounds = { node("Preview origin")?.let { bounds("Preview origin", true) } },
+                ready = { node(title) == null && host.hasWindowFocus() && focused("Preview origin") })
             key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Native OK reopens the preview once after owner handoff", diagnostic = {
+                "openings=${openings.get()} windowFocused=${host.hasWindowFocus()} nativeFocus=${host.currentFocus} " +
+                    "originFocused=${focused("Preview origin")} dialogPresent=${node(title) != null} events=${events.toList()}"
+            }) { openings.get() == 2 }
             await("Reopen keeps the previewed option selected") { focused(adjacent) }
             // Footer Up returns to the currently previewed mode.
             val action = node(if (picture) "Apply" else "Save")
