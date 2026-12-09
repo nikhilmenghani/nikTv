@@ -302,9 +302,12 @@ internal fun Modifier.remoteCombinedClickable(
     val scope = rememberCoroutineScope()
     // Cards with their own focus border never use the platform indication.
     // Avoid device-feature/preference lookups on every focus recomposition.
-    val remoteNavigationActive = showIndication &&
-        LocalContext.current.usesRemoteNavigation(LocalConfiguration.current)
-    val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val localIndication = LocalIndication.current
+    val remoteNavigationActive = showIndication && context.usesRemoteNavigation(configuration)
+    val fallbackInteractionSource = remember { MutableInteractionSource() }
+    val resolvedInteractionSource = interactionSource ?: fallbackInteractionSource
     var keyIsDown by remember { mutableStateOf(false) }
     var longPressReached by remember { mutableStateOf(false) }
     var longPressJob by remember { mutableStateOf<Job?>(null) }
@@ -347,7 +350,7 @@ internal fun Modifier.remoteCombinedClickable(
                 // TV cards draw their own shape-aware focus border. The
                 // platform indication is rectangular and leaks beyond
                 // rounded poster corners while focused.
-                indication = if (remoteNavigationActive || !showIndication) null else LocalIndication.current,
+                indication = if (remoteNavigationActive || !showIndication) null else localIndication,
                 enabled = enabled,
                 onClick = onClick,
                 onLongClick = onLongClick

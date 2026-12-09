@@ -448,9 +448,10 @@ internal fun DiscoverySearchContent(
         val searching = state.searchServerLoading || showLocalSearchProgress
         val providerPaused = state.searchServerLoading && state.searchActivityTitle == "Provider rate limit"
         val searchBarShape = RoundedCornerShape(if (easy) 12.dp else 10.dp)
+        val remoteFocusColor = LocalRemoteFocusColor.current
         val queryFocusBorder =
             if (easy) {
-                if (queryFocused) LocalRemoteFocusColor.current else palette.outlineVariant
+                if (queryFocused) remoteFocusColor else palette.outlineVariant
             } else if (queryFocused && remoteNavigationActive) {
                 Color(0xFFFF3340)
             } else if (queryFocused) {
@@ -994,12 +995,13 @@ private fun SearchQuietControl(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     val isTv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
     val shape = RoundedCornerShape(6.dp)
     var focused by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
     Surface(onClick = onClick, color = if (focused) SearchRaised else Color.Transparent,
-        shape = shape, border = if (focused) BorderStroke(2.dp, LocalRemoteFocusColor.current) else null, modifier = modifier.height(searchControlHeight())
+        shape = shape, border = if (focused) BorderStroke(2.dp, remoteFocusColor) else null, modifier = modifier.height(searchControlHeight())
             .onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false)) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1016,6 +1018,7 @@ private fun SearchControl(
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp),
     content: @Composable RowScope.() -> Unit
 ) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     val isTv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
     val flat = com.nikhil.niktv.discovery.LocalUnifiedPortalMenu.current
     val height = if (flat) com.nikhil.niktv.discovery.discoveryHeaderActionSize() else searchControlHeight()
@@ -1025,7 +1028,7 @@ private fun SearchControl(
         Surface(onClick = onClick,
             modifier = modifier.height(height).onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false),
             shape = shape, color = if (flat) Color.Transparent else if (selected) SearchAccent else SearchSurface,
-            border = if (flat && !focused) null else BorderStroke(if (focused) 2.dp else 1.dp, if (focused) LocalRemoteFocusColor.current else if (selected) SearchAccent else SearchOutline)) {
+            border = if (flat && !focused) null else BorderStroke(if (focused) 2.dp else 1.dp, if (focused) remoteFocusColor else if (selected) SearchAccent else SearchOutline)) {
             Row(Modifier.fillMaxHeight().padding(contentPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center, content = content)
@@ -1150,6 +1153,7 @@ private fun SyncProgressCard(
 @Composable
 private fun SearchScopeButton(type: SearchContentType, selected: Boolean, onClick: () -> Unit,
     count: Int?, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     val isTv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
     val shape = RoundedCornerShape(6.dp)
     var focused by remember { mutableStateOf(false) }
@@ -1160,7 +1164,7 @@ private fun SearchScopeButton(type: SearchContentType, selected: Boolean, onClic
         focused -> SearchRaised
         else -> Color.Transparent
     }, shape = shape,
-        border = if (focused) BorderStroke(2.dp, LocalRemoteFocusColor.current) else null,
+        border = if (focused) BorderStroke(2.dp, remoteFocusColor) else null,
         modifier = modifier.widthIn(min = 48.dp).width(IntrinsicSize.Max).height(if (compact) 34.dp else searchControlHeight()).onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false)
             .semantics { this.selected = selected; contentDescription = "Search type: ${type.title}" }) {
         Column(Modifier.fillMaxWidth().padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1436,6 +1440,7 @@ private fun SearchCategoryOptionTile(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     val shape = RoundedCornerShape(14.dp)
     var focused by remember { mutableStateOf(false) }
     Surface(
@@ -1443,7 +1448,7 @@ private fun SearchCategoryOptionTile(
         modifier = modifier.fillMaxWidth().heightIn(min = if (isTv) 58.dp else 54.dp).onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false),
         shape = shape,
         color = if (selected) accent.copy(alpha = 0.18f) else SearchSurface,
-        border = BorderStroke(if (focused || selected) 2.dp else 1.dp, if (focused) LocalRemoteFocusColor.current else if (selected) accent.copy(alpha = 0.9f) else SearchOutline)
+        border = BorderStroke(if (focused || selected) 2.dp else 1.dp, if (focused) remoteFocusColor else if (selected) accent.copy(alpha = 0.9f) else SearchOutline)
     ) {
         Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (option.id == "*") Icons.Default.SelectAll else Icons.Default.FolderOpen, null, Modifier.size(20.dp), tint = if (selected) accent else SearchMuted)
@@ -1465,6 +1470,7 @@ private fun SearchRecentRow(
     modifier: Modifier = Modifier,
     easy: Boolean = false
 ) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     var rowFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(if (easy) 12.dp else 14.dp)
     val palette = MaterialTheme.colorScheme
@@ -1490,7 +1496,7 @@ private fun SearchRecentRow(
             ),
         shape = shape,
         color = if (easy) palette.surfaceVariant else SearchSurface,
-        border = BorderStroke(if (rowFocused) 2.dp else 1.dp, if (rowFocused) LocalRemoteFocusColor.current
+        border = BorderStroke(if (rowFocused) 2.dp else 1.dp, if (rowFocused) remoteFocusColor
             else if (easy) Color.Transparent else SearchOutline)
     ) {
         Row(
@@ -1782,6 +1788,7 @@ private fun ModernSearchLiveResultRow(
     modifier: Modifier = Modifier,
     kindBadge: String? = null
 ) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     var menuOpen by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1804,7 +1811,7 @@ private fun ModernSearchLiveResultRow(
                     onLongClick = { menuOpen = true }
                 ),
             shape = shape,
-            border = if (focused) BorderStroke(2.dp, LocalRemoteFocusColor.current) else null,
+            border = if (focused) BorderStroke(2.dp, remoteFocusColor) else null,
             color = Color.Transparent
         ) {
             Row(
@@ -1935,6 +1942,7 @@ private fun ModernSearchMediaResultRow(
     modifier: Modifier = Modifier,
     kindBadge: String? = null
 ) {
+    val remoteFocusColor = LocalRemoteFocusColor.current
     var menuOpen by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -1962,7 +1970,7 @@ private fun ModernSearchMediaResultRow(
                     onLongClick = { menuOpen = true }
                 ),
             shape = shape,
-            border = if (focused) BorderStroke(2.dp, LocalRemoteFocusColor.current) else null,
+            border = if (focused) BorderStroke(2.dp, remoteFocusColor) else null,
             color = Color.Transparent
         ) {
             Row(
