@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -43,12 +44,14 @@ object BackupActivityLog {
     fun observe(context: Context) = callbackFlow {
         val preferences = prefs(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == KEY) trySend(read(preferences))
+            // SharedPreferences dispatches listeners on the main thread. Only
+            // enqueue an invalidation here; decoding belongs to the IO collector.
+            if (key == KEY) trySend(Unit)
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
-        trySend(read(preferences))
+        trySend(Unit)
         awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
-    }.conflate().flowOn(Dispatchers.IO)
+    }.conflate().map { read(context) }.flowOn(Dispatchers.IO)
 
     suspend fun <T> track(
         context: Context, operation: String,

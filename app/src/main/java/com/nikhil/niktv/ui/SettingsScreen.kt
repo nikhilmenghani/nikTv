@@ -533,8 +533,6 @@ internal fun ModernSettingsScreen(
         else -> null
     }
     var backupActivityOpen by remember { mutableStateOf(false) }
-    val backupEvents by remember(context) { com.nikhil.niktv.data.BackupActivityLog.observe(context) }
-        .collectAsState(initial = com.nikhil.niktv.data.BackupActivityLog.read(context))
     if (backupActivityOpen) BackupActivityDialog { backupActivityOpen = false }
     var preferLocalCatalog by remember { mutableStateOf(com.nikhil.niktv.data.CatalogPreferences.preferLocal(context)) }
     var catalogProfileId by remember(state.profiles) {

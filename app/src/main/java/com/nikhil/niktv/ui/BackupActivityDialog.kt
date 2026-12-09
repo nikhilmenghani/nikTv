@@ -22,7 +22,7 @@ import java.util.TimeZone
 @Composable
 internal fun BackupActivityDialog(close: () -> Unit) {
     val context = LocalContext.current
-    val events by remember(context) { BackupActivityLog.observe(context) }.collectAsState(initial = BackupActivityLog.read(context))
+    val events by remember(context) { BackupActivityLog.observe(context) }.collectAsState(initial = null)
     val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM) }
     NikContentSheet(onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 720.dp) {
@@ -33,12 +33,14 @@ internal fun BackupActivityDialog(close: () -> Unit) {
                 Text("Backup and restore activity", style = MaterialTheme.typography.titleLarge)
                 Text("Latest 100 events on this device · ${TimeZone.getDefault().displayName}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (events.isEmpty()) Text("No backup or restore activity recorded yet.")
+                val loadedEvents = events
+                if (loadedEvents == null) Text("Loading activity…")
+                else if (loadedEvents.isEmpty()) Text("No backup or restore activity recorded yet.")
                 else LazyColumn(
                     Modifier.heightIn(max = 380.dp).weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(events, key = { it.id }) { event ->
+                    items(loadedEvents, key = { it.id }) { event ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().remoteFocusFrame(RoundedCornerShape(12.dp)).focusable(),
                             shape = RoundedCornerShape(12.dp),
