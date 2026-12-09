@@ -1,0 +1,637 @@
+{
+  "devices": {
+    "tablet": {
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking",
+        "passed": true,
+        "seconds": 10.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\0-MultiPlaybackDeviceTest_splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure",
+        "passed": true,
+        "seconds": 6.9,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\1-MultiPlaybackDeviceTest_realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying",
+        "passed": true,
+        "seconds": 7.3,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\2-MultiPlaybackDeviceTest_splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane",
+        "passed": true,
+        "seconds": 30.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\3-MultiPlaybackDeviceTest_tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus",
+        "passed": true,
+        "seconds": 10.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\4-MultiPlaybackDeviceTest_paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout",
+        "passed": true,
+        "seconds": 8.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\5-MultiPlaybackDeviceTest_savedCombinationReopensBothPanesAndSavesCurrentLayout.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+        "passed": true,
+        "seconds": 7.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\6-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity",
+        "passed": true,
+        "seconds": 8.9,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\7-MultiPlaybackDeviceTest_replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#removingPendingTileCannotStartALateDecoderOrRepeatResolution": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#removingPendingTileCannotStartALateDecoderOrRepeatResolution",
+        "passed": true,
+        "seconds": 6.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\8-MultiPlaybackDeviceTest_removingPendingTileCannotStartALateDecoderOrRepeatResolution.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges",
+        "passed": true,
+        "seconds": 16.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\9-MultiPlaybackDeviceTest_productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups",
+        "passed": true,
+        "seconds": 14.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\10-MultiPlaybackDeviceTest_liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent",
+        "passed": true,
+        "seconds": 11.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\11-MultiPlaybackDeviceTest_vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding",
+        "passed": true,
+        "seconds": 8.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\12-MultiPlaybackDeviceTest_foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#closedControllerRejectsLateAddCallbacks": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#closedControllerRejectsLateAddCallbacks",
+        "passed": true,
+        "seconds": 5.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\13-MultiPlaybackDeviceTest_closedControllerRejectsLateAddCallbacks.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#livePrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#livePrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 9.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\14-MultiPlaybackDeviceTest_livePrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#moviePrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#moviePrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 9.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\15-MultiPlaybackDeviceTest_moviePrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#seriesPrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#seriesPrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 9.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\16-MultiPlaybackDeviceTest_seriesPrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#exitingMixedViewReportsProgressForEveryOnDemandPane": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#exitingMixedViewReportsProgressForEveryOnDemandPane",
+        "passed": true,
+        "seconds": 6.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\17-MultiPlaybackDeviceTest_exitingMixedViewReportsProgressForEveryOnDemandPane.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#temporaryMemoryProtectionRecoversOnHealthyForegroundReturn": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#temporaryMemoryProtectionRecoversOnHealthyForegroundReturn",
+        "passed": true,
+        "seconds": 6.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-tablet\\18-MultiPlaybackDeviceTest_temporaryMemoryProtectionRecoversOnHealthyForegroundReturn.log",
+        "run": "split-full-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\0-BottomSheetBodyScrollDeviceTest_tileMenuTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 35.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\1-BottomSheetBodyScrollDeviceTest_dropdownTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\2-BottomSheetBodyScrollDeviceTest_menuTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-tablet\\0-BottomSheetBodyScrollDeviceTest_choiceTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-recheck-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\4-BottomSheetBodyScrollDeviceTest_contentTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\5-BottomSheetBodyScrollDeviceTest_genericTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\6-BottomSheetBodyScrollDeviceTest_tileMenuLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\7-BottomSheetBodyScrollDeviceTest_dropdownLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\8-BottomSheetBodyScrollDeviceTest_menuLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-tablet\\1-BottomSheetBodyScrollDeviceTest_choiceLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-recheck-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\10-BottomSheetBodyScrollDeviceTest_contentLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\sheet-touch-final-tablet\\11-BottomSheetBodyScrollDeviceTest_genericLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "sheet-touch-final-tablet"
+      },
+      "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading": {
+        "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading",
+        "passed": true,
+        "seconds": 17.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-tablet\\2-SearchLayoutDeviceTest_queryAndSubmitBoundsStayStableAcrossTypingAndLoading.log",
+        "run": "mobile-sheet-recheck-tablet"
+      }
+    },
+    "poco": {
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking",
+        "passed": true,
+        "seconds": 16.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\0-MultiPlaybackDeviceTest_splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure",
+        "passed": true,
+        "seconds": 6.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\1-MultiPlaybackDeviceTest_realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying",
+        "passed": true,
+        "seconds": 6.9,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\2-MultiPlaybackDeviceTest_splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane",
+        "passed": true,
+        "seconds": 27.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\3-MultiPlaybackDeviceTest_tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus",
+        "passed": true,
+        "seconds": 9.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\4-MultiPlaybackDeviceTest_paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout",
+        "passed": true,
+        "seconds": 7.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\5-MultiPlaybackDeviceTest_savedCombinationReopensBothPanesAndSavesCurrentLayout.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+        "passed": true,
+        "seconds": 6.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\6-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity",
+        "passed": true,
+        "seconds": 8.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\7-MultiPlaybackDeviceTest_replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#removingPendingTileCannotStartALateDecoderOrRepeatResolution": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#removingPendingTileCannotStartALateDecoderOrRepeatResolution",
+        "passed": true,
+        "seconds": 5.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\8-MultiPlaybackDeviceTest_removingPendingTileCannotStartALateDecoderOrRepeatResolution.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges",
+        "passed": true,
+        "seconds": 21.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\9-MultiPlaybackDeviceTest_productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups",
+        "passed": true,
+        "seconds": 21.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\10-MultiPlaybackDeviceTest_liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent",
+        "passed": true,
+        "seconds": 9.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\11-MultiPlaybackDeviceTest_vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding",
+        "passed": true,
+        "seconds": 7.9,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\12-MultiPlaybackDeviceTest_foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#closedControllerRejectsLateAddCallbacks": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#closedControllerRejectsLateAddCallbacks",
+        "passed": true,
+        "seconds": 4.3,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\13-MultiPlaybackDeviceTest_closedControllerRejectsLateAddCallbacks.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#livePrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#livePrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 8.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\14-MultiPlaybackDeviceTest_livePrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#moviePrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#moviePrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 8.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\15-MultiPlaybackDeviceTest_moviePrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#seriesPrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#seriesPrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 8.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\16-MultiPlaybackDeviceTest_seriesPrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#exitingMixedViewReportsProgressForEveryOnDemandPane": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#exitingMixedViewReportsProgressForEveryOnDemandPane",
+        "passed": true,
+        "seconds": 6.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\17-MultiPlaybackDeviceTest_exitingMixedViewReportsProgressForEveryOnDemandPane.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#temporaryMemoryProtectionRecoversOnHealthyForegroundReturn": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#temporaryMemoryProtectionRecoversOnHealthyForegroundReturn",
+        "passed": true,
+        "seconds": 5.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-poco\\18-MultiPlaybackDeviceTest_temporaryMemoryProtectionRecoversOnHealthyForegroundReturn.log",
+        "run": "split-full-poco"
+      },
+      "com.nikhil.niktv.ui.MobileDetailConsistencyDeviceTest#emptyPhoneSearchPaintsTheFieldUpToItsSubmitAction": {
+        "case": "com.nikhil.niktv.ui.MobileDetailConsistencyDeviceTest#emptyPhoneSearchPaintsTheFieldUpToItsSubmitAction",
+        "passed": true,
+        "seconds": 5.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-poco\\0-MobileDetailConsistencyDeviceTest_emptyPhoneSearchPaintsTheFieldUpToItsSubmitAction.log",
+        "run": "mobile-sheet-recheck-poco"
+      },
+      "com.nikhil.niktv.ui.MobileDetailConsistencyDeviceTest#phoneSeriesDetailsHasBackAndOptionsWithoutProfile": {
+        "case": "com.nikhil.niktv.ui.MobileDetailConsistencyDeviceTest#phoneSeriesDetailsHasBackAndOptionsWithoutProfile",
+        "passed": true,
+        "seconds": 5.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-poco\\1-MobileDetailConsistencyDeviceTest_phoneSeriesDetailsHasBackAndOptionsWithoutProfile.log",
+        "run": "mobile-sheet-recheck-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\2-BottomSheetBodyScrollDeviceTest_tileMenuTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 35.3,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\3-BottomSheetBodyScrollDeviceTest_dropdownTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\4-BottomSheetBodyScrollDeviceTest_menuTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 34.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-poco\\2-BottomSheetBodyScrollDeviceTest_choiceTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-recheck-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\6-BottomSheetBodyScrollDeviceTest_contentTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.9,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\7-BottomSheetBodyScrollDeviceTest_genericTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#tileMenuLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 32.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\8-BottomSheetBodyScrollDeviceTest_tileMenuLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#dropdownLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 32.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\9-BottomSheetBodyScrollDeviceTest_dropdownLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#menuLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 33.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\10-BottomSheetBodyScrollDeviceTest_menuLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#choiceLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 31.8,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-poco\\3-BottomSheetBodyScrollDeviceTest_choiceLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-recheck-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#contentLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 31.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\12-BottomSheetBodyScrollDeviceTest_contentLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericLandscapeTouchScrollsWithoutDismissal": {
+        "case": "com.nikhil.niktv.ui.BottomSheetBodyScrollDeviceTest#genericLandscapeTouchScrollsWithoutDismissal",
+        "passed": true,
+        "seconds": 32.3,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-final-poco\\13-BottomSheetBodyScrollDeviceTest_genericLandscapeTouchScrollsWithoutDismissal.log",
+        "run": "mobile-sheet-final-poco"
+      },
+      "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading": {
+        "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading",
+        "passed": true,
+        "seconds": 15.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-poco\\4-SearchLayoutDeviceTest_queryAndSubmitBoundsStayStableAcrossTypingAndLoading.log",
+        "run": "mobile-sheet-recheck-poco"
+      }
+    },
+    "firetv": {
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking",
+        "passed": true,
+        "seconds": 28.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\0-MultiPlaybackDeviceTest_splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure",
+        "passed": true,
+        "seconds": 19.6,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\1-MultiPlaybackDeviceTest_realHardwareStreamsReuseLinksAndReleaseUnderMemoryPressure.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying",
+        "passed": true,
+        "seconds": 20.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\2-MultiPlaybackDeviceTest_splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane",
+        "passed": true,
+        "seconds": 56.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\3-MultiPlaybackDeviceTest_tenSplitPaneCaptionFilesSelectRenderSeekAndDisableWithoutChangingOtherPane.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus",
+        "passed": true,
+        "seconds": 26.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\4-MultiPlaybackDeviceTest_paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout",
+        "passed": true,
+        "seconds": 23.4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\5-MultiPlaybackDeviceTest_savedCombinationReopensBothPanesAndSavesCurrentLayout.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+        "passed": true,
+        "seconds": 21.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\6-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity",
+        "passed": true,
+        "seconds": 21.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\7-MultiPlaybackDeviceTest_replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#removingPendingTileCannotStartALateDecoderOrRepeatResolution": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#removingPendingTileCannotStartALateDecoderOrRepeatResolution",
+        "passed": true,
+        "seconds": 17.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\8-MultiPlaybackDeviceTest_removingPendingTileCannotStartALateDecoderOrRepeatResolution.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges",
+        "passed": true,
+        "seconds": 35.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\9-MultiPlaybackDeviceTest_productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups",
+        "passed": true,
+        "seconds": 32.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\10-MultiPlaybackDeviceTest_liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent",
+        "passed": true,
+        "seconds": 28.1,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\11-MultiPlaybackDeviceTest_vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding",
+        "passed": true,
+        "seconds": 21.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\12-MultiPlaybackDeviceTest_foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#closedControllerRejectsLateAddCallbacks": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#closedControllerRejectsLateAddCallbacks",
+        "passed": true,
+        "seconds": 14.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\13-MultiPlaybackDeviceTest_closedControllerRejectsLateAddCallbacks.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#livePrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#livePrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 25.3,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\14-MultiPlaybackDeviceTest_livePrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#moviePrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#moviePrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 25.2,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\15-MultiPlaybackDeviceTest_moviePrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#seriesPrimarySupportsEveryCompanionMediaType": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#seriesPrimarySupportsEveryCompanionMediaType",
+        "passed": true,
+        "seconds": 25.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\16-MultiPlaybackDeviceTest_seriesPrimarySupportsEveryCompanionMediaType.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#exitingMixedViewReportsProgressForEveryOnDemandPane": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#exitingMixedViewReportsProgressForEveryOnDemandPane",
+        "passed": true,
+        "seconds": 20.7,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\17-MultiPlaybackDeviceTest_exitingMixedViewReportsProgressForEveryOnDemandPane.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#temporaryMemoryProtectionRecoversOnHealthyForegroundReturn": {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#temporaryMemoryProtectionRecoversOnHealthyForegroundReturn",
+        "passed": true,
+        "seconds": 18.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\split-full-firetv\\18-MultiPlaybackDeviceTest_temporaryMemoryProtectionRecoversOnHealthyForegroundReturn.log",
+        "run": "split-full-firetv"
+      },
+      "com.nikhil.niktv.ui.SearchPresentationDeviceTest#modernAndLegacySearchOpenFromHeaderAndReturnDirectly": {
+        "case": "com.nikhil.niktv.ui.SearchPresentationDeviceTest#modernAndLegacySearchOpenFromHeaderAndReturnDirectly",
+        "passed": true,
+        "seconds": 23.5,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-wide-firetv\\0-SearchPresentationDeviceTest_modernAndLegacySearchOpenFromHeaderAndReturnDirectly.log",
+        "run": "mobile-sheet-wide-firetv"
+      },
+      "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading": {
+        "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading",
+        "passed": true,
+        "seconds": 30.0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-search-ready-firetv\\0-SearchLayoutDeviceTest_queryAndSubmitBoundsStayStableAcrossTypingAndLoading.log",
+        "run": "mobile-search-ready-firetv"
+      },
+      "com.nikhil.niktv.ui.TileActionSheetDeviceTest#dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights": {
+        "case": "com.nikhil.niktv.ui.TileActionSheetDeviceTest#dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights",
+        "passed": true,
+        "seconds": 25.9,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\mobile-sheet-recheck-firetv\\1-TileActionSheetDeviceTest_dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights.log",
+        "run": "mobile-sheet-recheck-firetv"
+      }
+    }
+  },
+  "units": [
+    {
+      "name": "com.nikhil.niktv.data.MultiPlaybackProviderRequestTest",
+      "tests": 3
+    },
+    {
+      "name": "com.nikhil.niktv.ui.MultiPlaybackPolicyTest",
+      "tests": 10
+    }
+  ],
+  "source_commit": "aa44fcf1a29a029e5028d8ce7290cdaf21feb7de"
+}

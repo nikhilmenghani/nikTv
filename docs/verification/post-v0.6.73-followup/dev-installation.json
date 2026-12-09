@@ -1,0 +1,93 @@
+{
+  "applicationId": "com.nikhil.niktv.debug",
+  "files": [
+    {
+      "file": "app-universal-debug.apk",
+      "filters": [],
+      "bytes": 393460058,
+      "sha256": "623fad9512c3622d018377b99f52675cee6150a1704d6a58e7f560ea725b080c"
+    },
+    {
+      "file": "app-armeabi-v7a-debug.apk",
+      "filters": [
+        {
+          "filterType": "ABI",
+          "value": "armeabi-v7a"
+        }
+      ],
+      "bytes": 119833542,
+      "sha256": "5d83b8f6de474a65eba814a26a5d7fd843f1d1aed53ef7e50572bd1fcd8798db"
+    },
+    {
+      "file": "app-arm64-v8a-debug.apk",
+      "filters": [
+        {
+          "filterType": "ABI",
+          "value": "arm64-v8a"
+        }
+      ],
+      "bytes": 129363368,
+      "sha256": "920b894e7905d836c0d1b6a5fb01dd87a7b9550910c1f73847ae354512d136e6"
+    }
+  ],
+  "baseline_commit": "9f57a7140b8588341ecda8cccbc7b71043f4f792",
+  "baseline_production_tree": "d2b6048932b74f918c0c338d7f579c6ef04bf249",
+  "build_included_uncommitted_main_changes": true,
+  "verified_source_commit": "aa44fcf1a29a029e5028d8ce7290cdaf21feb7de",
+  "verified_production_tree": "db377a0bd543d0aedbfa67346f89512923244e52",
+  "devices": {
+    "poco": {
+      "device": "poco",
+      "serial": "a3838893",
+      "installed_package": "com.nikhil.niktv.debug",
+      "package_details": [
+        "versionCode=1 minSdk=24 targetSdk=36",
+        "versionName=0.1.0-dev",
+        "lastUpdateTime=2026-12-09 18:39:05"
+      ],
+      "dev_process_running": true,
+      "fatal_logged_for_current_dev_process": false,
+      "temporary_test_packages_removed": {
+        "com.nikhil.niktv.regression.test": true,
+        "com.nikhil.niktv.regression": true
+      }
+    },
+    "tablet": {
+      "device": "tablet",
+      "serial": "6889f3db",
+      "installed_package": "com.nikhil.niktv.debug",
+      "package_details": [
+        "versionCode=1 minSdk=24 targetSdk=36",
+        "versionName=0.1.0-dev",
+        "lastUpdateTime=2026-12-09 18:39:10"
+      ],
+      "dev_process_running": true,
+      "fatal_logged_for_current_dev_process": false,
+      "temporary_test_packages_removed": {
+        "com.nikhil.niktv.regression.test": true,
+        "com.nikhil.niktv.regression": true
+      }
+    },
+    "firetv": {
+      "device": "firetv",
+      "serial": "192.168.2.19:5555",
+      "installed_package": "com.nikhil.niktv.debug",
+      "package_details": [
+        "versionCode=1 minSdk=24 targetSdk=36",
+        "versionName=0.1.0-dev",
+        "lastUpdateTime=2026-12-09 18:36:04"
+      ],
+      "dev_process_running": true,
+      "fatal_logged_for_current_dev_process": false,
+      "temporary_test_packages_removed": {
+        "com.nikhil.niktv.regression.test": true,
+        "com.nikhil.niktv.regression": true
+      },
+      "display_state": {
+        "system/user_rotation": "0",
+        "system/accelerometer_rotation": "1",
+        "secure/enabled_accessibility_services": "com.nikhil.tvlauncher/.HomeService"
+      }
+    }
+  }
+}
