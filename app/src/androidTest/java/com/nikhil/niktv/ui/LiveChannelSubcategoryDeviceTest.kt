@@ -47,9 +47,14 @@ class LiveChannelSubcategoryDeviceTest {
     private fun await(message: String, condition: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8000
         while (SystemClock.uptimeMillis() < end) { if (condition()) return; Thread.sleep(50) }
+        NavigationAuditEvidence.capture("live-subcategory-failure-$message")
         fail(message)
     }
     private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+    private fun phoneLayout(): Boolean {
+        val configuration = ins.targetContext.resources.configuration
+        return configuration.usesPhoneLayout(ins.targetContext.isTvLikeDevice(configuration))
+    }
     private fun focus(label: String) {
         val node = checkNotNull(action(label)) { "Missing action $label" }
         node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
@@ -112,7 +117,8 @@ class LiveChannelSubcategoryDeviceTest {
             await("Trigger ready") { action("Filter channels") != null }
             focus("Filter channels"); key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("All entry focused") { focused("All enabled subcategories") }
-            key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (phoneLayout()) repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            else { key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_RIGHT) }
             await("News reached by D-pad") { focused("News") }
             screenshot("subcategory-news-focused")
             key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -144,7 +150,7 @@ class LiveChannelSubcategoryDeviceTest {
             await("Actors loaded") { find("Performer 0") != null }
             assertTrue(action("Filter channels")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Actors filter entry") { focused("All channels") }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            repeat(if (phoneLayout()) 2 else 1) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             await("Actors type focused") { focused("Flagged only") }
             // Sample the actual dialog window on every frame, including the
             // composition/layout transition rather than only its final state.

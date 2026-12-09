@@ -23,6 +23,7 @@ import com.nikhil.niktv.model.CategoryBrowseMode
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Two-column filter and wide-library return paths use a real landscape window. */
 class LiveCategoryFilterNavigationDeviceTest {
     private val providerCount = mutableIntStateOf(41)
     private val ins get() = InstrumentationRegistry.getInstrumentation()
@@ -59,12 +60,12 @@ class LiveCategoryFilterNavigationDeviceTest {
         val c = ins.targetContext
         check(c.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
-        val host = ins.startActivitySync(Intent(c, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = ins.startActivitySync(Intent(c, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         try {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { content() } } }
             test()
-        } finally { ins.runOnMainSync { host.finish() } }
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
 
     @Test fun filterSheetMatchesItsContentWidthOnTablet() = compactFilter(false)

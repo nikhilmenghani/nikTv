@@ -70,7 +70,7 @@ class SeriesEpisodeNavigationDeviceTest {
                     val pixels = activity.resources.displayMetrics
                     config.screenWidthDp > config.screenHeightDp && pixels.widthPixels > pixels.heightPixels
                 }
-                fun navigateAdjacentEpisode(from: String, to: String) {
+                fun directionToAdjacentEpisode(from: String, to: String): Int {
                     // Tablet lists have two columns, phone-landscape lists one;
                     // poster rows remain horizontal. Follow the visible neighbour
                     // rather than assuming Left is a valid move in every layout.
@@ -83,9 +83,9 @@ class SeriesEpisodeNavigationDeviceTest {
                     val target = card(to)
                     val dx = target.centerX() - current.centerX()
                     val dy = target.centerY() - current.centerY()
-                    key(if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                    return if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
                         if (dx < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-                    } else if (dy < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+                    } else if (dy < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
                 }
                 instrumentation.setInTouchMode(false)
                 instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
@@ -99,7 +99,8 @@ class SeriesEpisodeNavigationDeviceTest {
                 await("Refresh activity is visible during the initial load") { label("Updating IPTV episodes") != null }
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..12).map(::episode), loading = false) }
                 await("Continue Watching focuses the last-played episode after loading") { focused(played.title) }
-                navigateAdjacentEpisode(played.title, episode(8).title)
+                val previousEpisodeDirection = directionToAdjacentEpisode(played.title, episode(8).title)
+                key(previousEpisodeDirection)
                 await("The user can select a different episode while refresh runs") { focused(episode(8).title) }
                 events.clear()
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..13).map(::episode)) }
@@ -116,7 +117,9 @@ class SeriesEpisodeNavigationDeviceTest {
                 await("Metadata and multiple inserts preserve the actual selected episode") { focused("Refresh episode 8 updated") }
                 await("Progress clears when refresh finishes") { label("Updating IPTV episodes") == null }
                 assertFalse("Completion cannot detach the selection or fall back: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
-                navigateAdjacentEpisode("Refresh episode 8 updated", episode(9).title)
+                // Keep using the same real layout's direction; the adjacent
+                // episode may need lazy composition as navigation reveals it.
+                key(previousEpisodeDirection)
                 await("Navigation continues from the preserved episode") { focused(episode(9).title) }
             } finally { finishHost(activity) }
         }
