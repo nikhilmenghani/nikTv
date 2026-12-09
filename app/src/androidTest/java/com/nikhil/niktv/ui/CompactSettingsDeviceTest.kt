@@ -70,20 +70,20 @@ class CompactSettingsDeviceTest {
         val fieldBounds = Rect().also(focused::getBoundsInScreen)
         return focused.takeIf { Rect.intersects(fieldBounds, labelBounds) }
     }
-    private fun find(text: String): AccessibilityNodeInfo? {
-        fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (node == null) return null
+    private fun matching(text: String): List<AccessibilityNodeInfo> {
+        val matches = mutableListOf<AccessibilityNodeInfo>()
+        fun walk(node: AccessibilityNodeInfo?) {
+            if (node == null) return
             if (node.text?.toString()?.lineSequence()?.any { it == text } == true ||
-                node.contentDescription?.toString() == text) return node
-            for (index in 0 until node.childCount) walk(node.getChild(index))?.let { return it }
-            return null
+                node.contentDescription?.toString() == text) matches += node
+            for (index in 0 until node.childCount) walk(node.getChild(index))
         }
-        return walk(activeRoot())
+        walk(activeRoot())
+        return matches
     }
-    private fun button(text: String): AccessibilityNodeInfo? {
-        var node = find(text)
-        repeat(8) { if (node?.isClickable == true) return node; node = node?.parent }
-        return null
+    private fun find(text: String): AccessibilityNodeInfo? = matching(text).firstOrNull()
+    private fun button(text: String): AccessibilityNodeInfo? = matching(text).firstNotNullOfOrNull { label ->
+        generateSequence(label) { it.parent }.take(8).firstOrNull { it.isClickable }
     }
     private fun click(text: String) {
         await("Reachable action: $text") { button(text) != null }
@@ -97,16 +97,17 @@ class CompactSettingsDeviceTest {
         }
         instrumentation.waitForIdleSync()
     }
-    private fun focused(text: String): Boolean {
-        var node = find(text)
-        repeat(8) {
+    private fun focused(text: String): Boolean = matching(text).any { label ->
+        // A section heading can share its label with the real control below
+        // it. Test every matching control instead of stopping at the heading.
+        val owner = generateSequence(label) { it.parent }.take(8)
+            .firstOrNull { it.isClickable || it.isFocusable || it.isEditable }
+        owner?.let {
             // API 30 keeps ancestor focus snapshots after the picker opens.
             // Refresh the actual node instead of accepting an old cached value.
-            node?.refresh()
-            if (node?.isFocused == true) return true
-            node = node?.parent
-        }
-        return false
+            it.refresh()
+            it.isFocused
+        } == true
     }
     private fun screenshot(name: String) {
         instrumentation.waitForIdleSync()
