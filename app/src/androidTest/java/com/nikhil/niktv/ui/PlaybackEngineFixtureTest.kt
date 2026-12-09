@@ -442,6 +442,14 @@ class PlaybackEngineFixtureTest {
                     NavigationAuditEvidence.capture("picture-editor-back-$sports-$engine")
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("Right after Back goes straight to Skip") { focused("Skip") }
+                    instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                    await("Left returns to picture Settings without shifting the controls") { focused("Settings") }
+                    instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP)
+                    val currentPictureName = VideoAppearancePreferences.profiles(context).first {
+                        it.id == VideoAppearancePreferences.activeId(context)
+                    }.name
+                    await("Up after editor return reaches the current picture mode") { focused(currentPictureName) }
+                    NavigationAuditEvidence.capture("picture-editor-current-mode-$sports-$engine")
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Back from the picker restores Picture") { control("Picture mode") == null && focused("Choose picture mode:", true) }
                     await("Inline controls include existing stream info and timeout") { control("Playback information") != null && control("Controls timeout:", true) != null }
