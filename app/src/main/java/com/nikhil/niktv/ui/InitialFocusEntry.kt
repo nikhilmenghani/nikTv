@@ -35,7 +35,7 @@ internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean
     LaunchedEffect(target, enabled, ready, inputMode) {
         if (enabled && ready) entry.request { runCatching { target.requestFocus() }.getOrDefault(false) }
     }
-    return onGloballyPositioned { placed = true }.focusProperties {
+    onGloballyPositioned { placed = true }.focusProperties {
         onEnter = {
             if (enabled && !entry.request { ready && runCatching { target.requestFocus() }.getOrDefault(false) })
                 cancelFocusChange()
