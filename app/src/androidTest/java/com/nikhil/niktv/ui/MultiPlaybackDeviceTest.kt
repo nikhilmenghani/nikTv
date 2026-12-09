@@ -14,6 +14,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -87,6 +92,9 @@ class MultiPlaybackDeviceTest {
             } } }
             await("Split screen entry owns focus") { focused("Single player") }
             fun countdowns(): List<String> {
+                if (Build.VERSION.SDK_INT in 29..32) return activeCompose { nodes -> nodes.flatMap {
+                    it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text }
+                }.filter { it.startsWith("Up next in ") } }
                 if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
                 fun walk(n: AccessibilityNodeInfo?): List<String> {
                     if (n == null) return emptyList()
@@ -99,7 +107,7 @@ class MultiPlaybackDeviceTest {
             assertTrue("Countdown appearance leaves entry focus alone", focused("Single player"))
             assertTrue(button("Fixture channel 0")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("First pane focused") { focused("Fixture channel 0") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            moveBetweenPanes(forward = true)
             await("Second pane reached by D-pad") { focused("Fixture channel 1") }
             activate("Pause")
             val before = countdowns()
@@ -110,9 +118,9 @@ class MultiPlaybackDeviceTest {
             await("Up returns to the selected second window") { focused("Fixture channel 1") }
             SystemClock.sleep(600)
             assertTrue("Countdown polling cannot change selected window focus", focused("Fixture channel 1"))
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            moveBetweenPanes(forward = false)
             await("First window remains reachable") { focused("Fixture channel 0") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            moveBetweenPanes(forward = true)
             await("Second window remains reachable") { focused("Fixture channel 1") }
             assertEquals("Countdown and seeking add no source requests", 0, calls.get())
             screenshot("split-countdown-focused")
@@ -128,7 +136,7 @@ class MultiPlaybackDeviceTest {
             val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse expected") }, { item ->
                 calls.incrementAndGet(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
             })
-            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, media("${server.base}/live"), env); display(host, controller!!); controller!!.resume() }
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, media("${server.base}/live-dvr"), env); display(host, controller!!); controller!!.resume() }
             val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary decoder renders") { ready(c, 1) }
             var limit = 1
@@ -283,6 +291,7 @@ class MultiPlaybackDeviceTest {
             activate("Unmute selected pane")
             main { assertEquals(1f, c.tiles[1].player!!.volume, .0001f); assertEquals(0f, first!!.volume, .0001f) }
             activate("Captions")
+            await("Subtitle window owns focus before Back") { focused("Off") }
             key(KeyEvent.KEYCODE_BACK)
             await("Captions dismissal returns to captions trigger") { focused("Captions") }
             screenshot("pane-settings-focused")
@@ -457,6 +466,35 @@ class MultiPlaybackDeviceTest {
         } finally { main { controller?.close(); activity.finish() }; scope.cancel() }
     }
 
+    @Test fun temporaryMemoryProtectionRecoversOnHealthyForegroundReturn() {
+        val activity = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val calls = AtomicInteger()
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item ->
+                calls.incrementAndGet(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
+            })
+            main {
+                controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4", CatalogType.MOVIES), env)
+                display(activity, controller!!); controller!!.resume()
+            }
+            val c = requireNotNull(controller).also { diagnosticController = it }
+            await("Memory recovery primary renders") { ready(c, 1) }
+            main { c.add(channel(61)) }
+            await("Two panes render before memory pressure") { ready(c, 2) }
+            main {
+                c.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+                assertEquals(1, c.maximum)
+                assertNull(c.tiles[1].player)
+                c.suspendPlayers(); c.resume()
+            }
+            await("Healthy foreground restores temporary memory capacity and the retained companion", 7000) { ready(c, 2) }
+            main { assertEquals(2, c.maximum); assertFalse(c.tiles[1].paused) }
+            assertEquals("Memory recovery must reuse the retained link", 1, calls.get())
+        } } finally { main { controller?.close(); activity.finish() }; scope.cancel() }
+    }
+
     @Test fun livePrimarySupportsEveryCompanionMediaType() = retainedMediaCombinations(CatalogType.LIVE_TV)
     @Test fun moviePrimarySupportsEveryCompanionMediaType() = retainedMediaCombinations(CatalogType.MOVIES)
     @Test fun seriesPrimarySupportsEveryCompanionMediaType() = retainedMediaCombinations(CatalogType.SERIES)
@@ -537,13 +575,50 @@ class MultiPlaybackDeviceTest {
         repeat(10) { if (node?.isClickable == true) return node; node = node?.parent }
         return null
     }
+    private fun <T : Any> activeCompose(read: (List<SemanticsNode>) -> T): T {
+        var result: T? = null
+        main {
+            val nodes = mutableListOf<SemanticsNode>()
+            fun inspect(view: android.view.View) {
+                if (view is ViewRootForTest) nodes += view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::inspect)
+            result = read(nodes)
+        }
+        return requireNotNull(result)
+    }
+    private fun moveBetweenPanes(forward: Boolean) {
+        val first = android.graphics.Rect().also { requireNotNull(button("Fixture channel 0")).getBoundsInScreen(it) }
+        val second = android.graphics.Rect().also { requireNotNull(button("Fixture channel 1")).getBoundsInScreen(it) }
+        val stacked = second.top >= first.bottom
+        key(if (stacked) { if (forward) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP }
+            else if (forward) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+    }
     private fun focused(label: String): Boolean {
+        if (Build.VERSION.SDK_INT in 29..32) {
+            // Fire OS can retain the old virtual-node focus flag after a redraw.
+            // Read the actual focused Compose owner in the active native window.
+            return activeCompose { nodes -> nodes.any { node ->
+                            node.config.getOrNull(SemanticsProperties.Focused) == true &&
+                                (node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it == label } ||
+                                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label })
+            } }
+        }
         var node = find(label)
         repeat(10) { if (node?.isFocused == true) return true; node = node?.parent }
         return false
     }
     private fun key(code: Int) { ins.sendKeyDownUpSync(code); SystemClock.sleep(100) }
     private fun activate(label: String) {
+        if (label in setOf("Remove channel", "Forward 10 seconds", "Back 10 seconds", "Pane settings", "Enlarge", "Show all", "Retry", "Save combination") && button(label) == null) {
+            // The phone control row scrolls horizontally; reach its offscreen tail
+            // with real keys rather than assuming every action is initially visible.
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            repeat(20) { if (button(label) == null) key(KeyEvent.KEYCODE_DPAD_LEFT) }
+            repeat(20) { if (button(label) == null) key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        }
         await("Button $label exists") { button(label) != null }
         assertTrue(button(label)!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
         await("Button $label owns input before OK") { focused(label) }
@@ -612,8 +687,8 @@ class MultiPlaybackDeviceTest {
             assertEquals("Cached channel page does not fetch twice", 1, pages.get())
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down enters primary tile") { focused("Fixture channel 0") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right enters second tile") { focused("Fixture channel 1") }
+            moveBetweenPanes(forward = true)
+            await("Directional navigation enters the second tile") { focused("Fixture channel 1") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down leaves last tile row for Pause") { focused("Pause") }
             screenshot("split-focused-pause")
@@ -665,7 +740,9 @@ class MultiPlaybackDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             activate("More controls"); activate("Multi-View")
             await("Grid entry focus") { focused("Single player") }
-            for (i in 1..3) {
+            val admittedCount = minOf(4, multiPlaybackDeviceCapacity(context))
+            assertTrue("The fixture requires at least two hardware panes", admittedCount >= 2)
+            for (i in 1 until admittedCount) {
                 activate("Add channel"); activate("Fixture grid channels"); activate("Fixture channel $i")
                 await("Grid add preserves mounted focus") { focused("Add channel") || focused("Fixture channel 0") }
                 await("One resolution per added tile") { resolutions.get() == i }
@@ -674,12 +751,17 @@ class MultiPlaybackDeviceTest {
             await("Grid top left") { focused("Fixture channel 0") }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Grid top right") { focused("Fixture channel 1") }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Grid bottom right") { focused("Fixture channel 3") }
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
-            await("Grid bottom left") { focused("Fixture channel 2") }
-            key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Grid back to primary") { focused("Fixture channel 0") }
+            if (admittedCount == 4) {
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Grid bottom right") { focused("Fixture channel 3") }
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Grid bottom left") { focused("Fixture channel 2") }
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Grid back to primary") { focused("Fixture channel 0") }
+            } else {
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Two-pane device can return to primary") { focused("Fixture channel 0") }
+            }
             ins.waitForIdleSync(); screenshot("grid-four-streams")
             activate("Enlarge")
             await("Enlarged tile can restore grid") { button("Show all") != null }
@@ -689,7 +771,7 @@ class MultiPlaybackDeviceTest {
             await("Select removable channel") { focused("Fixture channel 1") }
             activate("Remove channel")
             await("Removing a selected tile retains the control bar") { focused("Pause") }
-            assertEquals(3, resolutions.get())
+            assertEquals(admittedCount - 1, resolutions.get())
             key(KeyEvent.KEYCODE_BACK)
             await("Grid exit returns to single player") { find("Single player") == null }
         } } finally { main { host.finish() } }

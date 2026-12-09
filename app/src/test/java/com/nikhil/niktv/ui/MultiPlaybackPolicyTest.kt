@@ -10,6 +10,8 @@ class MultiPlaybackPolicyTest {
         assertEquals(2, multiPlaybackCapacity(true, 16))
         assertEquals(1, multiPlaybackCapacity(false, 1))
         assertEquals(1, multiPlaybackCapacity(false, 0))
+        assertEquals(2, multiPlaybackCapacity(false, 16, 2L * 1024 * mb))
+        assertEquals(4, multiPlaybackCapacity(false, 16, 4L * 1024 * mb))
     }
     @Test fun pendingSlotsCountAgainstTheMaximum() {
         assertNotNull(multiPlaybackAdmission(4, 4, 2048*mb, 64*mb, 128*mb, false))

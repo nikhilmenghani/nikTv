@@ -5,8 +5,8 @@ internal enum class MultiPlaybackMode(val title: String, val maximum: Int) {
 }
 
 /** Admission includes resolving slots, not just players that have started rendering. */
-internal fun multiPlaybackCapacity(lowRam: Boolean, hardwareInstances: Int): Int =
-    minOf(if (lowRam) 2 else 4, hardwareInstances.coerceAtLeast(1))
+internal fun multiPlaybackCapacity(lowRam: Boolean, hardwareInstances: Int, totalMemoryBytes: Long = Long.MAX_VALUE): Int =
+    minOf(if (lowRam || totalMemoryBytes in 1..(2L * 1024 * 1024 * 1024)) 2 else 4, hardwareInstances.coerceAtLeast(1))
 
 internal fun multiPlaybackAdmission(count: Int, maximum: Int, available: Long, threshold: Long,
     heapHeadroom: Long, lowMemory: Boolean): String? = when {

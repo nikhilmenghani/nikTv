@@ -50,7 +50,11 @@ internal class MultiPlaybackController(private val context: Context, private val
     val tiles = mutableStateListOf(MultiPlaybackTile(0, primary))
     var selected by mutableIntStateOf(0)
     var notice by mutableStateOf<String?>(null)
-    var maximum by mutableIntStateOf(minOf(mode.maximum, deviceCapacity()))
+    private val initialCapacity = minOf(mode.maximum, deviceCapacity())
+    private var decoderMaximum = initialCapacity
+    private var memoryLimited = false
+    private val memoryPauseIntent = mutableMapOf<Int, Boolean>()
+    var maximum by mutableIntStateOf(initialCapacity)
         private set
     private val jobs = mutableMapOf<Int, Job>()
     private val requests = MultiPlaybackRequestGate(SystemClock::elapsedRealtime)
@@ -246,7 +250,10 @@ internal class MultiPlaybackController(private val context: Context, private val
                         tile.loading = false
                         scope.launch {
                             if (tile.player !== player) return@launch
-                            if (decoderFailure) maximum = minOf(maximum, (tiles.count { it.player != null } - 1).coerceAtLeast(1))
+                            if (decoderFailure) {
+                                decoderMaximum = minOf(decoderMaximum, (tiles.count { it.player != null } - 1).coerceAtLeast(1))
+                                maximum = minOf(maximum, decoderMaximum)
+                            }
                             release(tile)
                         }
                     }
@@ -261,7 +268,8 @@ internal class MultiPlaybackController(private val context: Context, private val
                                 .getCapabilitiesForType(player.videoFormat?.sampleMimeType ?: MimeTypes.VIDEO_H264).maxSupportedInstances }.getOrDefault(1)
                         }
                         if (activeCodecs.values.count { it == decoderName } > limit) {
-                            maximum = minOf(maximum, (activeCodecs.size - 1).coerceAtLeast(1))
+                            decoderMaximum = minOf(decoderMaximum, (activeCodecs.size - 1).coerceAtLeast(1))
+                            maximum = minOf(maximum, decoderMaximum)
                             tile.refreshOnRetry = false
                             tile.error = "Hardware decoder limit reached. Remove another stream before retrying."
                             scope.launch { if (tile.player === player) { release(tile); tile.loading = false } }
@@ -297,6 +305,12 @@ internal class MultiPlaybackController(private val context: Context, private val
     }
     fun resume() {
         if (foreground || closed) return
+        if (memoryLimited && memoryIsHealthy()) {
+            maximum = decoderMaximum
+            tiles.take(maximum).forEach { tile -> memoryPauseIntent.remove(tile.slot)?.let { tile.paused = it } }
+            memoryLimited = false; memoryPauseIntent.clear()
+            notice = "Device memory is available. Restoring retained playback."
+        }
         foreground = true
         // A paused retained pane still needs a prepared decoder to display its
         // current frame. start() preserves playWhenReady=false and checks memory.
@@ -322,11 +336,32 @@ internal class MultiPlaybackController(private val context: Context, private val
         if (memory.lowMemory && tiles.size > 1) reduceMemory()
     }
     private fun reduceMemory() {
-        tiles.drop(1).forEach { jobs.remove(it.slot)?.cancel(); release(it); it.refreshOnRetry = false; it.error = "Paused to protect device memory. Remove another stream before retrying."; it.paused = true }
+        memoryLimited = true
+        tiles.drop(1).forEach {
+            if (it.slot !in memoryPauseIntent) memoryPauseIntent[it.slot] = it.paused
+            jobs.remove(it.slot)?.cancel(); release(it); it.loading = false; it.refreshOnRetry = false
+            it.error = "Paused to protect device memory. Return to playback when memory is available, or remove another stream."
+            it.paused = true
+        }
         maximum = 1; notice = "Multi-stream playback paused because device memory is low. Primary playback is retained."
         select(0)
     }
-    override fun onTrimMemory(level: Int) { if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) reduceMemory() }
+    private fun memoryIsHealthy(): Boolean {
+        val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+        val runtime = Runtime.getRuntime()
+        return multiPlaybackAdmission(0, decoderMaximum, memory.availMem, memory.threshold,
+            runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()), memory.lowMemory) == null
+    }
+    override fun onTrimMemory(level: Int) {
+        if (closed) return
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            if (com.nikhil.niktv.BuildConfig.DEBUG) android.util.Log.d("NikTvMultiPlayback", "memory trim level=$level foreground=$foreground healthy=${memoryIsHealthy()}")
+            // Background-pressure callbacks can arrive after the activity is visible
+            // again. Check current resources rather than permanently demoting a healthy
+            // foreground session because of an obsolete background notification.
+            if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || !foreground || !memoryIsHealthy()) reduceMemory()
+        }
+    }
     override fun onLowMemory() { reduceMemory() }
     override fun onConfigurationChanged(configuration: Configuration) = Unit
     fun close() { if (closed) return; closed = true; suspendPlayers(); context.unregisterComponentCallbacks(this) }
@@ -334,10 +369,11 @@ internal class MultiPlaybackController(private val context: Context, private val
 
 internal fun multiPlaybackDeviceCapacity(context: Context): Int {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo().also(am::getMemoryInfo)
         val instances = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
             .filter { !it.isEncoder && it.supportedTypes.any { type -> type == MimeTypes.VIDEO_H264 } }
             .filter { android.os.Build.VERSION.SDK_INT < 29 || it.isHardwareAccelerated }
             .map { it.getCapabilitiesForType(MimeTypes.VIDEO_H264).maxSupportedInstances }
             .maxOrNull() ?: 1 }.getOrDefault(1)
-        return multiPlaybackCapacity(am.isLowRamDevice, instances)
+        return multiPlaybackCapacity(am.isLowRamDevice, instances, memory.totalMem)
     }
