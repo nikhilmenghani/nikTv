@@ -27,6 +27,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -62,9 +67,15 @@ internal fun collectionFieldColors() = OutlinedTextFieldDefaults.colors(
 
 @Composable
 private fun CollectionField(value: String, change: (String) -> Unit, label: String,
-    modifier: Modifier = Modifier, icon: ImageVector = Icons.Default.Search) {
+    modifier: Modifier = Modifier, icon: ImageVector = Icons.Default.Search,
+    dismissSearch: (() -> Unit)? = null) {
     val keyboard = LocalSoftwareKeyboardController.current
-    OutlinedTextField(value, change, modifier.fillMaxWidth(), singleLine = true,
+    OutlinedTextField(value, change, modifier.fillMaxWidth().onPreInterceptKeyBeforeSoftKeyboard { event ->
+        if (dismissSearch != null && event.key == Key.Back) {
+            if (event.type == KeyEventType.KeyUp) dismissSearch()
+            true
+        } else false
+    }, singleLine = true,
         shape = RoundedCornerShape(14.dp), colors = collectionFieldColors(),
         label = { Text(label) }, leadingIcon = { Icon(icon, null) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -145,7 +156,7 @@ internal fun CategoryBrowseControls(
         }
         AnimatedVisibility(searchOpen, enter = fadeIn(), exit = fadeOut()) {
             CollectionField(query, onQuery, "Find a category or collection", Modifier.focusRequester(searchFocus),
-                icon = Icons.AutoMirrored.Filled.ManageSearch)
+                icon = Icons.AutoMirrored.Filled.ManageSearch, dismissSearch = ::closeSearch)
         }
     }
     LaunchedEffect(searchOpen) {
