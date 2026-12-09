@@ -66,7 +66,7 @@ class MovieSearchDetailsDeviceTest {
         }
         fun queryOwnsFocus(): Boolean {
             if (root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true) return true
-            if (Build.VERSION.SDK_INT >= 30) return false
+            if (Build.VERSION.SDK_INT >= 33) return false
             // Fire OS can retain a stale virtual-node focus flag after the
             // read-only editor regains Compose focus. Its rendered red frame
             // comes directly from queryFocused; require a broad border run,
