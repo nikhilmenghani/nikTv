@@ -318,6 +318,18 @@ class NavigationAuditDeviceTest {
                     searchLocalLoading = false, searchServerLoading = false) }
                 await("IPTV search results appear") { find(root(), result.title) != null }
                 NavigationAuditEvidence.capture("search-${if (series) "series" else "movie"}-results")
+                if (!phone) {
+                    assertNull("Modern Search replaces the main menu tabs", find(root(), "Home"))
+                    focusLabel("Close search"); key(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Closing modern Search restores its surviving Search action") {
+                        if (app.state.value.searchOpen) false else {
+                            val tree = root()
+                            val search = navigationLabel(tree, "Search")
+                            val current = navigationOwner(inputFocused(tree))
+                            search != null && current != null && sameFocusOwner(search, current)
+                        }
+                    }
+                }
                 focusLabel("Home"); key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Home leaves IPTV search on first activation") { !app.state.value.searchOpen && discovery.state.value.detail == null }
                 main { state.value = state.value.copy(searchOpen = true,
