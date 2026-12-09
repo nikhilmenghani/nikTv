@@ -75,10 +75,15 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     val options = remember(destination) { DiscoveryLibraryOptions(destination == DiscoveryLibraryDestination.LIVE_TV) }
     var menu by remember(destination) { mutableStateOf(false) }
     val remote = tv || LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val sharedHeader = LocalSharedDiscoveryHeader.current
+    // Closing Search explicitly marks its surviving icon as the return origin.
+    // Preserve that intent when the library reattaches; historical tab names
+    // must still never stand in for actual focus ownership on normal entry.
+    val entryTarget = if (!phone && sharedHeader?.focusedTab == "Search") sharedHeader.searchRequester else phoneTab ?: tab
     var entryObservedFocus by remember(destination) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color(0xFF090B10))
         .onFocusChanged { if (it.hasFocus) entryObservedFocus = true }
-        .initialFocusEntry(phoneTab ?: tab,
+        .initialFocusEntry(entryTarget,
             enabled = atTabRoot && focusNavigationOnEntry && remote && !trialCollection && !state.searchOpen &&
                 state.modernIptvCategory == null,
             entryHandled = entryObservedFocus)) {
