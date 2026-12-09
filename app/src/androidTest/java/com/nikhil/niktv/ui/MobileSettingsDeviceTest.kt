@@ -155,12 +155,19 @@ class MobileSettingsDeviceTest {
         val manager = GitHubBackupManager(context)
         val previousBackupConfiguration = manager.loadConfig()
         manager.saveConfig(previousBackupConfiguration.copy(backupMode = BackupMode.GITHUB, autoBackupIntervalHours = 0), reschedule = false)
-        val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        // A wide configuration inside a portrait window silently clamps its
+        // width, creating wrapping/clipping that cannot occur in landscape.
+        val hostClass = if (widthDp > heightDp) LandscapeSearchFixtureHostActivity::class.java
+            else PlaybackFixtureHostActivity::class.java
+        val host = instrumentation.startActivitySync(Intent(context, hostClass)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
         val closed = AtomicBoolean(false)
         val mutations = AtomicInteger()
         paneBounds.set(null)
         try {
+            if (widthDp > heightDp) await("Landscape fixture uses a real wide window") {
+                host.resources.configuration.screenWidthDp > host.resources.configuration.screenHeightDp
+            }
             instrumentation.runOnMainSync { host.setContent {
                 val phone = Configuration(LocalConfiguration.current).apply {
                     screenWidthDp = widthDp

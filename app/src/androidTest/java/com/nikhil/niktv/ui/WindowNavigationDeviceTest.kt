@@ -99,8 +99,11 @@ class WindowNavigationDeviceTest {
                     assertTrue("$label is fully visible", !target.isEmpty && target.left >= home.left && target.bottom <= home.bottom && target.top >= profile.bottom)
                 }
                 var node = requireNotNull(find("Home"))
-                while (!node.isClickable) node = requireNotNull(node.parent)
+                // Compose omits ACTION_CLICK for the selected tab. Its input
+                // focus target remains available for native D-pad navigation.
+                while (!node.isFocusable) node = requireNotNull(node.parent)
                 assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                await("The selected Home tab owns input focus") { focused("Home") }
                 for (label in listOf("Movies", "Series", "Live TV", "My List", "Portals")) {
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("D-pad reaches $label") { focused(label) }
