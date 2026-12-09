@@ -112,6 +112,7 @@ class NavigationAuditDeviceTest {
     private fun focusTrace(message: String) = instrumentation.sendStatus(2,
         android.os.Bundle().apply { putString("stream", "\n$message\n") })
     private fun focusLabel(label: String) {
+        var enteredDirectionalMode = false
         repeat(50) {
             val screen = root()
             val destination = navigationLabel(screen, label)
@@ -119,7 +120,16 @@ class NavigationAuditDeviceTest {
             // with isFocused=false. Read the current tree's focused flag instead.
             val current = navigationOwner(inputFocused(screen))
             if (destination != null && current != null && sameFocusOwner(destination, current)) return
-            if (current == null) { Thread.sleep(80); return@repeat }
+            if (current == null) {
+                // A newly mounted touch-first page need not have keyboard
+                // focus. Start real remote input instead of waiting for an
+                // input-mode transition that this helper never initiates.
+                if (!enteredDirectionalMode) {
+                    enteredDirectionalMode = true
+                    key(KeyEvent.KEYCODE_DPAD_DOWN)
+                } else Thread.sleep(80)
+                return@repeat
+            }
             // Lazy content removes the header from accessibility while scrolled.
             // Return toward it instead of walking farther down an absent target.
             val direction = if (destination == null) KeyEvent.KEYCODE_DPAD_UP
@@ -276,6 +286,17 @@ class NavigationAuditDeviceTest {
                 await("Detail opens before Search overlay") { discovery.state.value.details?.card?.id == movie.id }
                 focusLabel("Search"); key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Search overlays the retained detail") { app.state.value.searchOpen }
+                await("The search input is active before its native Back") {
+                    fun editing(node: AccessibilityNodeInfo?): Boolean {
+                        node ?: return false
+                        return node.isEditable && node.isFocused ||
+                            (0 until node.childCount).any { editing(node.getChild(it)) }
+                    }
+                    var imeVisible = false
+                    main { imeVisible = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true }
+                    imeVisible || activity.hasWindowFocus() && editing(root())
+                }
                 key(KeyEvent.KEYCODE_BACK)
                 await("Search Back restores the same movie detail") { !app.state.value.searchOpen && discovery.state.value.detail?.id == movie.id }
                 NavigationAuditEvidence.capture("detail-search-back")
