@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +34,7 @@ import org.junit.Test
 /** Layout/scroll fixture in the isolated app; no provider, personal history or playback. */
 class SearchLayoutDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private var currentHost: PlaybackFixtureHostActivity? = null
+    private var currentHost: ComponentActivity? = null
 
     @Test fun compactHomeHeroRetainsFullButtonsAndHorizontalFocus() {
         val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, PlaybackFixtureHostActivity::class.java)
@@ -77,8 +78,8 @@ class SearchLayoutDeviceTest {
     }
 
     @Test fun sharedPortalMenusNavigateAndSearchWithoutChangingWidth() {
-        val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         currentHost = host
         val initial = FocusRequester()
         var expanded by mutableStateOf(false)
@@ -184,12 +185,12 @@ class SearchLayoutDeviceTest {
         } finally { instrumentation.runOnMainSync { host.finish() }; currentHost = null }
     }
 
-    private fun WindowInsetsVisible(host: PlaybackFixtureHostActivity) =
+    private fun WindowInsetsVisible(host: ComponentActivity) =
         host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
 
     @Test fun inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback() {
-        val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         currentHost = host
         val profile = PortalProfile("Inline search fixture", "https://fixture.invalid", "")
         val app = mutableStateOf(NikTvState(savedProfile = profile, restoring = false, discoverySurface = DashboardSurface.HOME))
@@ -291,10 +292,12 @@ class SearchLayoutDeviceTest {
             }
             val input = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "friends") }
             assertTrue(queryNode()!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input))
-            val shortWindow = host.resources.configuration.screenHeightDp < 480
-            if (shortWindow) {
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                await("Short window dismisses keyboard before inspecting results") { !WindowInsetsVisible(host) && app.value.searchOpen }
+            // Submit completes editing; Back intentionally closes modern search.
+            // On phone landscape the IME covers results, so finish editing before
+            // inspecting or activating filters on every physical screen size.
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+            await("Submit dismisses IME and returns the search window") {
+                !WindowInsetsVisible(host) && app.value.searchOpen && host.hasWindowFocus()
             }
             await("Attached filters and results appear") { typeNode("Series") != null && label(series.title) != null && label(movie.title) != null }
             assertTrue("Filters are below the menu query", bounds(typeNode("Series")!!).top > bounds(queryNode()!!).bottom)
@@ -302,7 +305,6 @@ class SearchLayoutDeviceTest {
                 (24 * host.resources.displayMetrics.density).toInt())
             assertTrue(clickable(typeNode("Series")!!).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Filter preserves query and scopes results") { app.value.searchQuery == "friends" && label(movie.title) == null && label(series.title) != null }
-            if (!shortWindow) instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
             await("Submit dismisses IME while keeping search open for filtering") { app.value.searchOpen && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false }
             instrumentation.waitForIdleSync()
             assertEquals("Keyboard must not resize the artwork underlay", artworkWithKeyboard, artworkBounds.get())
@@ -310,11 +312,11 @@ class SearchLayoutDeviceTest {
             instrumentation.runOnMainSync { queryFocus.get()!!.requestFocus() }
             await("Query accepts remote focus without opening IME") { queryNode()?.isFocused == true }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down reaches selected filter") { focused("Series") }
+            await("Down reaches selected filter") { focused("Search type: Series") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches Movies") { focused("Movies") }
+            await("Right reaches Movies") { focused("Search type: Movies") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("OK applies Movies without losing focus") { app.value.searchType == SearchContentType.MOVIES && focused("Movies") }
+            await("OK applies Movies without losing focus") { app.value.searchType == SearchContentType.MOVIES && focused("Search type: Movies") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             await("Up returns to query without editing") { queryNode()?.isFocused == true }
             assertFalse(host.window.decorView.rootWindowInsets!!.isVisible(android.view.WindowInsets.Type.ime()))
@@ -1039,7 +1041,7 @@ class SearchLayoutDeviceTest {
         }
         fail(message)
     }
-    private fun screenshot(host: PlaybackFixtureHostActivity, name: String) {
+    private fun screenshot(host: ComponentActivity, name: String) {
         val image = instrumentation.uiAutomation.takeScreenshot()
         try { File(host.externalCacheDir, "$name.png").outputStream().use {
             image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)

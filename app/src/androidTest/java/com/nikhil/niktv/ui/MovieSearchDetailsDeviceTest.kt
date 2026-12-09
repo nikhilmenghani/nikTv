@@ -173,6 +173,19 @@ class MovieSearchDetailsDeviceTest {
             while (search != null && !search.isClickable) search = search.parent
             assertTrue(requireNotNull(search).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Search action opens the production search route") { app.value.searchOpen }
+            // The genuine phone-landscape IME can cover the result viewport.
+            // Complete the header's normal Search action before selecting one;
+            // Back would close modern search rather than submit the query.
+            if (modern) {
+                await("Modern Search activates its query editor") {
+                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+                }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+                await("Submit keeps Search open and hides the keyboard") {
+                    app.value.searchOpen && host.hasWindowFocus() &&
+                        host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != true
+                }
+            }
             await("Search result is visible") { control(movie.title) != null }
             await("Search page owns the window before result navigation") { host.hasWindowFocus() }
             if (!modern) assertNotNull("Legacy search retains the navigation tabs above its page", control("Movies"))
