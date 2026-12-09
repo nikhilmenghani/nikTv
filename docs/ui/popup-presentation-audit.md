@@ -155,7 +155,7 @@ Line numbers below refer to the pre-migration v0.6.61 source, allowing each orig
 | `PlayerGestureControlsDialog.kt:42` | PlayerGestureControlsDialog (`PlayerGestureControlsDialog`) | Bottom sheet (shared) |
 | `PlayerLiveSchedule.kt:59` | PlayerLiveScheduleSummary (`PlayerLiveScheduleSummary`) | Bottom sheet (shared) |
 | `PlayerLiveSchedule.kt:146` | Programme guide (`PlayerLiveScheduleOverlay`) | Bottom sheet (shared) |
-| `PlayerScreen.kt:3968` | Picture mode (`PictureModeQuickOverlay`) | Bottom sheet (shared) |
+| `PlayerScreen.kt:3968` | Picture mode (`PictureModeQuickOverlay`) | Compact video preview dialog (shared) |
 | `PlayerScreen.kt:4070` | Playback information (`PlayerMoreOptionsDialog`) | Bottom sheet (shared) |
 | `PortalQualityDialog.kt:25` | Source and quality (`PortalQualityDialog`) | Bottom sheet (shared) |
 | `ProfileSetupEditor.kt:314` | ProfileSetupFormContent (`ProfileSetupFormContent`) | Full-page flow (unchanged) |
@@ -174,7 +174,7 @@ Line numbers below refer to the pre-migration v0.6.61 source, allowing each orig
 | `TrailerDialog.kt:71` | TrailerDialog (`TrailerDialog`) | Centered dialog (unchanged) |
 | `UiOrientationPreferences.kt:204` | App settings (`OrientationSettingsDialog`) | Bottom sheet (shared) |
 | `VideoDecoderQuickOverlay.kt:22` | Video decoder (`VideoDecoderQuickOverlay`) | Bottom sheet (shared) |
-| `VideoResizeQuickOverlay.kt:60` | Video resize (`VideoResizeQuickOverlay`) | Bottom sheet (shared) |
+| `VideoResizeQuickOverlay.kt:60` | Video resize (`VideoResizeQuickOverlay`) | Compact video preview dialog (shared) |
 | `WatchingControls.kt:135` | StillWatchingPrompt (`StillWatchingPrompt`) | Centered dialog (unchanged) |
 | `CollectionGridDialog.kt:90` | CollectionGridDialog (`CollectionGridDialog`) | Bottom sheet (shared) |
 | `DiscoveryCatalogComponents.kt:1256` | Customize Home (`ModernCustomizeHomeDialog`) | Bottom sheet (shared) |
@@ -189,7 +189,7 @@ Line numbers below refer to the pre-migration v0.6.61 source, allowing each orig
 | `DiscoverySeriesContent.kt:747` | DiscoverySeriesContent (`DiscoverySeriesContent`) | Bottom sheet (shared) |
 | `DiscoverySeriesContent.kt:1539` | ModernEpisodeCard (`ModernEpisodeCard`) | Centered dialog (unchanged) |
 | `PlayerEngineQuickOverlay.kt:60` | Choose player (`PlayerEngineQuickOverlay`) | Bottom sheet (shared) |
-| `PlayerScreen.kt:3819` | Picture mode (`PictureModeQuickOverlay`) | Bottom sheet (shared) |
+| `PlayerScreen.kt:3819` | Picture mode (`PictureModeQuickOverlay`) | Compact video preview dialog (delegates to shared player) |
 | `PlayerScreen.kt:3921` | Playback information (`PlayerMoreOptionsDialog`) | Bottom sheet (shared) |
 
 ## Player sheet follow-up
@@ -213,3 +213,5 @@ Player choices inherit the owning window's immersive system-bar policy, so openi
 Video resize and Picture mode use `PlayerPreviewOverlay`, a compact, undimmed corner dialog capped at 440 dp wide and 75% of the screen height. The video remains visible while previewing a mode; only explicit Save/Apply persists it, while Skip/Back restores the saved choice. The body scrolls independently on short windows and the action row stays visible. Selected-mode entry, explicit directional neighbors, rounded focus frames and the owning player's existing return-to-control behavior are retained. Sports delegates its picture-mode picker to the shared implementation; resize is already shared by regular/Sports ExoPlayer, MPV and VLC. Split view cycles video fit directly in its centralized control bar and does not open a size sheet.
 
 This is a deliberate exception to the bottom-sheet default: viewing the picture being adjusted is the purpose of these controls. Track, source, decoder, gesture and other nonvisual choices retain their existing sheets. The preview dialog inherits immersive bars and disables background dimming so it does not shift the player dock or mask the effect being evaluated.
+
+Shared action focus chrome follows the active native window and directional input, while keeping the underlying logical focus target intact. This avoids two white focus frames during a modal preview and retained remote frames after touch. See the [compact preview evidence and validation limits](../verification/ui-audit-v0.6.72/preview-overlay.md) for tablet/phone comparisons and the separately tracked Fire TV rerun.
