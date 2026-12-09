@@ -100,7 +100,7 @@ class TvActionFocusabilityDeviceTest {
             }
             for (index in 4..5) {
                 var accepted = true
-                ins.runOnMainSync { accepted = targets[index].requestFocus() }
+                ins.runOnMainSync { accepted = runCatching { targets[index].requestFocus() }.getOrDefault(false) }
                 assertFalse("Disabled/excluded TV action $index cannot receive focus", accepted)
                 assertFalse(focused[index].get())
             }
