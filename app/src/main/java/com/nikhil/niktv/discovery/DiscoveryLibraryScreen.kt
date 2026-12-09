@@ -79,7 +79,8 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     Box(Modifier.fillMaxSize().background(Color(0xFF090B10))
         .onFocusChanged { if (it.hasFocus) entryObservedFocus = true }
         .initialFocusEntry(phoneTab ?: tab,
-            enabled = focusNavigationOnEntry && remote && !trialCollection && state.modernIptvCategory == null,
+            enabled = atTabRoot && focusNavigationOnEntry && remote && !trialCollection && !state.searchOpen &&
+                state.modernIptvCategory == null,
             entryHandled = entryObservedFocus)) {
     if (destination == DiscoveryLibraryDestination.LIVE_TV) DiscoveryBackdrop(presentation, android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
     CompositionLocalProvider(LocalDiscoveryExperiment provides (LocalDiscoveryExperiment.current || trialCollection),
