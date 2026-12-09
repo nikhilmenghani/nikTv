@@ -43,6 +43,7 @@ class SeriesEpisodeNavigationDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var currentHost: androidx.activity.ComponentActivity? = null
     private var lastFocusRead = "No focus target queried"
+    private var lastLabelRefresh = "No cached label change observed"
 
     @Test fun continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode() {
         val context = instrumentation.targetContext
@@ -1245,6 +1246,16 @@ class SeriesEpisodeNavigationDeviceTest {
     private fun find(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
+            if (android.os.Build.VERSION.SDK_INT < 33) {
+                // Owner focus alone is not enough: API-30 cached children can
+                // retain the previous title after a real metadata redraw. Read
+                // current node data before matching, preserving a valid snapshot
+                // if a virtual node declines refresh.
+                val before = node.text?.toString()
+                val refreshed = node.refresh()
+                val after = node.text?.toString()
+                if (before != after) lastLabelRefresh = "before=$before after=$after refreshed=$refreshed"
+            }
             if (predicate(node)) return node
             for (index in 0 until node.childCount) walk(node.getChild(index))?.let { return it }
             return null
@@ -1263,6 +1274,7 @@ class SeriesEpisodeNavigationDeviceTest {
         val targetPackage = instrumentation.targetContext.packageName
         diagnostic("Failed: $message; window=${root?.packageName}; hostFocused=${currentHost?.hasWindowFocus()}")
         diagnostic("Last native focus read: $lastFocusRead")
+        diagnostic("Last native label refresh: $lastLabelRefresh")
         if (root?.packageName?.toString() == targetPackage) {
             val focused = find { it.isFocused }
             fun labels(node: AccessibilityNodeInfo?, result: MutableList<String>) {
