@@ -128,8 +128,8 @@ class AdaptiveSheetActionsDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
-        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
         fun action(label: String): AccessibilityNodeInfo? {
             if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -152,6 +152,12 @@ class AdaptiveSheetActionsDeviceTest {
         val names = listOf("Xtream", "Stalker", "Sports", "Torrents")
         var selected: String? = null
         try {
+            await("Balanced portal rows use a genuine wide window") {
+                val configuration = host.resources.configuration
+                val window = if (android.os.Build.VERSION.SDK_INT >= 30) host.windowManager.currentWindowMetrics.bounds
+                    else Rect(0, 0, host.resources.displayMetrics.widthPixels, host.resources.displayMetrics.heightPixels)
+                configuration.screenWidthDp > configuration.screenHeightDp && window.width() > window.height()
+            }
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val tab = remember { FocusRequester() }
                 val play = remember { FocusRequester() }
@@ -165,13 +171,15 @@ class AdaptiveSheetActionsDeviceTest {
             } } }
             val trigger = "Profile and portals: Test"
             await("Production header is ready") { action(trigger) != null }
+            ins.waitForIdleSync()
+            if (action("Home")?.isFocused != true) ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             await("Header initial entry has completed") { action("Home")?.isFocused == true }
             assertTrue(action(trigger)!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("Profile owns focus") { action(trigger)?.isFocused == true }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Selected portal receives focus") { action("Xtream")?.isFocused == true }
-            var last = bounds("Xtream"); var stable = 0
-            await("Portal sheet settles") { val now = bounds("Xtream"); stable = if (last == now) stable + 1 else 0; last = now; stable >= 4 }
+            UiGeometrySettler.stableBounds(ins, host, readBounds = { action("Xtream")?.let { bounds("Xtream") } },
+                ready = { action("Xtream")?.isFocused == true })
             val cards = names.map(::bounds)
             assertEquals("Four choices use two balanced rows", listOf(2, 2), cards.groupBy { it.top }.toSortedMap().values.map { it.size })
             assertEquals(1, cards.map { it.width() }.distinct().size)

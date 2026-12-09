@@ -31,6 +31,7 @@ class MultiPlaybackDeviceTest {
     private fun await(label: String, timeout: Long = 20_000, check: () -> Boolean) {
         val until = SystemClock.elapsedRealtime() + timeout
         while (SystemClock.elapsedRealtime() < until) { if (check()) return; SystemClock.sleep(40) }
+        NavigationAuditEvidence.capture("multi-playback-failure-${label.take(50)}")
         assertTrue(label, check())
     }
     private fun host(): PlaybackFixtureHostActivity {
@@ -331,6 +332,11 @@ class MultiPlaybackDeviceTest {
             main { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
             } } }
+            await("Split controls are mounted before remote entry") { button("Single player") != null && button("Choose media") != null }
+            ins.waitForIdleSync()
+            // This scenario may follow a touch fixture. Enter through a real
+            // native key instead of assuming a fresh view is already in remote mode.
+            if (!focused("Single player")) key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Split entry mounted") { focused("Single player") }
             activate("Choose media")
             await("Current episode focused in long queue") { focused("Fixture channel 0") }
@@ -414,6 +420,7 @@ class MultiPlaybackDeviceTest {
     private fun activate(label: String) {
         await("Button $label exists") { button(label) != null }
         assertTrue(button(label)!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+        await("Button $label owns input before OK") { focused(label) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
     }
     private fun fixtureFrameVisible(): Boolean {
