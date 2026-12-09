@@ -70,23 +70,14 @@ class SeriesEpisodeNavigationDeviceTest {
                     val pixels = activity.resources.displayMetrics
                     config.screenWidthDp > config.screenHeightDp && pixels.widthPixels > pixels.heightPixels
                 }
-                fun directionToAdjacentEpisode(from: String, to: String): Int {
-                    // Tablet lists have two columns, phone-landscape lists one;
-                    // poster rows remain horizontal. Follow the visible neighbour
-                    // rather than assuming Left is a valid move in every layout.
-                    fun card(title: String): Rect {
-                        val node = checkNotNull(label(title)) { "Adjacent episode is mounted: $title" }
-                        return bounds(generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node)
-                    }
-                    await("Adjacent episode is available: $to") { label(to) != null }
-                    val current = card(from)
-                    val target = card(to)
-                    val dx = target.centerX() - current.centerX()
-                    val dy = target.centerY() - current.centerY()
-                    return if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
-                        if (dx < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-                    } else if (dy < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
-                }
+                val configuration = activity.resources.configuration
+                val listColumns = seriesEpisodeListColumns(configuration.smallestScreenWidthDp,
+                    configuration.screenWidthDp, context.isTvLikeDevice(configuration))
+                // The intended neighbour can be outside the lazy viewport.
+                // Choose the key for this configured layout, then require real
+                // navigation to compose, reveal and focus that exact episode.
+                val previousEpisodeDirection = if (listView && listColumns == 1)
+                    KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_LEFT
                 instrumentation.setInTouchMode(false)
                 instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
                     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace provides { events.add(it); diagnostic(it) }) {
@@ -99,7 +90,6 @@ class SeriesEpisodeNavigationDeviceTest {
                 await("Refresh activity is visible during the initial load") { label("Updating IPTV episodes") != null }
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..12).map(::episode), loading = false) }
                 await("Continue Watching focuses the last-played episode after loading") { focused(played.title) }
-                val previousEpisodeDirection = directionToAdjacentEpisode(played.title, episode(8).title)
                 key(previousEpisodeDirection)
                 await("The user can select a different episode while refresh runs") { focused(episode(8).title) }
                 events.clear()

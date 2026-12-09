@@ -27,7 +27,6 @@ class AdaptiveSheetActionsDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
-        ins.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
         fun nodes(): List<AccessibilityNodeInfo> {
             if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             val result = mutableListOf<AccessibilityNodeInfo>()
@@ -49,8 +48,10 @@ class AdaptiveSheetActionsDeviceTest {
         fun bounds(label: String) = Rect().also { requireNotNull(action(label)).getBoundsInScreen(it) }
         try {
             for (layout in listOf("portrait", "landscape", "tablet", "tv")) for (family in listOf("torrent", "iptv", "menu")) {
-                val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+                // Keep the physical window wide without changing global device
+                // rotation, which can stay at 90 degrees on sensorless Fire TV.
+                val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
                 var chosen = false
                 val labels = listOf("Play from another source", "Search alternate sources", "Search MovieBox", "Search torrent files", "Download for later", "Refresh TMDB info", "Reset this tile")
                 try {
@@ -121,7 +122,7 @@ class AdaptiveSheetActionsDeviceTest {
                     await("Action returns to its episode") { chosen && action("Episode")?.isFocused == true }
                 } finally { ins.runOnMainSync { host.finish() } }
             }
-        } finally { ins.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE); ins.setInTouchMode(true) }
+        } finally { ins.setInTouchMode(true) }
     }
 
     @Test fun portalOptionsBalanceFourChoicesThroughTheProductionHeader() {

@@ -70,8 +70,8 @@ class SubtitleSelectionNavigationDeviceTest {
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("Timing Right reaches Later") { focused("Show subtitles later") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Later adds one timing step and composes Reset") {
-            delay.value == 250L && node("Reset timing") != null && focused("Show subtitles later")
+        await("Later adds one timing step without moving its focus") {
+            delay.value == 250L && focused("Show subtitles later")
         }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Timing Down reaches Reset") { focused("Reset timing") }
@@ -201,21 +201,26 @@ class SubtitleSelectionNavigationDeviceTest {
         val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         try {
-            ins.runOnMainSync { host.requestedOrientation = if (landscape)
+            val television = context.isTvLikeDevice(host.resources.configuration)
+            val physicalLandscape = landscape || television
+            ins.runOnMainSync { host.requestedOrientation = if (physicalLandscape)
                 android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
             await("Fixture uses the requested physical orientation") {
                 val view = host.window.decorView
-                if (landscape) view.width > view.height else view.height > view.width
+                if (physicalLandscape) view.width > view.height else view.height > view.width
             }
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
-                val phone = Configuration(LocalConfiguration.current).apply {
+                val actualConfiguration = LocalConfiguration.current
+                val phone = Configuration(actualConfiguration).apply {
                     screenWidthDp = if (landscape) 800 else 400
                     screenHeightDp = if (landscape) 400 else 800
                     smallestScreenWidthDp = 400
                     orientation = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
                 }
-                CompositionLocalProvider(LocalConfiguration provides phone) {
+                // Phone projections must not turn physical TV into a portrait
+                // letterbox or substitute phone dimensions for its real window.
+                CompositionLocalProvider(LocalConfiguration provides if (television) actualConfiguration else phone) {
                     val open = remember { mutableStateOf(false) }
                     val origin = remember { FocusRequester() }
                     Surface(Modifier.fillMaxSize()) {
