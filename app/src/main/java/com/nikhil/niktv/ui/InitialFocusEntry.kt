@@ -6,24 +6,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /** Choose the entry target before an automatic first-child focus can be painted. */
 @Composable
-internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean = true, entryHandled: Boolean = false): Modifier {
+internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean = true, entryHandled: Boolean = false,
+    targetReady: Boolean = true): Modifier {
     val entry = remember(target) { InitialFocusEntry() }
+    var placed by remember(target) { mutableStateOf(false) }
     // An explicitly opened editor/overlay already owns entry, even when the
     // default tab has been removed from composition before the first D-pad use.
     if (entryHandled) entry.request { true }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(target, enabled, windowFocused) {
-        if (enabled && windowFocused) {
-            withFrameNanos { }
-            entry.request { runCatching { target.requestFocus() }.getOrDefault(false) }
-        }
+    // Frame callbacks run before measure/layout. A one-shot request there can
+    // fail forever on a fresh TV window even though its controls appear later.
+    // Delayed/lazy children can explicitly publish readiness without any timer.
+    val ready = placed && targetReady && windowFocused
+    LaunchedEffect(target, enabled, ready) {
+        if (enabled && ready) entry.request { runCatching { target.requestFocus() }.getOrDefault(false) }
     }
-    return focusProperties {
+    return onGloballyPositioned { placed = true }.focusProperties {
         onEnter = {
-            if (enabled && !entry.request { runCatching { target.requestFocus() }.getOrDefault(false) })
+            if (enabled && !entry.request { ready && runCatching { target.requestFocus() }.getOrDefault(false) })
                 cancelFocusChange()
         }
     }.focusGroup()
