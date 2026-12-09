@@ -42,6 +42,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class SeriesEpisodeNavigationDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var currentHost: androidx.activity.ComponentActivity? = null
+    private var lastFocusRead = "No focus target queried"
 
     @Test fun continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode() {
         val context = instrumentation.targetContext
@@ -1218,12 +1219,21 @@ class SeriesEpisodeNavigationDeviceTest {
     private fun label(value: String) = find { it.text?.toString() == value || it.contentDescription?.toString() == value }
     private fun focused(value: String): Boolean {
         val tree = root()
+        // Fire OS has no public UiAutomation.clearCache(). Refresh the actual
+        // queried owners rather than trusting an earlier virtual-node snapshot;
+        // refresh=false must not discard a still-valid original snapshot.
+        tree?.refresh()
         val current = tree?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        current?.refresh()
         val currentOwner = current?.let { generateSequence(it) { node -> node.parent }.firstOrNull { it.isClickable } ?: it }
         return find { node ->
             if (node.text?.toString() != value && node.contentDescription?.toString() != value) false
             else {
                 val owner = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node
+                val before = owner.isFocused
+                val refreshed = owner.refresh()
+                lastFocusRead = "target=$value before=$before refreshed=$refreshed after=${owner.isFocused} " +
+                    "matchesInputOwner=${owner == currentOwner} focusable=${owner.isFocusable} visible=${owner.isVisibleToUser}"
                 owner.isFocused || owner == currentOwner
             }
         } != null
@@ -1252,6 +1262,7 @@ class SeriesEpisodeNavigationDeviceTest {
         val root = instrumentation.uiAutomation.rootInActiveWindow
         val targetPackage = instrumentation.targetContext.packageName
         diagnostic("Failed: $message; window=${root?.packageName}; hostFocused=${currentHost?.hasWindowFocus()}")
+        diagnostic("Last native focus read: $lastFocusRead")
         if (root?.packageName?.toString() == targetPackage) {
             val focused = find { it.isFocused }
             fun labels(node: AccessibilityNodeInfo?, result: MutableList<String>) {
