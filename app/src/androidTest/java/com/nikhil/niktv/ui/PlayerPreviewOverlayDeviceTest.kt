@@ -28,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.io.File
 
 /** Actual shared preview pickers, local background only; no provider access or saved profile changes. */
 class PlayerPreviewOverlayDeviceTest {
@@ -35,7 +36,10 @@ class PlayerPreviewOverlayDeviceTest {
     private fun node(label: String): AccessibilityNodeInfo? {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         fun visit(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (n == null || !n.refresh()) return null
+            // This node comes from the current root/child traversal. Fire OS may
+            // reject refresh() for a live Compose virtual node; that return value
+            // must not discard its current text, children or native focus flag.
+            if (n == null) return null
             if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
             for (i in 0 until n.childCount) visit(n.getChild(i))?.let { return it }
             return null
@@ -62,10 +66,15 @@ class PlayerPreviewOverlayDeviceTest {
         }
         ins.waitForIdleSync()
     }
-    private fun await(label: String, check: () -> Boolean) {
+    private fun await(label: String, diagnostic: () -> String = { "" }, check: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 6000
         while (SystemClock.uptimeMillis() < end) { if (check()) return; SystemClock.sleep(30) }
         NavigationAuditEvidence.capture("preview-failure-$label")
+        diagnostic().takeIf { it.isNotEmpty() }?.let { details ->
+            File(ins.targetContext.cacheDir, "navigation-audit/preview-origin-diagnostic.txt")
+                .apply { parentFile?.mkdirs() }.writeText(details)
+            android.util.Log.e("NikTvPreviewFixture", details)
+        }
         fail(label)
     }
 
@@ -117,7 +126,10 @@ class PlayerPreviewOverlayDeviceTest {
                         { applied++; open = false; origin.requestFocus() }, dismiss)
                 }
             } } } }
-            await("Origin focused") { focused("Preview origin") }
+            await("Origin focused", diagnostic = {
+                "events=${events.toList()} windowFocused=${host.hasWindowFocus()} nativeFocus=${host.currentFocus} " +
+                    "originPresent=${node("Preview origin") != null} nativeFocused=${focused("Preview origin")}"
+            }) { focused("Preview origin") && events.contains("origin") }
             events.clear()
             val originBefore = bounds("Preview origin", true)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
