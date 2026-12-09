@@ -1,0 +1,35 @@
+{
+  "applicationId": "com.nikhil.niktv.debug",
+  "source_commit": "7256c0bb9c477780be631d8733177a8a12a7c1aa",
+  "production_tree": "162b224e68779e17a5145f5e1ef119c64d007eb3",
+  "files": [
+    {
+      "file": "app-universal-debug.apk",
+      "filters": [],
+      "bytes": 393460038,
+      "sha256": "b588cafe14437eeaabc4af2faba9be3808cdf5878a2d00dcc1f51f6d5b0a2433"
+    },
+    {
+      "file": "app-armeabi-v7a-debug.apk",
+      "filters": [
+        {
+          "filterType": "ABI",
+          "value": "armeabi-v7a"
+        }
+      ],
+      "bytes": 119833522,
+      "sha256": "4c2da9acd660dba035334e647ee569bdafa4f177f2a5ea5af97e1bfb19b5fc81"
+    },
+    {
+      "file": "app-arm64-v8a-debug.apk",
+      "filters": [
+        {
+          "filterType": "ABI",
+          "value": "arm64-v8a"
+        }
+      ],
+      "bytes": 129363348,
+      "sha256": "0c0dd18794b670e2749192e2cd84d9ba2b886ae23e3520bf395cc8ff76802237"
+    }
+  ]
+}

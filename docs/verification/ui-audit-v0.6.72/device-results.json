@@ -1,0 +1,1485 @@
+{
+  "generated_utc": "2026-12-09T22:05:09.492449+00:00",
+  "rule": "Latest completed individual method per device. Raw failures are preserved; explicit N/A annotations identify inapplicable fixtures.",
+  "counts": {
+    "firetv": {
+      "PASS": 54,
+      "N/A": 1
+    },
+    "tablet": {
+      "PASS": 61
+    },
+    "poco": {
+      "PASS": 66,
+      "N/A": 1
+    }
+  },
+  "results": [
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.sports.SportsHubDeviceTest.tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/7-SportsHubDeviceTest_tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest.mobileLandscapeDownNeverWrapsToHeaderWhileRowsLoad",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/15-TorrentHomeScrollFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest.tvDownNeverWrapsToHeaderWhileRowsLoad",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/15-TorrentHomeScrollFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.torrent.TorrentSearchFocusDeviceTest.arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard",
+      "status": "PASS",
+      "phase": "verified-firetv",
+      "log": "verified-firetv/5-TorrentSearchFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.episodeGridKeepsEqualHeightsWhenLastWatchedChanges",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.phoneLandscapeKeepsActionToPosterRatiosCloseToTv",
+      "status": "SKIP",
+      "phase": "final-firetv",
+      "log": "final-firetv/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "N/A",
+      "note": "Fixture assumption is not applicable to this physical device; raw outcome is retained."
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.primarySecondaryAndTextActionsRetainObjectGeometryDuringDpadFocus",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.touchAndModalHandoffsShowOnlyTheActiveDirectionalFrame",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest.portalOptionsBalanceFourChoicesThroughTheProductionHeader",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/11-AdaptiveSheetActionsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest.sharedMenusUseReadableColumnsAndKeepDpadGeometryAcrossLayouts",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/11-AdaptiveSheetActionsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.AdminProfilesDeviceTest.compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/17-AdminProfilesDeviceTest_compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.CompactSettingsDeviceTest.sourceSettingsRemainNestedAndReturnToTheOriginatingControl",
+      "status": "PASS",
+      "phase": "verified-firetv",
+      "log": "verified-firetv/0-CompactSettingsDeviceTest_sourceSettingsRemainNestedAndReturnToTheOriginatingControl.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.EasyBrowseFocusDeviceTest.easyCardsRetainFocusAcrossHighlightMetadataAndDirectionalTraversal",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/7-EasyBrowseFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.InitialFocusAttachmentDeviceTest.delayedEntryWaitsForAttachmentWithoutFocusingTheFirstChildOrStealingLaterFocus",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/0-InitialFocusAttachmentDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.LibraryStorageNavigationAuditDeviceTest.myListHeroSavedRowsRemovalCancelAndBackSupportDpad",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/17-LibraryStorageNavigationAuditDeviceTest_myListHeroSavedRowsRemovalCancelAndBackSupportDpad.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest.touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/8-LiveCategoryFilterNavigationDeviceTest_touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.categoryHeaderKeepsTitleSeparateFromCompactReachableActions",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/12-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.profileChoicesSaveAndCollectionShowsChannelTypesWithCompactPhoneHeader",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/12-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.programmeUpdatesDoNotResizeOpenActorsFilterOrDropFocus",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/12-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.selectedFilterGetsDpadFocusAndReturnsDirectlyToTrigger",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/12-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.legacyTabletSearchSelectionShowsDetailsAndRestoresResult",
+      "status": "PASS",
+      "phase": "accept2-firetv",
+      "log": "accept2-firetv/1-MovieSearchDetailsDeviceTest_legacyTabletSearchSelectionShowsDetailsAndRestoresResult.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.tabletSearchSelectionShowsDetailsAboveSearch",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/4-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.tvLayoutSearchSelectionShowsDetailsAboveSearch",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/4-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest.mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/10-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.NavigationAuditDeviceTest.selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation",
+      "status": "PASS",
+      "phase": "closing-firetv",
+      "log": "closing-firetv/0-NavigationAuditDeviceTest_selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.NavigationAuditDeviceTest.settingsDestinationsAndOfflineSupportRemoteTraversalAndReturn",
+      "status": "PASS",
+      "phase": "accept2-firetv",
+      "log": "accept2-firetv/3-NavigationAuditDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+      "status": "PASS",
+      "phase": "verified-firetv",
+      "log": "verified-firetv/7-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.media3BackUnwindsPlayerControls",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/9-PlaybackEngineFixtureTest_media3BackUnwindsPlayerControls.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.vlcBackUnwindsPlayerControls",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/10-PlaybackEngineFixtureTest_vlcBackUnwindsPlayerControls.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerEpisodeQueueDeviceTest.deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/20-PlayerEpisodeQueueDeviceTest_deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.pictureFooterFits280DpWindowWithLargerFonts",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/0-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.picturePreviewIsCompactSelectableAndReturnsDirectly",
+      "status": "PASS",
+      "phase": "return-firetv",
+      "log": "return-firetv/2-PlayerPreviewOverlayDeviceTest_picturePreviewIsCompactSelectableAndReturnsDirectly.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.resizeFooterFits280DpWindowWithLargerFonts",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/0-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.resizePreviewIsCompactSelectableAndReturnsDirectly",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/0-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.sportsPictureUsesSharedCompactPreview",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/0-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.categorySearchBackReturnsDirectlyToSearch",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.playerChoicesDoNotMoveTheFullscreenDock",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+      "status": "PASS",
+      "phase": "window-firetv",
+      "log": "window-firetv/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ProfileNavigationDeviceTest.productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage",
+      "status": "PASS",
+      "phase": "stress-firetv",
+      "log": "stress-firetv/4-ProfileNavigationDeviceTest_productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ProfilePinDeviceTest.backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/16-ProfilePinDeviceTest_backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ProfilePinDeviceTest.fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/15-ProfilePinDeviceTest_fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest.missingConfigurationIsReachableButCannotEnableProfile",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/18-ProfileSettingsDpadDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest.rightEntersFirstProfileAndRemoteTogglesEachRowOnce",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/18-ProfileSettingsDpadDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/5-SearchLayoutDeviceTest_hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/4-SearchLayoutDeviceTest_inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.sharedPortalMenusNavigateAndSearchWithoutChangingWidth",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/3-SearchLayoutDeviceTest_sharedPortalMenusNavigateAndSearchWithoutChangingWidth.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SearchPresentationDeviceTest.modernAndLegacySearchOpenFromHeaderAndReturnDirectly",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/3-SearchPresentationDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest.continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+      "status": "PASS",
+      "phase": "stress-firetv",
+      "log": "stress-firetv/0-SeriesEpisodeNavigationDeviceTest_continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest.listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/14-SeriesEpisodeNavigationDeviceTest_listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SourceReadyFocusDeviceTest.readySourcesFocusPlayOnceAndLateResultsRespectNavigation",
+      "status": "PASS",
+      "phase": "return-firetv",
+      "log": "return-firetv/3-SourceReadyFocusDeviceTest_readySourcesFocusPlayOnceAndLateResultsRespectNavigation.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SportsHubDeviceTest.headerSourceSelectorAndContentAreReachableInBothDirections",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/8-SportsHubDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SportsHubDeviceTest.switchingSourcesRetainsFocusAndGeometryWhenTheBrowseTreeChanges",
+      "status": "PASS",
+      "phase": "core-firetv",
+      "log": "core-firetv/8-SportsHubDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.SubtitleSelectionNavigationDeviceTest.compactLandscapeManyTracksOffTimingAndDismissStayReachable",
+      "status": "PASS",
+      "phase": "verified-firetv",
+      "log": "verified-firetv/4-SubtitleSelectionNavigationDeviceTest_compactLandscapeManyTracksOffTimingAndDismissStayReachable.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.TileActionSheetDeviceTest.dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/18-TileActionSheetDeviceTest_dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "firetv",
+      "test": "com.nikhil.niktv.ui.TvActionFocusabilityDeviceTest.touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback",
+      "status": "PASS",
+      "phase": "final-firetv",
+      "log": "final-firetv/1-TvActionFocusabilityDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.sports.SportsHubDeviceTest.streamChoicesStartAtTopAfterLoadingAndReopening",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/2-SportsHubDeviceTest_streamChoicesStartAtTopAfterLoadingAndReopening.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.sports.SportsHubDeviceTest.tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/7-SportsHubDeviceTest_tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest.mobileLandscapeDownNeverWrapsToHeaderWhileRowsLoad",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/5-TorrentHomeScrollFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest.tvDownNeverWrapsToHeaderWhileRowsLoad",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/5-TorrentHomeScrollFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.torrent.TorrentSearchFocusDeviceTest.arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/9-TorrentSearchFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.episodeGridKeepsEqualHeightsWhenLastWatchedChanges",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.phoneLandscapeKeepsActionToPosterRatiosCloseToTv",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.primarySecondaryAndTextActionsRetainObjectGeometryDuringDpadFocus",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.touchAndModalHandoffsShowOnlyTheActiveDirectionalFrame",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest.portalOptionsBalanceFourChoicesThroughTheProductionHeader",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/11-AdaptiveSheetActionsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest.sharedMenusUseReadableColumnsAndKeepDpadGeometryAcrossLayouts",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/11-AdaptiveSheetActionsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.AdminProfilesDeviceTest.compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/2-AdminProfilesDeviceTest_compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.CompactSettingsDeviceTest.sourceSettingsRemainNestedAndReturnToTheOriginatingControl",
+      "status": "FAIL",
+      "phase": "window-poco",
+      "log": "window-poco/7-CompactSettingsDeviceTest_sourceSettingsRemainNestedAndReturnToTheOriginatingControl.log",
+      "acceptance": "N/A",
+      "note": "Tablet-only source-settings fixture was mistakenly scheduled on the portrait phone. The phone MobileSettingsDeviceTest coverage passes."
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.EasyBrowseFocusDeviceTest.easyCardsRetainFocusAcrossHighlightMetadataAndDirectionalTraversal",
+      "status": "PASS",
+      "phase": "primary-poco",
+      "log": "primary-poco/7-EasyBrowseFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.InitialFocusAttachmentDeviceTest.delayedEntryWaitsForAttachmentWithoutFocusingTheFirstChildOrStealingLaterFocus",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/0-InitialFocusAttachmentDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.LibraryStorageNavigationAuditDeviceTest.myListHeroSavedRowsRemovalCancelAndBackSupportDpad",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/11-LibraryStorageNavigationAuditDeviceTest_myListHeroSavedRowsRemovalCancelAndBackSupportDpad.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest.touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/8-LiveCategoryFilterNavigationDeviceTest_touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.categoryHeaderKeepsTitleSeparateFromCompactReachableActions",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.profileChoicesSaveAndCollectionShowsChannelTypesWithCompactPhoneHeader",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.programmeUpdatesDoNotResizeOpenActorsFilterOrDropFocus",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.selectedFilterGetsDpadFocusAndReturnsDirectlyToTrigger",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MobileSettingsDeviceTest.phone320CategoryMenuFitsAndCategoryBackReturnsToMenu",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/13-MobileSettingsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MobileSettingsDeviceTest.phone320EnlargedFontKeepsCategoriesAndPickerUsable",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/13-MobileSettingsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MobileSettingsDeviceTest.phone360BackupNavigationAndExplicitEditingPreserveSetup",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/13-MobileSettingsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MobileSettingsDeviceTest.phoneLandscapeKeepsTabletRailAndPickerWithinShortViewport",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/13-MobileSettingsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MobileSettingsDeviceTest.phoneLandscapeUsesTabletRailAndKeepsContentReachable",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/13-MobileSettingsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MobileSettingsDeviceTest.torrentioIsTheOnlyStremioSetupShownInSettings",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/13-MobileSettingsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.legacyTabletSearchSelectionShowsDetailsAndRestoresResult",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/0-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.tabletSearchSelectionShowsDetailsAboveSearch",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/0-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.tvLayoutSearchSelectionShowsDetailsAboveSearch",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/0-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest.mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/10-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.NavigationAuditDeviceTest.selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation",
+      "status": "PASS",
+      "phase": "closing-poco",
+      "log": "closing-poco/0-NavigationAuditDeviceTest_selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.NavigationAuditDeviceTest.settingsDestinationsAndOfflineSupportRemoteTraversalAndReturn",
+      "status": "PASS",
+      "phase": "accept2-poco",
+      "log": "accept2-poco/0-NavigationAuditDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PhoneBottomNavigationDeviceTest.touchSelectionAndDirectionalFocusKeepTheSharedDockStable",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/17-PhoneBottomNavigationDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/6-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.media3BackUnwindsPlayerControls",
+      "status": "PASS",
+      "phase": "primary-poco",
+      "log": "primary-poco/9-PlaybackEngineFixtureTest_media3BackUnwindsPlayerControls.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.vlcBackUnwindsPlayerControls",
+      "status": "PASS",
+      "phase": "primary-poco",
+      "log": "primary-poco/10-PlaybackEngineFixtureTest_vlcBackUnwindsPlayerControls.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerEpisodeQueueDeviceTest.deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/6-PlayerEpisodeQueueDeviceTest_deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.pictureFooterFits280DpWindowWithLargerFonts",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/1-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.picturePreviewIsCompactSelectableAndReturnsDirectly",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/1-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.resizeFooterFits280DpWindowWithLargerFonts",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/1-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.resizePreviewIsCompactSelectableAndReturnsDirectly",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/1-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.sportsPictureUsesSharedCompactPreview",
+      "status": "PASS",
+      "phase": "verified-poco",
+      "log": "verified-poco/1-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.categorySearchBackReturnsDirectlyToSearch",
+      "status": "PASS",
+      "phase": "primary-poco",
+      "log": "primary-poco/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.playerChoicesDoNotMoveTheFullscreenDock",
+      "status": "PASS",
+      "phase": "primary-poco",
+      "log": "primary-poco/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+      "status": "PASS",
+      "phase": "primary-poco",
+      "log": "primary-poco/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ProfileNavigationDeviceTest.productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage",
+      "status": "PASS",
+      "phase": "core-poco",
+      "log": "core-poco/7-ProfileNavigationDeviceTest_productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ProfilePinDeviceTest.backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/1-ProfilePinDeviceTest_backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ProfilePinDeviceTest.fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/0-ProfilePinDeviceTest_fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest.missingConfigurationIsReachableButCannotEnableProfile",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/14-ProfileSettingsDpadDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest.rightEntersFirstProfileAndRemoteTogglesEachRowOnce",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/14-ProfileSettingsDpadDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/5-SearchLayoutDeviceTest_hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback",
+      "status": "PASS",
+      "phase": "core-poco",
+      "log": "core-poco/4-SearchLayoutDeviceTest_inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.sharedPortalMenusNavigateAndSearchWithoutChangingWidth",
+      "status": "PASS",
+      "phase": "core-poco",
+      "log": "core-poco/3-SearchLayoutDeviceTest_sharedPortalMenusNavigateAndSearchWithoutChangingWidth.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SearchPresentationDeviceTest.modernAndLegacySearchOpenFromHeaderAndReturnDirectly",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/3-SearchPresentationDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest.continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/9-SeriesEpisodeNavigationDeviceTest_continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest.listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/10-SeriesEpisodeNavigationDeviceTest_listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SourceReadyFocusDeviceTest.readySourcesFocusPlayOnceAndLateResultsRespectNavigation",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/5-SourceReadyFocusDeviceTest_readySourcesFocusPlayOnceAndLateResultsRespectNavigation.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SportsHubDeviceTest.headerSourceSelectorAndContentAreReachableInBothDirections",
+      "status": "PASS",
+      "phase": "core-poco",
+      "log": "core-poco/8-SportsHubDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SportsHubDeviceTest.switchingSourcesRetainsFocusAndGeometryWhenTheBrowseTreeChanges",
+      "status": "PASS",
+      "phase": "core-poco",
+      "log": "core-poco/8-SportsHubDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SubtitleSelectionNavigationDeviceTest.compactLandscapeManyTracksOffTimingAndDismissStayReachable",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/7-SubtitleSelectionNavigationDeviceTest_compactLandscapeManyTracksOffTimingAndDismissStayReachable.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.SubtitleSelectionNavigationDeviceTest.phoneSearchRequiresOkOrTouchAndBackUnwindsEditorSearchThenPopup",
+      "status": "PASS",
+      "phase": "final-poco",
+      "log": "final-poco/12-SubtitleSelectionNavigationDeviceTest_phoneSearchRequiresOkOrTouchAndBackUnwindsEditorSearchThenPopup.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.TileActionSheetDeviceTest.dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights",
+      "status": "PASS",
+      "phase": "extras-poco",
+      "log": "extras-poco/4-TileActionSheetDeviceTest_dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.TorrentEpisodeControlsDeviceTest.detailOptionsAndEpisodeOptionsRemainReachableWithDpad",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/4-TorrentEpisodeControlsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.TorrentEpisodeControlsDeviceTest.episodeSheetRefreshAndDownloadAreDistinctAndReturnToEpisode",
+      "status": "PASS",
+      "phase": "broad-poco",
+      "log": "broad-poco/4-TorrentEpisodeControlsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.TvActionFocusabilityDeviceTest.touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback",
+      "status": "PASS",
+      "phase": "return-poco",
+      "log": "return-poco/1-TvActionFocusabilityDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "poco",
+      "test": "com.nikhil.niktv.ui.WindowNavigationDeviceTest.rotationAndShortPhoneWindowsKeepHomeAndAllDestinationsVisible",
+      "status": "PASS",
+      "phase": "focus-poco",
+      "log": "focus-poco/14-WindowNavigationDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.sports.SportsHubDeviceTest.streamChoicesStartAtTopAfterLoadingAndReopening",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/2-SportsHubDeviceTest_streamChoicesStartAtTopAfterLoadingAndReopening.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.sports.SportsHubDeviceTest.tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/7-SportsHubDeviceTest_tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest.mobileLandscapeDownNeverWrapsToHeaderWhileRowsLoad",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/5-TorrentHomeScrollFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest.tvDownNeverWrapsToHeaderWhileRowsLoad",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/5-TorrentHomeScrollFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.torrent.TorrentSearchFocusDeviceTest.arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/9-TorrentSearchFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.episodeGridKeepsEqualHeightsWhenLastWatchedChanges",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.phoneLandscapeKeepsActionToPosterRatiosCloseToTv",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.primarySecondaryAndTextActionsRetainObjectGeometryDuringDpadFocus",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest.touchAndModalHandoffsShowOnlyTheActiveDirectionalFrame",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/2-ActionButtonFocusShapeDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest.portalOptionsBalanceFourChoicesThroughTheProductionHeader",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/11-AdaptiveSheetActionsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest.sharedMenusUseReadableColumnsAndKeepDpadGeometryAcrossLayouts",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/11-AdaptiveSheetActionsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.AdminProfilesDeviceTest.compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/2-AdminProfilesDeviceTest_compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.CompactSettingsDeviceTest.sourceSettingsRemainNestedAndReturnToTheOriginatingControl",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/0-CompactSettingsDeviceTest_sourceSettingsRemainNestedAndReturnToTheOriginatingControl.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.CompactSettingsDeviceTest.tabletDpadTraversesCategoriesPickersAndSingleStopSwitches",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/16-CompactSettingsDeviceTest_tabletDpadTraversesCategoriesPickersAndSingleStopSwitches.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.EasyBrowseFocusDeviceTest.easyCardsRetainFocusAcrossHighlightMetadataAndDirectionalTraversal",
+      "status": "PASS",
+      "phase": "primary-tablet",
+      "log": "primary-tablet/7-EasyBrowseFocusDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.InitialFocusAttachmentDeviceTest.delayedEntryWaitsForAttachmentWithoutFocusingTheFirstChildOrStealingLaterFocus",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/0-InitialFocusAttachmentDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.LibraryStorageNavigationAuditDeviceTest.myListHeroSavedRowsRemovalCancelAndBackSupportDpad",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/11-LibraryStorageNavigationAuditDeviceTest_myListHeroSavedRowsRemovalCancelAndBackSupportDpad.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest.touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/8-LiveCategoryFilterNavigationDeviceTest_touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.categoryHeaderKeepsTitleSeparateFromCompactReachableActions",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.profileChoicesSaveAndCollectionShowsChannelTypesWithCompactPhoneHeader",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.programmeUpdatesDoNotResizeOpenActorsFilterOrDropFocus",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest.selectedFilterGetsDpadFocusAndReturnsDirectlyToTrigger",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/8-LiveChannelSubcategoryDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.legacyTabletSearchSelectionShowsDetailsAndRestoresResult",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/2-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.tabletSearchSelectionShowsDetailsAboveSearch",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/2-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest.tvLayoutSearchSelectionShowsDetailsAboveSearch",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/2-MovieSearchDetailsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest.mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/10-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest.paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/9-MultiPlaybackDeviceTest_paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest.splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/10-MultiPlaybackDeviceTest_splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.NavigationAuditDeviceTest.selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation",
+      "status": "PASS",
+      "phase": "closing-tablet",
+      "log": "closing-tablet/0-NavigationAuditDeviceTest_selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.NavigationAuditDeviceTest.settingsDestinationsAndOfflineSupportRemoteTraversalAndReturn",
+      "status": "PASS",
+      "phase": "accept2-tablet",
+      "log": "accept2-tablet/0-NavigationAuditDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/6-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.media3BackUnwindsPlayerControls",
+      "status": "PASS",
+      "phase": "primary-tablet",
+      "log": "primary-tablet/9-PlaybackEngineFixtureTest_media3BackUnwindsPlayerControls.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest.vlcBackUnwindsPlayerControls",
+      "status": "PASS",
+      "phase": "primary-tablet",
+      "log": "primary-tablet/10-PlaybackEngineFixtureTest_vlcBackUnwindsPlayerControls.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerEpisodeQueueDeviceTest.deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/6-PlayerEpisodeQueueDeviceTest_deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.pictureFooterFits280DpWindowWithLargerFonts",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/3-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.picturePreviewIsCompactSelectableAndReturnsDirectly",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/3-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.resizeFooterFits280DpWindowWithLargerFonts",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/3-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.resizePreviewIsCompactSelectableAndReturnsDirectly",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/3-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest.sportsPictureUsesSharedCompactPreview",
+      "status": "PASS",
+      "phase": "verified-tablet",
+      "log": "verified-tablet/3-PlayerPreviewOverlayDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.categorySearchBackReturnsDirectlyToSearch",
+      "status": "PASS",
+      "phase": "primary-tablet",
+      "log": "primary-tablet/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.playerChoicesDoNotMoveTheFullscreenDock",
+      "status": "PASS",
+      "phase": "primary-tablet",
+      "log": "primary-tablet/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest.shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+      "status": "PASS",
+      "phase": "primary-tablet",
+      "log": "primary-tablet/6-PlayerSheetLayoutDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ProfileNavigationDeviceTest.productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage",
+      "status": "PASS",
+      "phase": "core-tablet",
+      "log": "core-tablet/7-ProfileNavigationDeviceTest_productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ProfilePinDeviceTest.backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/1-ProfilePinDeviceTest_backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ProfilePinDeviceTest.fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/0-ProfilePinDeviceTest_fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest.missingConfigurationIsReachableButCannotEnableProfile",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/14-ProfileSettingsDpadDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest.rightEntersFirstProfileAndRemoteTogglesEachRowOnce",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/14-ProfileSettingsDpadDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/5-SearchLayoutDeviceTest_hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback",
+      "status": "PASS",
+      "phase": "core-tablet",
+      "log": "core-tablet/4-SearchLayoutDeviceTest_inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SearchLayoutDeviceTest.sharedPortalMenusNavigateAndSearchWithoutChangingWidth",
+      "status": "PASS",
+      "phase": "core-tablet",
+      "log": "core-tablet/3-SearchLayoutDeviceTest_sharedPortalMenusNavigateAndSearchWithoutChangingWidth.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SearchPresentationDeviceTest.modernAndLegacySearchOpenFromHeaderAndReturnDirectly",
+      "status": "PASS",
+      "phase": "final-tablet",
+      "log": "final-tablet/3-SearchPresentationDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest.continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/9-SeriesEpisodeNavigationDeviceTest_continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest.listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource",
+      "status": "PASS",
+      "phase": "focus-tablet",
+      "log": "focus-tablet/10-SeriesEpisodeNavigationDeviceTest_listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SourceReadyFocusDeviceTest.readySourcesFocusPlayOnceAndLateResultsRespectNavigation",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/5-SourceReadyFocusDeviceTest_readySourcesFocusPlayOnceAndLateResultsRespectNavigation.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SportsHubDeviceTest.headerSourceSelectorAndContentAreReachableInBothDirections",
+      "status": "PASS",
+      "phase": "core-tablet",
+      "log": "core-tablet/8-SportsHubDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SportsHubDeviceTest.switchingSourcesRetainsFocusAndGeometryWhenTheBrowseTreeChanges",
+      "status": "PASS",
+      "phase": "core-tablet",
+      "log": "core-tablet/8-SportsHubDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.SubtitleSelectionNavigationDeviceTest.compactLandscapeManyTracksOffTimingAndDismissStayReachable",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/7-SubtitleSelectionNavigationDeviceTest_compactLandscapeManyTracksOffTimingAndDismissStayReachable.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.TileActionSheetDeviceTest.dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights",
+      "status": "PASS",
+      "phase": "extras-tablet",
+      "log": "extras-tablet/4-TileActionSheetDeviceTest_dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.TorrentEpisodeControlsDeviceTest.detailOptionsAndEpisodeOptionsRemainReachableWithDpad",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/4-TorrentEpisodeControlsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.TorrentEpisodeControlsDeviceTest.episodeSheetRefreshAndDownloadAreDistinctAndReturnToEpisode",
+      "status": "PASS",
+      "phase": "broad-tablet",
+      "log": "broad-tablet/4-TorrentEpisodeControlsDeviceTest.log",
+      "acceptance": "PASS"
+    },
+    {
+      "device": "tablet",
+      "test": "com.nikhil.niktv.ui.TvActionFocusabilityDeviceTest.touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback",
+      "status": "PASS",
+      "phase": "return-tablet",
+      "log": "return-tablet/2-TvActionFocusabilityDeviceTest.log",
+      "acceptance": "PASS"
+    }
+  ]
+}
