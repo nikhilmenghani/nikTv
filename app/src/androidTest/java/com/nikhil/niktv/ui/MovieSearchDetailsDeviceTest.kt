@@ -179,11 +179,16 @@ class MovieSearchDetailsDeviceTest {
             // The genuine phone-landscape IME can cover the result viewport.
             // Complete the header's normal Search action before selecting one;
             // Back would close modern search rather than submit the query.
-            if (modern) {
-                await("Modern Search activates its query editor") {
+            run {
+                await("Search focuses its query editor") {
                     root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
                 }
-                await("Modern Search owns an active IME before submission") { SearchTestWindows.keyboardVisible(ins) }
+                if (root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable != true) {
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                }
+                await("Search owns an editable query and active IME before submission") {
+                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable == true && SearchTestWindows.keyboardVisible(ins)
+                }
                 assertTrue("The active editor accepts the IME Search action", SearchTestWindows.submitSearch(ins, host,
                     if (tv) android.view.inputmethod.EditorInfo.IME_ACTION_NEXT else android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH))
                 await("Submit invokes the query's production Search action") { searchSubmits.get() == 1 }
@@ -221,13 +226,18 @@ class MovieSearchDetailsDeviceTest {
             assertEquals(movie.id, app.value.providerMovieDetails?.item?.id)
             assertEquals("age of ultron", app.value.searchQuery)
             await("Dialog enters directly on Play") { control("Play")?.isFocused == true }
-            val before = Rect().also { control("Play")!!.getBoundsInScreen(it) }
+            fun playBounds(): Rect? = control("Play")?.let { target ->
+                target.refresh() // Keep a usable fresh Fire OS snapshot even if refresh reports false.
+                Rect().also(target::getBoundsInScreen)
+            }
+            val before = UiGeometrySettler.stableBounds(ins, host, ::playBounds,
+                ready = { control("Play")?.isFocused == true })
             NavigationAuditEvidence.capture("movie-search-details-$tv")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches My List") { control("My List")?.isFocused == true }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left returns to Play") { control("Play")?.isFocused == true }
-            assertEquals(before, Rect().also { control("Play")!!.getBoundsInScreen(it) })
+            assertEquals(before, playBounds())
             assertEquals(0, plays)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Play invokes the selected movie callback") { plays == 1 }
