@@ -494,7 +494,7 @@ internal fun DiscoverySearchContent(
             }
 
         /*
-         * The search actions are deliberately siblings of the query editor.
+         * Clear remains a sibling of the query editor inside the visual field; Submit is outside.
          * The outer Surface is visual-only and never becomes a focus target.
          * This prevents TextField's internal EditText from owning Clear/Search
          * and lets Compose focus routing move between three independent nodes.
@@ -665,33 +665,31 @@ internal fun DiscoverySearchContent(
                                 }
                             }
                         )
-
-
-
-                    }
-                }
-                if (state.searchQuery.isNotEmpty()) {
-                    val clear: () -> Unit = {
-                        searchEditing = false
-                        keyboard?.hide()
-                        if (inlineHeader != null || easy && remoteNavigationActive) searchRequester.requestFocus()
-                        setQuery("")
-                        restoreQueryFocus = inlineHeader == null && (!easy || !remoteNavigationActive)
-                    }
-                    val clearModifier = Modifier
-                            .width(controlHeight)
-                            .focusRequester(clearSearchRequester)
-                            .focusProperties {
-                                left = searchRequester
-                                right = submitSearchRequester
-                                down = typeBelowSearch
+                        Spacer(Modifier.width(8.dp))
+                        if (state.searchQuery.isNotEmpty()) {
+                            val clear: () -> Unit = {
+                                searchEditing = false
+                                keyboard?.hide()
+                                if (inlineHeader != null || easy && remoteNavigationActive) searchRequester.requestFocus()
+                                setQuery("")
+                                restoreQueryFocus = inlineHeader == null && (!easy || !remoteNavigationActive)
                             }
-                    if (easy) NikTvSecondaryActionButton(clear, clearModifier.height(controlHeight), contentPadding = PaddingValues(0.dp)) {
-                        Icon(Icons.Default.Close, "Clear search", Modifier.size(20.dp))
-                    } else SearchIconControl("Clear search", if (inlineHeader != null) Icons.Default.Backspace else Icons.Default.Close, clear, clearModifier)
-                } else {
-                    // Keep the editor's bounds unchanged when Clear appears.
-                    Spacer(Modifier.width(controlHeight))
+                            val clearModifier = Modifier
+                                    .width(controlHeight)
+                                    .focusRequester(clearSearchRequester)
+                                    .focusProperties {
+                                        left = searchRequester
+                                        right = submitSearchRequester
+                                        down = typeBelowSearch
+                                    }
+                            if (easy) NikTvSecondaryActionButton(clear, clearModifier.height(controlHeight), contentPadding = PaddingValues(0.dp)) {
+                                Icon(Icons.Default.Close, "Clear search", Modifier.size(20.dp))
+                            } else SearchIconControl("Clear search", if (inlineHeader != null) Icons.Default.Backspace else Icons.Default.Close, clear, clearModifier)
+                        } else {
+                            // Reserve the clear action inside the painted field so typing does not resize the editor.
+                            Spacer(Modifier.width(controlHeight))
+                        }
+                    }
                 }
                 val submit: () -> Unit = {
                     searchEditing = false

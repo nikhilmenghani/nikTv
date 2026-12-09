@@ -15,6 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -539,6 +544,7 @@ class SearchLayoutDeviceTest {
         try {
             for (easy in listOf(true, false)) for (mode in 0..3) {
                 val query = FocusRequester()
+                val laidOut = java.util.concurrent.atomic.AtomicBoolean(false)
                 instrumentation.setInTouchMode(false)
                 instrumentation.runOnMainSync {
                     state.value = initial
@@ -552,7 +558,7 @@ class SearchLayoutDeviceTest {
                                 if (mode == 2) Configuration.UI_MODE_TYPE_TELEVISION else Configuration.UI_MODE_TYPE_NORMAL
                         }
                         CompositionLocalProvider(LocalConfiguration provides config) {
-                            Box(Modifier.width(width.dp).height(height.dp)) {
+                            Box(Modifier.width(width.dp).height(height.dp).onGloballyPositioned { laidOut.set(true) }) {
                                 DiscoverySearchContent(state.value, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                     queryFocusRequester = query, easyHome = if (easy) ({}) else null)
                             }
@@ -560,6 +566,11 @@ class SearchLayoutDeviceTest {
                     } }
                 }
                 fun editor() = find(root()) { it.className == "android.widget.EditText" }
+                fun queryFocused() = if (android.os.Build.VERSION.SDK_INT in 29..32)
+                    activeCompose { nodes -> nodes.any {
+                        it.config.getOrNull(SemanticsProperties.Focused) == true &&
+                            it.config.getOrNull(SemanticsProperties.EditableText) != null
+                    } } else editor()?.isFocused == true
                 fun action(loading: Boolean): AccessibilityNodeInfo? {
                     val title = if (loading) "Searching" else "Search"
                     return find(root()) { node ->
@@ -567,9 +578,9 @@ class SearchLayoutDeviceTest {
                             generateSequence(node) { it.parent }.any { it.isClickable }
                     }
                 }
-                await("Search controls appear in mode $mode, easy=$easy") { editor() != null && action(false) != null }
+                await("Search controls appear in mode $mode, easy=$easy") { laidOut.get() && editor() != null && action(false) != null }
                 instrumentation.runOnMainSync { query.requestFocus() }
-                await("Query receives D-pad focus") { editor()?.isFocused == true }
+                await("Query receives D-pad focus") { queryFocused() }
                 val fieldBounds = bounds(editor()!!)
                 val submitBounds = bounds(clickable(action(false)!!))
                 val stages = listOf(
@@ -584,7 +595,7 @@ class SearchLayoutDeviceTest {
                     await("Loading label settles") { action(loading) != null && editor()?.text?.toString() == stage.searchQuery }
                     assertEquals("Query moved at stage $index, mode $mode, easy=$easy", fieldBounds, bounds(editor()!!))
                     assertEquals("Submit moved at stage $index, mode $mode, easy=$easy", submitBounds, bounds(clickable(action(loading)!!)))
-                    assertTrue("Loading must preserve editor focus", editor()!!.isFocused)
+                    assertTrue("Loading must preserve editor focus", queryFocused())
                 }
                 // Empty Clear is a reserved layout slot, never a remote focus stop.
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -1060,7 +1071,27 @@ class SearchLayoutDeviceTest {
         }
         return records.size
     }
+    private fun <T : Any> activeCompose(read: (List<SemanticsNode>) -> T): T {
+        var result: T? = null
+        instrumentation.runOnMainSync {
+            val nodes = mutableListOf<SemanticsNode>()
+            fun inspect(view: android.view.View) {
+                if (view is ViewRootForTest) nodes += view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::inspect)
+            result = read(nodes)
+        }
+        return requireNotNull(result)
+    }
     private fun focused(text: String): Boolean {
+        // Fire OS retains stale virtual accessibility focus after recomposition.
+        // Assert the actual Compose owner in the active native window instead.
+        if (android.os.Build.VERSION.SDK_INT in 29..32) return activeCompose { nodes -> nodes.any {
+            it.config.getOrNull(SemanticsProperties.Focused) == true &&
+                (it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { label -> label == text } ||
+                    it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { label -> label.text == text })
+        } }
         fun matches(node: AccessibilityNodeInfo) =
             node.text?.toString()?.lineSequence()?.any { it == text } == true ||
                 node.contentDescription?.toString() == text

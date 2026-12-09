@@ -307,13 +307,6 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                     focusHint = false,
                     modifier = Modifier.focusRequester(backRequester), onClick = close)
                 Spacer(Modifier.weight(1f))
-                if (phone && type != CatalogType.MOVIES) {
-                    val viewer = LocalSelectedUserProfile.current
-                    DiscoveryAction("Switch profile: ${viewer?.name.orEmpty()}",
-                        visualLabel = viewer?.avatar?.ifBlank { viewer.name.take(1).uppercase() } ?: "N",
-                        containerColor = viewer?.let { Color(it.color) }, horizontalPadding = 0.dp,
-                        modifier = Modifier.size(48.dp), onClick = LocalOpenUserProfiles.current)
-                }
                 tools()
                 if (type == CatalogType.MOVIES && showMovieOptions) Box {
                     DiscoveryAction("Movie options", Icons.Default.MoreHoriz, iconOnly = true) { movieOptions = true }
