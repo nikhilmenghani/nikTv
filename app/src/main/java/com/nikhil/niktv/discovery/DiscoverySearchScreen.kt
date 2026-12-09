@@ -105,7 +105,7 @@ internal fun DiscoverySearchScreen(
             if (phone) DiscoveryPhoneNavigation(surface, header, body, back, select, navigate,
                 menu, { menu = it }, profile = state.savedProfile?.displayName.orEmpty(), searchActive = true)
             else DiscoveryTopNavigation(surface, state.savedProfile?.displayName.orEmpty(), header, body,
-                back, select, navigate, {}, menu, { menu = it }, null, searchActive = true)
+                back, select, navigate, {}, menu, { menu = it }, null, searchActive = true, shareAcrossTabs = true)
             }
           }
             // Search owns initial focus. The header only supplies an Up/Down path;

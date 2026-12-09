@@ -87,7 +87,8 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
             if (openSearch != null) DiscoveryAction("Search", Icons.Default.Search, iconOnly = true,
                 selected = searchOpen, focusHint = false,
                 modifier = searchModifier.target("Search", owner.searchRequester,
-                    left = backTarget, right = if (searchOpen) queryTarget else targets.firstOrNull()),
+                    left = backTarget, right = if (inlineSearchOpen) queryTarget else targets.firstOrNull())
+                    .focusProperties { if (searchOpen && !modernSearch) down = queryTarget },
                 onClick = openSearch)
             Box(Modifier.weight(1f, fill = inlineSearchOpen).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.graphicsLayer { alpha = if (inlineSearchOpen) 1f - reveal.value else 1f }

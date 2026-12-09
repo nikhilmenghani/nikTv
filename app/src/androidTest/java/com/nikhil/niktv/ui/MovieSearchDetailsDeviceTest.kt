@@ -41,6 +41,13 @@ class MovieSearchDetailsDeviceTest {
             restoring = false, homeOpen = false, favoritesOpen = true, selectedType = CatalogType.MOVIES,
             rawCategoriesByType = mapOf(CatalogType.MOVIES to listOf(Category("movies", "Movies", CatalogType.MOVIES)))))
         var plays = 0
+        val closeFocusEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
+        ins.uiAutomation.setOnAccessibilityEventListener { event ->
+            if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                closeFocusEvents += listOfNotNull(event.contentDescription?.toString(),
+                    event.source?.contentDescription?.toString(), event.text.joinToString()).joinToString(" ")
+            }
+        }
         fun root(): AccessibilityNodeInfo? {
             if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             return ins.uiAutomation.rootInActiveWindow
@@ -193,7 +200,19 @@ class MovieSearchDetailsDeviceTest {
                 app.value.searchOpen && control(movie.title)?.isFocused == true }
             assertEquals("age of ultron", app.value.searchQuery)
             NavigationAuditEvidence.capture("movie-search-return-$tv")
+            if (!modern) {
+                closeFocusEvents.clear()
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Closing legacy Search returns directly to its original Search button") {
+                    !app.value.searchOpen && control("Search")?.isFocused == true
+                }
+                ins.waitForIdleSync()
+                assertFalse("Legacy Search close must not flash Home or Back: $closeFocusEvents",
+                    closeFocusEvents.any { it.split(' ').any { label -> label == "Home" || label == "Back" } })
+                NavigationAuditEvidence.capture("movie-search-legacy-closed")
+            }
         } finally {
+            ins.uiAutomation.setOnAccessibilityEventListener(null)
             SearchLayoutPreferences.setModern(ins.targetContext, previousLayout)
             ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true)
         }

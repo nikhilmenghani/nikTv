@@ -86,6 +86,25 @@ class SearchPresentationDeviceTest {
                 else {
                     assertNotNull("Legacy leaves the menu tabs visible", node("Movies"))
                     assertTrue("Legacy search is below the original menu", closeBounds.top >= originBounds.bottom)
+                    ins.runOnMainSync {
+                        androidx.core.view.WindowCompat.getInsetsController(host.window, host.window.decorView)
+                            .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+                    }
+                    var searchControl = checkNotNull(node("Search"))
+                    while (!searchControl.isFocusable && searchControl.parent != null) searchControl = searchControl.parent
+                    assertTrue(searchControl.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                    await("Legacy Search owns focus before horizontal navigation") { focused("Search") }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("Right from legacy Search reaches Home, not the editor below") { focused("Home") }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                    await("Left from Home returns to legacy Search") { focused("Search") }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                    fun editorFocused(n: AccessibilityNodeInfo?): Boolean {
+                        n ?: return false
+                        if (n.isEditable && n.isFocused) return true
+                        return (0 until n.childCount).any { editorFocused(n.getChild(it)) }
+                    }
+                    await("Down from legacy Search enters the editor") { editorFocused(ins.uiAutomation.rootInActiveWindow) }
                 }
                 NavigationAuditEvidence.capture("search-presentation-$modern")
                 var close = checkNotNull(node("Close search"))
