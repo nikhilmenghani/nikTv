@@ -26,7 +26,7 @@ internal fun MovieBoxCatalogueSheet(state: MovieBoxCatalogueState, close: () -> 
     search: (String) -> Unit, choose: (MovieBoxCatalogueItem) -> Unit) {
     var query by remember(state.query) { mutableStateOf(state.query) }
     val entry = remember { FocusRequester() }
-    TileOptionsSheet(close, maxHeightFraction = 1f, swipeToDismiss = false,
+    TileOptionsSheet(close, maxHeightFraction = 1f,
         sheetMaxWidth = tileActionSheetWidth(), scrollContent = false) {
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .88f).dp)
             .initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -64,9 +64,7 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
     scrollContent: Boolean = true, modifier: Modifier = Modifier,
     properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-    swipeToDismiss: Boolean = true,
     content: @Composable ColumnScope.() -> Unit) {
-    val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val ownerView = androidx.compose.ui.platform.LocalView.current
     // A sheet is a new Window. Preserve the owner's immersive policy before its
     // first layout, otherwise Android reveals system bars and moves the dock.
@@ -80,10 +78,11 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = close, sheetState = sheetState,
         containerColor = Color(0xF51D222D), contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        // D-pad focus scrolling must not drag the sheet through its nested-scroll
-        // connection. Touch users can still swipe the sheet normally.
+        // Body scrolling and edge overscroll belong to the content on every
+        // input mode. Dismiss explicitly with Close, Back or an allowed outside
+        // tap; never let nested touch scrolling collapse or dismiss the host.
         sheetMaxWidth = sheetMaxWidth, dragHandle = null,
-        sheetGesturesEnabled = swipeToDismiss && !remote && properties.dismissOnClickOutside,
+        sheetGesturesEnabled = false,
         properties = androidx.compose.material3.ModalBottomSheetProperties(
             securePolicy = properties.securePolicy,
             shouldDismissOnBackPress = properties.dismissOnBackPress,

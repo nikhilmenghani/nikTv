@@ -5,6 +5,8 @@
             android:exported="false" />
         <activity android:name="com.nikhil.niktv.ui.LandscapeSearchFixtureHostActivity"
             android:screenOrientation="landscape" android:exported="false" />
+        <activity android:name="com.nikhil.niktv.ui.PortraitFixtureHostActivity"
+            android:screenOrientation="portrait" android:exported="false" />
         <activity android:name="com.nikhil.niktv.ui.QuietFixtureHostActivity" android:exported="false" />
     </application>
 </manifest>

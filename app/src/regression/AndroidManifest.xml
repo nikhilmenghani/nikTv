@@ -2,6 +2,7 @@
  <application android:name="android.app.Application" tools:replace="android:name">
   <activity android:name="com.nikhil.niktv.ui.QuietFixtureHostActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
   <activity android:name="com.nikhil.niktv.ui.LandscapeSearchFixtureHostActivity" android:exported="false" android:screenOrientation="landscape" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
+  <activity android:name="com.nikhil.niktv.ui.PortraitFixtureHostActivity" android:exported="false" android:screenOrientation="portrait" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
   <activity android:name="com.nikhil.niktv.ui.PlaybackFixtureHostActivity" android:exported="false" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
   <activity android:name="com.nikhil.niktv.ui.SportsFixtureHostActivity" android:exported="false" android:supportsPictureInPicture="true" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
   <activity android:name="com.nikhil.niktv.ui.PlaybackRegressionActivity" android:exported="false" />

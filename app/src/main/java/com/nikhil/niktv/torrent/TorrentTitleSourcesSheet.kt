@@ -80,7 +80,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     }
     TileOptionsSheet({ if (panel != null) backPanel() else close() }, maxHeightFraction = 1f,
         sheetMaxWidth = if (config.screenWidthDp < 600) androidx.compose.ui.unit.Dp.Unspecified else 940.dp,
-        swipeToDismiss = false, scrollContent = false,
+        scrollContent = false,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         properties = DialogProperties(dismissOnClickOutside = panel == null),
         modifier = Modifier.initialFocusEntry(closeFocus)) {

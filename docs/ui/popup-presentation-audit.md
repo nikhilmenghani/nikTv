@@ -39,9 +39,9 @@ Keep PIN/password entry and confirmations centered: they are deliberate, short d
 
 - A selector enters at its selected option; the season list starts with the selected lazy item in the viewport.
 - The host does not schedule a second root focus request that can override the caller's selection.
-- Header/footer stay fixed while the body scrolls. Remote focus scrolling cannot drag the sheet.
+- Header/footer stay fixed while the body scrolls. Touch scrolling, edge overscroll and remote focus scrolling cannot drag, minimize or dismiss the sheet; sheet gestures are disabled in the shared host.
 - Back is dispatched to the sheet owner before hiding, so a nested editor or selector can unwind one level and remain usable.
-- Outside/swipe dismissal is disabled during nested editing, reordering or a protected save. Back/Close retain the caller's rules.
+- Outside dismissal is disabled during nested editing, reordering or a protected save. Back/Close retain the caller's rules; swipe dismissal is disabled for all sheets.
 - Escape and Back share the owner callback. Origin controls remain mounted for direct focus return.
 - Subtitle editor activations have separate IME sessions so a rapid Back-to-touch reopen cannot reuse a previous keyboard-hide observation.
 

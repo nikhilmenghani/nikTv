@@ -92,7 +92,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         state.loading -> "${servers.size} servers ready · Checking more"
         servers.isEmpty() -> "No sources found"
         else -> "${servers.size} servers ready · Saved for 1 hour" }
-    TileOptionsSheet(minimize, maxHeightFraction = 1f, swipeToDismiss = false,
+    TileOptionsSheet(minimize, maxHeightFraction = 1f,
         sheetMaxWidth = if (phone) androidx.compose.ui.unit.Dp.Unspecified else 940.dp,
         scrollContent = false, contentPadding = PaddingValues(horizontal = if (phone) 12.dp else 16.dp, vertical = 8.dp),
         properties = DialogProperties(dismissOnClickOutside = panel == null),

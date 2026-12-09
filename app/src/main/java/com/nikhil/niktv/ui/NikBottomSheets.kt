@@ -62,12 +62,10 @@ internal fun NikContentSheet(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
     sheetMaxWidth: Dp = tileActionSheetWidth(),
-    swipeToDismiss: Boolean = true,
     content: @Composable () -> Unit
 ) {
     TileOptionsSheet(onDismissRequest, maxHeightFraction = .94f, sheetMaxWidth = sheetMaxWidth,
-        scrollContent = false, properties = properties, contentPadding = PaddingValues(0.dp),
-        swipeToDismiss = swipeToDismiss) {
+        scrollContent = false, properties = properties, contentPadding = PaddingValues(0.dp)) {
         CompositionLocalProvider(LocalNikBottomSheet provides true) { content() }
     }
 }
