@@ -14,9 +14,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -29,12 +33,21 @@ class InitialFocusAttachmentDeviceTest {
         var showTarget by mutableStateOf(false)
         var refresh by mutableIntStateOf(0)
         val events = CopyOnWriteArrayList<String>()
-        var parentPlaced = false
+        val parentPlaced = AtomicBoolean()
         var targetPlaced by mutableStateOf(false)
+        val compositionState = AtomicReference("Not composed")
+        val diagnostics = CopyOnWriteArrayList<String>()
+        var targetForProbe: FocusRequester? = null
+        fun diagnostic(message: String) {
+            diagnostics += message
+            android.util.Log.i("NikTvFocusDiagnostic", message)
+        }
         fun node(label: String): AccessibilityNodeInfo? {
             if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             fun walk(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-                if (n == null || !n.refresh()) return null
+                // Walk the newly fetched snapshot. A failed refresh of a virtual
+                // Fire OS node does not make the original snapshot unusable.
+                if (n == null) return null
                 if (n.text?.toString() == label) return n
                 for (i in 0 until n.childCount) walk(n.getChild(i))?.let { return it }
                 return null
@@ -46,10 +59,34 @@ class InitialFocusAttachmentDeviceTest {
             while (n != null) { if (n.isFocused) return true; n = n.parent }
             return false
         }
+        fun failureDiagnostics() {
+            val root = ins.uiAutomation.rootInActiveWindow
+            diagnostic("Fresh accessibility root package=${root?.packageName} window=${root?.windowId} children=${root?.childCount}")
+            fun walk(n: AccessibilityNodeInfo?, depth: Int = 0) {
+                n ?: return
+                if (n.text != null || n.isFocusable) diagnostic("${" ".repeat(depth)}${n.text ?: n.contentDescription} focused=${n.isFocused} visible=${n.isVisibleToUser} focusable=${n.isFocusable}")
+                repeat(n.childCount) { walk(n.getChild(it), depth + 1) }
+            }
+            walk(root)
+            val freshAction = node("Unrelated first action")
+            diagnostic("Fresh unrelated node=${freshAction != null}; its refresh result=${freshAction?.refresh()}; root refresh result=${root?.refresh()}")
+            ins.runOnMainSync {
+                diagnostic("UI state: ${compositionState.get()}; hostWindowFocused=${host.hasWindowFocus()} parentPlaced=${parentPlaced.get()} targetPlaced=$targetPlaced events=$events")
+                // Probe only after preserving the original failed expectation.
+                // Its result cannot turn a failed entry into a passing test.
+                val probe = runCatching { targetForProbe?.requestFocus() }
+                diagnostic("Post-failure requestFocus probe=${probe.getOrNull()} error=${probe.exceptionOrNull()?.javaClass?.simpleName} events=$events")
+            }
+            java.io.File(ins.targetContext.cacheDir, "initial-focus-diagnostics.txt")
+                .writeText(diagnostics.joinToString("\n"))
+        }
         fun await(label: String, condition: () -> Boolean) {
             val end = SystemClock.uptimeMillis() + 5000
             while (SystemClock.uptimeMillis() < end) { if (condition()) return; SystemClock.sleep(20) }
             NavigationAuditEvidence.capture("initial-focus-attachment-failure")
+            runCatching { failureDiagnostics() }.onFailure {
+                android.util.Log.e("NikTvFocusDiagnostic", "Could not complete failure diagnostics", it)
+            }
             fail(label)
         }
         try {
@@ -57,11 +94,19 @@ class InitialFocusAttachmentDeviceTest {
             await("Fresh fixture window owns focus") { host.hasWindowFocus() }
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val target = remember { FocusRequester() }
-                Column(Modifier.fillMaxSize().padding(24.dp).onGloballyPositioned { parentPlaced = true }
+                val inputMode = LocalInputModeManager.current.inputMode
+                val windowFocused = LocalWindowInfo.current.isWindowFocused
+                SideEffect {
+                    targetForProbe = target
+                    compositionState.set("composeWindowFocused=$windowFocused inputMode=$inputMode showTarget=$showTarget")
+                }
+                Column(Modifier.fillMaxSize().padding(24.dp).onGloballyPositioned {
+                    if (parentPlaced.compareAndSet(false, true)) diagnostic("Parent placed size=${it.size}")
+                }
                     .initialFocusEntry(target, targetReady = targetPlaced), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NikTvSecondaryActionButton({}, Modifier.onFocusChanged { if (it.isFocused) events += "unrelated" }) { Text("Unrelated first action") }
                     if (showTarget) NikTvSecondaryActionButton({}, Modifier.focusRequester(target)
-                        .onGloballyPositioned { targetPlaced = true }
+                        .onGloballyPositioned { if (!targetPlaced) diagnostic("Target placed size=${it.size}"); targetPlaced = true }
                         .onFocusChanged { if (it.isFocused) { assertTrue("Target is placed before entry", targetPlaced); events += "target" } }) {
                         Text("Selected action")
                     }
@@ -69,7 +114,7 @@ class InitialFocusAttachmentDeviceTest {
                     Text("Metadata $refresh")
                 }
             } } }
-            await("Parent is placed while its requested target is absent") { parentPlaced && node("Unrelated first action") != null }
+            await("Parent is placed while its requested target is absent") { parentPlaced.get() && node("Unrelated first action") != null }
             ins.waitForIdleSync()
             assertNull(node("Selected action"))
             assertTrue("Entry cannot fall through to an unrelated first child", events.isEmpty())
