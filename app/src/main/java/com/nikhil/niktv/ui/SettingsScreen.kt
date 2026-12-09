@@ -754,6 +754,10 @@ internal fun ModernSettingsScreen(
         }
 
         SettingsSection("Device & display") {
+            val modernSearch = SearchLayoutPreferences.rememberModern()
+            SettingsControlRow("Modern menu search", checked = modernSearch,
+                onToggle = { SearchLayoutPreferences.setModern(context, it) },
+                description = "On: search replaces the wide menu. Off: open a separate search page. Applies to all portals on this device.")
             if (!settingsIsTv && settingsConfiguration.smallestScreenWidthDp < 600) {
                 val onScreenDpad by rememberOnScreenDpadEnabled()
                 SettingsControlRow("On-screen D-pad", checked = onScreenDpad,

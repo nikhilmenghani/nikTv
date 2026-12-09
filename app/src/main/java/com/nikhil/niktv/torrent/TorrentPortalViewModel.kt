@@ -273,6 +273,13 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     fun query(value: String) { mutable.update { it.copy(query = value) } }
+    /** Enter the legacy search page without starting a provider or metadata request. */
+    fun beginSearchPage() {
+        cancelLibraryMetadata(); job?.cancel(); generation++; pauseHomeLoading()
+        mutable.update { it.copy(home = false, homeCollection = null, libraryPage = null, downloadsOpen = false,
+            title = null, sources = null, directSources = null, titles = emptyList(), loading = null,
+            error = null, returnFocus = null) }
+    }
     fun advancedSearch(enabled: Boolean) {
         job?.cancel(); generation++
         mutable.update { it.copy(advancedSearch = enabled, directSources = null, titles = emptyList(), loading = null, error = null) }

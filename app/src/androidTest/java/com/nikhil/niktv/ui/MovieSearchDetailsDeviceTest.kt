@@ -23,9 +23,13 @@ class MovieSearchDetailsDeviceTest {
     @Test fun tabletSearchSelectionShowsDetailsAboveSearch() = verify(false)
     @Test fun tvLayoutSearchSelectionShowsDetailsAboveSearch() = verify(true)
 
-    private fun verify(tv: Boolean) {
+    @Test fun legacyTabletSearchSelectionShowsDetailsAndRestoresResult() = verify(false, modern = false)
+
+    private fun verify(tv: Boolean, modern: Boolean = true) {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
+        val previousLayout = SearchLayoutPreferences.modern(ins.targetContext)
+        SearchLayoutPreferences.setModern(ins.targetContext, modern)
         check(!TmdbClient().configured) { "This isolated fixture must not have metadata credentials" }
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
@@ -163,6 +167,8 @@ class MovieSearchDetailsDeviceTest {
             assertTrue(requireNotNull(search).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Search action opens the production search route") { app.value.searchOpen }
             await("Search result is visible") { control(movie.title) != null }
+            if (!modern) assertNotNull("Legacy search retains the navigation tabs above its page", control("Movies"))
+            NavigationAuditEvidence.capture("movie-search-layout-$modern-$tv")
             val row = control(movie.title)!!
             assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("Result owns D-pad focus") { control(movie.title)?.isFocused == true }
@@ -187,6 +193,9 @@ class MovieSearchDetailsDeviceTest {
                 app.value.searchOpen && control(movie.title)?.isFocused == true }
             assertEquals("age of ultron", app.value.searchQuery)
             NavigationAuditEvidence.capture("movie-search-return-$tv")
-        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+        } finally {
+            SearchLayoutPreferences.setModern(ins.targetContext, previousLayout)
+            ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true)
+        }
     }
 }

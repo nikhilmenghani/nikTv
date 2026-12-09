@@ -49,6 +49,8 @@ internal fun DiscoverySearchScreen(
     val configuration = LocalConfiguration.current
     val phone = usesDiscoveryPhoneLayout(configuration,
         LocalContext.current.isTvLikeDevice(configuration))
+    val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
+    val inlineSearch = !phone && modernSearch
     val header = remember(state.savedProfile?.cacheKey()) { FocusRequester() }
     val body = remember(state.savedProfile?.cacheKey()) { FocusRequester() }
     var menu by remember { mutableStateOf(false) }
@@ -60,8 +62,8 @@ internal fun DiscoverySearchScreen(
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     var headerReady by remember { mutableStateOf(false) }
-    LaunchedEffect(headerReady, phone) {
-        if (phone || headerReady) reveal.animateTo(1f, tween(220, easing = LinearEasing))
+    LaunchedEffect(headerReady, inlineSearch) {
+        if (!inlineSearch || headerReady) reveal.animateTo(1f, tween(220, easing = LinearEasing))
     }
     val closeSearch: () -> Unit = {
         if (!closing) {
@@ -70,13 +72,13 @@ internal fun DiscoverySearchScreen(
             shared?.focusedTab = "Search"
             shared?.searchRequester?.let { runCatching { it.requestFocus() } }
             scope.launch {
-                if (!phone) reveal.animateTo(0f, tween(220, easing = LinearEasing))
+                if (inlineSearch) reveal.animateTo(0f, tween(220, easing = LinearEasing))
                 back()
             }
         }
     }
     BackHandler(!phone) { closeSearch() }
-    val inlineHeader: (@Composable (@Composable () -> Unit) -> Unit)? = if (phone) null else ({ query ->
+    val inlineHeader: (@Composable (@Composable () -> Unit) -> Unit)? = if (!inlineSearch) null else ({ query ->
         CompositionLocalProvider(LocalInlineSearchQuery provides query) {
             DiscoveryTopNavigation(surface, state.savedProfile?.displayName.orEmpty(), header, body,
                 closeSearch, select, { if (it == "Search") closeSearch() else navigate(it) }, {}, menu, { menu = it }, null, searchActive = true, shareAcrossTabs = true)
@@ -84,9 +86,9 @@ internal fun DiscoverySearchScreen(
     })
     CompositionLocalProvider(LocalDiscoverySearchHeaderFocus provides header, LocalDiscoverySearchQueryFocus provides body,
         LocalDiscoverySearchHeaderFocused provides headerFocused, LocalInlineSearchHeader provides inlineHeader,
-        LocalInlineSearchClose provides closeSearch, LocalInlineSearchReady provides { headerReady = true }, LocalInlineSearchProgress provides if (phone) null else reveal.value) {
-      Box(Modifier.fillMaxSize().then(if (retainedBackground && !phone) Modifier else Modifier.background(Color(0xFF090B10)))) {
-        if (!phone) {
+        LocalInlineSearchClose provides closeSearch, LocalInlineSearchReady provides { headerReady = true }, LocalInlineSearchProgress provides if (!inlineSearch) null else reveal.value) {
+      Box(Modifier.fillMaxSize().then(if (retainedBackground && inlineSearch) Modifier else Modifier.background(Color(0xFF090B10)))) {
+        if (inlineSearch) {
             // The keyboard belongs to the search editor, not the retained browse scene.
             // Prevent its safeDrawing padding from shrinking/re-cropping the artwork.
             if (!retainedBackground) Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime.exclude(WindowInsets.systemBars))
@@ -98,7 +100,7 @@ internal fun DiscoverySearchScreen(
         }
         Column(Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)) {
-          if (phone) {
+          if (!inlineSearch) {
             Box(Modifier.fillMaxWidth().onFocusChanged { headerFocused = it.hasFocus }.focusGroup()) {
             if (phone) DiscoveryPhoneNavigation(surface, header, body, back, select, navigate,
                 menu, { menu = it }, profile = state.savedProfile?.displayName.orEmpty(), searchActive = true)

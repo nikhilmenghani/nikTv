@@ -34,6 +34,8 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     searchOpen: Boolean = false, openSearch: (() -> Unit)? = null, closeSearch: () -> Unit = {},
     query: (@Composable (Modifier) -> Unit)? = null,
     options: @Composable (Modifier) -> Unit) {
+    val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
+    val inlineSearchOpen = searchOpen && modernSearch
     val owner = remember { SharedDiscoveryHeader() }
     val backTarget = remember { FocusRequester() }
     val optionsTarget = remember { FocusRequester() }
@@ -59,7 +61,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
         owner.searchRequester.requestFocus()
         keyboard?.hide()
         scope.launch {
-            reveal.animateTo(0f, tween(220, easing = LinearEasing))
+            if (modernSearch) reveal.animateTo(0f, tween(220, easing = LinearEasing))
             closeSearch()
             closing = false
         }
@@ -75,9 +77,10 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
             if (next == null) false else { if (event.type == KeyEventType.KeyDown) next.requestFocus(); true }
         }
     CompositionLocalProvider(LocalSharedDiscoveryHeader provides owner) {
+      Column(Modifier.fillMaxWidth()) {
         PortalWideHeader(profile, openProfile,
             Modifier.discoveryHeaderFocusEntry(if (searchOpen) queryTarget else entry,
-                selectedNow = { owner.entryRequester(if (searchOpen) queryTarget else entry) }), unified = true, attachedSearch = searchOpen) {
+                selectedNow = { owner.entryRequester(if (searchOpen) queryTarget else entry) }), unified = true, attachedSearch = inlineSearchOpen) {
             DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
                 focusHint = false, modifier = backModifier.target("Back", backTarget,
                     right = if (openSearch != null) owner.searchRequester else targets.firstOrNull()), onClick = { if (searchOpen) close() else back() })
@@ -86,9 +89,9 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                 modifier = searchModifier.target("Search", owner.searchRequester,
                     left = backTarget, right = if (searchOpen) queryTarget else targets.firstOrNull()),
                 onClick = openSearch)
-            Box(Modifier.weight(1f, fill = searchOpen).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            Row(Modifier.graphicsLayer { alpha = if (searchOpen) 1f - reveal.value else 1f }
-                .then(if (searchOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
+            Box(Modifier.weight(1f, fill = inlineSearchOpen).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            Row(Modifier.graphicsLayer { alpha = if (inlineSearchOpen) 1f - reveal.value else 1f }
+                .then(if (inlineSearchOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 StableTileFocusViewport {
                     Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
@@ -98,15 +101,15 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                                 modifier = item.modifier.target(item.label, targets[index],
                                     left = targets.getOrNull(index - 1) ?: if (openSearch != null) owner.searchRequester else backTarget,
                                     right = targets.getOrNull(index + 1) ?: optionsTarget)
-                                    .focusProperties { canFocus = !searchOpen }
+                                    .focusProperties { canFocus = !inlineSearchOpen }
                                     .semantics { contentDescription = item.label; role = Role.Tab; selected = item.selected }, onClick = item.click)
                         }
                     }
                 }
                 options(Modifier.target("Options", optionsTarget, left = targets.lastOrNull() ?: backTarget)
-                    .focusProperties { canFocus = !searchOpen })
+                    .focusProperties { canFocus = !inlineSearchOpen })
             }
-            if (searchOpen && query != null) Row(Modifier.matchParentSize().portalSearchReveal(reveal.value), verticalAlignment = Alignment.CenterVertically,
+            if (inlineSearchOpen && query != null) Row(Modifier.matchParentSize().portalSearchReveal(reveal.value), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 query(Modifier.weight(1f).focusRequester(queryTarget)
                     .onFocusChanged { if (it.isFocused) owner.focusedTab = "Query" }
@@ -117,5 +120,16 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
             }
             }
         }
+        if (searchOpen && !modernSearch && query != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                query(Modifier.weight(1f).focusRequester(queryTarget)
+                    .onFocusChanged { if (it.isFocused) owner.focusedTab = "Query" }
+                    .focusProperties { up = owner.searchRequester; right = closeTarget })
+                DiscoveryAction("Close search", Icons.Default.Close, iconOnly = true, focusHint = false,
+                    modifier = Modifier.target("Close search", closeTarget, left = queryTarget), onClick = ::close)
+            }
+        }
+      }
     }
 }

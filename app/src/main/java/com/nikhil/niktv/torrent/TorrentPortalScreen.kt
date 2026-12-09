@@ -98,6 +98,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     var configure by remember { mutableStateOf(false) }
     var browseMenu by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(false) }
+    val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
+    val legacySearchPage = !phone && !modernSearch && searchExpanded && state.title == null
     val searchActivationState = remember { PortalSearchActivation() }
     var searchActivation by remember { mutableIntStateOf(0) }
     var searchOwnsFocus by remember { mutableStateOf(false) }
@@ -145,7 +147,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val sourcesScroll = rememberLazyListState()
     val downloadsScroll = rememberLazyListState()
     val transferOpen = state.transfer != null || state.files.isNotEmpty()
-    val browsingFeeds = state.title == null && state.browsingFeeds
+    val browsingFeeds = !legacySearchPage && state.title == null && state.browsingFeeds
     val homeHeroes = remember(state.homeData.shelves, torrentCurrentDate()) { state.homeData.heroes }
     val homeHero = homeHeroes.getOrNull(state.homeData.heroIndex) ?: homeHeroes.firstOrNull()
     val reduceMotion = Settings.Global.getFloat(LocalContext.current.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -235,6 +237,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     }
     fun search() {
         if (!searchExpanded) searchOriginSurface = state.surface
+        if (!searchExpanded && !phone && !modernSearch) model.beginSearchPage()
         searchExpanded = true; searchActivation++
     }
     fun editSearch() {
@@ -447,7 +450,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             else if (phone) 16.dp else if (short) 12.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (browsingFeeds && !searchExpanded && !phoneDetails) 0.dp else if (short) 6.dp else 10.dp)) {
             if (state.title == null) {
-                if (state.downloadsOpen) {
+                if (legacySearchPage && state.query.isBlank()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopStart) {
+                        Text("Search movies or series", style = MaterialTheme.typography.titleMedium, color = Color.LightGray)
+                    }
+                } else if (state.downloadsOpen) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack, Modifier.size(40.dp).then(entryModifier("downloads-back")),
                             iconOnly = true, onClick = ::back)

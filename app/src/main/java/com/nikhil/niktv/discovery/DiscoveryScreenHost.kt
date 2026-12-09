@@ -234,7 +234,8 @@ internal fun DiscoveryScreenHost(
     val isTv = context.isTvLikeDevice(configuration)
     val phoneExperience = com.nikhil.niktv.discovery.usesDiscoveryPhoneLayout(configuration, isTv)
     val liveState = state
-    val retainSearch = !phoneExperience && LocalViewerLayout.current != com.nikhil.niktv.data.ViewerLayout.EASY &&
+    val modernMenuSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
+    val retainSearch = modernMenuSearch && !phoneExperience && LocalViewerLayout.current != com.nikhil.niktv.data.ViewerLayout.EASY &&
         usesDiscoverySearchShell(liveState.searchOpen, liveState.settingsOpen, liveState.offlineDownloadsOpen,
             liveState.movieMatchSelection != null || liveState.seriesMatchSelection != null)
     val sceneSnapshot = remember(liveState.savedProfile?.cacheKey()) { SearchSceneSnapshot(liveState.copy(searchOpen = false)) }
