@@ -3971,9 +3971,6 @@ internal fun PictureModeQuickOverlay(
     val isTv = context.isTvLikeDevice(configuration)
     val compactPhone = configuration.usesPhoneLayout(isTv)
     val columns = if (compactPhone) 2 else 4
-    val secondaryActionWidth = if (compactPhone) 76.dp else 96.dp
-    val settingsActionWidth = if (compactPhone) 108.dp else 112.dp
-    val actionHeight = 44.dp
     val modeRequesters = remember(profiles.map { it.id }) { profiles.map { FocusRequester() } }
     val skipRequester = remember { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
@@ -4019,32 +4016,8 @@ internal fun PictureModeQuickOverlay(
             }
         },
         actions = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayerPictureModeActionButton(
-                    label = "Settings",
-                    icon = Icons.Default.Tune,
-                    modifier = Modifier.width(settingsActionWidth).height(actionHeight).focusRequester(settingsRequester)
-                        .focusProperties { left = FocusRequester.Cancel; right = skipRequester; up = selectedModeRequester; down = FocusRequester.Cancel },
-                    onClick = onSettings
-                )
-                PlayerPictureModeActionButton(
-                    label = "Skip",
-                    modifier = Modifier.width(secondaryActionWidth).height(actionHeight).focusRequester(skipRequester)
-                        .focusProperties { left = settingsRequester; right = applyRequester; up = selectedModeRequester; down = FocusRequester.Cancel },
-                    onClick = onSkip
-                )
-                PlayerPictureModeActionButton(
-                    label = "Apply",
-                    primary = true,
-                    modifier = Modifier.width(secondaryActionWidth).height(actionHeight).focusRequester(applyRequester)
-                        .focusProperties { left = skipRequester; right = FocusRequester.Cancel; up = selectedModeRequester; down = FocusRequester.Cancel },
-                    onClick = onApply
-                )
-            }
+            PlayerPicturePreviewActions(selectedModeRequester, settingsRequester, skipRequester, applyRequester,
+                onSettings, onSkip, onApply)
         })
 }
 

@@ -85,13 +85,15 @@ internal fun VideoResizeQuickOverlay(
             }
         },
         actions = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Row(Modifier.widthIn(max = 232.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 NikTvActionButton("Skip", onClick = onSkip,
-                    modifier = Modifier.width(96.dp).height(44.dp).focusRequester(skipRequester)
+                    modifier = Modifier.weight(1f).height(44.dp).focusRequester(skipRequester)
                         .focusProperties { left = FocusRequester.Cancel; right = saveRequester; up = requesters[preview.ordinal]; down = FocusRequester.Cancel })
                 NikTvActionButton("Save", onClick = onSave, primary = true,
-                    modifier = Modifier.width(96.dp).height(44.dp).focusRequester(saveRequester)
+                    modifier = Modifier.weight(1f).height(44.dp).focusRequester(saveRequester)
                         .focusProperties { left = skipRequester; right = FocusRequester.Cancel; up = requesters[preview.ordinal]; down = FocusRequester.Cancel })
+            }
             }
         })
 }

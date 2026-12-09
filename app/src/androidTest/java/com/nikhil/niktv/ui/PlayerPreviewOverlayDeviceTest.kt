@@ -1,6 +1,7 @@
 package com.nikhil.niktv.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -18,6 +19,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
@@ -58,7 +62,10 @@ class PlayerPreviewOverlayDeviceTest {
     @Test fun picturePreviewIsCompactSelectableAndReturnsDirectly() = exercise(true, false)
     @Test fun sportsPictureUsesSharedCompactPreview() = exercise(true, true)
 
-    private fun exercise(picture: Boolean, sports: Boolean) {
+    @Test fun pictureFooterFits280DpWindowWithLargerFonts() = exercise(true, false, narrow = true)
+    @Test fun resizeFooterFits280DpWindowWithLargerFonts() = exercise(false, false, narrow = true)
+
+    private fun exercise(picture: Boolean, sports: Boolean, narrow: Boolean = false) {
         check(ins.targetContext.packageName.endsWith(".regression"))
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
@@ -67,7 +74,13 @@ class PlayerPreviewOverlayDeviceTest {
         var skipped = 0
         try {
             ins.setInTouchMode(false)
-            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+            ins.runOnMainSync { host.setContent {
+                val originalConfig = LocalConfiguration.current
+                val originalDensity = LocalDensity.current
+                val configuration = Configuration(originalConfig).apply { if (narrow) { screenWidthDp = 280; fontScale = 1.3f } }
+                CompositionLocalProvider(LocalConfiguration provides configuration,
+                    LocalDensity provides if (narrow) Density(originalDensity.density, 1.3f) else originalDensity) {
+                MaterialTheme(colorScheme = NikColors) {
                 var open by remember { mutableStateOf(false) }
                 var mode by remember { mutableStateOf(VideoResizeMode.FIT) }
                 val profiles = remember { VideoAppearancePreferences.profiles(ins.targetContext) }
@@ -89,7 +102,7 @@ class PlayerPreviewOverlayDeviceTest {
                     } else if (open) VideoResizeQuickOverlay(mode, { mode = it },
                         { applied++; open = false; origin.requestFocus() }, dismiss)
                 }
-            } } }
+            } } } }
             await("Origin focused") { focused("Preview origin") }
             events.clear()
             val originBefore = bounds("Preview origin", true)
@@ -101,6 +114,12 @@ class PlayerPreviewOverlayDeviceTest {
             val screen = ins.targetContext.resources.displayMetrics
             assertTrue("A corner overlay must leave most video visible", overlay.width().toLong() * overlay.height() < screen.widthPixels.toLong() * screen.heightPixels * .55)
             assertTrue("Overlay fits the screen", overlay.left >= 0 && overlay.top >= 0 && overlay.right <= screen.widthPixels && overlay.bottom <= screen.heightPixels)
+            val actionNames = if (picture) listOf("Settings", "Skip", "Apply") else listOf("Skip", "Save")
+            val actionBounds = actionNames.map { bounds(it, true) }
+            actionBounds.forEach { assertTrue("Footer action must stay inside the compact panel", overlay.contains(it)) }
+            for (i in actionBounds.indices) for (j in i + 1 until actionBounds.size)
+                assertFalse("Footer buttons cannot overlap", Rect.intersects(actionBounds[i], actionBounds[j]))
+            assertEquals("Footer actions share one height", 1, actionBounds.map { it.height() }.distinct().size)
             val before = bounds(initial, true)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             val adjacent = if (picture) "Movie" else "Fill"
@@ -122,6 +141,10 @@ class PlayerPreviewOverlayDeviceTest {
             while (target != null && !target.isFocusable) target = target.parent
             checkNotNull(target).performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             key(KeyEvent.KEYCODE_DPAD_UP)
+            if (picture && bounds("Settings", true).bottom <= bounds("Apply", true).top) {
+                await("Narrow footer Up reaches Settings") { focused("Settings") }
+                key(KeyEvent.KEYCODE_DPAD_UP)
+            }
             await("Footer Up reaches current mode") { focused(adjacent) }
             key(KeyEvent.KEYCODE_BACK)
         } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }

@@ -3,6 +3,12 @@ package com.nikhil.niktv.ui
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,6 +81,50 @@ internal fun PlayerPreviewOverlay(
                 }
                 Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
                 actions()
+            }
+        }
+    }
+}
+
+/** Stable action nodes adapt into Settings / Skip + Apply when the window is narrow. */
+@Composable
+internal fun PlayerPicturePreviewActions(selectedMode: FocusRequester, settings: FocusRequester,
+    skip: FocusRequester, apply: FocusRequester, onSettings: () -> Unit, onSkip: () -> Unit, onApply: () -> Unit) {
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < (320 * density.fontScale.coerceAtLeast(1f)).dp
+        val gap = with(density) { 8.dp.roundToPx() }
+        val height = 44.dp
+        Layout(content = {
+            NikTvActionButton("Settings", onSettings, icon = Icons.Default.Tune,
+                modifier = Modifier.height(height).focusRequester(settings).focusProperties {
+                    left = FocusRequester.Cancel; right = if (stacked) FocusRequester.Cancel else skip
+                    up = selectedMode; down = if (stacked) skip else FocusRequester.Cancel
+                })
+            NikTvActionButton("Skip", onSkip,
+                modifier = Modifier.height(height).focusRequester(skip).focusProperties {
+                    left = if (stacked) FocusRequester.Cancel else settings; right = apply
+                    up = if (stacked) settings else selectedMode; down = FocusRequester.Cancel
+                })
+            NikTvActionButton("Apply", onApply, primary = true,
+                modifier = Modifier.height(height).focusRequester(apply).focusProperties {
+                    left = skip; right = FocusRequester.Cancel
+                    up = if (stacked) settings else selectedMode; down = FocusRequester.Cancel
+                })
+        }) { children, constraints ->
+            val width = constraints.maxWidth
+            val settingsWidth = if (stacked) width else ((width - gap * 2) * 1.25f / 3.25f).toInt()
+            val secondaryWidth = ((width - if (stacked) gap else settingsWidth + gap * 2) / 2).coerceAtLeast(1)
+            fun measure(index: Int, cell: Int) = children[index].measure(constraints.copy(
+                minWidth = cell, maxWidth = cell, minHeight = 0))
+            val setting = measure(0, settingsWidth)
+            val cancel = measure(1, secondaryWidth)
+            val save = measure(2, secondaryWidth)
+            val rowHeight = maxOf(cancel.height, save.height)
+            layout(width, if (stacked) setting.height + gap + rowHeight else maxOf(setting.height, rowHeight)) {
+                setting.placeRelative(0, 0)
+                cancel.placeRelative(if (stacked) 0 else settingsWidth + gap, if (stacked) setting.height + gap else 0)
+                save.placeRelative(width - secondaryWidth, if (stacked) setting.height + gap else 0)
             }
         }
     }
