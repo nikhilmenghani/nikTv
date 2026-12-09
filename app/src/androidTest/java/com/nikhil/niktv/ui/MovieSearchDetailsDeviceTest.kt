@@ -64,6 +64,30 @@ class MovieSearchDetailsDeviceTest {
             while (node != null && !node.isFocusable && !node.isClickable) node = node.parent
             return node
         }
+        fun queryOwnsFocus(): Boolean {
+            if (root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true) return true
+            if (Build.VERSION.SDK_INT >= 30) return false
+            // Fire OS can retain a stale virtual-node focus flag after the
+            // read-only editor regains Compose focus. Its rendered red frame
+            // comes directly from queryFocused; require a broad border run,
+            // rather than mistaking the small red search icon for focus.
+            val query = find(root(), app.value.searchQuery) ?: return false
+            val bounds = Rect().also(query::getBoundsInScreen)
+            val image = ins.uiAutomation.takeScreenshot() ?: return false
+            try {
+                val left = bounds.left.coerceIn(0, image.width)
+                val right = bounds.right.coerceIn(left, image.width)
+                if (right - left < 48) return false
+                return (bounds.top.coerceAtLeast(0) until bounds.bottom.coerceAtMost(image.height)).any { y ->
+                    val red = (left until right).count { x ->
+                        val pixel = image.getPixel(x, y)
+                        android.graphics.Color.red(pixel) >= 240 && android.graphics.Color.green(pixel) in 25..100 &&
+                            android.graphics.Color.blue(pixel) in 30..120
+                    }
+                    red >= (right - left) * .65f
+                }
+            } finally { image.recycle() }
+        }
         fun await(message: String, condition: () -> Boolean) {
             val deadline = SystemClock.uptimeMillis() + 10000
             while (SystemClock.uptimeMillis() < deadline) { ins.waitForIdleSync(); if (condition()) return; SystemClock.sleep(40) }
@@ -181,7 +205,7 @@ class MovieSearchDetailsDeviceTest {
             // Back would close modern search rather than submit the query.
             run {
                 await("Search focuses its query editor") {
-                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+                    queryOwnsFocus()
                 }
                 if (root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable != true) {
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -206,12 +230,12 @@ class MovieSearchDetailsDeviceTest {
                 ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
                 try {
                     await("Native Left DOWN returns directly to the read-only query") {
-                        root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+                        queryOwnsFocus()
                     }
                     NavigationAuditEvidence.capture("movie-search-query-left-down-$modern-$tv")
                 } finally { ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT)) }
                 await("Native Left UP preserves the query focus") {
-                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+                    queryOwnsFocus()
                 }
                 assertFalse("Query return must not visit the header: $closeFocusEvents",
                     closeFocusEvents.any { event -> event.split(' ').any { it == "Home" || it == "Back" } })
@@ -221,10 +245,12 @@ class MovieSearchDetailsDeviceTest {
             if (!modern) assertNotNull("Legacy search retains the navigation tabs above its page", control("Movies"))
             NavigationAuditEvidence.capture("movie-search-layout-$modern-$tv")
             await("Query owns the starting focus for result navigation") {
-                root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+                queryOwnsFocus()
             }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down enters the selected Movies filter") { control("Search type: Movies")?.isFocused == true }
+            assertFalse("Query arrows must not fall back through Home or Back: $closeFocusEvents",
+                closeFocusEvents.any { event -> event.split(' ').any { it == "Home" || it == "Back" } })
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down reaches the provider action") { control("Search provider")?.isFocused == true }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
