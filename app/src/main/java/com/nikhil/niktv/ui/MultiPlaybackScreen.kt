@@ -94,15 +94,19 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     val latestPersist by rememberUpdatedState<(Boolean) -> Unit> { persistCombination(it) }
     LaunchedEffect(controller.tiles.map { it.media.media.id }) { latestPersist(true) }
-    val reported = remember(controller) { longArrayOf(-1L, -1L) }
+    val reported = remember(controller) { mutableMapOf<Int, Triple<String, Long, Long>>() }
     fun report() {
-        val position = controller.primaryPosition()
-        val duration = controller.primaryDuration()
-        if (primary.catalogType != CatalogType.LIVE_TV && duration > 0 &&
-            (position != reported[0] || duration != reported[1])) {
-            reported[0] = position; reported[1] = duration
-            environment.reportProgress?.invoke(controller.tiles.first().media, position, duration)
-                ?: onProgress(controller.tiles.first().media.progressKey, position, duration)
+        reported.keys.retainAll(controller.tiles.map { it.slot }.toSet())
+        for (tile in controller.tiles) {
+            if (tile.media.catalogType == CatalogType.LIVE_TV) continue
+            val position = tile.player?.currentPosition?.coerceAtLeast(0) ?: tile.position
+            val duration = tile.player?.duration?.coerceAtLeast(0) ?: tile.duration
+            val sample = Triple(tile.media.progressKey, position, duration)
+            if (duration > 0 && reported[tile.slot] != sample) {
+                environment.reportProgress?.invoke(tile.media, position, duration)
+                    ?: onProgress(tile.media.progressKey, position, duration)
+                reported[tile.slot] = sample
+            }
         }
     }
     fun exit() {

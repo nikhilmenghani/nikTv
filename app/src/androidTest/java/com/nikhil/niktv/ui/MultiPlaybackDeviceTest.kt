@@ -502,6 +502,36 @@ class MultiPlaybackDeviceTest {
         }
         return walk(ins.uiAutomation.rootInActiveWindow)
     }
+
+    @Test fun exitingMixedViewReportsProgressForEveryOnDemandPane() {
+        val activity = host()
+        val reported = mutableSetOf<String>()
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val companion = media("${server.base}/movie.mp4", CatalogType.SERIES)
+                .copy(media = channel(51), progressKey = "secondary-progress", playWhenReady = false)
+            val primary = media("${server.base}/movie.mp4", CatalogType.MOVIES)
+                .copy(progressKey = "primary-progress", companionMedia = listOf(companion), playWhenReady = false)
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { error("Retained links only") },
+                reportProgress = { playing, _, duration -> if (duration > 0) reported += playing.progressKey })
+            main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
+            } } }
+            await("Both paused panes are prepared before exit") {
+                var prepared = 0
+                main {
+                    fun inspect(view: android.view.View) {
+                        if (view is androidx.media3.ui.PlayerView && view.player?.duration?.let { it > 0 } == true) prepared++
+                        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+                    }
+                    inspect(activity.window.decorView)
+                }
+                prepared == 2
+            }
+            await("Primary seek control is ready") { find("Seek selected pane") != null }
+            activate("Single player")
+            main { assertEquals(setOf("primary-progress", "secondary-progress"), reported) }
+        } } finally { main { activity.finish() } }
+    }
     private fun button(label: String): AccessibilityNodeInfo? {
         var node = find(label)
         repeat(10) { if (node?.isClickable == true) return node; node = node?.parent }
