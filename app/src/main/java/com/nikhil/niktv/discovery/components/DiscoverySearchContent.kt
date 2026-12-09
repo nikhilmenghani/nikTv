@@ -153,7 +153,8 @@ internal fun DiscoverySearchContent(
     queryFocusRequester: FocusRequester? = null,
     headerHasFocus: Boolean = false,
     cancelSearch: () -> Unit = {},
-    easyHome: (() -> Unit)? = null
+    easyHome: (() -> Unit)? = null,
+    editingChanged: (Boolean) -> Unit = {}
 ) {
     val easy = easyHome != null
     val inlineHeader = com.nikhil.niktv.discovery.LocalInlineSearchHeader.current.takeUnless { easy }
@@ -170,6 +171,12 @@ internal fun DiscoverySearchContent(
         mutableStateOf(false)
     }
     var searchEditing by remember { mutableStateOf(false) }
+    val currentEditingChanged by rememberUpdatedState(editingChanged)
+    DisposableEffect(searchEditing) {
+        currentEditingChanged(searchEditing)
+        onDispose { }
+    }
+    DisposableEffect(Unit) { onDispose { currentEditingChanged(false) } }
     var queryEditor by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length)))
     }

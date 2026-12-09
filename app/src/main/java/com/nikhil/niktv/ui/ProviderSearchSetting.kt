@@ -7,5 +7,5 @@ import androidx.compose.ui.Modifier
 internal fun ProviderSearchSetting(automatic: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     SettingsControlRow("Automatic provider search", modifier = modifier, checked = automatic,
         onToggle = change,
-        description = "Off: search cached titles while typing; press Search to check IPTV. On: also check IPTV automatically after a pause.")
+        description = "Finish typing before searching. Off: press Search to check IPTV. On: also check IPTV automatically after closing the keyboard.")
 }

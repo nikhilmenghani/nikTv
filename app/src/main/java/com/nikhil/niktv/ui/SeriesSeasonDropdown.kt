@@ -61,19 +61,13 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
             title = "Choose season", initialFocus = if (selected != null || seasons.isNotEmpty()) selectedEntry else null,
             scrollContent = false) {
             val choices = remember(seasons, selected) { (seasons + listOfNotNull(selected)).distinct().sorted() }
-            val initial = choices.indexOf(selected).coerceAtLeast(0)
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
-            if (choices.isNotEmpty()) LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * .56f).dp),
-                state = list, contentPadding = PaddingValues(2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(choices, key = { it }) { season ->
-                    EpisodeSortMenuItem("Season $season", Icons.Default.Tv, selected = season == selected,
-                        modifier = if (season == (selected ?: choices.first())) Modifier.focusRequester(selectedEntry) else Modifier) {
-                        expanded = false
-                        runCatching { requester.requestFocus() }
-                        choose(season)
-                        restore()
-                    }
+            SeasonChoiceGrid(choices, selected) { season, cell ->
+                EpisodeSortMenuItem("Season $season", Icons.Default.Tv, selected = season == selected,
+                    modifier = cell.then(if (season == (selected ?: choices.first())) Modifier.focusRequester(selectedEntry) else Modifier)) {
+                    expanded = false
+                    runCatching { requester.requestFocus() }
+                    choose(season)
+                    restore()
                 }
             }
             refresh?.let { action ->
@@ -90,4 +84,37 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
 internal fun SeriesActionsMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
     TileActionsDropdown(expanded, dismiss, content)
 
+}
+
+/** Balanced rows keep long season lists compact without changing selection or entry focus. */
+@Composable
+internal fun SeasonChoiceGrid(choices: List<Int>, selected: Int?,
+    item: @Composable (Int, Modifier) -> Unit) {
+    if (choices.isEmpty()) return
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (choices.size < 6) 1 else
+            ((maxWidth.value + 8f) / (156f * fontScale.coerceAtLeast(1f) + 8f)).toInt().coerceIn(1, 3)
+        val sizes = sheetActionRowSizes(choices.size, columns)
+        val rows = remember(choices, sizes) {
+            var offset = 0
+            sizes.map { size -> choices.subList(offset, offset + size).also { offset += size } }
+        }
+        val initialRow = rows.indexOfFirst { selected in it }.coerceAtLeast(0)
+        val list = rememberLazyListState(initialFirstVisibleItemIndex = initialRow)
+        val width = (maxWidth - 4.dp - 8.dp * (sizes.first() - 1)) / sizes.first()
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = (config.screenHeightDp * .56f).dp),
+            state = list, contentPadding = PaddingValues(2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(rows, key = { it.first() }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.CenterHorizontally)) {
+                    row.forEach { season ->
+                        key(season) {
+                            CompositionLocalProvider(LocalTileActionWidth provides width) { item(season, Modifier.width(width)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

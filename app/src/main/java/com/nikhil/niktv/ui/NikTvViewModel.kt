@@ -343,6 +343,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private val foregroundCatalogueReads = MutableStateFlow(0)
     private val catalogueInteraction = MutableStateFlow(0L)
     private var searchPreviewJob: kotlinx.coroutines.Job? = null
+    private var searchInputEditing = false
     private var searchServerJob: kotlinx.coroutines.Job? = null
 
     init {
@@ -5706,7 +5707,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 searchProviderMessage = null,
                 searchServerLoading = false,
                 searchResults = emptyList(),
-                searchLocalLoading = query.isNotBlank(),
+                searchLocalLoading = query.isNotBlank() && !searchInputEditing,
                 searchUsedServer = false,
                 searchPage = 0,
                 searchHasMore = false,
@@ -5717,7 +5718,19 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
         val current = _state.value
         // Check device caches first. A miss may reach the provider only after typing pauses.
-        scheduleSearchPreview(query, current.searchType, current.searchCategoryId)
+        if (!searchInputEditing) scheduleSearchPreview(query, current.searchType, current.searchCategoryId)
+    }
+
+    fun setSearchInputEditing(editing: Boolean) {
+        if (searchInputEditing == editing) return
+        searchInputEditing = editing
+        searchPreviewJob?.cancel()
+        if (editing) _state.update { it.copy(searchLocalLoading = false) }
+        else {
+            val current = _state.value
+            if (current.searchOpen && current.searchQuery.isNotBlank() && searchServerJob?.isActive != true)
+                scheduleSearchPreview(current.searchQuery, current.searchType, current.searchCategoryId)
+        }
     }
 
     private fun scheduleSearchPreview(
@@ -5728,6 +5741,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         searchPreviewJob?.cancel()
 
         val normalizedQuery = query.trim()
+        if (searchInputEditing) return
         if (normalizedQuery.isBlank()) {
             _state.update {
                 it.copy(
@@ -6314,9 +6328,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
         val startedAt = SystemClock.elapsedRealtime()
         val matchesTitle = titleKeywordMatcher(query)
+        // A previously watched/saved provider title is also a local cache hit,
+        // even when its catalogue page has not been loaded on this device.
+        val knownItems = knownPortalSearchItems(profileKey, type, snapshot.recentlyPlayed, snapshot.favorites)
+            .filter { (categoryId == "*" || it.portalCategoryId == categoryId) &&
+                (snapshot.categoryFilters[filterKey(profileKey.orEmpty(), catalogType)]?.let { enabled ->
+                    it.portalCategoryId in enabled } ?: true) }
         // Already-loaded matches are usable immediately while the larger saved
         // index is read. Continue below so partial caches never hide other matches.
-        val earlyCandidates = (memoryBrowse + snapshot.items.takeIf {
+        val earlyCandidates = (memoryBrowse + knownItems + snapshot.items.takeIf {
             snapshot.selectedType == catalogType && snapshot.selectedSeries == null
         }.orEmpty().filter { categoryId == "*" || it.portalCategoryId == categoryId })
             .distinctBy { it.id }
@@ -7190,7 +7210,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val recent = RecentItem(if (target.series) FavoriteKind.SERIES else FavoriteKind.MOVIE,
             series ?: item, lastPlayed = item.takeIf { target.series }, profileKey = picker.profileKey,
             alternateTarget = target.copy(provider = alternateHistoryProvider(target.provider, stream.label), preferredHeight = stream.height))
-        val updated = (listOf(recent) + _state.value.recentlyPlayed).distinctBy { it.key }.take(MAX_RECENT_ITEMS)
+        val updated = retainRecentHistory(listOf(recent) + _state.value.recentlyPlayed)
         _state.update { it.copy(recentlyPlayed = updated) }
         allRecentlyPlayed = allRecentlyPlayed.filterNot { it.profileKey == picker.profileKey } + updated
         val persisted = allRecentlyPlayed
@@ -8457,8 +8477,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 categoryTitle = _state.value.rawCategoriesByType[type]
                     .orEmpty().firstOrNull { it.id == item.portalCategoryId }?.title))
         }
-        val updated = (additions + _state.value.recentlyPlayed.filterNot { it.kind == FavoriteKind.EPISODE })
-            .distinctBy { it.key }.take(MAX_RECENT_ITEMS)
+        val updated = retainRecentHistory(additions + _state.value.recentlyPlayed.filterNot { it.kind == FavoriteKind.EPISODE })
         _state.update { it.copy(recentlyPlayed = updated) }
         allRecentlyPlayed = allRecentlyPlayed.filterNot { it.profileKey == profileKey } + updated
         store.saveRecentlyPlayed(allRecentlyPlayed, userScope)
@@ -10033,7 +10052,6 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     companion object {
         private const val PLAYBACK_QUEUE_LOG_TAG = "NikTvQueue"
-        private const val MAX_RECENT_ITEMS = 100
         private const val MAX_PROGRESS_ITEMS = 200
         private const val MAX_PLAYBACK_URLS = 500
         private const val EPISODE_METADATA_VERSION = 4

@@ -120,7 +120,9 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
 
     NikContentSheet(onDismissRequest = { if (editing) { editing = false; keyboard?.hide() } else close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = !editing),
-        sheetMaxWidth = 1280.dp) {
+        // This is an editor with a long independently scrolling grid. A downward
+        // list fling must not hand off to sheet dismissal and discard its draft.
+        sheetMaxWidth = 1280.dp, swipeToDismiss = false) {
         val view = LocalView.current
         DisposableEffect(view) {
             val window = (view.parent as? DialogWindowProvider)?.window

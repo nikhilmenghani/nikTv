@@ -226,6 +226,7 @@ internal fun DiscoveryScreenHost(
     openEasyFavorite: (FavoriteItem) -> Unit = openFavorite,
     openEasySearchResult: (MediaItem) -> Unit = openSearchResult,
     configureTmdbBrowse: (TmdbBrowseOptions) -> Unit = {},
+    searchEditingChanged: (Boolean) -> Unit = {},
 ) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -444,6 +445,7 @@ internal fun DiscoveryScreenHost(
                     openCategoryManager = openCategoryManager
                 )
                 state.searchOpen && !searchUnderlay -> DiscoverySearchContent(
+                    editingChanged = searchEditingChanged,
                     state = state,
                     close = closeSearch,
                     setType = setSearchType,
@@ -670,6 +672,7 @@ internal fun DiscoveryScreenHost(
         browseStateHolder.SaveableStateProvider("easy-search:${state.savedProfile?.cacheKey()}") {
             val results = remember(state.searchResults) { state.searchResults.filter(MediaItem::isEasyIptvTitle) }
             DiscoverySearchContent(
+                editingChanged = searchEditingChanged,
                 state = state.copy(searchResults = results), close = closeSearch,
                 setType = setSearchType, setCategory = setSearchCategory, setQuery = setSearchQuery, search = search,
                 cancelSearch = cancelSearch, useRecent = useRecentSearch, deleteRecent = deleteRecentSearch,
@@ -785,9 +788,11 @@ internal fun DiscoveryScreenHost(
     }
 
     }
-    state.providerMovieDetails?.takeIf { it.profile == state.savedProfile?.cacheKey() && it.profile == state.session?.profile?.cacheKey() && state.nowPlaying == null &&
-        state.movieMatchSelection == null && state.seriesMatchSelection == null && (state.selectedSeries == null || state.searchOpen || state.favoritesOpen) }?.let { selected ->
-        com.nikhil.niktv.discovery.ProviderMovieDetailDialog(state, selected, playProviderMovie, closeProviderMovie,
+    // The retained state freezes only the browse scene. Modal selections must
+    // follow live state, including those opened from the search above that scene.
+    liveState.providerMovieDetails?.takeIf { it.profile == liveState.savedProfile?.cacheKey() && it.profile == liveState.session?.profile?.cacheKey() && liveState.nowPlaying == null &&
+        liveState.movieMatchSelection == null && liveState.seriesMatchSelection == null && (liveState.selectedSeries == null || liveState.searchOpen || liveState.favoritesOpen) }?.let { selected ->
+        com.nikhil.niktv.discovery.ProviderMovieDetailDialog(liveState, selected, playProviderMovie, closeProviderMovie,
             favorite = toggleFavoriteEntry, download = downloadForOffline, removeDownload = removeOfflineDownload,
             openTmdbMovie = openTrendingMovie, openTmdbSeries = openTrendingSeries)
     }

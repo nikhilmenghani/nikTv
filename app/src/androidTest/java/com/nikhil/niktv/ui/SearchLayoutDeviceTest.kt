@@ -272,6 +272,15 @@ class SearchLayoutDeviceTest {
             assertTrue("Search must not grow beyond the original menu", bounds(clickable(control("Close search")!!)).right <= menuRight + 2)
             await("Artwork underlay is measured") { artworkBounds.get() != null }
             val artworkWithKeyboard = artworkBounds.get()
+            var typed = ""
+            for (letter in "age of ultron") {
+                instrumentation.sendStringSync(letter.toString())
+                typed += letter
+                await("Inline editor accepts the complete prefix '$typed'") { app.value.searchQuery == typed }
+                Thread.sleep(1100)
+                assertTrue("Result arrivals must not take editor focus after '$typed'", queryNode()?.isFocused == true)
+                assertTrue("Typing keeps the keyboard open after '$typed'", WindowInsetsVisible(host))
+            }
             val input = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "friends") }
             assertTrue(queryNode()!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input))
             val shortWindow = host.resources.configuration.screenHeightDp < 480

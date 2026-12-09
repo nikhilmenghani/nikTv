@@ -78,17 +78,57 @@ class BottomSheetNavigationDeviceTest {
         await("A season sheet opens directly on the selected season") { node("Choose season") != null && focused("Season 17") }
         SystemClock.sleep(400) // Let the entrance animation finish before measuring its fixed header.
         val header = bounds("Choose season")
-        for (season in 18..25) {
+        NavigationAuditEvidence.capture("bottom-sheet-season-grid-selected")
+        fun cardBounds(label: String): Rect {
+            var n = checkNotNull(node(label))
+            while (!n.isClickable && n.parent != null) n = n.parent
+            return Rect().also { n.getBoundsInScreen(it) }
+        }
+        val selectedBounds = cardBounds("Season 17")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Right reaches the adjacent grid cell") { focused("Season 18") }
+        assertEquals("Season cards have equal width", selectedBounds.width(), cardBounds("Season 18").width())
+        assertEquals("Adjacent seasons share a row", selectedBounds.top, cardBounds("Season 18").top)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Left returns to selected season") { focused("Season 17") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Left reaches first column") { focused("Season 16") }
+        for (season in listOf(19, 22, 24)) {
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("D-pad reaches season $season") { focused("Season $season") }
             assertEquals("Focus scrolling must not drag the sheet", header, bounds("Choose season"))
         }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Last balanced row remains navigable") { focused("Season 25") }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Refresh seasons remains reachable after the last season") { focused("Refresh seasons") }
         NavigationAuditEvidence.capture("bottom-sheet-season-last")
         key(KeyEvent.KEYCODE_BACK)
         await("Back returns directly to the season trigger") { node("Choose season") == null && focused("Season 17") }
         assertFalse("The page's first action must never flash focus", focusEvents.contains("unrelated"))
+    }
+
+    @Test fun nineSeasonsUseCompactBalancedRowsAndSelectionReturnsToOrigin() {
+        var selected by mutableStateOf(5)
+        fixture({
+            val origin = remember { FocusRequester() }
+            Column(Modifier.fillMaxSize().padding(16.dp).initialFocusEntry(origin)) {
+                SeriesSeasonDropdown((1..9).toList(), selected, origin, choose = { selected = it })
+            }
+        }) {
+            await("Season five trigger focused") { focused("Season 5") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected grid season focused") { node("Choose season") != null && focused("Season 5") }
+            SystemClock.sleep(400)
+            assertEquals("Seasons share a compact row", bounds("Season 5").top, bounds("Season 6").top)
+            NavigationAuditEvidence.capture("bottom-sheet-season-nine-grid")
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Adjacent season is reachable") { focused("Season 6") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Choosing a season restores directly to the updated trigger") {
+                node("Choose season") == null && selected == 6 && focused("Season 6")
+            }
+        }
     }
 
     @Test fun nestedBackUpdatesContentWithoutHidingTheSurvivingSheet() = fixture({

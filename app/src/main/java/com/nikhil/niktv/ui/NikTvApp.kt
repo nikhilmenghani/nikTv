@@ -763,6 +763,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     ,closeSearch = vm::closeSearch
                     ,setSearchType = vm::setSearchType
                     ,setSearchQuery = vm::setSearchQuery
+                    ,searchEditingChanged = vm::setSearchInputEditing
                     ,search = vm::search
                     ,cancelSearch = vm::cancelSearch
                     ,useRecentSearch = vm::useRecentSearch

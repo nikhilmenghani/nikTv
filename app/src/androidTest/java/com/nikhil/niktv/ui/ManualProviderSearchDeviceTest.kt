@@ -131,6 +131,31 @@ class ManualProviderSearchDeviceTest {
         assertEquals("A waiting fallback must recheck the preference before requesting", before, requests.size)
     }
 
+    @Test fun typingTheWholeTitleDefersSearchUntilSubmissionAndFindsKnownHindiVersion() = fixture { vm, state, _, requests ->
+        val hindi = MediaItem("hindi-ultron", "Avengers: Age of Ultron (Hindi-Amazon Prime) - HINDI | ENGLISH DUBB MOVIES",
+            null, null, portalCategoryId = "movies")
+        state.value = state.value.copy(automaticProviderSearch = true, items = emptyList(), recentlyPlayed = listOf(
+            RecentItem(FavoriteKind.MOVIE, hindi, profileKey = state.value.savedProfile!!.cacheKey())))
+        ins.runOnMainSync { vm.setSearchInputEditing(true) }
+        var prefix = ""
+        for (part in listOf("a", "ge", " of", " ultron")) {
+            prefix += part
+            ins.runOnMainSync { vm.setSearchQuery(prefix) }
+            Thread.sleep(1400)
+            assertTrue("The IME owns editing without starting a search", requests.isEmpty())
+            assertFalse(state.value.searchLocalLoading)
+            assertFalse(state.value.searchServerLoading)
+        }
+        // The keyboard's Search action is explicit even before IME dismissal.
+        state.value = state.value.copy(automaticProviderSearch = false)
+        ins.runOnMainSync { vm.search() }
+        await("Explicit Search finds the known Hindi movie without its catalogue page") {
+            state.value.searchResults.any { it.id == hindi.id } }
+        await("Submitted search checks provider") { requests.isNotEmpty() }
+        assertEquals("age of ultron", state.value.searchQuery)
+        ins.runOnMainSync { vm.setSearchInputEditing(false) }
+    }
+
     @Test fun settingTogglesAndKeepsDpadFocusAcrossLayouts() = fixture { _, _, store, requests ->
         ins.setInTouchMode(false)
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)

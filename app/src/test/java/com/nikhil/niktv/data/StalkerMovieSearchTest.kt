@@ -66,4 +66,13 @@ class StalkerMovieSearchTest {
         val page = search("""{"id":"movie","name":"Heart of the Beast","tmdb_id":"0"}""")
         assertNull(page.items.single().externalTmdbId)
     }
+
+    @Test fun partialTitleKeepsHindiAndEnglishMovieVersions() {
+        val page = search("""
+            {"id":"hindi","name":"Avengers: Age of Ultron (Hindi-Amazon Prime) - HINDI | ENGLISH DUBB MOVIES","is_series":"0"},
+            {"id":"english","name":"Avengers: Age of Ultron (English)","is_series":"0"},
+            {"id":"other","name":"Avengers: Infinity War","is_series":"0"}
+        """.trimIndent(), "age of ultron", lookup = false)
+        assertEquals(setOf("hindi", "english"), page.items.map { it.id }.toSet())
+    }
 }

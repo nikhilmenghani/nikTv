@@ -1,0 +1,192 @@
+package com.nikhil.niktv.ui
+
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.data.TmdbClient
+import com.nikhil.niktv.discovery.*
+import com.nikhil.niktv.model.*
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Production screen host and movie dialog; no credentials, playback or remote data. */
+class MovieSearchDetailsDeviceTest {
+    @Test fun tabletSearchSelectionShowsDetailsAboveSearch() = verify(false)
+    @Test fun tvLayoutSearchSelectionShowsDetailsAboveSearch() = verify(true)
+
+    private fun verify(tv: Boolean) {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        check(!TmdbClient().configured) { "This isolated fixture must not have metadata credentials" }
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val profile = PortalProfile("Fixture", "https://fixture.invalid", "fixture")
+        val movie = MediaItem("english", "Avengers: Age of Ultron (English)", null, null,
+            description = "A local movie description", portalCategoryId = "movies", searchResultType = SearchContentType.MOVIES)
+        val app = mutableStateOf(NikTvState(savedProfile = profile,
+            session = PortalSession(profile, "fixture", "https://fixture.invalid", "", "", ""),
+            restoring = false, homeOpen = false, favoritesOpen = true, selectedType = CatalogType.MOVIES,
+            rawCategoriesByType = mapOf(CatalogType.MOVIES to listOf(Category("movies", "Movies", CatalogType.MOVIES)))))
+        var plays = 0
+        fun root(): AccessibilityNodeInfo? {
+            if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            return ins.uiAutomation.rootInActiveWindow
+        }
+        fun find(n: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+            n ?: return null
+            if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
+            repeat(n.childCount) { find(n.getChild(it), label)?.let { found -> return found } }
+            return null
+        }
+        fun control(label: String): AccessibilityNodeInfo? {
+            var node = find(root(), label)
+            while (node != null && !node.isFocusable && !node.isClickable) node = node.parent
+            return node
+        }
+        fun await(message: String, condition: () -> Boolean) {
+            val deadline = SystemClock.uptimeMillis() + 10000
+            while (SystemClock.uptimeMillis() < deadline) { ins.waitForIdleSync(); if (condition()) return; SystemClock.sleep(40) }
+            NavigationAuditEvidence.capture("movie-search-details-failure-$tv")
+            assertTrue(message, condition())
+        }
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent {
+                val configuration = Configuration(LocalConfiguration.current).apply {
+                    if (tv) uiMode = Configuration.UI_MODE_TYPE_TELEVISION
+                }
+                CompositionLocalProvider(LocalConfiguration provides configuration) {
+                    MaterialTheme(colorScheme = NikColors) {
+                        DiscoveryScreenHost(
+                            state = app.value,
+                            selectType = { },
+                            selectCategory = { },
+                            play = { },
+                            openTrendingMovie = { },
+                            selectTmdbMovieMatch = { },
+                            closeTmdbMovieMatches = { },
+                            openTrendingSeries = { },
+                            selectTmdbSeriesMatch = { },
+                            closeTmdbSeriesMatches = { },
+                            closeSeries = { },
+                            refreshCatalog = { },
+                            openFavorites = { },
+                            closeFavorites = { },
+                            openHome = { },
+                            openRecent = { },
+                            openSeriesFromHome = { },
+                            removeRecent = { },
+                            dismissRecommendation = { },
+                            dismissWatchedEpisode = { _, _ -> },
+                            markEpisodeWatched = { _, _ -> },
+                            clearRecent = { },
+                            openFavorite = { },
+                            toggleFavorite = { },
+                            toggleFavoriteEntry = { },
+                            openSettings = { },
+                            closeSettings = { },
+                            reauthenticate = { },
+                            editProfile = { },
+                            logout = { },
+                            setCacheIntervalMinutes = { },
+                            setInitialCatalogItems = { },
+                            setPlayerControlsTimeoutSeconds = { },
+                            setKeepAwakeOnlyDuringPlayback = { },
+                            setAutomaticReauthentication = { },
+                            setPlaybackEngine = { },
+                            setSeriesStartSeason = { },
+                            loadSeriesSeason = { },
+                            setUseTmdbEpisodeMetadata = { },
+                            refreshTmdbEpisodeCache = { },
+                            downloadForOffline = { _, _, _ -> },
+                            removeOfflineDownload = { _, _ -> },
+                            removeAllOfflineDownloads = { },
+                            toggleSeriesWatch = { },
+                            openWatchedEpisode = { _, _ -> },
+                            setBrowseLayout = { },
+                            openSearch = { app.value = app.value.copy(searchOpen = true, searchQuery = "age of ultron", searchType = SearchContentType.MOVIES, searchResults = listOf(movie)) },
+                            closeSearch = { app.value = app.value.copy(searchOpen = false) },
+                            setSearchType = { },
+                            setSearchQuery = { },
+                            search = { },
+                            useRecentSearch = { },
+                            deleteRecentSearch = { },
+                            openSearchResult = { item -> app.value = app.value.copy(providerMovieDetails = ProviderMovieDetails(profile.cacheKey(), item, listOf(item))) },
+                            loadMoreSearch = { },
+                            loadMoreCatalog = { },
+                            loadMoreEpisodes = { },
+                            setSearchCategory = { },
+                            addProfile = { },
+                            exportBackup = { },
+                            importBackup = { },
+                            importBackupContent = { },
+                            openProfileSwitcher = { },
+                            switchProfile = { },
+                            removeProfile = { },
+                            setPreconfiguredProfileEnabled = { _, _ -> },
+                            openCategoryManager = { },
+                            removeCategoryFilter = { _, _ -> },
+                            setTmdbSections = { _, _ -> },
+                            resetScreenConfiguration = { },
+                            openModernTmdbSection = { },
+                            openModernIptvCategory = { },
+                            closeModernSection = { },
+                            loadMoreModernTmdbSection = { },
+                            enrichFocusedCatalogMetadata = { _, _ -> },
+                            enrichVisibleLiveGuides = { },
+                            refreshLiveProgramme = { },
+                            refreshTmdbMatches = { _, _ -> },
+                            findChannelsInCategory = { },
+                            cancelCategoryFind = { },
+                            openOfflineDownloads = { },
+                            closeOfflineDownloads = { },
+                            playOfflineDownload = { },
+                            playRecording = { },
+                            playProviderMovie = { plays++ },
+                            closeProviderMovie = { app.value = app.value.copy(providerMovieDetails = null) },
+                        )
+                    }
+                }
+            } }
+            await("Production Search control is available") { control("Search") != null }
+            var search = find(root(), "Search")
+            while (search != null && !search.isClickable) search = search.parent
+            assertTrue(requireNotNull(search).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            await("Search action opens the production search route") { app.value.searchOpen }
+            await("Search result is visible") { control(movie.title) != null }
+            val row = control(movie.title)!!
+            assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Result owns D-pad focus") { control(movie.title)?.isFocused == true }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected details appear without dismissing search") { control("Play") != null }
+            assertTrue("The query remains available beneath the dialog", app.value.searchOpen)
+            assertEquals(movie.id, app.value.providerMovieDetails?.item?.id)
+            assertEquals("age of ultron", app.value.searchQuery)
+            await("Dialog enters directly on Play") { control("Play")?.isFocused == true }
+            val before = Rect().also { control("Play")!!.getBoundsInScreen(it) }
+            NavigationAuditEvidence.capture("movie-search-details-$tv")
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right reaches My List") { control("My List")?.isFocused == true }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left returns to Play") { control("Play")?.isFocused == true }
+            assertEquals(before, Rect().also { control("Play")!!.getBoundsInScreen(it) })
+            assertEquals(0, plays)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Play invokes the selected movie callback") { plays == 1 }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("Back returns to the same search result") { app.value.providerMovieDetails == null &&
+                app.value.searchOpen && control(movie.title)?.isFocused == true }
+            assertEquals("age of ultron", app.value.searchQuery)
+            NavigationAuditEvidence.capture("movie-search-return-$tv")
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+}
