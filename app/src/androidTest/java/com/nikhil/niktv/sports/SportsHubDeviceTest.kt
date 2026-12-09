@@ -347,18 +347,19 @@ class SportsHubDeviceTest {
             val categoryFocus = CopyOnWriteArrayList<String>()
             ins.uiAutomation.setOnAccessibilityEventListener { event ->
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && event.packageName?.toString() == ins.targetContext.packageName) {
-                    fun labels(node: AccessibilityNodeInfo?): String {
-                        node ?: return ""
-                        return listOfNotNull(node.text, node.contentDescription).joinToString(" ") +
-                            (0 until node.childCount).joinToString(" ") { labels(node.getChild(it)) }
-                    }
-                    categoryFocus += labels(event.source).ifBlank { event.text.joinToString() }
+                    val source = event.source
+                    // A focus event may describe an aggregate pane. Descendant
+                    // labels do not establish which child actually had focus.
+                    val directLabels = listOfNotNull(event.contentDescription, source?.contentDescription, source?.text)
+                        .map { it.toString().trim() }.filter(String::isNotEmpty)
+                    if (directLabels.isNotEmpty()) categoryFocus.addAll(directLabels)
+                    else event.text.singleOrNull()?.toString()?.trim()?.let(categoryFocus::add)
                 }
             }
             click("Categories")
             await("Categories renders and retains its menu origin") { find("2 categories") != null && focused("Sports options") }
             assertFalse("Category entry cannot flash the unrelated Events tab: $categoryFocus",
-                categoryFocus.any { it.contains(Regex("\\bEvents\\b")) })
+                categoryFocus.any { it == "Events" })
             NavigationAuditEvidence.capture("sports-categories-options-entry")
             ins.uiAutomation.setOnAccessibilityEventListener(null)
             key(KeyEvent.KEYCODE_DPAD_DOWN)

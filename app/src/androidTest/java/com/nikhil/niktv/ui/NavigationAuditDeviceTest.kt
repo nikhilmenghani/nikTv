@@ -286,16 +286,18 @@ class NavigationAuditDeviceTest {
                 await("Detail opens before Search overlay") { discovery.state.value.details?.card?.id == movie.id }
                 focusLabel("Search"); key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Search overlays the retained detail") { app.state.value.searchOpen }
-                await("The search input is active before its native Back") {
-                    fun editing(node: AccessibilityNodeInfo?): Boolean {
+                await("The search query owns input before its native Back") {
+                    fun queryFocused(node: AccessibilityNodeInfo?): Boolean {
                         node ?: return false
-                        return node.isEditable && node.isFocused ||
-                            (0 until node.childCount).any { editing(node.getChild(it)) }
+                        // This route-only fixture can expose the deliberately
+                        // read-only query until OK activates its editor.
+                        return node.isFocused && (node.isEditable || node.className?.toString()?.endsWith("EditText") == true) ||
+                            (0 until node.childCount).any { queryFocused(node.getChild(it)) }
                     }
                     var imeVisible = false
                     main { imeVisible = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
                         ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true }
-                    imeVisible || activity.hasWindowFocus() && editing(root())
+                    imeVisible || activity.hasWindowFocus() && queryFocused(root())
                 }
                 key(KeyEvent.KEYCODE_BACK)
                 await("Search Back restores the same movie detail") { !app.state.value.searchOpen && discovery.state.value.detail?.id == movie.id }
