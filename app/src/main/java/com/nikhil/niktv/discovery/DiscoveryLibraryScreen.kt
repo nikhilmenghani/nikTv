@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -63,7 +64,6 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
         DiscoveryLibraryDestination.MY_LIST -> DiscoveryPhoneDestination.LIBRARY
         DiscoveryLibraryDestination.PROVIDERS -> DiscoveryPhoneDestination.HOME
     }]
-    val sharedHeader = LocalSharedDiscoveryHeader.current
     val libraryLabel = when (destination) {
         DiscoveryLibraryDestination.LIVE_TV -> "Live TV"
         DiscoveryLibraryDestination.MY_LIST -> "My List"
@@ -75,14 +75,12 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     val options = remember(destination) { DiscoveryLibraryOptions(destination == DiscoveryLibraryDestination.LIVE_TV) }
     var menu by remember(destination) { mutableStateOf(false) }
     val remote = tv || LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    LaunchedEffect(destination, remote, trialCollection) {
-        if (focusNavigationOnEntry && remote && !trialCollection && state.modernIptvCategory == null &&
-            (libraryLabel == null || sharedHeader?.focusedTab != libraryLabel)) repeat(8) {
-            withFrameNanos { }
-            if (runCatching { (phoneTab ?: sharedHeader?.entryRequester(tab) ?: tab).requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-        }
-    }
-    Box(Modifier.fillMaxSize().background(Color(0xFF090B10))) {
+    var entryObservedFocus by remember(destination) { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color(0xFF090B10))
+        .onFocusChanged { if (it.hasFocus) entryObservedFocus = true }
+        .initialFocusEntry(phoneTab ?: tab,
+            enabled = focusNavigationOnEntry && remote && !trialCollection && state.modernIptvCategory == null,
+            entryHandled = entryObservedFocus)) {
     if (destination == DiscoveryLibraryDestination.LIVE_TV) DiscoveryBackdrop(presentation, android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
     CompositionLocalProvider(LocalDiscoveryExperiment provides (LocalDiscoveryExperiment.current || trialCollection),
         LocalLibraryArtworkCache provides artworkCache, LocalLibraryBodyEntry provides bodyEntry,

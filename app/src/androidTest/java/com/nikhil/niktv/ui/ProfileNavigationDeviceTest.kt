@@ -279,6 +279,8 @@ class ProfileNavigationDeviceTest {
                     assertTrue("OK on $target must not focus another tab: $focusLabels", focusLabels.none {
                         it.removeSuffix(" 2") in tabTitles && it.removeSuffix(" 2") != target
                     })
+                    assertFalse("OK on $target cannot flash Back during header reattachment: $focusLabels",
+                        focusLabels.any { it == "Back" })
                 }
 
                 activate("Home")
