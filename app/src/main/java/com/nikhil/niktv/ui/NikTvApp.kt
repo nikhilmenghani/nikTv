@@ -217,6 +217,7 @@ internal fun Modifier.remoteFocusFrame(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isTv = context.isTvLikeDevice(configuration)
+    val focusColor = LocalRemoteFocusColor.current
     /*
      * FIRE_TV_STABLE_FOCUS_V13
      *
@@ -249,7 +250,7 @@ internal fun Modifier.remoteFocusFrame(
                 Modifier
                     .border(
                         2.dp,
-                        LocalRemoteFocusColor.current,
+                        focusColor,
                         shape
                     )
             } else {
