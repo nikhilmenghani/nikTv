@@ -52,6 +52,9 @@ class SportsHubDeviceTest {
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val available = mutableStateOf(SportsCatalogueSource.entries.toList())
+        val config = host.resources.configuration
+        val phone = com.nikhil.niktv.discovery.usesDiscoveryPhoneLayout(config, host.isTvLikeDevice(config))
+        fun headerFocused() = focused(if (phone) "Sports options" else "Channels")
         try {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val focus = remember { SportsCatalogueSource.entries.associateWith { FocusRequester() } }
@@ -65,7 +68,7 @@ class SportsHubDeviceTest {
             await("Source selector ready") { action("Sports source: Cricfy") != null }
             assertTrue(action("Sports source: Cricfy")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Source Up reaches header") { focused("Sports") || focused("Sports options") }
+            await("Source Up reaches the active header control") { headerFocused() }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Header Down enters source row") { focused("Sports source: Cricfy") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -73,7 +76,7 @@ class SportsHubDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Content Up returns to source row") { focused("Sports source: Cricfy") }
             key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Source Up returns to header again") { focused("Sports") || focused("Sports options") }
+            await("Source Up returns to the active header control again") { headerFocused() }
             ins.runOnMainSync { available.value = listOf(SportsCatalogueSource.CRICFY) }
             await("One allowed source hides the selector") { find("Sports source: Cricfy") == null }
             key(KeyEvent.KEYCODE_DPAD_DOWN)

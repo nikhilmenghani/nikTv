@@ -328,7 +328,8 @@ class CompactSettingsDeviceTest {
         await("Search mode receives entry focus") { focused("Automatic provider search") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Torrent sources")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Sources opens its first editable row without showing the keyboard") { focused("Base URL") }
+        await("Sources enters its Torrentio control without showing the keyboard") { focused("Torrentio") }
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Torrentio manifest URL")
         assertFalse(keyboardVisible())
         assertFalse(hasEditableField())
         screenshot("settings-tablet-sources.png")
