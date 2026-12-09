@@ -298,7 +298,9 @@ internal class MultiPlaybackController(private val context: Context, private val
     fun resume() {
         if (foreground || closed) return
         foreground = true
-        tiles.filter { !it.paused || it.slot == 0 }.take(maximum).forEach {
+        // A paused retained pane still needs a prepared decoder to display its
+        // current frame. start() preserves playWhenReady=false and checks memory.
+        tiles.take(maximum).forEach {
             if (it.resolved.url.isBlank()) {
                 it.loading = false; it.error = "Preparation was interrupted. Retry this tile when ready."
             } else start(it, fresh = false)

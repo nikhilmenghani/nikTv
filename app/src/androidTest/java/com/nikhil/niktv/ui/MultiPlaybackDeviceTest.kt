@@ -25,12 +25,23 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Only loopback synthetic media; no credentials, provider calls, profile edits or sync. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MultiPlaybackDeviceTest {
+    private var diagnosticController: MultiPlaybackController? = null
     private val ins get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = ins.targetContext
     private fun main(block: () -> Unit) = ins.runOnMainSync(block)
     private fun await(label: String, timeout: Long = 20_000, check: () -> Boolean) {
         val until = SystemClock.elapsedRealtime() + timeout
         while (SystemClock.elapsedRealtime() < until) { if (check()) return; SystemClock.sleep(40) }
+        main {
+            diagnosticController?.let { controller ->
+                val memory = android.app.ActivityManager.MemoryInfo().also {
+                    (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it)
+                }
+                ins.sendStatus(2, android.os.Bundle().apply { putString("stream", "\nSplit diagnostics: maximum=${controller.maximum} notice=${controller.notice} memoryLow=${memory.lowMemory} availableMb=${memory.availMem / 1048576} tiles=" + controller.tiles.map {
+                    "slot=${it.slot},loading=${it.loading},paused=${it.paused},error=${it.error},decoder=${it.decoder},player=${it.player != null}"
+                } + "\n") })
+            }
+        }
         NavigationAuditEvidence.capture("multi-playback-failure-${label.take(50)}")
         assertTrue(label, check())
     }
@@ -118,13 +129,13 @@ class MultiPlaybackDeviceTest {
                 calls.incrementAndGet(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
             })
             main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, media("${server.base}/live"), env); display(host, controller!!); controller!!.resume() }
-            val c = requireNotNull(controller)
+            val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary decoder renders") { ready(c, 1) }
             var limit = 1
             main { limit = c.maximum }
             assertTrue("Tablet admits at least two hardware streams", limit >= 2)
             for (i in 1 until limit) {
-                main { assertNotNull(c.add(channel(i))) }
+                main { assertNotNull("Admission: " + c.admission(), c.add(channel(i))) }
                 await("Every admitted hardware stream renders: ${i+1}") { ready(c, i+1) }
             }
             assertEquals(limit - 1, calls.get())
@@ -158,7 +169,7 @@ class MultiPlaybackDeviceTest {
         try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
             val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
             main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4", CatalogType.MOVIES), env); display(host, controller!!); controller!!.resume() }
-            val c = requireNotNull(controller)
+            val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary renders") { ready(c, 1) }; main { c.add(channel(1)) }; await("Both render") { ready(c, 2) }
             val player = requireNotNull(c.tiles[0].player); val other = c.tiles[1].player
             main { player.pause(); player.seekTo(2000)
@@ -204,7 +215,7 @@ class MultiPlaybackDeviceTest {
                 val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No catalogue") }, { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
                 main { controller?.close(); controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT,
                     media(File(folder, name).toURI().toString(), CatalogType.MOVIES), env); display(host, controller!!); controller!!.resume() }
-                val c = requireNotNull(controller)
+                val c = requireNotNull(controller).also { diagnosticController = it }
                 await("$name primary frame") { ready(c, 1) }
                 main { c.add(channel(1)) }
                 await("$name two frames") { ready(c, 2) }
@@ -237,7 +248,7 @@ class MultiPlaybackDeviceTest {
                 await("$name caption returns after backward seek") { cueContains() }
                 main {
                     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
-                    assertSame("Caption/seek leaves other decoder attached", other, c.tiles[1].player)
+                    assertSame("Caption/seek leaves other decoder attached: max=${c.maximum} error=${c.tiles[1].error} notice=${c.notice}", other, c.tiles[1].player)
                 }
                 await("$name Off clears captions") { !cueContains() }
             }
@@ -253,7 +264,7 @@ class MultiPlaybackDeviceTest {
                 PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
             main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4", CatalogType.MOVIES), env)
                 display(host, controller!!); controller!!.resume() }
-            val c = requireNotNull(controller)
+            val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary renders") { ready(c, 1) }
             main { c.add(channel(1)) }
             await("Both panes render") { ready(c, 2) }
@@ -358,7 +369,7 @@ class MultiPlaybackDeviceTest {
                 { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) },
                 { old, item -> calls.incrementAndGet(); old.copy(media = item, url = "${server.base}/movie.mp4", nextEpisode = if (item == queue[1]) queue[2] else null, resumePositionMillis = 0) })
             main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, primary, env); display(host, controller!!); controller!!.resume() }
-            val c = requireNotNull(controller)
+            val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary renders") { ready(c, 1) }
             main { c.add(channel(1)) }
             await("Two panes render") { ready(c, 2) }
@@ -385,7 +396,7 @@ class MultiPlaybackDeviceTest {
                 calls.incrementAndGet(); result.await(); PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
             })
             main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, media("${server.base}/movie.mp4"), env); display(host, controller!!); controller!!.resume() }
-            val c = requireNotNull(controller)
+            val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary renders") { ready(c, 1) }
             var slot: Int? = null
             main { slot = c.add(channel(1)) }
@@ -411,7 +422,7 @@ class MultiPlaybackDeviceTest {
                 controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4"), env)
                 display(activity, controller!!); controller!!.resume()
             }
-            val c = requireNotNull(controller)
+            val c = requireNotNull(controller).also { diagnosticController = it }
             await("Primary renders before lifecycle race") { ready(c, 1) }
             var slot = -1
             main { slot = requireNotNull(c.add(channel(31))) }
@@ -444,6 +455,41 @@ class MultiPlaybackDeviceTest {
                 assertEquals(1, controller!!.tiles.size)
             }
         } finally { main { controller?.close(); activity.finish() }; scope.cancel() }
+    }
+
+    @Test fun livePrimarySupportsEveryCompanionMediaType() = retainedMediaCombinations(CatalogType.LIVE_TV)
+    @Test fun moviePrimarySupportsEveryCompanionMediaType() = retainedMediaCombinations(CatalogType.MOVIES)
+    @Test fun seriesPrimarySupportsEveryCompanionMediaType() = retainedMediaCombinations(CatalogType.SERIES)
+
+    private fun retainedMediaCombinations(primaryType: CatalogType) {
+        val activity = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            for (mode in MultiPlaybackMode.entries) for (companionType in CatalogType.entries) {
+                val companion = media("${server.base}/movie.mp4", companionType).copy(media = channel(41), playWhenReady = false)
+                val primary = media("${server.base}/movie.mp4", primaryType).copy(playWhenReady = false, companionMedia = listOf(companion))
+                val env = MultiPlaybackEnvironment({ error("Retained panes must not browse") }, { _, _ -> error("No browse") },
+                    { error("Retained combinations must not resolve links") })
+                main {
+                    controller = MultiPlaybackController(context, scope, mode, primary, env)
+                    display(activity, controller!!); controller!!.resume()
+                }
+                val c = requireNotNull(controller).also { diagnosticController = it }
+                await("$mode $primaryType/$companionType both frames render") { ready(c, 2) }
+                main {
+                    assertTrue("Preparing paused frames must not start playback", c.tiles.all { it.player?.playWhenReady == false })
+                    c.select(1); assertEquals(1, c.selected)
+                    c.toggleMute(1); assertEquals(0f, c.tiles[1].player!!.volume)
+                    c.select(0); assertEquals(0f, c.tiles[1].player!!.volume)
+                    c.suspendPlayers(); c.resume()
+                }
+                await("$mode $primaryType/$companionType restores primary") { ready(c, 1) }
+                main { c.togglePause(1) }
+                await("$mode $primaryType/$companionType paused companion can resume") { ready(c, 2) }
+                main { c.close() }
+            }
+        } } finally { main { controller?.close(); activity.finish() }; scope.cancel() }
     }
 
     private fun find(label: String): AccessibilityNodeInfo? {
