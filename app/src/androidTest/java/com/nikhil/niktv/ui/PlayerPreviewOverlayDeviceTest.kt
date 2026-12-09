@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -51,6 +53,15 @@ class PlayerPreviewOverlayDeviceTest {
         return Rect().also { n.getBoundsInScreen(it) }
     }
     private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+    private fun tap(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, now, action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try { ins.uiAutomation.injectInputEvent(event, true) } finally { event.recycle() }
+        }
+        ins.waitForIdleSync()
+    }
     private fun await(label: String, check: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 6000
         while (SystemClock.uptimeMillis() < end) { if (check()) return; SystemClock.sleep(30) }
@@ -117,6 +128,9 @@ class PlayerPreviewOverlayDeviceTest {
             val screen = ins.targetContext.resources.displayMetrics
             assertTrue("A corner overlay must leave most video visible", overlay.width().toLong() * overlay.height() < screen.widthPixels.toLong() * screen.heightPixels * .55)
             assertTrue("Overlay fits the screen", overlay.left >= 0 && overlay.top >= 0 && overlay.right <= screen.widthPixels && overlay.bottom <= screen.heightPixels)
+            val edgeGap = (12 * screen.density).toInt()
+            assertTrue("Compact overlay stays at the right edge instead of centering in its full-width window",
+                kotlin.math.abs((screen.widthPixels - overlay.right) - edgeGap) <= 2)
             val actionNames = if (picture) listOf("Settings", "Skip", "Apply") else listOf("Skip", "Save")
             val actionBounds = actionNames.map { bounds(it, true) }
             actionBounds.forEach { assertTrue("Footer action must stay inside the compact panel", overlay.contains(it)) }
@@ -149,7 +163,11 @@ class PlayerPreviewOverlayDeviceTest {
                 key(KeyEvent.KEYCODE_DPAD_UP)
             }
             await("Footer Up reaches current mode") { focused(adjacent) }
-            key(KeyEvent.KEYCODE_BACK)
+            // The transparent area inside the full-width native window must behave
+            // like an outside-window tap, without introducing a focusable backdrop.
+            tap((overlay.left / 2f).coerceAtLeast(1f), overlay.exactCenterY())
+            await("Outside tap closes the preview") { node(title) == null }
+            assertEquals(2, skipped)
         } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
 }

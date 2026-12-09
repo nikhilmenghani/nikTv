@@ -3,12 +3,16 @@ package com.nikhil.niktv.ui
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,10 +22,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -59,10 +67,10 @@ internal fun PlayerPreviewOverlay(
         DisposableEffect(view, hiddenBars, margin) {
             val window = (view.parent as? DialogWindowProvider)?.window
             window?.apply {
-                setGravity(Gravity.BOTTOM or Gravity.END)
+                setGravity(Gravity.BOTTOM)
                 setDimAmount(0f)
                 clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                attributes = attributes.apply { x = margin; y = margin }
+                attributes = attributes.apply { x = 0; y = margin }
                 if (hiddenBars != 0) WindowCompat.getInsetsController(this, decorView).apply {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(hiddenBars)
@@ -71,16 +79,31 @@ internal fun PlayerPreviewOverlay(
             onDispose { /* Preserve the owning player's system-bar policy. */ }
         }
         val shape = RoundedCornerShape(14.dp)
-        Surface(modifier.width(width).heightIn(max = height).semantics { contentDescription = "$title preview options" },
-            shape = shape, color = Color(0xF21D222D), contentColor = Color.White,
-            border = BorderStroke(1.dp, Color(0xFF454D5B))) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC6CCD6))
+        var panelBounds by remember { mutableStateOf(Rect.Zero) }
+        var hostOrigin by remember { mutableStateOf(Offset.Zero) }
+        // Dialog's native window is full width. Align its compact child explicitly,
+        // without stretching the window vertically or leaving transparent taps inert.
+        Box(Modifier.fillMaxWidth()
+            .onGloballyPositioned { hostOrigin = it.positionInRoot() }
+            .pointerInput(onDismissRequest) {
+                detectTapGestures { point ->
+                    if (!panelBounds.contains(hostOrigin + point)) onDismissRequest()
                 }
-                Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
-                actions()
+            }
+            .padding(horizontal = 12.dp), contentAlignment = Alignment.BottomEnd) {
+            Surface(modifier.width(width).heightIn(max = height)
+                .onGloballyPositioned { panelBounds = it.boundsInRoot() }
+                .semantics { contentDescription = "$title preview options" },
+                shape = shape, color = Color(0xF21D222D), contentColor = Color.White,
+                border = BorderStroke(1.dp, Color(0xFF454D5B))) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC6CCD6))
+                    }
+                    Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+                    actions()
+                }
             }
         }
     }
