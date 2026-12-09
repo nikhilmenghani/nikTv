@@ -65,8 +65,8 @@ class MovieSearchDetailsDeviceTest {
             return node
         }
         fun controlOwnsFocus(label: String): Boolean {
-            if (control(label)?.isFocused == true) return true
-            if (Build.VERSION.SDK_INT >= 33) return false
+            if (Build.VERSION.SDK_INT >= 33) return control(label)?.isFocused == true
+            // Below API33 both stale positive and negative flags are possible.
             // Search's selected underline is red. Only its directional focus
             // draws this pink frame, so a stale virtual-node flag cannot hide
             // correct navigation or mistake selection for actual focus.
