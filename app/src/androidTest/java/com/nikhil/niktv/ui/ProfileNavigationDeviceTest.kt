@@ -216,6 +216,21 @@ class ProfileNavigationDeviceTest {
             var frames: TabFrameCapture? = null
             if (measure) instrumentation.runOnMainSync { frames = TabFrameCapture(activity.window) }
             val focusLabels = ConcurrentLinkedQueue<String>()
+            fun focusSnapshot(): String = readDashboardSemantics(activity) { sequence ->
+                val nodes = sequence.toList()
+                val native = activity.window.decorView.findFocus()
+                val tabs = nodes.filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Tab }
+                    .map { node -> "${node.dashboardLabels()}:selected=${node.config.getOrNull(SemanticsProperties.Selected)},focused=${node.config.getOrNull(SemanticsProperties.Focused)}" }
+                val actual = nodes.filter { it.config.getOrNull(SemanticsProperties.Focused) == true }
+                    .flatMap { it.dashboardLabels() }
+                "window=${activity.hasWindowFocus()} native=${native?.javaClass?.name}/${native?.tag} " +
+                    "touch=${native?.isInTouchMode} focused=$actual tabs=$tabs events=$focusLabels"
+            }
+            fun traceSnapshot(stage: String) {
+                if (traceFocus) instrumentation.sendStatus(2, Bundle().apply {
+                    putString("stream", "\nprofile-focus $stage ${focusSnapshot()}\n")
+                })
+            }
             val oldEventTypes = automation.serviceInfo.eventTypes
             try {
                 automation.serviceInfo = automation.serviceInfo.apply { eventTypes = eventTypes or AccessibilityEvent.TYPE_VIEW_FOCUSED }
@@ -234,7 +249,20 @@ class ProfileNavigationDeviceTest {
                             } else tab(target)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) == true
                         }
                     }
-                    await("$target owns focus before OK") { ownsTab(target, focused = true) }
+                    var beforeOkState = ""
+                    await("$target owns focus before OK") {
+                        val ready = ownsTab(target, focused = true)
+                        if (!ready && traceFocus) {
+                            val snapshot = focusSnapshot()
+                            if (snapshot != beforeOkState) {
+                                instrumentation.sendStatus(2, Bundle().apply {
+                                    putString("stream", "\nprofile-focus $target waiting before OK $snapshot\n")
+                                })
+                                beforeOkState = snapshot
+                            }
+                        }
+                        ready
+                    }
                     focusLabels.clear()
                     frames?.begin(target)
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -295,7 +323,11 @@ class ProfileNavigationDeviceTest {
                 provider.unavailable.set(true)
                 if (!measure) key(KeyEvent.KEYCODE_DPAD_RIGHT)
                 activate("My List", alreadyFocused = !measure)
-                if (!measure) key(KeyEvent.KEYCODE_DPAD_LEFT)
+                if (!measure) {
+                    traceSnapshot("before Left from My List")
+                    key(KeyEvent.KEYCODE_DPAD_LEFT)
+                    traceSnapshot("after Left from My List")
+                }
                 activate("Live TV", liveCollection, alreadyFocused = !measure)
                 if (!measure) {
                     NavigationAuditEvidence.capture("tab-navigation-live-offline")
