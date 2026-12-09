@@ -193,8 +193,19 @@ class LiveCategoryFilterNavigationDeviceTest {
             try { assertTrue(ins.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
         }
         await("Touch opens selected option") { node("Done") != null }
-        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("D-pad mode enters the selected option") { focused("Collections") || focused("My collections") }
+        val entryEvents = java.util.concurrent.CopyOnWriteArrayList<String>()
+        ins.uiAutomation.setOnAccessibilityEventListener { event ->
+            if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                entryEvents += listOfNotNull(event.contentDescription?.toString(),
+                    event.source?.contentDescription?.toString(), event.text.joinToString()).joinToString(" ")
+            }
+        }
+        try {
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("D-pad mode enters the selected option") { focused("Collections") || focused("My collections") }
+            assertFalse("Entering the sheet must not refocus the background header: $entryEvents",
+                entryEvents.any { it.contains("Live TV") || it.contains("Registered media entry") })
+        } finally { ins.uiAutomation.setOnAccessibilityEventListener(null) }
         ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         await("Touch opener restored after D-pad Back") { node("Done") == null && focused("Browse by") }
         key(KeyEvent.KEYCODE_DPAD_UP, "Registered media entry")

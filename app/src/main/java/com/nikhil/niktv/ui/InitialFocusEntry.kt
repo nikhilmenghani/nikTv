@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.layout.onGloballyPositioned
 
 /** Choose the entry target before an automatic first-child focus can be painted. */
@@ -18,11 +19,16 @@ internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean
     // default tab has been removed from composition before the first D-pad use.
     if (entryHandled) entry.request { true }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val inputMode = LocalInputModeManager.current.inputMode
     // Frame callbacks run before measure/layout. A one-shot request there can
     // fail forever on a fresh TV window even though its controls appear later.
     // Delayed/lazy children can explicitly publish readiness without any timer.
     val ready = placed && targetReady && windowFocused
-    LaunchedEffect(target, enabled, ready) {
+    // Material buttons use system-defined focusability: a request made while
+    // touch opens a sheet can fail even after layout/window attachment. Retry
+    // that unfinished entry when the first D-pad switches input modes. Once
+    // entry succeeds, the same one-shot guard never reclaims later navigation.
+    LaunchedEffect(target, enabled, ready, inputMode) {
         if (enabled && ready) entry.request { runCatching { target.requestFocus() }.getOrDefault(false) }
     }
     return onGloballyPositioned { placed = true }.focusProperties {
