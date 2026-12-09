@@ -156,7 +156,7 @@ class PlayerPreviewOverlayDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals("Preview does not apply settings automatically", 0, applied)
             assertEquals("Focus does not resize a choice", before, bounds(initial, true))
-            NavigationAuditEvidence.capture("compact-preview-${if (picture) "picture" else "resize"}-${if (sports) "sports" else "shared"}")
+            NavigationAuditEvidence.capture("compact-preview-${if (picture) "picture" else "resize"}-${if (sports) "sports" else "shared"}${if (narrow) "-narrow" else ""}")
             key(KeyEvent.KEYCODE_BACK)
             await("Back returns to exact origin") { node(title) == null && focused("Preview origin") }
             assertEquals(originBefore, bounds("Preview origin", true))
