@@ -132,6 +132,10 @@ internal fun DiscoveryFavoritesContent(
     val configuration = LocalConfiguration.current
     val isTv = context.isModernTileTv(configuration)
     val profileKey = state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey().orEmpty()
+    // Build the history index once per library snapshot, rather than once for
+    // every visible saved card as new rows enter the viewport.
+    val progress = com.nikhil.niktv.discovery.rememberDiscoveryProgressLookup(profileKey,
+        state.recentlyPlayed, state.playbackProgress)
     val availability = rememberIptvAvailability(profileKey)
     val availabilityFocus = remember(profileKey) { FocusRequester() }
     val availabilityScope = rememberCoroutineScope()
@@ -216,6 +220,7 @@ internal fun DiscoveryFavoritesContent(
                                 } else false
                             } else Modifier,
                         discoveryState = state, refreshLiveProgramme = refreshLiveProgramme,
+                        progressLookup = progress?.takeIf { it.profile == favorite.profileKey },
                         onChannelAvailabilityChanged = { if (availability.filter != IptvAvailabilityFilter.ALL) availabilityScope.launch {
                             gridState.scrollToItem(0); withFrameNanos { }; runCatching { availabilityFocus.requestFocus() }
                         } }
@@ -235,7 +240,8 @@ internal fun ModernFavoriteCard(
     modifier: Modifier = Modifier,
     discoveryState: NikTvState? = null,
     refreshLiveProgramme: (MediaItem) -> Unit = {},
-    onChannelAvailabilityChanged: () -> Unit = {}
+    onChannelAvailabilityChanged: () -> Unit = {},
+    progressLookup: com.nikhil.niktv.discovery.DiscoveryProgressLookup? = null
 ) {
     var removalConfirmationOpen by rememberSaveable(favorite.key) {
         mutableStateOf(false)
@@ -258,10 +264,9 @@ internal fun ModernFavoriteCard(
             val context = LocalContext.current
             val locked = (favorite.media.isAdult || com.nikhil.niktv.data.adultContentLabel(favorite.media.title)) &&
                 com.nikhil.niktv.data.ParentalControls.enabled(context) && !com.nikhil.niktv.data.ParentalControls.unlocked(context)
-            val progress = com.nikhil.niktv.discovery.rememberDiscoveryProgressLookup(favorite.profileKey, discoveryState.recentlyPlayed, discoveryState.playbackProgress)
             val type = if (favorite.kind == FavoriteKind.MOVIE) CatalogType.MOVIES else CatalogType.SERIES
             com.nikhil.niktv.discovery.LibrarySavedPoster(com.nikhil.niktv.discovery.LibraryEntry(favorite.media, favorite.kind, favorite = favorite),
-                discoveryState, maxWidth, locked, progress?.provider(type, favorite.media.id), open,
+                discoveryState, maxWidth, locked, progressLookup?.provider(type, favorite.media.id), open,
                 { removalConfirmationOpen = true }, {}, com.nikhil.niktv.discovery.discoveryPosterFocusInset(maxWidth.value).dp)
         }
     } else if (favorite.kind == FavoriteKind.MOVIE || favorite.kind == FavoriteKind.SERIES) {
