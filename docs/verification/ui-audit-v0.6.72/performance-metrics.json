@@ -1,0 +1,44 @@
+{
+  "tablet": {
+    "without_header": {
+      "samples": 48,
+      "medianFocusDrawMs": 11.4,
+      "p95FocusDrawMs": 27.5,
+      "medianFrameP95Ms": 21.6
+    },
+    "with_header": {
+      "samples": 48,
+      "medianFocusDrawMs": 12.4,
+      "p95FocusDrawMs": 35.7,
+      "medianFrameP95Ms": 19.8
+    }
+  },
+  "poco": {
+    "without_header": {
+      "samples": 48,
+      "medianFocusDrawMs": 10.4,
+      "p95FocusDrawMs": 27.6,
+      "medianFrameP95Ms": 16.6
+    },
+    "with_header": {
+      "samples": 48,
+      "medianFocusDrawMs": 11.5,
+      "p95FocusDrawMs": 33.2,
+      "medianFrameP95Ms": 17.0
+    }
+  },
+  "firetv": {
+    "without_header": {
+      "samples": 48,
+      "medianFocusDrawMs": 15.0,
+      "p95FocusDrawMs": 21.1,
+      "medianFrameP95Ms": 16.7
+    },
+    "with_header": {
+      "samples": 48,
+      "medianFocusDrawMs": 15.6,
+      "p95FocusDrawMs": 22.3,
+      "medianFrameP95Ms": 24.4
+    }
+  }
+}
