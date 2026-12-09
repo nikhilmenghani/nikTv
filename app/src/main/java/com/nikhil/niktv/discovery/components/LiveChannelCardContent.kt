@@ -6,10 +6,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,8 +42,8 @@ internal fun LiveChannelCardContent(channel: String, programme: String?, remaini
         Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp,
             top = 10.dp,
             // The edge strip sits inside the reserved focus outline.
-            bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(channel, Modifier.weight(1f), color = Color.White, style = channelStyle,
@@ -49,10 +56,11 @@ internal fun LiveChannelCardContent(channel: String, programme: String?, remaini
                 if (flag != null) Icon(Icons.Default.Flag, flag, Modifier.size(12.dp), tint = IptvAvailabilityAmber)
                 if (pinned) Icon(Icons.Default.PushPin, "Pinned channel", Modifier.size(12.dp), tint = Color(0xFFA7A1FF))
                 if (feedback != null) Icon(Icons.Default.Check, feedback, Modifier.size(12.dp), tint = Color(0xFFA7A1FF))
-                if (programme != null && remaining != null) Text(remaining, color = Color(0xFF9FA8B9),
-                    style = captionStyle, maxLines = 1)
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            if (programme != null && remaining != null) {
+                LiveProgrammeWithRemaining(programme, remaining, programmeStyle, captionStyle,
+                    Modifier.fillMaxWidth().weight(1f))
+            } else Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (secondary != null) {
                     Text(secondary, Modifier.weight(1f), color = Color(0xFFB9C0CD), style = programmeStyle,
@@ -62,6 +70,33 @@ internal fun LiveChannelCardContent(channel: String, programme: String?, remaini
                     Text(waitSeconds?.let { "Waiting for provider" } ?: "Loading programme", Modifier.weight(1f),
                         color = Color(0xFFAAB2C1), style = captionStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** The time occupies only the second line's trailing space, never the first title line. */
+@Composable
+private fun LiveProgrammeWithRemaining(programme: String, remaining: String, titleStyle: TextStyle,
+    captionStyle: TextStyle, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.semantics { contentDescription = programme }) {
+        val width = with(density) { maxWidth.roundToPx() }
+        // Cached by title/style/width; clock ticks change only the trailing label.
+        val split = remember(programme, titleStyle, width, density.density, density.fontScale) {
+            measurer.measure(AnnotatedString(programme), style = titleStyle,
+                constraints = Constraints(maxWidth = width), maxLines = 2)
+                .getLineEnd(0, visibleEnd = false).coerceIn(0, programme.length)
+        }
+        Column(Modifier.fillMaxSize()) {
+            Text(programme.substring(0, split).trimEnd(), color = Color(0xFFB9C0CD),
+                style = titleStyle, maxLines = 1, overflow = TextOverflow.Clip)
+            Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(programme.substring(split).trim(), Modifier.weight(1f), color = Color(0xFFB9C0CD),
+                    style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(remaining, Modifier.align(Alignment.Bottom), color = Color(0xFF9FA8B9), style = captionStyle, maxLines = 1)
             }
         }
     }
