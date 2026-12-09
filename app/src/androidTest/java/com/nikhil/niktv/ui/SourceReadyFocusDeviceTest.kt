@@ -25,7 +25,7 @@ class SourceReadyFocusDeviceTest {
                 AlternateSourceRequest(MediaItem("fixture", "Fixture", null, null), CatalogType.MOVIES),
                 AlternateSourceTarget("Fixture", false), "fixture", loading = true, searchOnly = true))
             fun nodes(): List<AccessibilityNodeInfo> {
-                ins.uiAutomation.clearCache()
+                if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
                 val result = mutableListOf<AccessibilityNodeInfo>()
                 fun visit(node: AccessibilityNodeInfo?) { node ?: return; result += node; repeat(node.childCount) { visit(node.getChild(it)) } }
                 visit(ins.uiAutomation.rootInActiveWindow)
