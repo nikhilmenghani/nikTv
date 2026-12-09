@@ -396,6 +396,56 @@ class MultiPlaybackDeviceTest {
             assertEquals(1, calls.get())
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
+    @Test fun foregroundReturnRestoresRetainedPaneWhileCancelledRefreshIsStillUnwinding() {
+        val activity = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val unwind = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item ->
+                if (calls.incrementAndGet() > 1) withContext(NonCancellable) { unwind.await() }
+                PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV)
+            })
+            main {
+                controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("${server.base}/movie.mp4"), env)
+                display(activity, controller!!); controller!!.resume()
+            }
+            val c = requireNotNull(controller)
+            await("Primary renders before lifecycle race") { ready(c, 1) }
+            var slot = -1
+            main { slot = requireNotNull(c.add(channel(31))) }
+            await("Secondary retained link renders") { ready(c, 2) }
+            // Respect the normal user retry throttle; this deliberately overlaps lifecycle,
+            // not two user refresh requests.
+            SystemClock.sleep(2100)
+            main { c.retry(slot) }
+            await("Refresh is waiting for its response") { calls.get() == 2 }
+            main { c.suspendPlayers(); c.resume() }
+            await("Foreground restores both retained links before cancelled lookup returns", 6000) { ready(c, 2) }
+            val restored = c.tiles.first { it.slot == slot }.player
+            unwind.complete(Unit)
+            ins.waitForIdleSync()
+            main { assertSame("Late cancelled completion cannot release the restored player", restored, c.tiles.first { it.slot == slot }.player) }
+            assertEquals("Foreground must reuse links without a third resolution", 2, calls.get())
+        } } finally { unwind.complete(Unit); main { controller?.close(); activity.finish() }; scope.cancel() }
+    }
+
+    @Test fun closedControllerRejectsLateAddCallbacks() {
+        val activity = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        try {
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { error("Closed owner cannot resolve") })
+            main {
+                controller = MultiPlaybackController(context, scope, MultiPlaybackMode.SPLIT, media("file:///unused.mp4"), env)
+                controller!!.close()
+                assertNull("Dismissed picker callbacks cannot add zombie panes", controller!!.add(channel(32)))
+                assertEquals(1, controller!!.tiles.size)
+            }
+        } finally { main { controller?.close(); activity.finish() }; scope.cancel() }
+    }
+
     private fun find(label: String): AccessibilityNodeInfo? {
         if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {

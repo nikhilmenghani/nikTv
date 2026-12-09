@@ -80,6 +80,7 @@ internal class MultiPlaybackController(private val context: Context, private val
             runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()), memory.lowMemory)
     }
     fun add(channel: NikMedia): Int? {
+        if (closed) return null
         tiles.firstOrNull { it.media.catalogType == CatalogType.LIVE_TV && it.media.media.id == channel.id }?.let {
             select(it.slot); notice = "This channel is already open."; return it.slot
         }
@@ -90,6 +91,7 @@ internal class MultiPlaybackController(private val context: Context, private val
         return tile.slot
     }
     fun replace(slot: Int, item: NikMedia) {
+        if (closed) return
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
         if (tile.loading) return
         providerWait()?.let { notice = it; return }
@@ -117,7 +119,7 @@ internal class MultiPlaybackController(private val context: Context, private val
         }
         jobs[slot] = job; job.start()
     }
-    fun select(slot: Int) { if (tiles.any { it.slot == slot }) { selected = slot; updateAudio() } }
+    fun select(slot: Int) { if (!closed && tiles.any { it.slot == slot }) { selected = slot; updateAudio() } }
     private fun updateAudio() {
         tiles.forEach { tile -> tile.player?.apply {
             volume = if (tile.slot == selected && !tile.muted) 1f else 0f
@@ -125,22 +127,26 @@ internal class MultiPlaybackController(private val context: Context, private val
         } }
     }
     fun toggleMute(slot: Int) {
+        if (closed) return
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
         tile.muted = !tile.muted; updateAudio()
     }
     fun restart(slot: Int) {
+        if (closed) return
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
         if (tile.media.catalogType == CatalogType.LIVE_TV) return
         tile.position = 0; tile.paused = false
         tile.player?.apply { seekTo(0); playWhenReady = true }
     }
     fun togglePause(slot: Int) {
+        if (closed) return
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
         tile.paused = !tile.paused
         if (tile.player == null && !tile.paused) start(tile, fresh = false)
         else tile.player?.playWhenReady = !tile.paused
     }
     fun retry(slot: Int) {
+        if (closed) return
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
         if (tile.loading) return
         if (tile.player == null && tiles.count { it.player != null || it.loading } >= maximum) {
@@ -151,6 +157,7 @@ internal class MultiPlaybackController(private val context: Context, private val
         start(tile, fresh = fresh)
     }
     fun remove(slot: Int) {
+        if (closed) return
         if (slot == 0) return
         val tile = tiles.firstOrNull { it.slot == slot } ?: return
         jobs.remove(slot)?.cancel(); requests.forget(slot); release(tile); tiles.remove(tile)
@@ -165,7 +172,7 @@ internal class MultiPlaybackController(private val context: Context, private val
         player.release()
     }
     private fun start(tile: MultiPlaybackTile, fresh: Boolean) {
-        if (!foreground || closed || tile.slot in jobs) return
+        if (!foreground || closed || tile !in tiles || tile.slot in jobs) return
         if (tile.slot != 0) {
             val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
             val runtime = Runtime.getRuntime()
@@ -276,8 +283,13 @@ internal class MultiPlaybackController(private val context: Context, private val
                 tile.error = providerWait() ?: "Could not prepare this stream. Check portal diagnostics, then retry this tile."
                 release(tile)
             } finally {
-                jobs.remove(tile.slot); if (fresh) requests.finish(tile.slot)
-                if (tile.player == null) tile.loading = false
+                // A cancelled resolver may finish after foreground return has already
+                // started a new player for this slot. Only its owner may clear that job.
+                if (jobs[tile.slot] === coroutineContext[Job]) {
+                    jobs.remove(tile.slot)
+                    if (tile.player == null) tile.loading = false
+                }
+                if (fresh) requests.finish(tile.slot)
             }
         }
         jobs[tile.slot] = job
@@ -294,7 +306,11 @@ internal class MultiPlaybackController(private val context: Context, private val
     }
     fun suspendPlayers() {
         foreground = false
-        jobs.values.toList().forEach { it.cancel() }
+        // Detach reservations before cancellation: provider cancellation can unwind
+        // asynchronously, while resume must be able to use the retained links now.
+        val suspendedJobs = jobs.values.toList()
+        jobs.clear()
+        suspendedJobs.forEach { it.cancel() }
         tiles.forEach { release(it); it.loading = false }
     }
     fun primaryPosition(): Long = tiles.first().let { it.player?.currentPosition?.coerceAtLeast(0) ?: it.position }
