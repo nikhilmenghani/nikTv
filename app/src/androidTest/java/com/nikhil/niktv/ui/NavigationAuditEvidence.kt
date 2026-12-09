@@ -30,5 +30,11 @@ internal object NavigationAuditEvidence {
         }
         visit(root, 0)
         File(folder, "$name.txt").writeText(lines.joinToString("\n"))
+        // Scoped storage on Fire OS can hide external cache even from adb run-as.
+        // Keep a private test-only copy that can be collected without broad file access.
+        val privateFolder = File(context.cacheDir, "navigation-audit").apply { mkdirs() }
+        listOf("png", "txt").forEach { extension ->
+            File(folder, "$name.$extension").copyTo(File(privateFolder, "$name.$extension"), overwrite = true)
+        }
     }
 }
