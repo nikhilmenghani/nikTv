@@ -187,13 +187,15 @@ internal fun EasyBrowseTile(
     val shape = RoundedCornerShape(12.dp)
     val compact = LocalConfiguration.current.screenHeightDp < 440
     val palette = MaterialTheme.colorScheme
+    val focusColor = LocalRemoteFocusColor.current
+    val directionalInput = com.nikhil.niktv.ui.playerUsesDirectionalInput()
     var focused by remember { mutableStateOf(false) }
     Surface(
         modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false).clip(shape)
             .remoteCombinedClickable(open, onHold, showIndication = false),
         shape = shape, color = palette.surfaceVariant,
-        border = BorderStroke(if (focused) 2.dp else 1.dp,
-            if (focused) LocalRemoteFocusColor.current else palette.onSurface.copy(alpha = .12f))
+        border = BorderStroke(if (focused && directionalInput) 2.dp else 1.dp,
+            if (focused && directionalInput) focusColor else palette.onSurface.copy(alpha = .12f))
     ) {
         if (entry.artwork != null) {
             EasyArtworkCardContent(entry)
