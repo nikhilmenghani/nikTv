@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
@@ -29,6 +30,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Actual shared preview pickers, local background only; no provider access or saved profile changes. */
 class PlayerPreviewOverlayDeviceTest {
@@ -90,6 +92,7 @@ class PlayerPreviewOverlayDeviceTest {
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val events = CopyOnWriteArrayList<String>()
+        val originAttached = AtomicBoolean()
         var applied = 0
         var skipped = 0
         try {
@@ -115,6 +118,7 @@ class PlayerPreviewOverlayDeviceTest {
                     Row(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                         NikTvSecondaryActionButton({}, Modifier.onFocusChanged { if (it.isFocused) events.add("unrelated") }) { Text("Unrelated control") }
                         NikTvSecondaryActionButton({ open = true }, Modifier.focusRequester(origin)
+                            .onGloballyPositioned { originAttached.set(it.isAttached && it.size.width > 0 && it.size.height > 0) }
                             .onFocusChanged { if (it.isFocused) events.add("origin") }) { Text("Preview origin") }
                     }
                     if (open && picture) {
@@ -126,10 +130,18 @@ class PlayerPreviewOverlayDeviceTest {
                         { applied++; open = false; origin.requestFocus() }, dismiss)
                 }
             } } } }
+            await("Preview origin is attached before native remote entry") {
+                originAttached.get() && host.hasWindowFocus() && node("Preview origin") != null
+            }
+            // Fire OS can reset the new native view to Touch mode after the
+            // instrumentation flag was set. Enter through an actual remote key;
+            // the shared group must select Origin without painting its first child.
+            key(KeyEvent.KEYCODE_DPAD_UP)
             await("Origin focused", diagnostic = {
                 "events=${events.toList()} windowFocused=${host.hasWindowFocus()} nativeFocus=${host.currentFocus} " +
                     "originPresent=${node("Preview origin") != null} nativeFocused=${focused("Preview origin")}"
             }) { focused("Preview origin") && events.contains("origin") }
+            assertFalse("Initial D-pad entry cannot flash the unrelated first child", events.contains("unrelated"))
             events.clear()
             val originBefore = bounds("Preview origin", true)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
