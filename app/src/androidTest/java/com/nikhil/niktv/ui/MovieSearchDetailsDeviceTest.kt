@@ -64,6 +64,32 @@ class MovieSearchDetailsDeviceTest {
             while (node != null && !node.isFocusable && !node.isClickable) node = node.parent
             return node
         }
+        fun controlOwnsFocus(label: String): Boolean {
+            if (control(label)?.isFocused == true) return true
+            if (Build.VERSION.SDK_INT >= 33) return false
+            // Search's selected underline is red. Only its directional focus
+            // draws this pink frame, so a stale virtual-node flag cannot hide
+            // correct navigation or mistake selection for actual focus.
+            val target = control(label) ?: return false
+            val bounds = Rect().also(target::getBoundsInScreen)
+            val image = ins.uiAutomation.takeScreenshot() ?: return false
+            try {
+                val left = bounds.left.coerceIn(0, image.width)
+                val right = bounds.right.coerceIn(left, image.width)
+                val top = bounds.top.coerceIn(0, image.height)
+                val bottom = bounds.bottom.coerceIn(top, image.height)
+                if (right - left < 48 || bottom == top) return false
+                val edge = ((bottom - top) / 3).coerceAtLeast(1)
+                return ((top until top + edge) + (bottom - edge until bottom)).any { y ->
+                    val pink = (left until right).count { x ->
+                        val pixel = image.getPixel(x, y)
+                        android.graphics.Color.red(pixel) >= 235 && android.graphics.Color.green(pixel) in 140..220 &&
+                            android.graphics.Color.blue(pixel) in 150..235
+                    }
+                    pink >= (right - left) * .65f
+                }
+            } finally { image.recycle() }
+        }
         fun queryOwnsFocus(): Boolean {
             if (root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true) return true
             if (Build.VERSION.SDK_INT >= 33) return false
@@ -248,13 +274,13 @@ class MovieSearchDetailsDeviceTest {
                 queryOwnsFocus()
             }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down enters the selected Movies filter") { control("Search type: Movies")?.isFocused == true }
+            await("Down enters the selected Movies filter") { controlOwnsFocus("Search type: Movies") }
             assertFalse("Query arrows must not fall back through Home or Back: $closeFocusEvents",
                 closeFocusEvents.any { event -> event.split(' ').any { it == "Home" || it == "Back" } })
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down reaches the provider action") { control("Search provider")?.isFocused == true }
+            await("Down reaches the provider action") { controlOwnsFocus("Search provider") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Result owns D-pad focus") { control(movie.title)?.isFocused == true }
+            await("Result owns D-pad focus") { controlOwnsFocus(movie.title) }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Selected details appear without dismissing search") { control("Play") != null }
             assertTrue("The query remains available beneath the dialog", app.value.searchOpen)
@@ -278,7 +304,7 @@ class MovieSearchDetailsDeviceTest {
             await("Play invokes the selected movie callback") { plays == 1 }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Back returns to the same search result") { app.value.providerMovieDetails == null &&
-                app.value.searchOpen && control(movie.title)?.isFocused == true }
+                app.value.searchOpen && controlOwnsFocus(movie.title) }
             assertEquals("age of ultron", app.value.searchQuery)
             NavigationAuditEvidence.capture("movie-search-return-$tv")
             if (!modern) {
