@@ -208,6 +208,12 @@ class NavigationAuditDeviceTest {
                     val details by discovery.state.collectAsState()
                     val configuration = LocalConfiguration.current
                     val phoneLayout = usesDiscoveryPhoneLayout(configuration, context.isTvLikeDevice(configuration))
+                    val retainSearch = !phoneLayout && current.searchOpen &&
+                        current.movieMatchSelection == null && current.seriesMatchSelection == null
+                    val sceneSnapshot = remember(profile.cacheKey()) { SearchSceneSnapshot(current.copy(searchOpen = false)) }
+                    if (!current.searchOpen) sceneSnapshot.state = current
+                    val backgroundState = if (retainSearch) sceneSnapshot.state else current
+                    val sharedHeader = remember { SharedDiscoveryHeader() }
                     val navigate: (String) -> Unit = { label -> when (label) {
                         "Home" -> app.openHome()
                         "Movies" -> app.openDiscovery(DashboardSurface.MOVIES)
@@ -220,24 +226,33 @@ class NavigationAuditDeviceTest {
                     BackHandler(current.movieMatchSelection != null || current.seriesMatchSelection != null || current.searchOpen) {
                         if (current.movieMatchSelection != null || current.seriesMatchSelection != null) closeMatches() else app.closeSearch()
                     }
+                    @Composable fun searchContent(retained: Boolean) {
+                        DiscoverySearchScreen(current, app::closeSearch, app::openDiscovery, navigate,
+                            underlay = {}, retainedBackground = retained) {
+                            DiscoverySearchContent(current, app::closeSearch, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                                headerFocusRequester = LocalDiscoverySearchHeaderFocus.current,
+                                queryFocusRequester = LocalDiscoverySearchQueryFocus.current,
+                                headerHasFocus = LocalDiscoverySearchHeaderFocused.current)
+                        }
+                    }
+                    CompositionLocalProvider(LocalSharedDiscoveryHeader provides sharedHeader) {
                     Box(Modifier.fillMaxSize()) {
+                        // Match the production search host: keep the browse
+                        // remember owners and shared header alive underneath.
+                        RetainedSearchScene(retainSearch, Modifier.fillMaxSize(), background = {
                         when {
                             current.movieMatchSelection != null || current.seriesMatchSelection != null ->
                                 DiscoveryMatchScreen(current, ::closeMatches, app::openDiscovery, navigate, {}, {})
-                            current.searchOpen -> DiscoverySearchScreen(current, app::closeSearch, app::openDiscovery, navigate) {
-                                DiscoverySearchContent(current, app::closeSearch, {}, {}, {}, {}, {}, {}, {}, {}, {},
-                                    headerFocusRequester = LocalDiscoverySearchHeaderFocus.current,
-                                    queryFocusRequester = LocalDiscoverySearchQueryFocus.current,
-                                    headerHasFocus = LocalDiscoverySearchHeaderFocused.current)
-                            }
+                            current.searchOpen && !retainSearch -> searchContent(false)
                             else -> CompositionLocalProvider(LocalDiscoveryNavigationTrace provides { event ->
                                 if (event.startsWith("landing-ready nav=")) landingReady.set(event.substringAfter("nav=").toLong())
                                 focusTrace("audit-route $event")
                             }) {
-                                DiscoveryPreviewScreen(current, surface, app::openDiscovery, app::closeDiscovery,
+                                DiscoveryPreviewScreen(backgroundState, backgroundState.discoverySurface ?: surface, app::openDiscovery, app::closeDiscovery,
                                     navigate, {}, { _, _, _ -> }, {}, { _, _ -> }, {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, discovery)
                             }
                         }
+                        }, overlay = { searchContent(true) })
                         if (phoneLayout && (details.detail == null || current.searchOpen) &&
                             current.movieMatchSelection == null && current.seriesMatchSelection == null) {
                             val selected = if (current.searchOpen) null else when (surface) {
@@ -248,6 +263,7 @@ class NavigationAuditDeviceTest {
                             DiscoveryPhoneBottomNavigation(selected, { destination -> navigate(destination.title) },
                                 Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars))
                         }
+                    }
                     }
                 } }
             }
