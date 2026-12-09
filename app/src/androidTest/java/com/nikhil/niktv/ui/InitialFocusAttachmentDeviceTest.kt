@@ -1,6 +1,7 @@
 package com.nikhil.niktv.ui
 
 import android.content.Intent
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -28,6 +29,17 @@ class InitialFocusAttachmentDeviceTest {
     @Test fun delayedEntryWaitsForAttachmentWithoutFocusingTheFirstChildOrStealingLaterFocus() {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
+        // Connect before launching the window so Fire OS receives its first
+        // accessibility window events through this instrumentation connection.
+        val automation = ins.uiAutomation
+        val originalFlags = automation.serviceInfo.flags
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val preHostWindows = "Pre-host flags=${automation.serviceInfo.flags} windows=${automation.windows.map {
+            "${it.id}:type=${it.type},active=${it.isActive},focused=${it.isFocused}"
+        }} root=${automation.rootInActiveWindow?.packageName}"
+        android.util.Log.i("NikTvFocusDiagnostic", preHostWindows)
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         var showTarget by mutableStateOf(false)
@@ -37,6 +49,7 @@ class InitialFocusAttachmentDeviceTest {
         var targetPlaced by mutableStateOf(false)
         val compositionState = AtomicReference("Not composed")
         val diagnostics = CopyOnWriteArrayList<String>()
+        diagnostics += preHostWindows
         var targetForProbe: FocusRequester? = null
         fun diagnostic(message: String) {
             diagnostics += message
@@ -115,6 +128,10 @@ class InitialFocusAttachmentDeviceTest {
                 }
             } } }
             await("Parent is placed while its requested target is absent") { parentPlaced.get() && node("Unrelated first action") != null }
+            diagnostic("Post-mount windows=${automation.windows.map { "${it.id}:active=${it.isActive},focused=${it.isFocused}" }} root=${automation.rootInActiveWindow?.packageName}")
+            // Fire OS may reset Touch mode while a newly launched native view
+            // attaches. Exercise a genuine remote event while entry is pending.
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             ins.waitForIdleSync()
             assertNull(node("Selected action"))
             assertTrue("Entry cannot fall through to an unrelated first child", events.isEmpty())
@@ -128,6 +145,10 @@ class InitialFocusAttachmentDeviceTest {
             ins.waitForIdleSync()
             assertTrue("Later redraw cannot reclaim initial entry", focused("Next action"))
             assertEquals(listOf("target", "next"), events.toList())
-        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+        } finally {
+            ins.runOnMainSync { host.finish() }
+            ins.setInTouchMode(true)
+            automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags }
+        }
     }
 }

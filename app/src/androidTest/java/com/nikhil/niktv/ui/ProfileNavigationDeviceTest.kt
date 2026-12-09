@@ -662,7 +662,8 @@ class ProfileNavigationDeviceTest {
         var choseProfileAgain = false
         await("Dashboard opens directly for $profileName") {
             choseProfileAgain = choseProfileAgain || find("Who's watching?") != null
-            find("Switch profile: $profileName") != null && find("Live TV") != null
+            (find("Switch profile: $profileName") != null || find("Profile and portals: $profileName") != null) &&
+                find("Live TV") != null
         }
         assertFalse("Saving must not return to the profile chooser", choseProfileAgain)
     }

@@ -259,7 +259,10 @@ class NavigationAuditDeviceTest {
                     focusLabel("Back"); key(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Phone detail Back restores its landing") { discovery.state.value.detail == null }
                 }
-                click(title)
+                // Compose omits ACTION_CLICK from a selected Role.Tab node.
+                // Native remote activation must still dismiss retained details.
+                focusLabel(title)
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Selected $surface header replaces retained detail") { landingIsReady() && discovery.state.value.detail == null }
                 focusLabel(title)
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
