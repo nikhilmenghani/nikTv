@@ -65,8 +65,28 @@ class SeriesEpisodeNavigationDeviceTest {
             val events = CopyOnWriteArrayList<String>()
             val activity = startHost(landscape = true)
             try {
-                assertTrue("Saved-episode remote entry uses a genuine wide window",
-                    activity.resources.configuration.screenWidthDp > activity.resources.configuration.screenHeightDp)
+                await("Saved-episode remote entry uses a genuine wide window") {
+                    val config = activity.resources.configuration
+                    val pixels = activity.resources.displayMetrics
+                    config.screenWidthDp > config.screenHeightDp && pixels.widthPixels > pixels.heightPixels
+                }
+                fun navigateAdjacentEpisode(from: String, to: String) {
+                    // Tablet lists have two columns, phone-landscape lists one;
+                    // poster rows remain horizontal. Follow the visible neighbour
+                    // rather than assuming Left is a valid move in every layout.
+                    fun card(title: String): Rect {
+                        val node = checkNotNull(label(title)) { "Adjacent episode is mounted: $title" }
+                        return bounds(generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node)
+                    }
+                    await("Adjacent episode is available: $to") { label(to) != null }
+                    val current = card(from)
+                    val target = card(to)
+                    val dx = target.centerX() - current.centerX()
+                    val dy = target.centerY() - current.centerY()
+                    key(if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                        if (dx < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+                    } else if (dy < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+                }
                 instrumentation.setInTouchMode(false)
                 instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
                     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace provides { events.add(it); diagnostic(it) }) {
@@ -79,7 +99,7 @@ class SeriesEpisodeNavigationDeviceTest {
                 await("Refresh activity is visible during the initial load") { label("Updating IPTV episodes") != null }
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..12).map(::episode), loading = false) }
                 await("Continue Watching focuses the last-played episode after loading") { focused(played.title) }
-                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                navigateAdjacentEpisode(played.title, episode(8).title)
                 await("The user can select a different episode while refresh runs") { focused(episode(8).title) }
                 events.clear()
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..13).map(::episode)) }
@@ -96,7 +116,7 @@ class SeriesEpisodeNavigationDeviceTest {
                 await("Metadata and multiple inserts preserve the actual selected episode") { focused("Refresh episode 8 updated") }
                 await("Progress clears when refresh finishes") { label("Updating IPTV episodes") == null }
                 assertFalse("Completion cannot detach the selection or fall back: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
-                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                navigateAdjacentEpisode("Refresh episode 8 updated", episode(9).title)
                 await("Navigation continues from the preserved episode") { focused(episode(9).title) }
             } finally { finishHost(activity) }
         }
@@ -114,6 +134,9 @@ class SeriesEpisodeNavigationDeviceTest {
             users.createProfile("Episode layout QA").also { users.setProfileEnabled(it.id, true); users.selectProfile(it.id) }
         }
         val owner = com.nikhil.niktv.data.UserScope(account, viewer.id)
+        // A portrait phone correctly defaults to List. This scenario explicitly
+        // starts in Grid, then verifies the user's List choice survives sources.
+        runBlocking { com.nikhil.niktv.data.SeriesEpisodeViewPreferences.setListView(context, owner, false).await() }
         val providerTitle = MediaItem("layout-provider", "Other IPTV series", null, null)
         val tmdbTitle = DiscoveryCard(123467, true, "First TMDB series", date = "2020-01-01")
         val first = DiscoveryState(profile = "layout-fixture", detail = tmdbTitle,
