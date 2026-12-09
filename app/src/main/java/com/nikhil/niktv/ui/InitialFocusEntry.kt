@@ -3,6 +3,7 @@ package com.nikhil.niktv.ui
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -12,7 +13,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 /** Choose the entry target before an automatic first-child focus can be painted. */
 @Composable
 internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean = true, entryHandled: Boolean = false,
-    targetReady: Boolean = true): Modifier {
+    targetReady: Boolean = true): Modifier = composed {
+    // Callers commonly construct this modifier before passing it to a dialog.
+    // Read window/input locals where it is attached, not in the parent window
+    // (which loses focus as soon as the dialog opens).
     val entry = remember(target) { InitialFocusEntry() }
     var placed by remember(target) { mutableStateOf(false) }
     // An explicitly opened editor/overlay already owns entry, even when the
