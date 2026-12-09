@@ -51,6 +51,29 @@ internal object SearchTestWindows {
         return accepted
     }
 
+    /** Send hardware events to the real editor, bypassing a software IME's
+     * focused letter. Both halves still traverse Compose's field key handlers. */
+    fun hardwareEnter(ins: Instrumentation, host: androidx.activity.ComponentActivity): Boolean {
+        var accepted = false
+        ins.runOnMainSync {
+            val roots = if (Build.VERSION.SDK_INT >= 29)
+                android.view.inspector.WindowInspector.getGlobalWindowViews()
+            else listOf(host.window.decorView)
+            val editor = roots.asReversed().mapNotNull { it.findFocus() }
+                .firstOrNull { it.onCheckIsTextEditor() }
+            if (editor != null) {
+                val at = android.os.SystemClock.uptimeMillis()
+                fun event(action: Int) = android.view.KeyEvent(at, android.os.SystemClock.uptimeMillis(),
+                    action, android.view.KeyEvent.KEYCODE_ENTER, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,
+                    0, 0, android.view.InputDevice.SOURCE_KEYBOARD)
+                val down = editor.dispatchKeyEvent(event(android.view.KeyEvent.ACTION_DOWN))
+                val up = editor.dispatchKeyEvent(event(android.view.KeyEvent.ACTION_UP))
+                accepted = down && up
+            }
+        }
+        return accepted
+    }
+
     fun diagnostics(ins: Instrumentation): String {
         clearCache(ins)
         val active = ins.uiAutomation.rootInActiveWindow

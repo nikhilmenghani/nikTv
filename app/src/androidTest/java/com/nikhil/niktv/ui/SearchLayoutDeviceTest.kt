@@ -364,6 +364,62 @@ class SearchLayoutDeviceTest {
         }
     }
 
+    @Test fun hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard() {
+        SearchTestWindows.observe(instrumentation)
+        val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
+        currentHost = host
+        val previous = SearchLayoutPreferences.modern(instrumentation.targetContext)
+        val profile = PortalProfile("Hardware search fixture", "https://fixture.invalid", "")
+        val state = mutableStateOf(NikTvState(savedProfile = profile, restoring = false,
+            discoverySurface = DashboardSurface.HOME, searchOpen = true, searchQuery = "friends"))
+        val editing = java.util.concurrent.atomic.AtomicBoolean()
+        val editingEvents = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val submits = AtomicInteger()
+        fun editor() = find(root()) { it.className?.toString()?.endsWith("EditText") == true }
+        try {
+            SearchLayoutPreferences.setModern(instrumentation.targetContext, true)
+            instrumentation.setInTouchMode(false)
+            instrumentation.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                val shared = remember { SharedDiscoveryHeader() }
+                CompositionLocalProvider(LocalSharedDiscoveryHeader provides shared) {
+                    DiscoverySearchScreen(state.value, back = { state.value = state.value.closeSearchNavigation() },
+                        select = {}, navigate = {}) {
+                        DiscoverySearchContent(state.value,
+                            close = { state.value = state.value.closeSearchNavigation() }, setType = {}, setCategory = {},
+                            setQuery = { state.value = state.value.copy(searchQuery = it) }, search = { submits.incrementAndGet() },
+                            useRecent = {}, deleteRecent = {}, openResult = {}, loadMore = {}, toggleFavorite = {},
+                            headerFocusRequester = LocalDiscoverySearchHeaderFocus.current,
+                            queryFocusRequester = LocalDiscoverySearchQueryFocus.current,
+                            editingChanged = { editing.set(it); editingEvents += it })
+                    }
+                }
+            } } }
+            await("Hardware test query is focused without opening the keyboard") { editor()?.isFocused == true }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("OK starts editing with the real keyboard") { editing.get() && SearchTestWindows.keyboardVisible(instrumentation) }
+            editingEvents.clear()
+            assertTrue("Both hardware Enter halves are handled by the editor", SearchTestWindows.hardwareEnter(instrumentation, host))
+            await("Hardware Enter submits once and ends editing") { submits.get() == 1 && !editing.get() && editor()?.isFocused == true }
+            await("Hardware submit hides the physical keyboard") { !WindowInsetsVisible(host) }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right after hardware submit reaches Clear instead of moving the caret") { focused("Clear search") }
+            assertFalse("Enter UP must not reopen editing", editing.get())
+            assertEquals("Only the editing-close transition follows hardware Enter", listOf(false), editingEvents.toList())
+            assertEquals(1, submits.get())
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left returns to the same read-only editor") { editor()?.isFocused == true }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("A newly matched OK press can still reopen editing") { editing.get() && SearchTestWindows.keyboardVisible(instrumentation) }
+            screenshot(host, "inline-search-hardware-enter-key-pair")
+        } finally {
+            SearchLayoutPreferences.setModern(instrumentation.targetContext, previous)
+            instrumentation.runOnMainSync { host.finish() }
+            currentHost = null
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
     @Test fun incomingResultsStayAtTopUntilRemoteBrowsingStarts() {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))

@@ -172,6 +172,7 @@ internal fun DiscoverySearchContent(
         mutableStateOf(false)
     }
     var searchEditing by remember { mutableStateOf(false) }
+    var queryActivationKey by remember { mutableStateOf<Int?>(null) }
     val currentEditingChanged by rememberUpdatedState(editingChanged)
     DisposableEffect(searchEditing) {
         currentEditingChanged(searchEditing)
@@ -319,12 +320,14 @@ internal fun DiscoverySearchContent(
 
 
     fun activateSearchField() {
+        queryActivationKey = null
         if (!searchEditing) {
             searchEditing = true
         }
     }
 
     fun dismissEditing() {
+        queryActivationKey = null
         searchEditing = false
         keyboard?.hide()
         if (inlineHeader != null) {
@@ -335,6 +338,7 @@ internal fun DiscoverySearchContent(
     }
 
     fun submitEditedQuery() {
+        queryActivationKey = null
         searchEditing = false
         keyboard?.hide()
         // The IME action already belongs to this stable field. Scheduling a
@@ -564,6 +568,7 @@ internal fun DiscoverySearchContent(
                                 }
                                 .onFocusChanged {
                                     queryFocused = it.isFocused
+                                    if (!it.isFocused) queryActivationKey = null
                                     if (!it.isFocused && searchEditing) {
                                         searchEditing = false
                                         keyboard?.hide()
@@ -581,9 +586,15 @@ internal fun DiscoverySearchContent(
                                     if (!searchEditing || (easy && !imeVisible && editSessionSawIme)) {
                                         when (event.key) {
                                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                                // Consume the whole click; enter edit mode only
-                                                // on release so the IME cannot receive its tail.
-                                                if (event.type == KeyEventType.KeyUp) activateSearchField()
+                                                // An editing Enter can submit on DOWN. Its UP
+                                                // must not reopen the now-read-only field.
+                                                val code = event.nativeKeyEvent.keyCode
+                                                if (event.type == KeyEventType.KeyDown) queryActivationKey = code
+                                                else if (event.type == KeyEventType.KeyUp) {
+                                                    val activate = queryActivationKey == code && !event.nativeKeyEvent.isCanceled
+                                                    queryActivationKey = null
+                                                    if (activate) activateSearchField()
+                                                }
                                                 true
                                             }
                                             Key.DirectionLeft -> {
