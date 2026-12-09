@@ -37,7 +37,7 @@ class TorrentSearchFocusDeviceTest {
             fail("$label; focus events=$focusHistory")
         }
         fun focused(label: String): Boolean {
-            ins.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             fun find(n: AccessibilityNodeInfo?): Boolean {
                 n ?: return false
                 if (n.isFocused && ((label == "field" && n.className?.toString() == "android.widget.EditText") ||
