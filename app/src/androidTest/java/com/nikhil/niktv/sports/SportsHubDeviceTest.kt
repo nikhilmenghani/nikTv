@@ -1,5 +1,7 @@
 package com.nikhil.niktv.sports
 
+import com.nikhil.niktv.ui.isTvLikeDevice
+
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -298,15 +300,28 @@ class SportsHubDeviceTest {
                         toggleFavourite = { favourites++; state.value = state.value.copy(favourites = listOf(it)) })
                 }
             } } }
-            await("Selected events tab starts focused") { focused("Live Events") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches Sports") { focused("Sports") }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Sports shows its directory") { find("40 channels") != null && focused("Sports") }
+            val configuration = ins.targetContext.resources.configuration
+            val phone = com.nikhil.niktv.discovery.usesDiscoveryPhoneLayout(configuration,
+                ins.targetContext.isTvLikeDevice(configuration))
+            await("The current layout's intended Sports entry is focused") { focused(if (phone) "Sports options" else "Events") }
+            if (phone) {
+                // The phone has a bottom dock; wide layouts navigate the header.
+                click("Channels")
+                await("Phone channel dock destination is mounted") { find("40 channels") != null }
+                var destination = find("Channels")
+                while (destination != null && !destination.isFocusable) destination = destination.parent
+                assertTrue("Channel dock accepts directional focus", destination?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) == true)
+                await("Channel dock has focus before entering content") { focused("Channels") }
+            } else {
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Right reaches Channels") { focused("Channels") }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Channels shows its directory") { find("40 channels") != null && focused("Channels") }
+            }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down enters first channel") { focused("Fixture channel 1") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right moves one tile") { focused("Fixture channel 2") }
+            key(if (phone) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Direction moves exactly one channel tile") { focused("Fixture channel 2") }
             ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
             SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 120L)
             ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
@@ -322,8 +337,10 @@ class SportsHubDeviceTest {
             await("Right moves to source two") { focused("Fixture source 2") }
             click("Back")
             await("Back restores the opened channel") { focused("Fixture channel 2") }
+            click("Sports options")
+            await("Category navigation belongs to the options menu") { find("Categories") != null }
             click("Categories")
-            await("Categories tab renders") { find("2 categories") != null && focused("Categories") }
+            await("Categories renders and retains its menu origin") { find("2 categories") != null && focused("Sports options") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down enters a category") { focused("Fixture News") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)

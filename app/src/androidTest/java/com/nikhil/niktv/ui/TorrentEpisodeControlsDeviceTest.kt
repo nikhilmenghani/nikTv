@@ -78,7 +78,7 @@ class TorrentEpisodeControlsDeviceTest {
             fun openSheet() {
                 await("Episode owns focus before opening") { ownerReady() && focused("Episode 4886") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Episode sheet enters first action") { focused("Play from another source") }
+                await("Episode sheet enters the preferred manual source search") { focused("Search alternate sources") }
             }
             openSheet()
             navigateSheetDpadTo("Search alternate sources")

@@ -220,7 +220,10 @@ class LiveChannelSubcategoryDeviceTest {
             await("Profile preference saved") { runBlocking(Dispatchers.IO) {
                 "NEWS" in LiveChannelVisibilityPreferences.read(context, owner, portal.cacheKey())[scope].orEmpty()
             } }
-            await("Visible filtered catalogue") { find("STAR MOVIE") != null && find("Discovery") != null }
+            await("Visible filtered catalogue retains channel and programme information") {
+                find("STAR MOVIE") != null && find("TLC") != null && find("Big Time Bake") != null
+            }
+            assertNotNull("No-programme cards show their channel subcategory", find("Movies"))
             assertNull("Excluded News cannot appear in the channel list", find("CNN"))
             screenshot("subcategory-filtered-catalogue")
         } finally {
