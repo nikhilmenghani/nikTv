@@ -26,6 +26,7 @@ class TorrentSearchFocusDeviceTest {
     @Test fun arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard() {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
+        SearchTestWindows.observe(ins)
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val field = FocusRequester()
@@ -34,6 +35,8 @@ class TorrentSearchFocusDeviceTest {
         fun await(label: String, check: () -> Boolean) {
             val until = SystemClock.uptimeMillis() + 8_000
             while (SystemClock.uptimeMillis() < until) { if (check()) return; Thread.sleep(50) }
+            NavigationAuditEvidence.capture("torrent-field-failure")
+            ins.sendStatus(0, android.os.Bundle().apply { putString("stream", SearchTestWindows.diagnostics(ins)) })
             fail("$label; focus events=$focusHistory")
         }
         fun focused(label: String): Boolean {
@@ -53,7 +56,8 @@ class TorrentSearchFocusDeviceTest {
             }
             return find(ins.uiAutomation.rootInActiveWindow)
         }
-        fun ime() = host.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        fun imeInsets() = host.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        fun ime() = imeInsets() || SearchTestWindows.keyboardVisible(ins)
         try {
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
@@ -78,20 +82,23 @@ class TorrentSearchFocusDeviceTest {
             await("OK opens keyboard") { ime() }
             ins.sendStringSync("Bunny")
             focusHistory.clear()
-            // Submit on DOWN, then release after the editor has become read-only.
-            // That release must never be mistaken for a fresh OK activation.
-            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-            await("Enter down submits once") { submissions.get() == 1 }
-            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-            await("Search submits and returns its window") { submissions.get() == 1 && !ime() && host.hasWindowFocus() }
+            // Deliver a real hardware pair to the editor. Raw Enter aimed at
+            // Fire TV's floating IME selects its current letter instead.
+            assertTrue("The editor handles both hardware Enter halves", SearchTestWindows.hardwareEnter(ins, host))
+            await("Search submits once and retains the read-only field") {
+                submissions.get() == 1 && !imeInsets() && focused("field") && SearchTestWindows.appOwnsInput(ins)
+            }
             ins.waitForIdleSync()
-            assertFalse("Submit key release cannot reopen the IME", ime())
-            assertTrue("Search retains editor focus", focused("field"))
             assertFalse("No temporary focus on another control", focusHistory.contains("next"))
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Enter release leaves real Down navigation available") { focused("next") }
+            assertEquals("Hardware release never submits again", 1, submissions.get())
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up returns to the surviving read-only field") { focused("field") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Second OK opens keyboard again") { ime() }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await("Back returns the keyboard window to the app") { !ime() && host.hasWindowFocus() }
+            await("Back returns the keyboard window to the app") { !imeInsets() && SearchTestWindows.appOwnsInput(ins) }
             assertTrue("IME dismissal retains field focus", focused("field"))
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down still navigates after second edit") { focused("next") }
