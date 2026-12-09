@@ -41,7 +41,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Isolated season/episode remote navigation: no providers, playback or normal app data. */
 class SeriesEpisodeNavigationDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
-    private var currentHost: PlaybackFixtureHostActivity? = null
+    private var currentHost: androidx.activity.ComponentActivity? = null
 
     @Test fun continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode() {
         val context = instrumentation.targetContext
@@ -63,11 +63,11 @@ class SeriesEpisodeNavigationDeviceTest {
                 playbackReturnFocusId = played.id, loading = true, refreshingEpisodeSeries = setOf(refreshKey),
                 useTmdbEpisodeMetadata = false, restoring = false, homeOpen = false))
             val events = CopyOnWriteArrayList<String>()
-            val activity = startHost()
+            val activity = startHost(landscape = true)
             try {
-                // Continue Watching may be opened by touch, then used with a remote.
-                // Wide layouts should still enter at the saved episode.
-                instrumentation.setInTouchMode(true)
+                assertTrue("Saved-episode remote entry uses a genuine wide window",
+                    activity.resources.configuration.screenWidthDp > activity.resources.configuration.screenHeightDp)
+                instrumentation.setInTouchMode(false)
                 instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
                     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace provides { events.add(it); diagnostic(it) }) {
                         DiscoverySeriesContent(model.value, play = { fail("Focus must not start playback") }, closeSeries = {},
@@ -1173,10 +1173,11 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
-    private fun startHost(): PlaybackFixtureHostActivity {
+    private fun startHost(landscape: Boolean = false): androidx.activity.ComponentActivity {
         val context = instrumentation.targetContext
-        val activity = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val hostClass = if (landscape) LandscapeSearchFixtureHostActivity::class.java else PlaybackFixtureHostActivity::class.java
+        val activity = instrumentation.startActivitySync(Intent(context, hostClass)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
         currentHost = activity
         instrumentation.waitForIdleSync()
         instrumentation.setInTouchMode(false)
@@ -1186,7 +1187,7 @@ class SeriesEpisodeNavigationDeviceTest {
         return activity
     }
 
-    private fun finishHost(activity: PlaybackFixtureHostActivity) {
+    private fun finishHost(activity: androidx.activity.ComponentActivity) {
         // Cleanup must not replace an earlier navigation assertion with a
         // lifecycle-timing failure. The next host launch clears this test task.
         runCatching {

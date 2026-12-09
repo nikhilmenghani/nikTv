@@ -258,7 +258,8 @@ class CompactSettingsDeviceTest {
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
         assertNotNull("Moving rail focus alone must not replace the page", button("Playback engine"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        move(KeyEvent.KEYCODE_DPAD_RIGHT, "Brightness")
+        move(KeyEvent.KEYCODE_DPAD_RIGHT, "Modern menu search")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Brightness")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Brightness picker focuses its current value") { focused("System") }
         key(KeyEvent.KEYCODE_BACK)
