@@ -73,6 +73,9 @@ class PlayerPreviewOverlayDeviceTest {
         var applied = 0
         var skipped = 0
         try {
+            // A failed previous modal may still be releasing its native window.
+            // Mount entry targets only after this fresh activity owns input.
+            await("Fixture window owns input before mounting controls") { host.hasWindowFocus() }
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent {
                 val originalConfig = LocalConfiguration.current
