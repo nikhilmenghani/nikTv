@@ -26,8 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,6 +59,18 @@ private enum class NikTvActionEmphasis {
 }
 
 @Composable
+private fun actionFocusVisible(focused: Boolean): Boolean {
+    // Read every local before deriving styling: an inactive window still owns
+    // its logical target, and touch must not render a retained remote frame.
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val inputMode = LocalInputModeManager.current.inputMode
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val television = remember(context, configuration.uiMode) { context.isTvLikeDevice(configuration) }
+    return focused && windowFocused && (television || inputMode == InputMode.Keyboard)
+}
+
+@Composable
 private fun NikTvActionSurface(
     onClick: () -> Unit,
     modifier: Modifier,
@@ -69,6 +84,8 @@ private fun NikTvActionSurface(
     var focused by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
     val shortWide = configuration.usesShortWideLayout(LocalContext.current.isTvLikeDevice(configuration))
+    val showFocus = actionFocusVisible(focused)
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     /*
      * NIKTV_ACTION_BUTTON_REFERENCE_V2
@@ -85,16 +102,16 @@ private fun NikTvActionSurface(
         color = when {
             !enabled -> Color.White.copy(alpha = 0.035f)
             emphasis == NikTvActionEmphasis.PRIMARY ->
-                MaterialTheme.colorScheme.primary
-            focused -> Color(0xFF303A49)
+                primaryColor
+            showFocus -> Color(0xFF303A49)
             else -> Color.White.copy(alpha = 0.055f)
         },
         contentColor =
             if (enabled) Color.White
             else Color.White.copy(alpha = 0.48f),
         border = BorderStroke(
-            if (focused) 2.dp else 1.dp,
-            if (focused) {
+            if (showFocus) 2.dp else 1.dp,
+            if (showFocus) {
                 Color(0xFFE7E9EF)
             } else {
                 Color.White.copy(alpha = 0.14f)
@@ -124,6 +141,8 @@ internal fun NikTvActionButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
+    val showFocus = actionFocusVisible(focused)
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     // Exact shared form of the original Picture Mode Settings / Skip / Apply.
     Surface(
@@ -133,13 +152,13 @@ internal fun NikTvActionButton(
         shape = shape,
         color = when {
             !enabled -> Color.White.copy(alpha = 0.035f)
-            primary -> MaterialTheme.colorScheme.primary
-            focused -> Color(0xFF303A49)
+            primary -> primaryColor
+            showFocus -> Color(0xFF303A49)
             else -> Color.White.copy(alpha = 0.055f)
         },
         border = BorderStroke(
-            if (focused) 2.dp else 1.dp,
-            if (focused) {
+            if (showFocus) 2.dp else 1.dp,
+            if (showFocus) {
                 Color(0xFFE7E9EF)
             } else {
                 Color.White.copy(alpha = 0.14f)
@@ -169,7 +188,7 @@ internal fun NikTvActionButton(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight =
-                    if (focused || primary) {
+                    if (showFocus || primary) {
                         FontWeight.SemiBold
                     } else {
                         FontWeight.Medium

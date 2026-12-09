@@ -8,6 +8,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.nikhil.niktv.discovery.*
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -21,6 +23,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -30,7 +36,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -43,6 +51,116 @@ class ActionButtonFocusShapeDeviceTest {
             calls.incrementAndGet()
             this.size.set(size)
             return shape.createOutline(size, layoutDirection, density)
+        }
+    }
+
+    @Test fun touchAndModalHandoffsShowOnlyTheActiveDirectionalFrame() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val television = context.isTvLikeDevice(context.resources.configuration)
+        fun target(label: String): AccessibilityNodeInfo? {
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                node ?: return null
+                if (node.text?.toString() == label) return node
+                for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
+                return null
+            }
+            var node = find(ins.uiAutomation.rootInActiveWindow)
+            while (node != null && !node.isClickable) node = node.parent
+            return node
+        }
+        fun await(label: String, condition: () -> Boolean) {
+            val deadline = SystemClock.uptimeMillis() + 6000
+            while (SystemClock.uptimeMillis() < deadline) { if (condition()) return; Thread.sleep(40) }
+            NavigationAuditEvidence.capture("action-handoff-failure")
+            fail(label)
+        }
+        fun rect(label: String) = android.graphics.Rect().also { checkNotNull(target(label)).getBoundsInScreen(it) }
+        fun brightTopFrame(bounds: android.graphics.Rect): Boolean {
+            val bitmap = checkNotNull(ins.uiAutomation.takeScreenshot())
+            try {
+                val pixel = bitmap.getPixel(bounds.centerX(), bounds.top + (context.resources.displayMetrics.density * .75f).toInt().coerceAtLeast(1))
+                return android.graphics.Color.red(pixel) > 170 && android.graphics.Color.green(pixel) > 170 && android.graphics.Color.blue(pixel) > 170
+            } finally { bitmap.recycle() }
+        }
+        fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+        fun tap(bounds: android.graphics.Rect) {
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(now, now, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { assertTrue(ins.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            }
+            ins.waitForIdleSync()
+        }
+        // The direct preview button and all three wrapper variants share two
+        // rendering paths; exercise both with a real second native window.
+        for (direct in listOf(false, true)) {
+            val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+            val events = CopyOnWriteArrayList<String>()
+            val ownerFocus = AtomicBoolean()
+            val ownerWindow = AtomicBoolean()
+            val directional = AtomicBoolean()
+            val openOnClick = AtomicBoolean()
+            val clicks = AtomicInteger()
+            val open = mutableStateOf(false)
+            try {
+                ins.setInTouchMode(false)
+                ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                    val origin = remember { FocusRequester() }
+                    val close = remember { FocusRequester() }
+                    val windowFocused = LocalWindowInfo.current.isWindowFocused
+                    val inputMode = LocalInputModeManager.current.inputMode
+                    SideEffect { ownerWindow.set(windowFocused); directional.set(television || inputMode == InputMode.Keyboard) }
+                    Column(Modifier.fillMaxSize().background(Color(0xFF090B10)).padding(32.dp).initialFocusEntry(origin),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        val modifier = Modifier.width(240.dp).height(56.dp).focusRequester(origin).onFocusChanged {
+                            ownerFocus.set(it.isFocused)
+                            if (it.isFocused) events += "owner"
+                        }
+                        val onClick = { clicks.incrementAndGet(); if (openOnClick.get()) open.value = true; Unit }
+                        if (direct) NikTvActionButton("Action owner", onClick, modifier)
+                        else NikTvSecondaryActionButton(onClick, modifier) { Text("Action owner") }
+                        NikTvSecondaryActionButton({}, Modifier.width(240.dp).height(56.dp)
+                            .onFocusChanged { if (it.isFocused) events += "unrelated" }) { Text("Unrelated action") }
+                    }
+                    if (open.value) PlayerPreviewOverlay("Action window", "Undimmed focus check", { open.value = false },
+                        modifier = Modifier.initialFocusEntry(close), content = { Text("Preview stays visible") }, actions = {
+                            NikTvActionButton("Close modal", { open.value = false }, Modifier.fillMaxWidth().height(56.dp).focusRequester(close))
+                        })
+                } } }
+                await("The actual origin owns directional focus") { target("Action owner")?.isFocused == true && ownerFocus.get() && directional.get() }
+                val before = rect("Action owner")
+                await("The active directional origin draws its frame") { brightTopFrame(before) }
+                if (!television) {
+                    tap(before)
+                    await("Touch activates the real action without a remote frame") {
+                        clicks.get() == 1 && !directional.get() && !brightTopFrame(before)
+                    }
+                    assertEquals("Touch changes styling without resizing the action", before, rect("Action owner"))
+                    key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("D-pad reentry restores its frame on the same action") {
+                        target("Action owner")?.isFocused == true && directional.get() && brightTopFrame(before)
+                    }
+                }
+                openOnClick.set(true)
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("The modal owns input and the previous window hides its frame") {
+                    target("Close modal")?.isFocused == true && !ownerWindow.get() && !brightTopFrame(before)
+                }
+                assertTrue("Window blur keeps the underlying logical focus target", ownerFocus.get())
+                NavigationAuditEvidence.capture("shared-action-${if (direct) "direct" else "wrapped"}-modal-frame")
+                key(KeyEvent.KEYCODE_BACK)
+                await("Back restores the same owner and its directional frame") {
+                    ownerWindow.get() && target("Action owner")?.isFocused == true && brightTopFrame(before)
+                }
+                assertEquals("Modal return never moves or resizes its origin", before, rect("Action owner"))
+                assertFalse("No unrelated control acquires focus during either handoff", events.contains("unrelated"))
+                NavigationAuditEvidence.capture("shared-action-${if (direct) "direct" else "wrapped"}-returned-frame")
+            } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
         }
     }
     @Test fun primarySecondaryAndTextActionsRetainObjectGeometryDuringDpadFocus() {
