@@ -68,6 +68,7 @@ class MovieSearchDetailsDeviceTest {
             val deadline = SystemClock.uptimeMillis() + 10000
             while (SystemClock.uptimeMillis() < deadline) { ins.waitForIdleSync(); if (condition()) return; SystemClock.sleep(40) }
             NavigationAuditEvidence.capture("movie-search-details-failure-$tv")
+            ins.sendStatus(0, android.os.Bundle().apply { putString("stream", "MOVIE_SEARCH modern=$modern tv=$tv open=${app.value.searchOpen} submits=${searchSubmits.get()} hostWindowFocused=${host.hasWindowFocus()}\n" + SearchTestWindows.diagnostics(ins)) })
             assertTrue(message, condition())
         }
         try {
@@ -185,8 +186,19 @@ class MovieSearchDetailsDeviceTest {
                 await("Modern Search owns an active IME before submission") { SearchTestWindows.keyboardVisible(ins) }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
                 await("Submit invokes the query's production Search action") { searchSubmits.get() == 1 }
-                await("Submit keeps Search open and returns input to the app window") {
-                    app.value.searchOpen && !SearchTestWindows.keyboardVisible(ins) && SearchTestWindows.appOwnsInput(ins)
+                await("Submit keeps Search open with the app query focused") {
+                    app.value.searchOpen && SearchTestWindows.appOwnsInput(ins) &&
+                        host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != true
+                }
+                // A hidden/inactive IME may remain in accessibility's window list.
+                // Real key delivery is the stronger proof that input returned.
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Native Right after submit reaches Clear in the app") {
+                    app.value.searchOpen && control("Clear search")?.isFocused == true
+                }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Native Left returns to the read-only query") {
+                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
                 }
             }
             await("Search result is visible") { control(movie.title) != null }

@@ -297,16 +297,23 @@ class SearchLayoutDeviceTest {
             // On phone landscape the IME covers results, so finish editing before
             // inspecting or activating filters on every physical screen size.
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
-            await("Submit dismisses IME and returns the search window") {
-                !SearchTestWindows.keyboardVisible(instrumentation) && app.value.searchOpen && SearchTestWindows.appOwnsInput(instrumentation)
+            await("Submit retains the query in the active app window") {
+                app.value.searchOpen && SearchTestWindows.appOwnsInput(instrumentation) && queryNode()?.isFocused == true &&
+                    !WindowInsetsVisible(host)
             }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Native Right after submit reaches Clear") {
+                app.value.searchOpen && control("Clear search")?.let { clickable(it).isFocused } == true
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Native Left returns from Clear to the query") { queryNode()?.isFocused == true }
             await("Attached filters and results appear") { typeNode("Series") != null && label(series.title) != null && label(movie.title) != null }
             assertTrue("Filters are below the menu query", bounds(typeNode("Series")!!).top > bounds(queryNode()!!).bottom)
             assertTrue("Filters attach directly below the query", bounds(typeNode("Series")!!).top - bounds(queryNode()!!).bottom <
                 (24 * host.resources.displayMetrics.density).toInt())
             assertTrue(clickable(typeNode("Series")!!).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Filter preserves query and scopes results") { app.value.searchQuery == "friends" && label(movie.title) == null && label(series.title) != null }
-            await("Submit dismisses IME while keeping search open for filtering") { app.value.searchOpen && !SearchTestWindows.keyboardVisible(instrumentation) && SearchTestWindows.appOwnsInput(instrumentation) }
+            await("Filtering preserves the active search window") { app.value.searchOpen && SearchTestWindows.appOwnsInput(instrumentation) }
             instrumentation.waitForIdleSync()
             assertEquals("Keyboard must not resize the artwork underlay", artworkWithKeyboard, artworkBounds.get())
             instrumentation.setInTouchMode(false)
