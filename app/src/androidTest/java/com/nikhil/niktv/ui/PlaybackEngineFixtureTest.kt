@@ -355,6 +355,18 @@ class PlaybackEngineFixtureTest {
             while (node != null && !node.isFocusable) node = node.parent
             return node?.isFocused == true
         }
+        fun navigateSetting(label: String, prefix: Boolean = false, direction: Int) {
+            // The real ribbon is bounded. Narrow windows intentionally expose
+            // only its trailing controls next to Settings; clipped actions are
+            // not accessibility targets until D-pad navigation reveals them.
+            repeat(24) {
+                if (focused(label, prefix)) return
+                instrumentation.sendKeyDownUpSync(direction)
+                instrumentation.waitForIdleSync()
+            }
+            NavigationAuditEvidence.capture("bottom-settings-unreachable-${label.take(20)}")
+            fail("D-pad reaches the real inline setting: $label")
+        }
         for (sports in listOf(false, true)) for (engine in listOf(
             com.nikhil.niktv.model.PlaybackEngine.MEDIA3, com.nikhil.niktv.model.PlaybackEngine.VLC)) {
             FixtureServer().use { server ->
@@ -392,7 +404,9 @@ class PlaybackEngineFixtureTest {
                     val play = rect("Pause")
                     val seek = rect("Current playback time ", true)
                     clickControl("More controls")
-                    await("Inline settings are mounted") { control("Subtitles") != null && control("Video fit:", true) != null }
+                    await("Inline settings open without moving their persistent origin") { focused("Hide extra controls") }
+                    instrumentation.setInTouchMode(false)
+                    navigateSetting("Subtitles", direction = android.view.KeyEvent.KEYCODE_DPAD_LEFT)
                     instrumentation.waitForIdleSync()
                     NavigationAuditEvidence.capture("bottom-settings-production-open-$sports-$engine")
                     val configuration = context.resources.configuration
@@ -402,12 +416,16 @@ class PlaybackEngineFixtureTest {
                     assertTrue("Settings share the bottom transport baseline (including pixel rounding)",
                         kotlin.math.abs(play.centerY() - rect("Subtitles").centerY()) <= 1)
                     assertEquals("Settings leave seek in place", seek, rect("Current playback time ", true))
-                    assertTrue("Controls share a horizontal row", rect("Subtitles").top == rect("Video fit:", true).top)
+                    val subtitlesTop = rect("Subtitles").top
+                    navigateSetting("Video fit:", prefix = true, direction = android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                    assertTrue("Revealed controls share a horizontal row", subtitlesTop == rect("Video fit:", true).top)
                     NavigationAuditEvidence.capture("bottom-settings-${if (sports) "sports" else "iptv"}-${engine.name.lowercase()}-quick")
                     instrumentation.setInTouchMode(false)
                     if (!sports) {
+                        navigateSetting("Download for offline playback", direction = android.view.KeyEvent.KEYCODE_DPAD_LEFT)
                         clickControl("Download for offline playback")
                         assertEquals("The active source exposes a working Download action", 1, downloadClicks.get())
+                        navigateSetting("Playback speed", direction = android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
                         clickControl("Playback speed")
                         await("The real speed popup is open") { control("Playback speed adjustment") != null }
                         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -452,7 +470,8 @@ class PlaybackEngineFixtureTest {
                     NavigationAuditEvidence.capture("picture-editor-current-mode-$sports-$engine")
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Back from the picker restores Picture") { control("Picture mode") == null && focused("Choose picture mode:", true) }
-                    await("Inline controls include existing stream info and timeout") { control("Playback information") != null && control("Controls timeout:", true) != null }
+                    navigateSetting("Controls timeout:", prefix = true, direction = android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                    navigateSetting("Playback information", direction = android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
                     clickControl("Playback information")
                     await("Real information dialog opens") { control("Details for the current stream") != null }
                     NavigationAuditEvidence.capture("current-source-info-$sports-$engine")
@@ -461,7 +480,7 @@ class PlaybackEngineFixtureTest {
                     await("Info returns to its tool") { control("Details for the current stream") == null && focused("Playback information") }
                     NavigationAuditEvidence.capture("bottom-settings-${if (sports) "sports" else "iptv"}-${engine.name.lowercase()}")
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                    await("Closing returns directly to the surviving settings trigger") { control("Subtitles") == null && focused("More controls") }
+                    await("Closing returns directly to the surviving settings trigger") { control("Hide extra controls") == null && focused("More controls") }
                     assertNotNull("Transport returns when settings collapse", control("Pause"))
                     assertEquals("Settings never reload or reauthenticate the stream", 0, retries.get())
                 } finally { main { activity.finish() }; instrumentation.setInTouchMode(true) }
