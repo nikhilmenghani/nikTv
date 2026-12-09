@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.focused
@@ -186,6 +187,7 @@ internal fun DiscoverySearchContent(
         }
     }
     var editSessionSawIme by remember { mutableStateOf(false) }
+    var editSessionLostWindow by remember { mutableStateOf(false) }
     var restoreQueryFocus by rememberSaveable { mutableStateOf(false) }
     var queryFocused by remember { mutableStateOf(false) }
     var showLocalSearchProgress by remember { mutableStateOf(false) }
@@ -322,11 +324,22 @@ internal fun DiscoverySearchContent(
         }
     }
 
+    fun dismissEditing() {
+        searchEditing = false
+        keyboard?.hide()
+        if (inlineHeader != null) {
+            restoreQueryFocus = false
+            sharedHeader?.searchRequester?.let { runCatching { it.requestFocus() } }
+            (inlineClose ?: close)()
+        } else restoreQueryFocus = true
+    }
+
     // Keep the same editor focus target in both navigation and editing mode.
     // Removing/replacing a focused node lets the sidebar/header steal focus.
     LaunchedEffect(searchEditing) {
         if (searchEditing) {
             editSessionSawIme = false
+            editSessionLostWindow = false
             withFrameNanos { }
             runCatching { searchRequester.requestFocus() }
             keyboard?.show()
@@ -340,17 +353,20 @@ internal fun DiscoverySearchContent(
         }
     }
     val imeVisible = com.nikhil.niktv.discovery.rememberPortalImeVisibility()
-    LaunchedEffect(searchEditing, imeVisible) {
+    val editorWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val editorView = LocalView.current
+    LaunchedEffect(searchEditing, imeVisible, editorWindowFocused) {
         if (!searchEditing) {
             editSessionSawIme = false
+            editSessionLostWindow = false
         } else if (imeVisible) {
             editSessionSawIme = true
-        } else if (editSessionSawIme) {
-            // Fire TV consumes the first Back press while dismissing its IME,
-            // so BackHandler does not always run. Leave editor mode as soon as
-            // that IME closes, retaining focus on the query's D-pad target.
-            searchEditing = false
-            restoreQueryFocus = true
+        } else if (editSessionSawIme || (editorWindowFocused && editSessionLostWindow)) {
+            dismissEditing()
+        } else if (!editorWindowFocused && editorView.onCheckIsTextEditor()) {
+            // Fire TV's floating IME can keep insets at zero. Observe its real
+            // window handoff so a consumed Back still closes modern search.
+            editSessionLostWindow = true
         }
     }
 
@@ -362,11 +378,7 @@ internal fun DiscoverySearchContent(
         }
     }
 
-    BackHandler(enabled = searchEditing) {
-        searchEditing = false
-        keyboard?.hide()
-        restoreQueryFocus = true
-    }
+    BackHandler(enabled = searchEditing, onBack = ::dismissEditing)
 
     LaunchedEffect(remoteNavigationActive) {
         if (remoteNavigationActive && !easy) {
@@ -555,9 +567,7 @@ internal fun DiscoverySearchContent(
                                 .onPreInterceptKeyBeforeSoftKeyboard { event ->
                                     if (searchEditing && event.key == Key.Back) {
                                         if (event.type == KeyEventType.KeyUp) {
-                                            searchEditing = false
-                                            keyboard?.hide()
-                                            restoreQueryFocus = true
+                                            dismissEditing()
                                         }
                                         true
                                     } else false

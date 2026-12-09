@@ -38,6 +38,7 @@ internal class PortalSearchActivation { var consumed = 0 }
     val focusManager = LocalFocusManager.current
     val television = LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
     val keyboard = LocalSoftwareKeyboardController.current
+    val inlineClose = LocalInlineSearchClose.current
     val interactionSource = remember { MutableInteractionSource() }
     val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.White,
         unfocusedBorderColor = Color(0xFF454B58), cursorColor = Color.White,
@@ -62,6 +63,10 @@ internal class PortalSearchActivation { var consumed = 0 }
         activationKey = null
         keyboard?.hide()
         if (returnControl) editFinished()
+    }
+    fun dismissEditing() {
+        stopEditing(returnControl = inlineClose == null)
+        inlineClose?.invoke()
     }
     fun activate() {
         editRequested()
@@ -96,7 +101,7 @@ internal class PortalSearchActivation { var consumed = 0 }
             }
             !showRequested -> Unit
             ime -> sawIme = true
-            sawIme -> stopEditing(returnControl = true)
+            sawIme -> dismissEditing()
         }
     }
     // Fire TV's floating IME can leave ime insets at zero. Its real window
@@ -104,13 +109,13 @@ internal class PortalSearchActivation { var consumed = 0 }
     LaunchedEffect(windowFocused, editing, showRequested) {
         if (editing && showRequested) {
             if (!windowFocused) sawImeWindow = true
-            else if (sawImeWindow) stopEditing(returnControl = true)
+            else if (sawImeWindow) dismissEditing()
         }
     }
     // Back may arrive before the keyboard window attaches. Once attached,
     // intercept it before the IME so editing ends in the same key event, not
     // in a later inset-observation effect that could swallow the next arrow.
-    BackHandler(enabled = editing, onBack = { stopEditing(returnControl = true) })
+    BackHandler(enabled = editing, onBack = ::dismissEditing)
     BasicTextField(value, change, modifier.heightIn(min = fieldHeight).focusRequester(requester)
         .onFocusChanged {
             // First placement can report unfocused before the explicit edit
@@ -139,7 +144,7 @@ internal class PortalSearchActivation { var consumed = 0 }
                 }
                 true
             } else if (editing && event.key == Key.Back) {
-                if (event.type == KeyEventType.KeyUp) stopEditing(returnControl = true)
+                if (event.type == KeyEventType.KeyUp) dismissEditing()
                 true
             } else false
         }

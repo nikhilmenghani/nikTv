@@ -67,7 +67,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
         }
     }
     val imeShown = rememberPortalImeVisibility()
-    BackHandler(searchOpen) { if (imeShown) keyboard?.hide() else close() }
+    BackHandler(searchOpen) { if (modernSearch || !imeShown) close() else keyboard?.hide() }
     fun Modifier.target(label: String, requester: FocusRequester, left: FocusRequester? = null,
         right: FocusRequester? = null): Modifier = focusRequester(requester)
         .onFocusChanged { if (it.isFocused) owner.focusedTab = label }
@@ -76,7 +76,8 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
             val next = when (event.key) { Key.DirectionLeft -> left; Key.DirectionRight -> right; else -> null }
             if (next == null) false else { if (event.type == KeyEventType.KeyDown) next.requestFocus(); true }
         }
-    CompositionLocalProvider(LocalSharedDiscoveryHeader provides owner) {
+    CompositionLocalProvider(LocalSharedDiscoveryHeader provides owner,
+        LocalInlineSearchClose provides if (modernSearch && searchOpen) ({ close() }) else null) {
       Column(Modifier.fillMaxWidth()) {
         PortalWideHeader(profile, openProfile,
             Modifier.discoveryHeaderFocusEntry(if (searchOpen) queryTarget else entry,

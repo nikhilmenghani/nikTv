@@ -159,7 +159,15 @@ class SearchLayoutDeviceTest {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("OK reopens keyboard in layout $layout") { WindowInsetsVisible(host) && editor()?.isFocused == true && host.hasWindowFocus() }
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                    await("Back hides keyboard and retains search in layout $layout") { !WindowInsetsVisible(host) && expanded && host.hasWindowFocus() && control("Close search") != null }
+                    await("First Back closes modern search and keyboard in layout $layout") {
+                        !WindowInsetsVisible(host) && !expanded && host.hasWindowFocus() && focused("Search")
+                    }
+                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Search can reopen after native Back") { expanded && editor()?.isFocused == true && WindowInsetsVisible(host) }
+                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+                    await("Submit keeps the reopened query available for directional navigation") {
+                        expanded && editor()?.isFocused == true && !WindowInsetsVisible(host) && host.hasWindowFocus()
+                    }
                 }
                 if (layout != 2) {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -294,8 +302,8 @@ class SearchLayoutDeviceTest {
                 (24 * host.resources.displayMetrics.density).toInt())
             assertTrue(clickable(typeNode("Series")!!).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Filter preserves query and scopes results") { app.value.searchQuery == "friends" && label(movie.title) == null && label(series.title) != null }
-            if (!shortWindow) instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await("First Back dismisses IME while keeping search open") { app.value.searchOpen && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false }
+            if (!shortWindow) instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+            await("Submit dismisses IME while keeping search open for filtering") { app.value.searchOpen && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == false }
             instrumentation.waitForIdleSync()
             assertEquals("Keyboard must not resize the artwork underlay", artworkWithKeyboard, artworkBounds.get())
             instrumentation.setInTouchMode(false)
@@ -332,6 +340,12 @@ class SearchLayoutDeviceTest {
             assertFalse("Closing must not focus Home", focusEvents.takeLast(3).any { it == "Home" })
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Reopening starts with a blank editable search") { app.value.searchOpen && queryNode()?.isFocused == true && app.value.searchQuery.isEmpty() }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("First native Back closes reopened inline search and keeps its Search origin") {
+                !app.value.searchOpen && control("Search")?.let { clickable(it).isFocused } == true &&
+                    host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != true
+            }
+            assertFalse("Native Back must not flash Home or Back", focusEvents.takeLast(3).any { it == "Home" || it == "Back" })
             screenshot(host, "iptv-inline-menu-search-closed")
         } finally {
             instrumentation.uiAutomation.setOnAccessibilityEventListener(null)
