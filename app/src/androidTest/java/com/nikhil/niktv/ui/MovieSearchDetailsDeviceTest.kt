@@ -202,10 +202,19 @@ class MovieSearchDetailsDeviceTest {
                 await("Native Right after submit reaches Clear in the app") {
                     app.value.searchOpen && control("Clear search")?.isFocused == true
                 }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-                await("Native Left returns to the read-only query") {
+                closeFocusEvents.clear()
+                ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+                try {
+                    await("Native Left DOWN returns directly to the read-only query") {
+                        root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
+                    }
+                    NavigationAuditEvidence.capture("movie-search-query-left-down-$modern-$tv")
+                } finally { ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT)) }
+                await("Native Left UP preserves the query focus") {
                     root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className?.toString()?.endsWith("EditText") == true
                 }
+                assertFalse("Query return must not visit the header: $closeFocusEvents",
+                    closeFocusEvents.any { event -> event.split(' ').any { it == "Home" || it == "Back" } })
             }
             await("Search result is visible") { control(movie.title) != null }
             await("Search page owns the window before result navigation") { SearchTestWindows.appOwnsInput(ins) }
