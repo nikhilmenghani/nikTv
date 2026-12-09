@@ -228,13 +228,18 @@ class PlaybackEngineFixtureTest {
                 ?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
         }
         fun activate(label: String) {
-            await("$label accepts focus") {
-                var node = control(label)
-                while (node != null && !node.isFocusable) node = node.parent
-                focused(label) || node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS) == true
+            // Reach the Easy list through the real transport graph. Android's
+            // ACTION_FOCUS can acknowledge an offscreen/virtual node without
+            // making it the remote input owner, especially after VLC attaches.
+            repeat(8) {
+                if (focused(label)) {
+                    key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                    return
+                }
+                key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                instrumentation.waitForIdleSync()
             }
-            await("$label owns focus before activation") { focused(label) }
-            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            fail("D-pad Right must reach $label from the transport")
         }
         FixtureServer().use { server ->
             val activity = host()
@@ -352,7 +357,8 @@ class PlaybackEngineFixtureTest {
         }
         fun focused(label: String, prefix: Boolean = false): Boolean {
             var node = control(label, prefix)
-            while (node != null && !node.isFocusable) node = node.parent
+            node?.refresh()
+            while (node != null && !node.isFocusable) { node = node.parent; node?.refresh() }
             return node?.isFocused == true
         }
         fun navigateSetting(label: String, prefix: Boolean = false, direction: Int) {
@@ -400,12 +406,21 @@ class PlaybackEngineFixtureTest {
                     await("Native duration exposes seek and rewind controls") {
                         control("Current playback time ", true) != null && control("Back 10 seconds") != null
                     }
-                    instrumentation.waitForIdleSync()
+                    // showStabilityControls uses a video tap. Establish actual
+                    // remote input before asserting remote-only highlight/focus.
+                    instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+                    await("D-pad enters the visible transport on Pause") { focused("Pause") }
                     val play = rect("Pause")
                     val seek = rect("Current playback time ", true)
-                    clickControl("More controls")
+                    repeat(12) {
+                        if (!focused("More controls")) {
+                            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                            instrumentation.waitForIdleSync()
+                        }
+                    }
+                    await("D-pad reaches the persistent settings trigger") { focused("More controls") }
+                    instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Inline settings open without moving their persistent origin") { focused("Hide extra controls") }
-                    instrumentation.setInTouchMode(false)
                     navigateSetting("Subtitles", direction = android.view.KeyEvent.KEYCODE_DPAD_LEFT)
                     instrumentation.waitForIdleSync()
                     NavigationAuditEvidence.capture("bottom-settings-production-open-$sports-$engine")
