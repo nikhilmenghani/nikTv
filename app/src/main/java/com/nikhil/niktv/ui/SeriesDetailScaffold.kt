@@ -108,11 +108,24 @@ internal fun SeriesEpisodePanel(
 @Composable
 internal fun SeriesSearchKeyboardDismiss(editing: Boolean, close: () -> Unit) {
     val visible = WindowInsets.isImeVisible
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val view = androidx.compose.ui.platform.LocalView.current
     var shown by remember { mutableStateOf(false) }
+    var editingWindowLost by remember { mutableStateOf(false) }
     val currentClose by rememberUpdatedState(close)
-    LaunchedEffect(editing, visible) {
-        if (!editing) shown = false
-        else if (visible) shown = true
-        else if (shown) { shown = false; currentClose() }
+    LaunchedEffect(editing, visible, windowFocused) {
+        if (!editing) {
+            shown = false
+            editingWindowLost = false
+        } else if (visible) shown = true
+        else if (shown || (windowFocused && editingWindowLost)) {
+            shown = false
+            editingWindowLost = false
+            currentClose()
+        } else if (!windowFocused && view.onCheckIsTextEditor()) {
+            // Fire TV's floating keyboard may never publish IME insets. Its
+            // window handoff still identifies dismissal of this active editor.
+            editingWindowLost = true
+        }
     }
 }
