@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +71,17 @@ private fun actionFocusVisible(focused: Boolean): Boolean {
     return focused && windowFocused && (television || inputMode == InputMode.Keyboard)
 }
 
+/** TV remains remote-driven even when a native window reports Touch input. */
+@Composable
+private fun Modifier.tvActionFocusability(enabled: Boolean): Modifier {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val television = context.isTvLikeDevice(configuration)
+    // Append after the caller's modifier: an outer canFocus=false (for example
+    // a hidden menu tab) must continue to override this default TV policy.
+    return if (television) focusProperties { canFocus = enabled } else this
+}
+
 @Composable
 private fun NikTvActionSurface(
     onClick: () -> Unit,
@@ -97,7 +109,7 @@ private fun NikTvActionSurface(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        modifier = modifier.tvActionFocusability(enabled).onFocusChanged { focused = it.isFocused },
         shape = shape,
         color = when {
             !enabled -> Color.White.copy(alpha = 0.035f)
@@ -148,7 +160,7 @@ internal fun NikTvActionButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        modifier = modifier.tvActionFocusability(enabled).onFocusChanged { focused = it.isFocused },
         shape = shape,
         color = when {
             !enabled -> Color.White.copy(alpha = 0.035f)
