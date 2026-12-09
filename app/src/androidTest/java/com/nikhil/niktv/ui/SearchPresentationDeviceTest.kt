@@ -27,8 +27,8 @@ class SearchPresentationDeviceTest {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         val previous = SearchLayoutPreferences.modern(ins.targetContext)
-        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         fun node(label: String): AccessibilityNodeInfo? {
             if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -90,6 +90,10 @@ class SearchPresentationDeviceTest {
                         androidx.core.view.WindowCompat.getInsetsController(host.window, host.window.decorView)
                             .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
                     }
+                    await("Header window regains ownership after the IME closes") {
+                        host.hasWindowFocus() && androidx.core.view.ViewCompat.getRootWindowInsets(host.window.decorView)
+                            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) != true
+                    }
                     var searchControl = checkNotNull(node("Search"))
                     while (!searchControl.isFocusable && searchControl.parent != null) searchControl = searchControl.parent
                     assertTrue(searchControl.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
@@ -101,7 +105,7 @@ class SearchPresentationDeviceTest {
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                     fun editorFocused(n: AccessibilityNodeInfo?): Boolean {
                         n ?: return false
-                        if (n.isEditable && n.isFocused) return true
+                        if ((n.isEditable || n.className?.toString()?.endsWith("EditText") == true) && n.isFocused) return true
                         return (0 until n.childCount).any { editorFocused(n.getChild(it)) }
                     }
                     await("Down from legacy Search enters the editor") { editorFocused(ins.uiAutomation.rootInActiveWindow) }

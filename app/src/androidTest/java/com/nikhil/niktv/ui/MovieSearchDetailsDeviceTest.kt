@@ -31,8 +31,8 @@ class MovieSearchDetailsDeviceTest {
         val previousLayout = SearchLayoutPreferences.modern(ins.targetContext)
         SearchLayoutPreferences.setModern(ins.targetContext, modern)
         check(!TmdbClient().configured) { "This isolated fixture must not have metadata credentials" }
-        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         val profile = PortalProfile("Fixture", "https://fixture.invalid", "fixture")
         val movie = MediaItem("english", "Avengers: Age of Ultron (English)", null, null,
             description = "A local movie description", portalCategoryId = "movies", searchResultType = SearchContentType.MOVIES)
@@ -174,6 +174,7 @@ class MovieSearchDetailsDeviceTest {
             assertTrue(requireNotNull(search).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Search action opens the production search route") { app.value.searchOpen }
             await("Search result is visible") { control(movie.title) != null }
+            await("Search page owns the window before result navigation") { host.hasWindowFocus() }
             if (!modern) assertNotNull("Legacy search retains the navigation tabs above its page", control("Movies"))
             NavigationAuditEvidence.capture("movie-search-layout-$modern-$tv")
             val row = control(movie.title)!!
