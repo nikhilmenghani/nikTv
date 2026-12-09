@@ -292,6 +292,7 @@ class SportsHubDeviceTest {
                     else -> old
                 } } }
                 pages.SaveableStateProvider(state.value.route) {
+                    androidx.activity.compose.BackHandler(state.value.selected != null || state.value.collection != null) { back() }
                     var sport by rememberSaveable { mutableStateOf("All sports") }; var status by rememberSaveable { mutableStateOf("Now & next") }
                     var query by rememberSaveable { mutableStateOf("") }
                     SportsBrowseContent(state.value, now, sport, { sport = it }, status, { status = it }, query, { query = it },
@@ -339,7 +340,7 @@ class SportsHubDeviceTest {
             assertEquals(-1, picked)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right moves to source two") { focused("Fixture source 2") }
-            click("Back")
+            if (phone) key(KeyEvent.KEYCODE_BACK) else click("Back")
             await("Back restores the opened channel") { focused("Fixture channel 2") }
             click("Sports options")
             await("Category navigation belongs to the options menu") { find("Categories") != null }
@@ -364,7 +365,7 @@ class SportsHubDeviceTest {
             await("Down enters a category") { focused("Fixture News") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Category channels loaded") { find("40 channels") != null }
-            click("Back")
+            if (phone) key(KeyEvent.KEYCODE_BACK) else click("Back")
             await("Back restores category origin") { focused("Fixture News") }
             assertEquals("Catalogue navigation never plays", -1, picked)
         } finally { ins.uiAutomation.setOnAccessibilityEventListener(null); ins.runOnMainSync { activity.finish() } }
