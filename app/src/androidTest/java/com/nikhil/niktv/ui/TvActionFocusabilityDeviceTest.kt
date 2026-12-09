@@ -80,10 +80,15 @@ class TvActionFocusabilityDeviceTest {
                                 open.value = false
                             }
                             Dialog(onDismissRequest = ::dismiss) {
-                                Column(Modifier.initialFocusEntry(close).padding(20.dp)) {
-                                    NikTvSecondaryActionButton(::dismiss, Modifier.focusRequester(close).onFocusChanged {
-                                        modalFocus.set(it.isFocused); if (it.isFocused) events += "modal"
-                                    }) { Text("Close modal") }
+                                // A native dialog installs its own platform
+                                // locals. Project the same TV fixture inside
+                                // that owner as well as in the parent window.
+                                CompositionLocalProvider(LocalConfiguration provides television, LocalInputModeManager provides fixedTouch) {
+                                    Column(Modifier.initialFocusEntry(close).padding(20.dp)) {
+                                        NikTvSecondaryActionButton(::dismiss, Modifier.focusRequester(close).onFocusChanged {
+                                            modalFocus.set(it.isFocused); if (it.isFocused) events += "modal"
+                                        }) { Text("Close modal") }
+                                    }
                                 }
                             }
                         }
