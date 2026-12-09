@@ -33,6 +33,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     items: List<PortalMenuItem>, backModifier: Modifier = Modifier, searchModifier: Modifier = Modifier,
     searchOpen: Boolean = false, openSearch: (() -> Unit)? = null, closeSearch: () -> Unit = {},
     query: (@Composable (Modifier) -> Unit)? = null,
+    entryWhenNoSelectedTab: FocusRequester? = null,
     options: @Composable (Modifier) -> Unit) {
     val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
     val inlineSearchOpen = searchOpen && modernSearch
@@ -42,8 +43,9 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     val closeTarget = remember { FocusRequester() }
     val queryTarget = remember { FocusRequester() }
     val targets = remember(items.map { it.label }) { items.map { FocusRequester() } }
-    val selectedIndex = items.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
-    val entry = targets.getOrNull(selectedIndex) ?: backTarget
+    val selectedIndex = items.indexOfFirst { it.selected }
+    val explicitUnselectedEntry = entryWhenNoSelectedTab?.takeIf { selectedIndex < 0 }
+    val entry = targets.getOrNull(selectedIndex) ?: explicitUnselectedEntry ?: targets.firstOrNull() ?: backTarget
     owner.focusTargets["Back"] = backTarget
     owner.focusTargets["Options"] = optionsTarget
     owner.focusTargets["Query"] = queryTarget
@@ -81,7 +83,12 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
       Column(Modifier.fillMaxWidth()) {
         PortalWideHeader(profile, openProfile,
             Modifier.discoveryHeaderFocusEntry(if (searchOpen) queryTarget else entry,
-                selectedNow = { owner.entryRequester(if (searchOpen) queryTarget else entry) }), unified = true, attachedSearch = inlineSearchOpen) {
+                selectedNow = {
+                    // A nested destination such as Categories has no selected
+                    // main tab. Its explicit origin outranks a remembered tab.
+                    if (!searchOpen && explicitUnselectedEntry != null) explicitUnselectedEntry
+                    else owner.entryRequester(if (searchOpen) queryTarget else entry)
+                }), unified = true, attachedSearch = inlineSearchOpen) {
             DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
                 focusHint = false, modifier = backModifier.target("Back", backTarget,
                     right = if (openSearch != null) owner.searchRequester else targets.firstOrNull()), onClick = { if (searchOpen) close() else back() })

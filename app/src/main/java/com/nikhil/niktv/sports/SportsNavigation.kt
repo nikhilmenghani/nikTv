@@ -102,7 +102,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
             query = { modifier -> PortalSearchField(query, setQuery, searchPlaceholder,
                 modifier.focusRequester(searchFocus).downFromHeader(), androidx.compose.ui.text.input.KeyboardType.Text,
                 activationRequest = searchActivation, compact = true, activationState = searchActivationState, submit = {}) },
-            options = { options(it) })
+            entryWhenNoSelectedTab = menuFocus, options = { options(it) })
     } else {
         PortalPhoneHeader {
             viewer?.let { profile ->

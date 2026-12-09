@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityEvent
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import com.nikhil.niktv.ui.SportsFixtureHostActivity
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -320,7 +322,9 @@ class SportsHubDeviceTest {
             }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down enters first channel") { focused("Fixture channel 1") }
-            key(if (phone) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
+            val firstBounds = android.graphics.Rect().also { requireNotNull(find("Fixture channel 1")).getBoundsInScreen(it) }
+            val secondBounds = android.graphics.Rect().also { requireNotNull(find("Fixture channel 2")).getBoundsInScreen(it) }
+            key(if (firstBounds.top == secondBounds.top) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN)
             await("Direction moves exactly one channel tile") { focused("Fixture channel 2") }
             ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
             SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 120L)
@@ -339,8 +343,23 @@ class SportsHubDeviceTest {
             await("Back restores the opened channel") { focused("Fixture channel 2") }
             click("Sports options")
             await("Category navigation belongs to the options menu") { find("Categories") != null }
+            val categoryFocus = CopyOnWriteArrayList<String>()
+            ins.uiAutomation.setOnAccessibilityEventListener { event ->
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && event.packageName?.toString() == ins.targetContext.packageName) {
+                    fun labels(node: AccessibilityNodeInfo?): String {
+                        node ?: return ""
+                        return listOfNotNull(node.text, node.contentDescription).joinToString(" ") +
+                            (0 until node.childCount).joinToString(" ") { labels(node.getChild(it)) }
+                    }
+                    categoryFocus += labels(event.source).ifBlank { event.text.joinToString() }
+                }
+            }
             click("Categories")
             await("Categories renders and retains its menu origin") { find("2 categories") != null && focused("Sports options") }
+            assertFalse("Category entry cannot flash the unrelated Events tab: $categoryFocus",
+                categoryFocus.any { it.contains(Regex("\\bEvents\\b")) })
+            NavigationAuditEvidence.capture("sports-categories-options-entry")
+            ins.uiAutomation.setOnAccessibilityEventListener(null)
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down enters a category") { focused("Fixture News") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -348,7 +367,7 @@ class SportsHubDeviceTest {
             click("Back")
             await("Back restores category origin") { focused("Fixture News") }
             assertEquals("Catalogue navigation never plays", -1, picked)
-        } finally { ins.runOnMainSync { activity.finish() } }
+        } finally { ins.uiAutomation.setOnAccessibilityEventListener(null); ins.runOnMainSync { activity.finish() } }
     }
 
     @Test fun playlistGroupPopupFiltersAndReturnsFocusToItsButton() {
