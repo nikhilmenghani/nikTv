@@ -1,0 +1,27 @@
+         1796883615.878 22223 22223 I NikTvVlcHealth: sampleMs=15006 frames=378 lost=0 bytes=0 positionMs=44459 buffering=false
+         1796883630.881 22223 22223 I NikTvVlcHealth: sampleMs=15003 frames=376 lost=0 bytes=0 positionMs=59476 buffering=false
+         1796883645.884 22223 22223 I NikTvVlcHealth: sampleMs=15002 frames=373 lost=0 bytes=0 positionMs=74495 buffering=false
+         1796883660.886 22223 22223 I NikTvVlcHealth: sampleMs=15003 frames=377 lost=0 bytes=0 positionMs=89468 buffering=false
+         1796883675.889 22223 22223 I NikTvVlcHealth: sampleMs=15003 frames=371 lost=0 bytes=0 positionMs=104498 buffering=false
+         1796883690.891 22223 22223 I NikTvVlcHealth: sampleMs=15002 frames=377 lost=0 bytes=0 positionMs=119466 buffering=false
+         1796883705.894 22223 22223 I NikTvVlcHealth: sampleMs=15003 frames=379 lost=0 bytes=0 positionMs=134484 buffering=false
+         1796883710.959 22223 22223 I NikTvPlayback: Resolved LIVE_TV item=3080 in 522ms
+         1796883741.124 22223 22223 I NikTvVlcHealth: sampleMs=15004 frames=374 lost=0 bytes=0 positionMs=34340 buffering=false
+         1796883756.129 22223 22223 I NikTvVlcHealth: sampleMs=15004 frames=375 lost=0 bytes=0 positionMs=49366 buffering=false
+         1796883764.916 22223 22223 W NikTvVideoDecoder: Active video decoder: Hardware · c2.qti.avc.decoder
+         1796883765.013 22223 22223 I NikTvPlayback: engine=MEDIA3 state=3 bufferedMs=3754 positionMs=6006 live=true
+         1796883765.111 22223 22223 I NikTvStreamLoad: type=1 bytes=1855936 elapsedMs=332 mediaMs=6000
+         1796883765.308 22223 22223 I NikTvStreamLoad: type=1 bytes=1780736 elapsedMs=203 mediaMs=6000
+         1796883765.569 22223 22223 I NikTvStreamLoad: type=1 bytes=1925120 elapsedMs=257 mediaMs=6000
+         1796883771.020 22223 22223 I NikTvStreamLoad: type=1 bytes=1771712 elapsedMs=266 mediaMs=6000
+         1796883779.778 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=8696 bufferedMs=15303 playing=true suppression=0 frames=368 dropped=0
+         1796883794.824 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=5745 bufferedMs=12294 playing=true suppression=0 frames=744 dropped=0
+         1796883809.871 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=8786 bufferedMs=15213 playing=true suppression=0 frames=1120 dropped=0
+         1796883824.923 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=5844 bufferedMs=15555 playing=true suppression=0 frames=1496 dropped=0
+         1796883839.971 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=8896 bufferedMs=15103 playing=true suppression=0 frames=1872 dropped=0
+         1796883855.021 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=5944 bufferedMs=18055 playing=true suppression=0 frames=2249 dropped=0
+         1796883860.997 22223 22223 I NikTvStreamLoad: type=1 bytes=1916096 elapsedMs=202 mediaMs=6000
+         1796883867.071 22223 22223 I NikTvStreamLoad: type=1 bytes=2228928 elapsedMs=265 mediaMs=6000
+         1796883870.062 22223 22223 I NikTvPlaybackHealth: engine=MEDIA3 positionMs=8980 bufferedMs=15019 playing=true suppression=0 frames=2625 dropped=0
+         1796883873.119 22223 22223 I NikTvStreamLoad: type=1 bytes=1997312 elapsedMs=316 mediaMs=6000
+         1796883879.078 22223 22223 I NikTvStreamLoad: type=1 bytes=1864960 elapsedMs=270 mediaMs=6000
