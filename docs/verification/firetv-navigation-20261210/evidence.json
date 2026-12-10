@@ -1,0 +1,2073 @@
+{
+  "schema": 1,
+  "status": "complete; no latest failures or missing planned methods",
+  "case_prefix": "com.nikhil.niktv.",
+  "raw_evidence_root": "D:/workspace/artifacts/clean-ui",
+  "selection": "Latest result per unique method across scoped builds and targeted reruns; histories are retained.",
+  "status_codes": {
+    "0": "passed",
+    "-2": "failed",
+    "-3": "error",
+    "-4": "not_applicable"
+  },
+  "summary": {
+    "previously_pending": {
+      "total": 68,
+      "passed": 67,
+      "not_applicable": 1
+    },
+    "planned": {
+      "total": 94,
+      "passed": 93,
+      "not_applicable": 1,
+      "failed": 0,
+      "missing": 0
+    },
+    "follow_up_unique": 15,
+    "fire_tv": {
+      "total": 109,
+      "passed": 108,
+      "not_applicable": 1,
+      "failed": 0,
+      "missing": 0
+    },
+    "recorded_attempts": 188,
+    "attempt_statuses": {
+      "0": 111,
+      "-2": 76,
+      "-4": 1
+    },
+    "methods_with_earlier_failures": 34,
+    "raw_logs_cross_checked": 116
+  },
+  "not_applicable": [
+    {
+      "case": "ui.MatchNavigationAuditDeviceTest#tabletSeriesTwoColumnMatchesReturnThroughHeaderAndUseSeriesCallback",
+      "reason": "Test requires smallestScreenWidthDp >= 600 for a tablet-only two-column layout; native Fire TV does not meet that assumption.",
+      "evidence": "firetv-remaining-20261210-16/0-OfflineRedownloadMenuDeviceTest_offlineDownloadMenuOffersRedownloadAndReturnsToItsOrigin.log"
+    }
+  ],
+  "offline_units": {
+    "total": 14,
+    "passed": 14,
+    "external_network": "Denied by loopback-only CI network guard and Gradle offline mode",
+    "suites": [
+      {
+        "suite": "ui.PlayerControlsOpeningFocusTest",
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "ui.InitialFocusEntryTest",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "ui.SelectedLiveGuidePolicyTest",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ],
+    "evidence": "D:/workspace/artifacts/current-validated-candidate-20261210-f/main-arm32-and-14-units.log"
+  },
+  "verified_regression_artifacts": {
+    "main_arm32": {
+      "package": "com.nikhil.niktv.regression",
+      "sha256": "86f057d1c973ea9ae01995a82c1dc8cdbb2025680c1a7c9aead32409591fb5cd"
+    },
+    "main_arm64": {
+      "package": "com.nikhil.niktv.regression",
+      "sha256": "1dcc1720640652c846fb27c5c2d4687c031333a4b0769b571dcd17af1df614a1"
+    },
+    "same_dex_across_abis": true,
+    "final_fire_tv_tests_i": {
+      "package": "com.nikhil.niktv.regression.test",
+      "sha256": "7569ba61147cd49227e4399fa544ab4c66308a1c9839248e1a82bbb6dfa00cb6"
+    },
+    "portable_tests_g": {
+      "package": "com.nikhil.niktv.regression.test",
+      "sha256": "1129515052138c732986b2e7995137b91f0e39a62647019c48bcbbe0c77660f3"
+    }
+  },
+  "final_dev_artifacts": {
+    "package": "com.nikhil.niktv.debug",
+    "build_head": "4f26b2355117fad96a73fad2bf7fa91097671637",
+    "verified_main_equivalent_commit": "2ad792ea",
+    "test_reliability_commit": "45e7661c",
+    "artifacts": [
+      {
+        "abi": "armeabi-v7a",
+        "sha256": "df3e4118c0ad0afb676cf90620e65a0196f0ddd90b11d7ac9b7a3e6b8b5f7550"
+      },
+      {
+        "abi": "arm64-v8a",
+        "sha256": "51f4d81f37939bbcd54f54a6b06f985977b48d674cd73c9b4f74ddf03f5c9ca9"
+      }
+    ],
+    "manifest": "D:/workspace/artifacts/current-final-dev-20261210/manifest.json"
+  },
+  "final_fire_tv_state": {
+    "installed_sha256": "df3e4118c0ad0afb676cf90620e65a0196f0ddd90b11d7ac9b7a3e6b8b5f7550",
+    "saved_data_preserved": true,
+    "disposable_regression_packages_removed": true,
+    "dev_startup_smoke": "Not launched after installation to avoid online provider traffic over the active LAN; native components verified in the isolated regression app.",
+    "wakefulness": "Asleep",
+    "display": "OFF",
+    "cec": "1",
+    "hdmi_control_enabled": true,
+    "music_muted": true,
+    "evidence": "D:/workspace/artifacts/current-final-dev-20261210/firetv-final-state.json"
+  },
+  "final_portable_dev_smoke": {
+    "evidence": "D:/workspace/artifacts/current-final-dev-20261210/portable-final-smoke.json",
+    "offline_default_network": "none",
+    "fatal_exceptions": 0,
+    "saved_data_preserved": true,
+    "disposable_packages_removed": true,
+    "stopped_before_network_restore": true,
+    "original_radios_and_orientation_restored": true,
+    "music_muted_and_speaker_zero": true,
+    "dev_stopped_after_restore": true,
+    "routes": [
+      {
+        "device": "Poco",
+        "route": "Cached Torrent Home, portrait",
+        "navigation": "Bounded arrows reached profile focus only; no broad portrait navigation claim."
+      },
+      {
+        "device": "tablet",
+        "route": "Cached IPTV Home, landscape, Continue Watching populated",
+        "navigation": "Right focused Movies; Left returned Home, without activation."
+      }
+    ],
+    "limit": "Bounded offline startup evidence, not full online playback or a completed-render timing measurement."
+  },
+  "limitations": [
+    "Fire OS was awake with CEC disabled and music muted; the physical TV screen was kept off.",
+    "Video-only loopback fixtures were explicitly opted in for headless Fire TV control tests; normal AV defaults remain unchanged.",
+    "This does not certify HDMI audio output, audible A/V sync, provider availability, or an uninterrupted multi-hour real-provider session.",
+    "Cases are deduplicated across scoped builds; this was not one full-suite run on a single APK."
+  ],
+  "phases": [
+    {
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210",
+      "attempts": 87,
+      "passed": 63,
+      "not_applicable": 1,
+      "failed": 23
+    },
+    {
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210",
+      "attempts": 27,
+      "passed": 10,
+      "not_applicable": 0,
+      "failed": 17
+    },
+    {
+      "phase": "final",
+      "evidence": "firetv-final-fix-retest-20261210",
+      "attempts": 22,
+      "passed": 4,
+      "not_applicable": 0,
+      "failed": 18
+    },
+    {
+      "phase": "diagnostic-b",
+      "evidence": "firetv-diagnostic-b-20261210",
+      "attempts": 9,
+      "passed": 1,
+      "not_applicable": 0,
+      "failed": 8
+    },
+    {
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210",
+      "attempts": 30,
+      "passed": 22,
+      "not_applicable": 0,
+      "failed": 8
+    },
+    {
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210",
+      "attempts": 10,
+      "passed": 8,
+      "not_applicable": 0,
+      "failed": 2
+    },
+    {
+      "phase": "audio-clock",
+      "evidence": "firetv-headless-clock-20261210",
+      "attempts": 1,
+      "passed": 1,
+      "not_applicable": 0,
+      "failed": 0
+    },
+    {
+      "phase": "final-live-back-i",
+      "evidence": "firetv-final-live-back-i-20261210",
+      "attempts": 2,
+      "passed": 2,
+      "not_applicable": 0,
+      "failed": 0
+    }
+  ],
+  "methods": [
+    {
+      "case": "torrent.TorrentHeaderScrollDeviceTest#wideMenuScrollsAwayWithHeroAndReturnsAtTheTop",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-06/0-TorrentHeaderScrollDeviceTest_wideMenuScrollsAwayWithHeroAndReturnsAtTheTop.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ActorControlsDeviceTest#quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-01/0-ActorControlsDeviceTest_quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.AdminProfilesDeviceTest#enabledChooserDoesNotExposeOtherProfilesOrManagement",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-09/0-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-09/0-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.AdminProfilesDeviceTest#regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-02/0-AdminProfilesDeviceTest_regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.AdminProfilesDeviceTest#regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-09/0-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.AutoContainerPlayerFallbackDeviceTest#autoContainerFallbackRetainsPausedClockAcrossIptvAndSports",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-04/0-AutoContainerPlayerFallbackDeviceTest_autoContainerFallbackRetainsPausedClockAcrossIptvAndSports.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.AutoContainerPlayerFallbackDeviceTest#autoContainerFallbackRetainsPlayingClockAcrossIptvAndSports",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-04/0-AutoContainerPlayerFallbackDeviceTest_autoContainerFallbackRetainsPausedClockAcrossIptvAndSports.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactIntroGestureDeviceTest#landscapeIntroAndGestureActionsHaveCompactStableFocusBounds",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-01/0-CompactIntroGestureDeviceTest_shortLandscapeKeepsDismissAndFooterReachable.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactIntroGestureDeviceTest#portraitIntroAndGestureActionsHaveCompactStableFocusBounds",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-01/0-CompactIntroGestureDeviceTest_shortLandscapeKeepsDismissAndFooterReachable.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactIntroGestureDeviceTest#shortLandscapeKeepsDismissAndFooterReachable",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-01/0-CompactIntroGestureDeviceTest_shortLandscapeKeepsDismissAndFooterReachable.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerChoiceSheetsDeviceTest#engineChoicesAreCompactPortrait",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-03/0-CompactPlayerChoiceSheetsDeviceTest_engineChoicesAreCompactWide.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerChoiceSheetsDeviceTest#engineChoicesAreCompactWide",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-03/0-CompactPlayerChoiceSheetsDeviceTest_engineChoicesAreCompactWide.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerChoiceSheetsDeviceTest#speedDismissAndGeometryPortrait",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-01/0-CompactPlayerChoiceSheetsDeviceTest_speedDismissAndGeometryPortrait.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerChoiceSheetsDeviceTest#speedDismissAndGeometryWide",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-03/0-CompactPlayerChoiceSheetsDeviceTest_engineChoicesAreCompactWide.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerChoiceSheetsDeviceTest#subtitleHeadersAndOffAreCompactPortrait",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-03/0-CompactPlayerChoiceSheetsDeviceTest_engineChoicesAreCompactWide.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerChoiceSheetsDeviceTest#subtitleHeadersAndOffAreCompactWide",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-03/0-CompactPlayerChoiceSheetsDeviceTest_engineChoicesAreCompactWide.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerErrorPanelDeviceTest#portraitRecoveryKeepsRetryAndDetailsReachable",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-02/0-CompactPlayerErrorPanelDeviceTest_wideRecoveryKeepsRetryAndDetailsReachable.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerErrorPanelDeviceTest#touchOpenedDetailsReturnsToItsOriginAfterDpadDismissal",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-02/0-CompactPlayerErrorPanelDeviceTest_wideRecoveryKeepsRetryAndDetailsReachable.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactPlayerErrorPanelDeviceTest#wideRecoveryKeepsRetryAndDetailsReachable",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-02/0-CompactPlayerErrorPanelDeviceTest_wideRecoveryKeepsRetryAndDetailsReachable.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactSettingsDeviceTest#tabletDpadReachesCleanupWithRestrictedStorage",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-12/0-CompactSettingsDeviceTest_tabletDpadReachesCleanupWithRestrictedStorage.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactSettingsDeviceTest#tabletDpadScrollsLongFormAndReturnsFromAccountActions",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-00/0-CompactSettingsDeviceTest_tabletDpadScrollsLongFormAndReturnsFromAccountActions.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactSettingsDeviceTest#tabletDpadTraversesCategoriesPickersAndSingleStopSwitches",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-03/0-CompactSettingsDeviceTest_tvPickerAndNestedBackRestoreFocus.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.CompactSettingsDeviceTest#tvPickerAndNestedBackRestoreFocus",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-03/0-CompactSettingsDeviceTest_tvPickerAndNestedBackRestoreFocus.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.DirectMovieBoxMenuDeviceTest#movieBoxIsDirectlyReachableFromBothTileMenusWithoutOtherSourceLookups",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.DiscoveryCastEpisodeNavigationDeviceTest#castSelectedSeriesRetainsSeasonToEpisodeRemoteNavigation",
+      "status": 0,
+      "phase": "final",
+      "evidence": "firetv-final-fix-retest-20261210-07/0-DiscoveryCastEpisodeNavigationDeviceTest_castSelectedSeriesRetainsSeasonToEpisodeRemoteNavigation.log",
+      "history": [
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.DisplayOrderingDeviceTest#pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-09/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.DisplayOrderingDeviceTest#remoteMoveRetainsItemFocusAtBothBoundariesAndBackUnwinds",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.LanPlaybackDesignDeviceTest#connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-06/0-LanPlaybackDesignDeviceTest_connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          0
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.LiveCategoryFilterNavigationDeviceTest#browseGridKeepsDirectionAndReturnsToItsTrigger",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-12/0-CompactSettingsDeviceTest_tabletDpadReachesCleanupWithRestrictedStorage.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.LiveCategoryFilterNavigationDeviceTest#filterSheetMatchesItsContentWidthInTvLayout",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-12/0-CompactSettingsDeviceTest_tabletDpadReachesCleanupWithRestrictedStorage.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.LiveCategoryFilterNavigationDeviceTest#longProviderGridScrollsBothWaysAndFooterReturnsToExactChoice",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-12/0-CompactSettingsDeviceTest_tabletDpadReachesCleanupWithRestrictedStorage.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MandatoryUpdateNavigationDeviceTest#downloadRetryInstallAndSettingsHaveCompleteRemotePathsInShortViewport",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-16/0-OfflineRedownloadMenuDeviceTest_offlineDownloadMenuOffersRedownloadAndReturnsToItsOrigin.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ManualAlternateSourceMenuDeviceTest#sharedTileMenuOpensSearchOnlySheetAndRequiresAnExplicitPlay",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MatchNavigationAuditDeviceTest#tabletSeriesTwoColumnMatchesReturnThroughHeaderAndUseSeriesCallback",
+      "status": -4,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-16/0-OfflineRedownloadMenuDeviceTest_offlineDownloadMenuOffersRedownloadAndReturnsToItsOrigin.log",
+      "history": [
+        [
+          "initial",
+          -4
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-08/0-MultiPlaybackDeviceTest_savedCombinationReopensBothPanesAndSavesCurrentLayout.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-15/0-DisplayOrderingDeviceTest_pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.OfflineRedownloadMenuDeviceTest#offlineDownloadMenuOffersRedownloadAndReturnsToItsOrigin",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-16/0-OfflineRedownloadMenuDeviceTest_offlineDownloadMenuOffersRedownloadAndReturnsToItsOrigin.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PictureEditorCompactDeviceTest#landscapeEditorKeepsAdjustmentGeometryWhileFocusMoves",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-00/0-PictureEditorCompactDeviceTest_quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PictureEditorCompactDeviceTest#narrowLargeTextEditorKeepsActionsAndAdjustmentReachable",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-00/0-PictureEditorCompactDeviceTest_quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PictureEditorCompactDeviceTest#portraitEditorKeepsAdjustmentGeometryWhileFocusMoves",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-00/0-PictureEditorCompactDeviceTest_quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PictureEditorCompactDeviceTest#quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-00/0-PictureEditorCompactDeviceTest_quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#audioVersusVideoOnlyReportsHeadlessPlaybackClock",
+      "status": 0,
+      "phase": "audio-clock",
+      "evidence": "firetv-headless-clock-20261210/0-PlaybackEngineFixtureTest_audioVersusVideoOnlyReportsHeadlessPlaybackClock.log",
+      "history": [
+        [
+          "audio-clock",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-07/0-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#liveMedia3DownBackHidesControls",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-10/0-PlaybackEngineFixtureTest_liveMpvDownBackHidesControls.log",
+      "history": [
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#liveMpvDownBackHidesControls",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-10/0-PlaybackEngineFixtureTest_liveMpvDownBackHidesControls.log",
+      "history": [
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#liveVlcDownBackHidesControls",
+      "status": 0,
+      "phase": "final-live-back-i",
+      "evidence": "firetv-final-live-back-i-20261210/0-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log",
+      "history": [
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          -2
+        ],
+        [
+          "final-live-back-i",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#media3BackUnwindsPlayerControls",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-09/0-PlaybackEngineFixtureTest_mpvBackUnwindsPlayerControls.log",
+      "history": [
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#mpvBackUnwindsPlayerControls",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-09/0-PlaybackEngineFixtureTest_mpvBackUnwindsPlayerControls.log",
+      "history": [
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#playerErrorCanBeHiddenAndReenteredWithRemote",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-03/0-PlaybackEngineFixtureTest_playerErrorCanBeHiddenAndReenteredWithRemote.log",
+      "history": [
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#sportsMedia3DownBackHidesControls",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-11/0-PlaybackEngineFixtureTest_sportsMpvDownBackHidesControls.log",
+      "history": [
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#sportsMpvDownBackHidesControls",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-11/0-PlaybackEngineFixtureTest_sportsMpvDownBackHidesControls.log",
+      "history": [
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#sportsVlcDownBackHidesControls",
+      "status": 0,
+      "phase": "final-live-back-i",
+      "evidence": "firetv-final-live-back-i-20261210/0-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log",
+      "history": [
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          -2
+        ],
+        [
+          "final-live-back-i",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlaybackEngineFixtureTest#vlcBackUnwindsPlayerControls",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-03/0-PlaybackEngineFixtureTest_playerErrorCanBeHiddenAndReenteredWithRemote.log",
+      "history": [
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerQueueNavigationTest#horizontalNavigationKeepsScrolledRowStill",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-14/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerQueueNavigationTest#layoutToggleKeepsTheBrowsedChannelAndDoesNotPlayIt",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-14/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerQueueNavigationTest#listUsesVerticalNavigationAndLeftCloses",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-14/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerQueueNavigationTest#pinned65KeepsItsProviderPositionBetween64And66",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-14/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerQueueNavigationTest#retryLoadingFitsListAndGridAndRetainsItsFocusBounds",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-07/0-PlayerQueueNavigationTest_retryLoadingFitsListAndGridAndRetainsItsFocusBounds.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerSheetLayoutDeviceTest#categorySearchBackReturnsDirectlyToSearch",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-07/0-PlayerSheetLayoutDeviceTest_categorySearchBackReturnsDirectlyToSearch.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerSheetLayoutDeviceTest#playerChoicesDoNotMoveTheFullscreenDock",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-07/0-PlayerSheetLayoutDeviceTest_categorySearchBackReturnsDirectlyToSearch.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PlayerSheetLayoutDeviceTest#shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-07/0-PlayerSheetLayoutDeviceTest_categorySearchBackReturnsDirectlyToSearch.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PortalQualityDialogDeviceTest#televisionDpadStartsAtSelectedQualityAndKeepsFocusWhileResolving",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.PortalQualityDialogDeviceTest#televisionManualSelectionReceivesEntryFocus",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ProfileCodeSetupDeviceTest#profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-01/0-ProfileCodeSetupDeviceTest_profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ProfilePinDeviceTest#ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-09/0-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ProviderRelatedNavigationDeviceTest#actorCreditsOpenOnFirstDpadSelectionAndBackRestoresTheSelectedPoster",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-13/0-ProviderRelatedNavigationDeviceTest_movieActionsAreCompactAndDpadFollowsRelatedThenCast.log",
+      "history": [
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ProviderRelatedNavigationDeviceTest#availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-13/0-ProviderRelatedNavigationDeviceTest_movieActionsAreCompactAndDpadFollowsRelatedThenCast.log",
+      "history": [
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ProviderRelatedNavigationDeviceTest#blankSeriesDescriptionHidesInfoAndKeepsAdjacentActionsReachable",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-13/0-ProviderRelatedNavigationDeviceTest_movieActionsAreCompactAndDpadFollowsRelatedThenCast.log",
+      "history": [
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ProviderRelatedNavigationDeviceTest#movieActionsAreCompactAndDpadFollowsRelatedThenCast",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-13/0-ProviderRelatedNavigationDeviceTest_movieActionsAreCompactAndDpadFollowsRelatedThenCast.log",
+      "history": [
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.ScrollingBrowseHeaderDeviceTest#wideMenuScrollsAwayAndNormalUpReturnsThroughTheHero",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-05/0-ScrollingBrowseHeaderDeviceTest_wideMenuScrollsAwayAndNormalUpReturnsThroughTheHero.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SearchLayoutDeviceTest#hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-10/0-TvActionFocusabilityDeviceTest_touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SearchLayoutDeviceTest#inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-10/0-TvActionFocusabilityDeviceTest_touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SearchLayoutDeviceTest#sharedPortalMenusNavigateAndSearchWithoutChangingWidth",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-10/0-TvActionFocusabilityDeviceTest_touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SearchPresentationDeviceTest#modernAndLegacySearchOpenFromHeaderAndReturnDirectly",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-10/0-TvActionFocusabilityDeviceTest_touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SeriesEpisodeNavigationDeviceTest#continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+      "status": 0,
+      "phase": "final",
+      "evidence": "firetv-final-fix-retest-20261210-08/0-SeriesEpisodeNavigationDeviceTest_continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode.log",
+      "history": [
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SeriesEpisodeNavigationDeviceTest#listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-11/0-SeriesEpisodeRefreshFocusDeviceTest_prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SeriesEpisodeRefreshFocusDeviceTest#prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode",
+      "status": 0,
+      "phase": "final",
+      "evidence": "firetv-final-fix-retest-20261210-09/0-SeriesEpisodeRefreshFocusDeviceTest_prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode.log",
+      "history": [
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SeriesExtrasSheetDeviceTest#portraitCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-02/0-SeriesExtrasSheetDeviceTest_touchOpenedSheetCanReturnUsingDpad.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SeriesExtrasSheetDeviceTest#touchOpenedSheetCanReturnUsingDpad",
+      "status": 0,
+      "phase": "targeted",
+      "evidence": "firetv-targeted-retest-20261210-02/0-SeriesExtrasSheetDeviceTest_touchOpenedSheetCanReturnUsingDpad.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SeriesExtrasSheetDeviceTest#wideCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-08/0-SeriesExtrasSheetDeviceTest_touchOpenedSheetCanReturnUsingDpad.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SettingsPickerWindowFocusDeviceTest#touchOpenedTvPickerAcceptsItsFirstRemoteKeyWithoutOpeningAnIme",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-04/0-SettingsPickerWindowFocusDeviceTest_touchOpenedTvPickerAcceptsItsFirstRemoteKeyWithoutOpeningAnIme.log",
+      "history": [
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SettingsPickerWindowFocusDeviceTest#tvSelectedMiddleChoiceAcceptsOneUpAndReturnsWithoutReclaimingFocus",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-04/0-SettingsPickerWindowFocusDeviceTest_touchOpenedTvPickerAcceptsItsFirstRemoteKeyWithoutOpeningAnIme.log",
+      "history": [
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SourceReadyFocusDeviceTest#readySourcesFocusPlayOnceAndLateResultsRespectNavigation",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-10/0-TvActionFocusabilityDeviceTest_touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SportsHubDeviceTest#headerSourceSelectorAndContentAreReachableInBothDirections",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SportsHubDeviceTest#switchingSourcesRetainsFocusAndGeometryWhenTheBrowseTreeChanges",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.SubtitleSelectionNavigationDeviceTest#compactLandscapeManyTracksOffTimingAndDismissStayReachable",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-14/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TileActionSheetDeviceTest#dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-14/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TmdbBrowseControlsDeviceTest#emptyTerminalPagesKeepFocusInIptvCategories",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-12/0-CompactSettingsDeviceTest_tabletDpadReachesCleanupWithRestrictedStorage.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TmdbBrowseControlsDeviceTest#emptyTerminalPagesKeepFocusInProviderCollections",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-05/0-TmdbBrowseControlsDeviceTest_torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TmdbBrowseControlsDeviceTest#emptyTerminalPagesKeepFocusInTorrentCollections",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-05/0-TmdbBrowseControlsDeviceTest_torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TmdbBrowseControlsDeviceTest#iptvCategoryApplyDoesNotRestartInitialTileFocus",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-05/0-TmdbBrowseControlsDeviceTest_torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TmdbBrowseControlsDeviceTest#televisionCollectionUsesTheSameDpadContract",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-05/0-TmdbBrowseControlsDeviceTest_torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "diagnostic-b",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TmdbBrowseControlsDeviceTest#torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-05/0-TmdbBrowseControlsDeviceTest_torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "targeted",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TorrentEpisodeControlsDeviceTest#detailOptionsAndEpisodeOptionsRemainReachableWithDpad",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TorrentEpisodeControlsDeviceTest#episodeSheetRefreshAndDownloadAreDistinctAndReturnToEpisode",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TorrentSourceSheetDeviceTest#movieSourcesSelectWithoutPlayingAndKeepFocusAcrossLateResultsAndMenus",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-13/0-PortalQualityDialogDeviceTest_televisionManualSelectionReceivesEntryFocus.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.TvActionFocusabilityDeviceTest#touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback",
+      "status": 0,
+      "phase": "initial",
+      "evidence": "firetv-remaining-20261210-10/0-TvActionFocusabilityDeviceTest_touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback.log",
+      "history": [
+        [
+          "initial",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.VideoDecoderControlsDeviceTest#easyPlayerShowsSimpleChannelListFromButton",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-08/0-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.VideoDecoderControlsDeviceTest#embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-02/0-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log",
+      "history": [
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPlayingIntent",
+      "status": 0,
+      "phase": "final",
+      "evidence": "firetv-final-fix-retest-20261210-11/0-VideoDecoderControlsDeviceTest_easyPlayerShowsSimpleChannelListFromButton.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "final",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPositionPauseAndFocus",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-08/0-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.VideoDecoderControlsDeviceTest#pausedOpeningRetainsSettingsAndItsFirstLeftAcrossPortalsAndPlayers",
+      "status": 0,
+      "phase": "candidate-f",
+      "evidence": "firetv-candidate-f-20261210-02/0-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log",
+      "history": [
+        [
+          "candidate-e",
+          -2
+        ],
+        [
+          "candidate-f",
+          0
+        ]
+      ]
+    },
+    {
+      "case": "ui.VideoDecoderControlsDeviceTest#sportsDecoderSwitchPreservesPositionPauseAndFocus",
+      "status": 0,
+      "phase": "candidate-e",
+      "evidence": "firetv-candidate-e-20261210-08/0-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log",
+      "history": [
+        [
+          "initial",
+          -2
+        ],
+        [
+          "final",
+          -2
+        ],
+        [
+          "candidate-e",
+          0
+        ]
+      ]
+    }
+  ],
+  "portable": [
+    {
+      "device": "poco",
+      "total": 26,
+      "passed": 26,
+      "methods": [
+        {
+          "case": "ui.CompactSettingsDeviceTest#sourceSettingsRemainNestedAndReturnToTheOriginatingControl",
+          "evidence": "candidate-e-navigation-poco-20261210/2-CompactSettingsDeviceTest_sourceSettingsRemainNestedAndReturnToTheOriginatingControl.log"
+        },
+        {
+          "case": "ui.CompactSettingsDeviceTest#tabletDpadScrollsLongFormAndReturnsFromAccountActions",
+          "evidence": "candidate-fi-longform-poco-20261210/0-CompactSettingsDeviceTest_tabletDpadScrollsLongFormAndReturnsFromAccountActions.log"
+        },
+        {
+          "case": "ui.CompactSettingsDeviceTest#tabletDpadTraversesCategoriesPickersAndSingleStopSwitches",
+          "evidence": "candidate-e-navigation-poco-20261210/1-CompactSettingsDeviceTest_tabletDpadTraversesCategoriesPickersAndSingleStopSwitches.log"
+        },
+        {
+          "case": "ui.CompactSettingsDeviceTest#tvPickerAndNestedBackRestoreFocus",
+          "evidence": "candidate-e-navigation-poco-20261210/0-CompactSettingsDeviceTest_tvPickerAndNestedBackRestoreFocus.log"
+        },
+        {
+          "case": "ui.LanPlaybackDesignDeviceTest#connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible",
+          "evidence": "candidate-e-navigation-poco-20261210/5-LanPlaybackDesignDeviceTest_connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+          "evidence": "candidate-e-player-navigation-poco-20261210/0-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#liveMedia3DownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/4-PlaybackEngineFixtureTest_liveMedia3DownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#liveMpvDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/6-PlaybackEngineFixtureTest_liveMpvDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#liveVlcDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/5-PlaybackEngineFixtureTest_liveVlcDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#media3BackUnwindsPlayerControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/1-PlaybackEngineFixtureTest_media3BackUnwindsPlayerControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#mpvBackUnwindsPlayerControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/3-PlaybackEngineFixtureTest_mpvBackUnwindsPlayerControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#sportsMedia3DownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/7-PlaybackEngineFixtureTest_sportsMedia3DownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#sportsMpvDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/9-PlaybackEngineFixtureTest_sportsMpvDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#sportsVlcDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/8-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#vlcBackUnwindsPlayerControls",
+          "evidence": "candidate-e-player-navigation-poco-20261210/2-PlaybackEngineFixtureTest_vlcBackUnwindsPlayerControls.log"
+        },
+        {
+          "case": "ui.ProfileCodeSetupDeviceTest#profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave",
+          "evidence": "candidate-fg-final-poco-20261210/3-ProfileCodeSetupDeviceTest_profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave.log"
+        },
+        {
+          "case": "ui.SeriesEpisodeNavigationDeviceTest#continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+          "evidence": "candidate-e-navigation-poco-20261210/3-SeriesEpisodeNavigationDeviceTest_continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode.log"
+        },
+        {
+          "case": "ui.SeriesEpisodeRefreshFocusDeviceTest#prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode",
+          "evidence": "candidate-e-navigation-poco-20261210/4-SeriesEpisodeRefreshFocusDeviceTest_prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode.log"
+        },
+        {
+          "case": "ui.SettingsPickerWindowFocusDeviceTest#touchOpenedTvPickerAcceptsItsFirstRemoteKeyWithoutOpeningAnIme",
+          "evidence": "candidate-fg-final-poco-20261210/2-SettingsPickerWindowFocusDeviceTest.log"
+        },
+        {
+          "case": "ui.SettingsPickerWindowFocusDeviceTest#tvSelectedMiddleChoiceAcceptsOneUpAndReturnsWithoutReclaimingFocus",
+          "evidence": "candidate-fg-final-poco-20261210/2-SettingsPickerWindowFocusDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#easyPlayerShowsSimpleChannelListFromButton",
+          "evidence": "candidate-e-decoder-poco-20261210/0-VideoDecoderControlsDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport",
+          "evidence": "candidate-fg-final-poco-20261210/1-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPlayingIntent",
+          "evidence": "candidate-e-decoder-poco-20261210/0-VideoDecoderControlsDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPositionPauseAndFocus",
+          "evidence": "candidate-e-decoder-poco-20261210/0-VideoDecoderControlsDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#pausedOpeningRetainsSettingsAndItsFirstLeftAcrossPortalsAndPlayers",
+          "evidence": "candidate-fg-final-poco-20261210/0-VideoDecoderControlsDeviceTest_pausedOpeningRetainsSettingsAndItsFirstLeftAcrossPortalsAndPlayers.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#sportsDecoderSwitchPreservesPositionPauseAndFocus",
+          "evidence": "candidate-e-decoder-poco-20261210/0-VideoDecoderControlsDeviceTest.log"
+        }
+      ]
+    },
+    {
+      "device": "tablet",
+      "total": 26,
+      "passed": 26,
+      "methods": [
+        {
+          "case": "ui.CompactSettingsDeviceTest#sourceSettingsRemainNestedAndReturnToTheOriginatingControl",
+          "evidence": "candidate-e-navigation-tablet-20261210/2-CompactSettingsDeviceTest_sourceSettingsRemainNestedAndReturnToTheOriginatingControl.log"
+        },
+        {
+          "case": "ui.CompactSettingsDeviceTest#tabletDpadScrollsLongFormAndReturnsFromAccountActions",
+          "evidence": "candidate-fg-final-tablet-20261210/4-CompactSettingsDeviceTest_tabletDpadScrollsLongFormAndReturnsFromAccountActions.log"
+        },
+        {
+          "case": "ui.CompactSettingsDeviceTest#tabletDpadTraversesCategoriesPickersAndSingleStopSwitches",
+          "evidence": "candidate-e-navigation-tablet-20261210/1-CompactSettingsDeviceTest_tabletDpadTraversesCategoriesPickersAndSingleStopSwitches.log"
+        },
+        {
+          "case": "ui.CompactSettingsDeviceTest#tvPickerAndNestedBackRestoreFocus",
+          "evidence": "candidate-e-navigation-tablet-20261210/0-CompactSettingsDeviceTest_tvPickerAndNestedBackRestoreFocus.log"
+        },
+        {
+          "case": "ui.LanPlaybackDesignDeviceTest#connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible",
+          "evidence": "candidate-e-navigation-tablet-20261210/5-LanPlaybackDesignDeviceTest_connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/0-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#liveMedia3DownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/4-PlaybackEngineFixtureTest_liveMedia3DownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#liveMpvDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/6-PlaybackEngineFixtureTest_liveMpvDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#liveVlcDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/5-PlaybackEngineFixtureTest_liveVlcDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#media3BackUnwindsPlayerControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/1-PlaybackEngineFixtureTest_media3BackUnwindsPlayerControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#mpvBackUnwindsPlayerControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/3-PlaybackEngineFixtureTest_mpvBackUnwindsPlayerControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#sportsMedia3DownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/7-PlaybackEngineFixtureTest_sportsMedia3DownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#sportsMpvDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/9-PlaybackEngineFixtureTest_sportsMpvDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#sportsVlcDownBackHidesControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/8-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+        },
+        {
+          "case": "ui.PlaybackEngineFixtureTest#vlcBackUnwindsPlayerControls",
+          "evidence": "candidate-e-player-navigation-tablet-20261210/2-PlaybackEngineFixtureTest_vlcBackUnwindsPlayerControls.log"
+        },
+        {
+          "case": "ui.ProfileCodeSetupDeviceTest#profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave",
+          "evidence": "candidate-fg-final-tablet-20261210/3-ProfileCodeSetupDeviceTest_profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave.log"
+        },
+        {
+          "case": "ui.SeriesEpisodeNavigationDeviceTest#continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+          "evidence": "candidate-e-navigation-tablet-20261210/3-SeriesEpisodeNavigationDeviceTest_continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode.log"
+        },
+        {
+          "case": "ui.SeriesEpisodeRefreshFocusDeviceTest#prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode",
+          "evidence": "candidate-e-navigation-tablet-20261210/4-SeriesEpisodeRefreshFocusDeviceTest_prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode.log"
+        },
+        {
+          "case": "ui.SettingsPickerWindowFocusDeviceTest#touchOpenedTvPickerAcceptsItsFirstRemoteKeyWithoutOpeningAnIme",
+          "evidence": "candidate-fg-final-tablet-20261210/2-SettingsPickerWindowFocusDeviceTest.log"
+        },
+        {
+          "case": "ui.SettingsPickerWindowFocusDeviceTest#tvSelectedMiddleChoiceAcceptsOneUpAndReturnsWithoutReclaimingFocus",
+          "evidence": "candidate-fg-final-tablet-20261210/2-SettingsPickerWindowFocusDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#easyPlayerShowsSimpleChannelListFromButton",
+          "evidence": "candidate-e-decoder-tablet-20261210/0-VideoDecoderControlsDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport",
+          "evidence": "candidate-fg-final-tablet-20261210/1-VideoDecoderControlsDeviceTest_embeddedStartupRetainsChannelFocusAndDpadExplicitlyEntersTransport.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPlayingIntent",
+          "evidence": "candidate-e-decoder-tablet-20261210/0-VideoDecoderControlsDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPositionPauseAndFocus",
+          "evidence": "candidate-e-decoder-tablet-20261210/0-VideoDecoderControlsDeviceTest.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#pausedOpeningRetainsSettingsAndItsFirstLeftAcrossPortalsAndPlayers",
+          "evidence": "candidate-fg-final-tablet-20261210/0-VideoDecoderControlsDeviceTest_pausedOpeningRetainsSettingsAndItsFirstLeftAcrossPortalsAndPlayers.log"
+        },
+        {
+          "case": "ui.VideoDecoderControlsDeviceTest#sportsDecoderSwitchPreservesPositionPauseAndFocus",
+          "evidence": "candidate-e-decoder-tablet-20261210/0-VideoDecoderControlsDeviceTest.log"
+        }
+      ]
+    }
+  ]
+}

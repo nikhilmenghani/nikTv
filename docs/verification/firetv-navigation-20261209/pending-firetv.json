@@ -1,5 +1,26 @@
 {
-  "status": "Fire TV testing stopped at user request; resume only when user says Fire TV is free.",
+  "status": "Historical December 9 snapshot; follow-up complete. See December 10 verification.",
+  "snapshot_is_historical": true,
+  "superseded_by": "../firetv-navigation-20261210/README.md",
+  "historical_status": "Fire TV testing stopped at user request; resume only when user says Fire TV is free.",
+  "current_resolution": {
+    "previously_pending": {
+      "total": 68,
+      "passed": 67,
+      "not_applicable": 1,
+      "failed": 0,
+      "missing": 0
+    },
+    "all_follow_up_unique": {
+      "total": 109,
+      "passed": 108,
+      "not_applicable": 1,
+      "failed": 0,
+      "missing": 0
+    },
+    "evidence": "../firetv-navigation-20261210/evidence.json",
+    "historical_counts_below_retained": true
+  },
   "planned_methods": 121,
   "baseline_passed_prior_fix": 24,
   "updated_passed": 29,

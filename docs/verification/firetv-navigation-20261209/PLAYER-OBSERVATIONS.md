@@ -1,5 +1,9 @@
 # Player overlay observations — December 9, 2026
 
+**Completed follow-up:** the approved compact overlays and affected navigation paths have now been checked on Fire TV, Poco and tablet. See [December 10 verification](../firetv-navigation-20261210/README.md) for final results, actual fixes, corrected fixture assumptions and screen-off audio limitations. Fire TV's final Dev was installed and its asleep/muted state restored.
+
+The original status and numbered observations below are preserved historical evidence; references to pending tests or authorization describe the December 9 pause, not current outstanding work.
+
 Status: the user approved this batch and the shared controls have been updated. Targeted Poco/tablet validation passed; see [the final compact-player report](../compact-player-20261209/README.md). Fire TV retests remain pending. These Fire TV screenshots record the original observations; no Fire TV navigation, installation or playback test is authorized while it is in use. Final outcomes and remaining device checks are recorded separately.
 
 1. Picture editor opens as a separate large sheet instead of staying in the compact overlay that opened it. Keep preview video visible.

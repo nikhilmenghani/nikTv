@@ -1,4 +1,8 @@
-# Pending Fire TV checks
+# Historical pending Fire TV checks — December 9, 2026
+
+**Completed follow-up:** [December 10 verification](../firetv-navigation-20261210/README.md) resolves the 68 interrupted checks: 67 passed and one tablet-only assumption skip. The full follow-up has 108 passed unique Fire TV methods, one skip and no missing checks. Current Dev installation and final screen-off/muted restoration are recorded there.
+
+Everything below is the preserved December 9 snapshot, including the instructions and pending counts that applied when the user stopped that audit. It is not a current work queue.
 
 Stopped at the user’s request on December 9, 2026. Do not send keys, install, wake or start tests until the user says Fire TV is free. Stable and Dev setup have been preserved.
 
