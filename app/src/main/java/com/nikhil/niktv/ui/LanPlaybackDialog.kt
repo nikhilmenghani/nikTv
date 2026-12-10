@@ -134,6 +134,7 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
     val receiveFocus = remember { FocusRequester() }
     val doneFocus = remember { FocusRequester() }
     val footerFocus = remember { FocusRequester() }
+    val remoteBackFocus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -295,7 +296,8 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                                     LanRemoteAction("Playback status", Icons.Default.Refresh, !state.busy) { control("status") }
                                 }
                             }
-                            LanUiRemoteControls(remote)
+                            LanUiRemoteControls(remote, backModifier = Modifier.focusRequester(remoteBackFocus)
+                                .focusProperties { down = doneFocus })
                         } else {
                             Text("On your TV or tablet, choose Receive.", style = MaterialTheme.typography.bodySmall, color = muted)
                             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -307,7 +309,10 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = .1f))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                        val footerRoute = Modifier.focusRequester(footerFocus).focusProperties { right = doneFocus }
+                        val footerRoute = Modifier.focusRequester(footerFocus).focusProperties {
+                            right = doneFocus
+                            if (!state.receiving && state.target != null) up = remoteBackFocus
+                        }
                         if (state.receiving) NikTvSecondaryActionButton({ receive(false) }, enabled = !state.busy, modifier = Modifier.weight(1f).then(footerRoute)) { Text("Stop receiving") }
                         else if (state.target != null) NikTvSecondaryActionButton(disconnect, enabled = !state.busy,
                             modifier = Modifier.weight(1f).then(footerRoute)) { Text("Disconnect") }
@@ -322,6 +327,7 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                         NikTvSecondaryActionButton(close, modifier = Modifier.weight(1f).focusRequester(doneFocus).focusProperties {
                             if (state.receiving || state.target != null) left = footerFocus
                             else if (allowReceiving) left = receiveFocus else if (canConnect) left = connectFocus
+                            if (!state.receiving && state.target != null) up = remoteBackFocus
                         }) { Text("Done") }
                     }
                 }

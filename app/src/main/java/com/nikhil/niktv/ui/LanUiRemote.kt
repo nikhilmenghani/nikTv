@@ -72,7 +72,7 @@ internal object LanUiRemote {
 }
 
 @Composable
-internal fun LanUiRemoteControls(send: suspend (String, String?, String?) -> Unit) {
+internal fun LanUiRemoteControls(send: suspend (String, String?, String?) -> Unit, backModifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -119,6 +119,6 @@ internal fun LanUiRemoteControls(send: suspend (String, String?, String?) -> Uni
         NikTvSecondaryActionButton({ command("navigate", "down") }, Modifier.size(48.dp), contentPadding = PaddingValues(8.dp)) {
             Icon(Icons.Default.KeyboardArrowDown, "Down")
         }
-        NikTvSecondaryActionButton({ command("navigate", "back") }) { Text("Back") }
+        NikTvSecondaryActionButton({ command("navigate", "back") }, backModifier) { Text("Back") }
     }
 }

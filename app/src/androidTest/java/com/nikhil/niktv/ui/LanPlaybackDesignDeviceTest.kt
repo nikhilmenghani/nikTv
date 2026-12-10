@@ -9,6 +9,11 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.*
 import org.junit.Assert.*
@@ -21,6 +26,7 @@ class LanPlaybackDesignDeviceTest {
     private fun await(label: String, predicate: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8000
         while (SystemClock.uptimeMillis() < end) { if (predicate()) return; Thread.sleep(40) }
+        NavigationAuditEvidence.capture("lan-failure-$label")
         assertTrue(label, predicate())
     }
     private fun all(): List<AccessibilityNodeInfo> {
@@ -48,9 +54,45 @@ class LanPlaybackDesignDeviceTest {
         }
     }
     private fun focused(label: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT in 29..32) {
+            var result = false
+            instrument.runOnMainSync {
+                fun visit(view: android.view.View) {
+                    if (view is ViewRootForTest) result = result || view.semanticsOwner
+                        .getAllSemanticsNodes(mergingEnabled = true).any {
+                            it.config.getOrNull(SemanticsProperties.Focused) == true &&
+                                (label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                                    it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == label })
+                        }
+                    if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                }
+                android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::visit)
+            }
+            return result
+        }
         var n = find(label)
         repeat(10) { if (n?.isFocused == true) return true; n = n?.parent }
         return false
+    }
+    private fun requestCurrentFocus(label: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return button(label)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) == true
+        var accepted = false
+        instrument.runOnMainSync {
+            var request: (() -> Boolean)? = null
+            fun visit(view: android.view.View) {
+                if (request != null) return
+                if (view is ViewRootForTest) request = view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                    .firstOrNull { n ->
+                        (label in n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                            n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }) &&
+                            n.config.getOrNull(SemanticsActions.RequestFocus)?.action != null
+                    }?.config?.getOrNull(SemanticsActions.RequestFocus)?.action
+                if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::visit)
+            accepted = request?.invoke() == true
+        }
+        return accepted
     }
     private fun key(k: Int) { instrument.sendKeyDownUpSync(k); Thread.sleep(150) }
     private fun screenshot(name: String) {
@@ -247,7 +289,17 @@ class LanPlaybackDesignDeviceTest {
         } } }
         await("Connected remote controls appear") { button("Pause") != null && focused("Done") }
         key(KeyEvent.KEYCODE_DPAD_UP)
-        await("Up enters Pause") { focused("Pause") }
+        // The navigation/text remote now sits between playback actions and the
+        // footer. Its final Back action is the footer's visible predecessor.
+        await("Up enters the bottom remote action") { focused("Back") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("The remote Back action returns directly to Done") { focused("Done") }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("The footer can enter the same remote action again") { focused("Back") }
+        // Up has scrolled the long body to its final Back action. The playback
+        // row stays composed but may be outside Fire OS's visible AX viewport.
+        assertTrue("The mounted playback row accepts focus", requestCurrentFocus("Pause"))
+        await("Playback icon row owns visible focus before checking its order") { focused("Pause") && button("Pause") != null }
         for ((label, action) in listOf("Pause" to "pause", "Resume" to "resume", "Stop" to "stop", "Playback status" to "status")) {
             await("D-pad reaches $label") { focused(label) }
             val buttonBounds = bounds(requireNotNull(button(label)))
@@ -257,8 +309,10 @@ class LanPlaybackDesignDeviceTest {
             await("$label dispatches its own command") { actions.lastOrNull() == action }
             if (label != "Playback status") key(KeyEvent.KEYCODE_DPAD_RIGHT)
         }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        await("Down enters Disconnect") { focused("Disconnect") }
+        // Check the footer's own horizontal path independently of the text and
+        // navigation controls between it and the playback row.
+        assertTrue(requireNotNull(button("Disconnect")).performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+        await("Footer Disconnect receives focus") { focused("Disconnect") }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("Right returns to Done") { focused("Done") }
         sameRow("Disconnect", "Done")
