@@ -3,10 +3,18 @@ package com.nikhil.niktv.ui
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Choreographer
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.*
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +25,115 @@ import org.junit.Test
 
 /** Isolated synthetic account; no token, portal or provider request is used. */
 class AdminProfilesDeviceTest {
+    @Test fun managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val users = UserSyncStore.get(context)
+        val manager = AccountSyncManager.get(context)
+        val oldAccount = users.selectedAccount.value
+        val oldPullOnly = manager.manualPullOnly.value
+        val account = "9912090024"
+        val profiles = runBlocking(Dispatchers.IO) {
+            manager.requestManualPullOnly(true).join()
+            users.selectAccount(account)
+            val existing = users.profiles.first()
+            repeat(20) { index ->
+                val name = "Return fixture ${index.toString().padStart(2, '0')}"
+                if (existing.none { it.name == name }) users.createProfile(name)
+            }
+            users.profiles.first().filter { it.name.startsWith("Return fixture ") }
+        }
+        check(ProfileAdministration.unlock(account, "2564"))
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        fun roots(view: View): List<ViewRootForTest> = buildList {
+            if (view is ViewRootForTest) add(view)
+            if (view is ViewGroup) repeat(view.childCount) { addAll(roots(view.getChildAt(it))) }
+        }
+        fun focusedOnMain(): String? = roots(host.window.decorView).asSequence()
+            .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).asSequence() }
+            .firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }
+            ?.let { node -> (node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).joinToString("|") }
+        fun focused(): String? {
+            var label: String? = null
+            ins.runOnMainSync { label = focusedOnMain() }
+            return label
+        }
+        fun request(label: String) {
+            ins.runOnMainSync {
+                val node = roots(host.window.decorView).asSequence()
+                    .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).asSequence() }
+                    .first { label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+                check(node.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke() == true)
+            }
+        }
+        fun settledBounds(label: String): android.graphics.Rect {
+            var bounds = android.graphics.Rect().also(action(label)::getBoundsInScreen)
+            var stableSince = SystemClock.uptimeMillis()
+            await("$label finishes scrolling") {
+                val current = android.graphics.Rect().also(action(label)::getBoundsInScreen)
+                if (current != bounds) { bounds = current; stableSince = SystemClock.uptimeMillis() }
+                SystemClock.uptimeMillis() - stableSince >= 350
+            }
+            return bounds
+        }
+        val frames = java.util.Collections.synchronizedList(mutableListOf<String>())
+        var recording = false
+        val observer = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!recording) return
+                focusedOnMain()?.let { frames += it }
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { AdminProfilesScreen {} } } }
+            await("Admin page is ready") { find("Admin profiles") != null && find("Manage ${profiles.first().name}") != null }
+            request("Manage ${profiles.first().name}")
+            val target = "Manage ${profiles[15].name}"
+            repeat(15) { index ->
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                val next = "Manage ${profiles[index + 1].name}"
+                await("D-pad reaches the next row: $next") { focused()?.contains(next) == true }
+            }
+            await("D-pad reaches a profile below the first viewport") { focused()?.contains(target) == true }
+            val before = settledBounds(target)
+            assertTrue("First row is scrolled out", find("Manage ${profiles.first().name}")?.isVisibleToUser != true)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Existing profile opens in the editor") { find("Manage profile") != null && find("Display name") != null }
+            ins.runOnMainSync { recording = true; Choreographer.getInstance().postFrameCallback(observer) }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns directly to the same Manage action") { find("Admin profiles") != null && focused()?.contains(target) == true }
+            val after = settledBounds(target)
+            assertEquals("Admin list viewport is preserved", before, after)
+            ins.waitForIdleSync()
+            ins.runOnMainSync { recording = false; Choreographer.getInstance().removeFrameCallback(observer) }
+            assertFalse("Return must not paint Add profile focus: $frames", frames.any { it.contains("Add profile") })
+            NavigationAuditEvidence.capture("admin-scrolled-profile-return")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Reopening Manage works") { find("Manage profile") != null && find("Display name") != null }
+            // A save/sync can reorder this same UUID while its editor owns focus.
+            runBlocking(Dispatchers.IO) { users.updateProfile(profiles[15].copy(name = "AAA moved return fixture")) }
+            frames.clear()
+            ins.runOnMainSync { recording = true; Choreographer.getInstance().postFrameCallback(observer) }
+            key(KeyEvent.KEYCODE_BACK)
+            await("A renamed profile returns to its moved row") {
+                find("Admin profiles") != null && focused()?.contains("Manage AAA moved return fixture") == true
+            }
+            ins.runOnMainSync { recording = false; Choreographer.getInstance().removeFrameCallback(observer) }
+            assertFalse("Moved-row return must not paint Add profile focus: $frames", frames.any { it.contains("Add profile") })
+            NavigationAuditEvidence.capture("admin-renamed-profile-return")
+        } finally {
+            ins.runOnMainSync { recording = false; Choreographer.getInstance().removeFrameCallback(observer); host.finish() }
+            ProfileAdministration.lock()
+            runBlocking(Dispatchers.IO) {
+                oldAccount?.let { users.selectAccount(it) }
+                manager.requestManualPullOnly(oldPullOnly).join()
+            }
+        }
+    }
     @Test fun compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual() {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
@@ -40,16 +157,7 @@ class AdminProfilesDeviceTest {
                 UserProfilesScreen(profiles, AccountSyncState(accountId = "9912081357", initialized = true), null,
                     onSelect = {}, onDelete = {}, onAccount = {}, onSync = {}, allProfiles = profiles)
             } } }
-            await("Hidden admin logo") { find("NikTV") != null }
-            var logo = requireNotNull(find("NikTV"))
-            while (!logo.isFocusable && logo.parent != null) logo = logo.parent
-            assertTrue(logo.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
-            try {
-                val until = SystemClock.uptimeMillis() + ADMIN_HOLD_MILLIS + 4000
-                while (find("Admin access") == null && SystemClock.uptimeMillis() < until) Thread.sleep(100)
-            } finally { ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)) }
-            await("Admin keypad") { find("Admin access") != null && find("1") != null }
+            openAdminFromLogo()
             digits("0000")
             await("Incorrect PIN submits automatically") { find("Incorrect Admin PIN") != null }
             assertFalse(ProfileAdministration.allowed("9912081357"))
@@ -66,7 +174,7 @@ class AdminProfilesDeviceTest {
                 assertTrue("Equal action height: $sizes", kotlin.math.abs(first.height() - it.height()) <= 2)
             }
             assertTrue(action("Add profile").performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
             ins.waitForIdleSync()
             assertTrue("D-pad reaches Sync", action("Sync now").isFocused)
             NavigationAuditEvidence.capture("compact-admin-panel")
@@ -87,7 +195,7 @@ class AdminProfilesDeviceTest {
                 android.graphics.Rect().also(swatch("Teal")::getBoundsInScreen).contains(mark)
             }
             assertTrue(swatch("Teal").performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("D-pad reaches adjacent color") { action("Orange profile color").isFocused }
             NavigationAuditEvidence.capture("compact-profile-editor")
         } finally {
@@ -100,6 +208,29 @@ class AdminProfilesDeviceTest {
         }
     }
     private val ins get() = InstrumentationRegistry.getInstrumentation()
+    /** Profile tiles match key-up to key-down; preserve one physical gesture. */
+    private fun key(code: Int) {
+        val down = SystemClock.uptimeMillis()
+        fun event(action: Int) = KeyEvent(down, SystemClock.uptimeMillis(), action, code, 0,
+            0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_DPAD)
+        ins.sendKeySync(event(KeyEvent.ACTION_DOWN))
+        ins.sendKeySync(event(KeyEvent.ACTION_UP))
+    }
+    private fun openAdminFromLogo() {
+        await("Hidden Admin logo is available") { find("NikTV") != null }
+        var logo = requireNotNull(find("NikTV"))
+        while (!logo.isFocusable && logo.parent != null) logo = logo.parent
+        assertTrue("The Admin logo can receive remote focus", logo.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+        val down = SystemClock.uptimeMillis()
+        fun event(action: Int) = KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_DPAD_CENTER, 0,
+            0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_DPAD)
+        ins.sendKeySync(event(KeyEvent.ACTION_DOWN))
+        try {
+            val until = SystemClock.uptimeMillis() + ADMIN_HOLD_MILLIS + 4000
+            while (find("Admin access") == null && SystemClock.uptimeMillis() < until) Thread.sleep(100)
+        } finally { ins.sendKeySync(event(KeyEvent.ACTION_UP)) }
+        await("Holding the logo opens the Admin keypad") { find("Admin access") != null && find("1") != null }
+    }
     private fun find(label: String): AccessibilityNodeInfo? {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -142,9 +273,9 @@ class AdminProfilesDeviceTest {
         assertTrue(requireNotNull(firstInput()).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }))
-        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        key(KeyEvent.KEYCODE_BACK)
     }
-    private fun digits(value: String) { value.forEach { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (it - '0')) } }
+    private fun digits(value: String) { value.forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) } }
     private fun activate(label: String) {
         await("Fresh enabled action $label") { find(label) != null && action(label).isEnabled }
         assertTrue(action(label).performAction(AccessibilityNodeInfo.ACTION_CLICK)); ins.waitForIdleSync()
@@ -171,16 +302,23 @@ class AdminProfilesDeviceTest {
         fun pick(label: String) {
             // Android only exposes visible descendants of the scrollable settings pane.
             // Reveal a lower option instead of treating a scrolled-out row as absent.
-            for (attempt in 0 until 12) {
-                if (find(label) != null) break
-                fun scrollable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            fun scrollable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                     node ?: return null
                     val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
                     val width = context.resources.displayMetrics.widthPixels
                     if (node.isScrollable && bounds.right > width * .6 && bounds.width() > width * .5) return node
                     for (index in 0 until node.childCount) scrollable(node.getChild(index))?.let { return it }
                     return null
-                }
+            }
+            // Controls such as Edit profile are above the portal toggles. A
+            // forward-only search incorrectly declares them missing at the end.
+            if (find(label) == null) for (attempt in 0 until 12) {
+                if (find(label) != null || scrollable(ins.uiAutomation.rootInActiveWindow)
+                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true) break
+                ins.waitForIdleSync()
+            }
+            for (attempt in 0 until 12) {
+                if (find(label) != null) break
                 if (scrollable(ins.uiAutomation.rootInActiveWindow)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) != true) break
                 ins.waitForIdleSync()
             }
@@ -188,7 +326,7 @@ class AdminProfilesDeviceTest {
             action(label).performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             ins.waitForIdleSync()
             assertTrue("D-pad can focus $label", action(label).performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             ins.waitForIdleSync()
         }
         try {
@@ -268,7 +406,7 @@ class AdminProfilesDeviceTest {
             for (label in listOf("Disabled viewer", "New remote viewer", "Add profile", "Manage profiles", "Manage profile", "Delete profile")) assertNull(label, find(label))
             val viewer = action("Enabled viewer")
             assertTrue(viewer.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("D-pad selects existing viewer") { selected.get() == "visible-one" }
             assertEquals(setOf("visible-one"), enabled.value)
             assertTrue(action("Enabled viewer").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
@@ -288,7 +426,10 @@ class AdminProfilesDeviceTest {
         require(context.packageName.endsWith(".regression"))
         val users = UserSyncStore.get(context)
         val profiles = runBlocking(Dispatchers.IO) {
-            users.selectAccount("99001188"); users.initializeDefaults("99001188"); users.profiles.first()
+            users.selectAccount("99001188"); users.initializeDefaults("99001188")
+            AccountSyncManager.get(context).requestManualPullOnly(true).join()
+            users.setAdminVerifier(ProfilePin.create("1357"))
+            users.profiles.first()
         }
         ProfileAdministration.lock()
         val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
@@ -301,17 +442,15 @@ class AdminProfilesDeviceTest {
                     onSelect = {}, onDelete = { fail("Regular chooser cannot delete") }, onAccount = {}, onSync = {},
                     allProfiles = currentProfiles)
             } } }
-            await("Admin entry appears only in Dev chooser") { find("Admin") != null }
+            await("The regular chooser has the hidden Admin logo") { find("NikTV") != null }
+            assertNull("Admin is not exposed as a regular viewing profile", find("Admin"))
             assertNull("Create is not a regular chooser action", find("Add profile"))
             assertNull("Manage is not a regular chooser action", find("Manage profiles"))
-            activate("Admin")
-            await("PIN keypad is visible") { find("Admin profile") != null && find("1") != null }
-            for (digit in "0000") ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (digit - '0'))
-            activate("Unlock")
-            await("Wrong PIN cannot authorize Admin") { find("Incorrect admin PIN") != null }
+            openAdminFromLogo()
+            for (digit in "0000") key(KeyEvent.KEYCODE_0 + (digit - '0'))
+            await("Wrong PIN cannot authorize Admin") { find("Incorrect Admin PIN") != null }
             assertFalse(ProfileAdministration.allowed("99001188"))
-            for (digit in "2564") ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0 + (digit - '0'))
-            activate("Unlock")
+            digits("1357")
             await("Admin panel is authorized") { find("Admin profiles") != null && find("Add profile") != null }
             assertTrue(ProfileAdministration.allowed("99001188"))
             NavigationAuditEvidence.capture("admin-profiles-panel")
@@ -320,8 +459,8 @@ class AdminProfilesDeviceTest {
             assertNotNull("New profile defaults to General", find("General"))
             setDisplayName("Admin created viewer")
             activate("Next")
-            await("Portal setup is visible") { find("Sports - Cricfy") != null }
-            activate("Sports - Cricfy")
+            await("Portal setup is visible") { find("Sports") != null }
+            if (!action("Sports").isChecked) activate("Sports")
             activate("Create & open")
             await("Create sets a profile PIN using the keypad") { find("Set password for Admin created viewer") != null }
             digits("1357"); activate("Next"); digits("1357"); activate("Set password")

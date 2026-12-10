@@ -95,12 +95,12 @@ class DiscoveryCastEpisodeNavigationDeviceTest {
             await("Expanded cast Down enters actor") { focused(actor.name) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Actor credits dialog opens and focuses target series") {
-                label("Featuring ${actor.name}") != null && focused(target.title)
+                label(actor.name) != null && focused(target.title)
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Cast selection opens the complete target detail route") {
                 vm.state.value.detail?.key == target.key && vm.state.value.season == 1 &&
-                    vm.state.value.episodes.size == 7 && focused("Play latest") && label("Featuring ${actor.name}") == null
+                    vm.state.value.episodes.size == 7 && focused("Play latest") && label(actor.name) == null
             }
             repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
             await("Cast detail Down reaches visible Related action") { focused("Related") }

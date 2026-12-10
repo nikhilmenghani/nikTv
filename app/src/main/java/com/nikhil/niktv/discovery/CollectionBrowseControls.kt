@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,8 +46,15 @@ internal fun CollectionBrowseControls(options: TmdbBrowseOptions, apply: (TmdbBr
                 color = SettingsMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
         }
-        DiscoveryAction("Sort & filter", Icons.Default.Tune, iconOnly = true, selected = options.active,
-            modifier = Modifier.focusRequester(origin).onFocusChanged { if (it.isFocused) activated() }) { activated(); open = true }
+        NikTvSecondaryActionButton(onClick = { activated(); open = true },
+            modifier = Modifier.size(48.dp).focusRequester(origin)
+                .onFocusChanged { if (it.isFocused) activated() }
+                .semantics {
+                    contentDescription = "Sort & filter"
+                    stateDescription = "${options.sort.label}, ${options.filterCount} filters"
+                }, contentPadding = PaddingValues(12.dp)) {
+            Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
+        }
     }
     if (open) {
         var draft by remember(options) { mutableStateOf(options) }

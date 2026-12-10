@@ -31,6 +31,10 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
     val configuration = LocalConfiguration.current
     val close = remember { FocusRequester() }
     var categories by remember { mutableStateOf(cache.categories.orEmpty()) }
+    var categoriesReady by remember { mutableStateOf(cache.categories != null) }
+    val categoryList = rememberLazyListState()
+    val categoryFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var categoryReturnId by remember { mutableStateOf<String?>(null) }
     var category by remember { mutableStateOf(initialItem?.portalCategoryId?.takeIf { it.isNotBlank() }?.let { Category(it, "Current category", com.nikhil.niktv.model.CatalogType.LIVE_TV) }) }
     var channels by remember { mutableStateOf(listOfNotNull(initialItem)) }
     var page by remember { mutableIntStateOf(1) }
@@ -45,6 +49,7 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
             val selected = category
             if (selected == null) {
                 categories = cache.categories ?: environment.categories().also { cache.categories = it }
+                categoriesReady = true
             } else {
                 val result = cache.pages[selected.id to page] ?: environment.channels(selected, page).also { cache.pages[selected.id to page] = it }
                 channels = if (page == 1) {
@@ -54,30 +59,45 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
                 hasMore = result.hasMore
             }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = "Could not load channels. Check portal diagnostics before retrying." }
+        catch (failure: Exception) {
+            error = "Could not load channels. Check portal diagnostics before retrying."
+            if (category == null) categoriesReady = true
+        }
         finally { loading = false }
     }
-    NikContentSheet(onDismissRequest = { if (category != null) { category = null; channels = emptyList(); page = 1 } else onDismiss() },
+    fun showCategories() {
+        categoryReturnId = category?.id
+        category = null; channels = emptyList(); page = 1
+    }
+    val entry = when {
+        category != null && initialItem != null && category?.id == initialItem.portalCategoryId -> current
+        category == null && categoriesReady && categories.any { it.id == categoryReturnId } ->
+            categoryFocus.getOrPut(requireNotNull(categoryReturnId)) { FocusRequester() }
+        else -> close
+    }
+    NikContentSheet(onDismissRequest = { if (category != null) showCategories() else onDismiss() },
         properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = category == null), sheetMaxWidth = 760.dp) {
-        LaunchedEffect(Unit) { withFrameNanos { }; if (initialItem != null && category != null) current.requestFocus() else close.requestFocus() }
-        NikPopupSurface(Modifier.widthIn(max = 760.dp).fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .85f).dp)) {
+        NikPopupSurface(Modifier.widthIn(max = 760.dp).fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .85f).dp)
+            .initialFocusEntry(entry, targetReady = category != null || categoryReturnId == null || categoriesReady)) {
             Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MultiPlaybackAction("Close channel picker", Icons.Default.Close, Modifier.focusRequester(close), onDismiss)
                     Text(category?.title ?: "Choose a live category", Modifier.weight(1f), color = Color.White,
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (category != null) MultiPlaybackAction("Categories", Icons.Default.Category, onClick = {
-                        close.requestFocus(); category = null; channels = emptyList(); page = 1
-                    })
+                    if (category != null) MultiPlaybackAction("Categories", Icons.Default.Category, onClick = ::showCategories)
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = NikColors.primary)
                 error?.let { Text(it, color = Color(0xFFFFBE87), style = MaterialTheme.typography.bodySmall) }
                 key(category?.id) {
-                    val list = rememberLazyListState()
+                    val channelList = rememberLazyListState()
+                    val list = if (category == null) categoryList else channelList
                     LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = 100.dp), state = list,
                         contentPadding = PaddingValues(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (category == null) items(categories, key = { it.id }) { item ->
-                            MultiPlaybackPickerRow(item.title, false) { close.requestFocus(); channels = emptyList(); page = 1; category = item }
+                            val requester = remember(item.id) { categoryFocus.getOrPut(item.id) { FocusRequester() } }
+                            MultiPlaybackPickerRow(item.title, false, Modifier.focusRequester(requester)) {
+                                close.requestFocus(); channels = emptyList(); page = 1; category = item
+                            }
                         } else items(channels, key = { it.id }) { item ->
                             MultiPlaybackPickerRow(item.title, item.id in usedIds, if (item.id == initialItem?.id) Modifier.focusRequester(current) else Modifier) { if (item.id !in usedIds) onSelect(item) }
                         }

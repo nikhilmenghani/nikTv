@@ -202,8 +202,17 @@ class ProfilePinDeviceTest {
             try {
                 ins.setInTouchMode(false)
                 ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { ProfilePinPrompt(request) } } }
-                await("PIN field appears") { find { it.text?.toString() == "PIN" } != null }
-                fun attempt(pin: String) { enter(pin); activate("Unlock") }
+                // The label can be exposed before the dialog owns the native
+                // window. Do not inject digits into the parent during entry.
+                await("Deletion keypad owns the native window") {
+                    find { it.text?.toString() == "PIN" } != null && focused("1")
+                }
+                fun attempt(pin: String) {
+                    enter(pin)
+                    await("Four digits enable explicit deletion confirmation") { clickable("Unlock")?.isEnabled == true }
+                    assertFalse("Deletion still requires an explicit confirmation after the fourth digit", request.result.isCompleted)
+                    activate("Unlock")
+                }
                 attempt("0000")
                 await("Wrong PIN returns directly to the persistent first digit") {
                     find { it.text?.toString() == "Incorrect PIN. Try again." } != null && focused("1")

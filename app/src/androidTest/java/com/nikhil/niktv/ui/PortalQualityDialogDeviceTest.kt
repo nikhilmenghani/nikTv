@@ -26,7 +26,7 @@ class PortalQualityDialogDeviceTest {
     private fun awaitNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
         val until = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < until) {
-            instrumentation.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
             find(instrumentation.uiAutomation.rootInActiveWindow, predicate)?.let { return it }
             Thread.sleep(25)
         }

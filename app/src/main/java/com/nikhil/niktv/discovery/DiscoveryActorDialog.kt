@@ -102,18 +102,32 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
         StableTileFocusViewport {
             Surface(Modifier.fillMaxSize().semantics { contentDescription = "Actor credits"; paneTitle = "Actor credits" }, color = Color(0xFF090B10), shape = RectangleShape) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.onPreviewKeyEvent { event ->
+                        // Header navigation belongs to the viewer. A later credit
+                        // response must not restart the page's first-poster entry.
+                        if (event.type == KeyEventType.KeyDown && event.key in listOf(
+                                Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
+                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) entered = true
+                        false
+                    }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         ActorControl("Back to cast", Icons.AutoMirrored.Filled.ArrowBack,
-                            Modifier.focusRequester(closeRequester), iconOnly = true, click = close)
+                            Modifier.focusRequester(closeRequester), iconOnly = true, click = { entered = true; close() })
                         Column(Modifier.weight(1f)) {
-                            Text("Featuring ${person.name}", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                            Text(person.name, color = Color.White, style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("Movies and series", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            Text(buildList {
+                                add(if (loading && cards.isEmpty()) "Movies and series" else "${shown.size} titles")
+                                add(options.sort.label)
+                                if (options.filterCount > 0) add("${options.filterCount} filters")
+                            }.joinToString(" · "), color = Color.LightGray, style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        ActorControl("About ${person.name}", Icons.Default.Info, modifier = Modifier.focusRequester(infoRequester), iconOnly = true) { information = true }
+                        ActorControl("About ${person.name}", Icons.Default.Info,
+                            modifier = Modifier.focusRequester(infoRequester).onFocusChanged { if (it.isFocused) entered = true },
+                            iconOnly = true) { entered = true; information = true }
+                        CollectionBrowseControls(options, { options = it }, localOnly = true, mixed = true,
+                            activated = { entered = true }, compact = true)
                     }
-                    CollectionBrowseControls(options, { options = it }, Modifier.padding(top = 8.dp),
-                        localOnly = true, mixed = true, activated = { entered = true })
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                     if (failed) Button(onClick = { retry++ }) { Text("Could not update titles. Retry") }
                     if (!loading && shown.isEmpty() && !failed) Text("No released titles available", color = Color.LightGray)
@@ -141,11 +155,11 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
         }
         // The effect must use one immutable presentation snapshot. A fast cached
         // response can update cards before this composition's shown list changes.
-        LaunchedEffect(cards.isNotEmpty(), loading) {
+        LaunchedEffect(cards.isNotEmpty(), loading, entered) {
             if (loading && cards.isEmpty()) return@LaunchedEffect
             if (entered) return@LaunchedEffect
             if (shown.isEmpty()) {
-                withFrameNanos { }; if (actorView?.hasWindowFocus() == true) runCatching { closeRequester.requestFocus() }
+                withFrameNanos { }; if (!entered && actorView?.hasWindowFocus() == true) runCatching { closeRequester.requestFocus() }
             } else {
                 val index = shown.indexOfFirst { it.key == selected }.coerceAtLeast(0)
                 val target = shown.getOrNull(index)?.key ?: return@LaunchedEffect
@@ -153,6 +167,7 @@ internal fun DiscoveryActorDialog(person: DiscoveryPerson,
                 grid.scrollToItem(index)
                 repeat(24) {
                     withFrameNanos { }
+                    if (entered) return@LaunchedEffect
                     if (actorView?.hasWindowFocus() == true && runCatching { requesters[target]?.requestFocus() == true }.getOrDefault(false)) {
                         entered = true; return@LaunchedEffect
                     }
@@ -176,7 +191,8 @@ internal fun sortActorCards(cards: List<DiscoveryCard>, sort: String): List<Disc
 private fun ActorControl(label: String, icon: ImageVector, modifier: Modifier = Modifier,
     active: Boolean = false, direction: String = "", iconOnly: Boolean = false, click: () -> Unit) {
     com.nikhil.niktv.ui.NikTvSecondaryActionButton(onClick = click,
-        modifier = modifier.height(44.dp).semantics { contentDescription = label; selected = active; stateDescription = direction },
+        modifier = modifier.then(if (iconOnly) Modifier.size(48.dp) else Modifier.heightIn(min = 48.dp))
+            .semantics { contentDescription = label; selected = active; stateDescription = direction },
         contentPadding = PaddingValues(horizontal = if (iconOnly) 12.dp else 10.dp, vertical = 6.dp)) {
         if (!iconOnly) { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1); Spacer(Modifier.width(6.dp)) }
         Icon(icon, null, Modifier.size(18.dp), tint = if (active) Color(0xFFFF6778) else Color.White)

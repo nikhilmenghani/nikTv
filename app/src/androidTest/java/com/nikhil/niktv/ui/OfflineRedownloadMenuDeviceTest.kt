@@ -25,7 +25,7 @@ class OfflineRedownloadMenuDeviceTest {
             catalogType = CatalogType.MOVIES, media = MediaItem("fixture", "Damaged download", null, null))
         var calls = 0
         fun focused(label: String): Boolean {
-            ins.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             fun visit(n: AccessibilityNodeInfo?): Boolean {
                 n ?: return false
                 if(n.text?.toString() == label) { var p: AccessibilityNodeInfo? = n; while(p != null) { if(p.isFocused) return true; p=p.parent } }

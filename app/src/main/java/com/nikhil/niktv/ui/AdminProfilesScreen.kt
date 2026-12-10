@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +90,12 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val entry = remember { FocusRequester() }
+    // The editor replaces this page. Keep its viewport and entry target outside
+    // that branch so returning does not rebuild the list at Add profile.
+    val list = rememberLazyListState()
+    val manageFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var editorOrigin by remember { mutableStateOf<String?>(null) }
+    var originPlaced by remember { mutableStateOf(false) }
     BackHandler { if (editorOpen) editorOpen = false else close() }
     if (editorOpen) ProfileSetupEditor(editing, { editorOpen = false }, onSave = { draft ->
         check(ProfileAdministration.allowed(account))
@@ -100,7 +108,20 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
         val wide = maxWidth >= 560.dp
         val actionWidth = 112.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        Column(Modifier.fillMaxSize().initialFocusEntry(entry), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val returnId = editorOrigin?.takeIf { id -> profiles.any { it.id == id } }
+        val returnTarget = returnId
+            ?.let { manageFocus.getOrPut(it) { FocusRequester() } } ?: entry
+        LaunchedEffect(returnId) {
+            if (returnId != null) {
+                val index = profiles.indexOfFirst { it.id == returnId }
+                // Rename may move the row outside its old viewport. Retain the
+                // viewport for ordinary Back, reveal the moved UUID when needed.
+                if (list.layoutInfo.visibleItemsInfo.none { it.key == returnId && it.index == index })
+                    list.scrollToItem(index)
+            }
+        }
+        Column(Modifier.fillMaxSize().initialFocusEntry(returnTarget,
+            targetReady = returnId == null || originPlaced), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.AdminPanelSettings, null)
@@ -111,7 +132,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AdminPanelAction("Add profile", { editing = null; editorOpen = true },
+                AdminPanelAction("Add profile", { editorOrigin = null; editing = null; editorOpen = true },
                     (if (wide) Modifier.width(actionWidth) else Modifier.weight(1f)).focusRequester(entry), primary = true)
                 AdminPanelAction(if (sync.syncing) "Syncing…" else if (sync.error != null) "Retry sync" else "Sync now", { scope.launch {
                     account?.let(manager::requestAdminConfigurationSync)
@@ -121,11 +142,13 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             sync.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             sync.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(profiles, key = { it.id }) { profile ->
                     Surface(color = NikColors.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
                         AdminProfileCard(profile, wide, actionWidth,
-                            manage = { editing = profile; editorOpen = true },
+                            manage = { editorOrigin = profile.id; originPlaced = false; editing = profile; editorOpen = true },
+                            manageModifier = Modifier.focusRequester(manageFocus.getOrPut(profile.id) { FocusRequester() })
+                                .onGloballyPositioned { if (profile.id == returnId) originPlaced = true },
                             password = { pinStatus = profile }, delete = { deleting = profile })
                     }
                 }
@@ -165,7 +188,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
                 check(ProfileAdministration.allowed(account))
                 users.deleteProfile(profile.id)
                 account?.let(manager::requestAdminConfigurationSync)
-                deleting = null; editorOpen = false
+                deleting = null; editorOrigin = null; editorOpen = false
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { error = "Could not delete the profile. Try again."; deleting = null }
         } }) { Text("Delete profile") } },
@@ -188,7 +211,7 @@ internal fun AdminPanelAction(label: String, click: () -> Unit, modifier: Modifi
 
 @Composable
 internal fun AdminProfileCard(profile: UserProfile, wide: Boolean, actionWidth: androidx.compose.ui.unit.Dp,
-    manage: () -> Unit, password: () -> Unit, delete: () -> Unit) {
+    manage: () -> Unit, password: () -> Unit, delete: () -> Unit, manageModifier: Modifier = Modifier) {
     val identity: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(profile.name, fontSize = 16.sp, maxLines = 2)
@@ -198,7 +221,7 @@ internal fun AdminProfileCard(profile: UserProfile, wide: Boolean, actionWidth: 
     }
     val actions: @Composable RowScope.() -> Unit = {
         val cell = if (wide) Modifier.width(actionWidth) else Modifier.weight(1f)
-        AdminPanelAction("Manage", manage, cell.semantics { contentDescription = "Manage ${profile.name}" })
+        AdminPanelAction("Manage", manage, cell.then(manageModifier).semantics { contentDescription = "Manage ${profile.name}" })
         AdminPanelAction("Password", password, cell.semantics { contentDescription = "Password for ${profile.name}" })
         AdminPanelAction("Delete", delete, cell.semantics { contentDescription = "Delete ${profile.name}" })
     }
