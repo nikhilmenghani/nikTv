@@ -1,0 +1,617 @@
+{
+  "devices": {
+    "poco": [
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#portraitEditorKeepsAdjustmentGeometryWhileFocusMoves",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#landscapeEditorKeepsAdjustmentGeometryWhileFocusMoves",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#narrowLargeTextEditorKeepsActionsAndAdjustmentReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactIntroGestureDeviceTest#shortLandscapeKeepsDismissAndFooterReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\2-CompactIntroGestureDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactIntroGestureDeviceTest#portraitIntroAndGestureActionsHaveCompactStableFocusBounds",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\2-CompactIntroGestureDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactIntroGestureDeviceTest#landscapeIntroAndGestureActionsHaveCompactStableFocusBounds",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\2-CompactIntroGestureDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#speedDismissAndGeometryWide",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#engineChoicesAreCompactPortrait",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#subtitleHeadersAndOffAreCompactWide",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#speedDismissAndGeometryPortrait",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#subtitleHeadersAndOffAreCompactPortrait",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#engineChoicesAreCompactWide",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#picturePreviewIsCompactSelectableAndReturnsDirectly",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#resizePreviewIsCompactSelectableAndReturnsDirectly",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#sportsPictureUsesSharedCompactPreview",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#pictureFooterFits280DpWindowWithLargerFonts",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#resizeFooterFits280DpWindowWithLargerFonts",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#categorySearchBackReturnsDirectlyToSearch",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\5-PlayerSheetLayoutDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\5-PlayerSheetLayoutDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#playerChoicesDoNotMoveTheFullscreenDock",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\5-PlayerSheetLayoutDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#localPlaybackCommitsOnReleaseWithoutWaitingOrSeekingForEveryHeldRepeat",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#focusExitAndConfirmCommitTheLastHeldPreviewOnce",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#hidingControlsCommitsCursorButNewPlaybackAttemptDiscardsIt",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#removingControlsCommitsPendingPreview",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#portraitCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\6-SeriesExtrasSheetDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#wideCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\6-SeriesExtrasSheetDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#touchOpenedSheetCanReturnUsingDpad",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\6-SeriesExtrasSheetDeviceTest.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog",
+        "passed": false,
+        "status": -4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\7-ProviderRelatedNavigationDeviceTest_availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#blankSeriesDescriptionHidesInfoAndKeepsAdjacentActionsReachable",
+        "passed": false,
+        "status": -4,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-poco\\7-ProviderRelatedNavigationDeviceTest_availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog.log",
+        "evidence_run": "compact-player-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerErrorPanelDeviceTest#portraitRecoveryKeepsRetryAndDetailsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\0-CompactPlayerErrorPanelDeviceTest.log",
+        "evidence_run": "compact-player-window-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerErrorPanelDeviceTest#wideRecoveryKeepsRetryAndDetailsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\0-CompactPlayerErrorPanelDeviceTest.log",
+        "evidence_run": "compact-player-window-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.ScrollingBrowseHeaderDeviceTest#wideMenuScrollsAwayAndNormalUpReturnsThroughTheHero",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\4-ScrollingBrowseHeaderDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.torrent.TorrentHeaderScrollDeviceTest#wideMenuScrollsAwayWithHeroAndReturnsAtTheTop",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\5-TorrentHeaderScrollDeviceTest.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-poco\\6-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log",
+        "evidence_run": "compact-player-verified-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.torrent.TorrentSearchFocusDeviceTest#arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-poco\\8-TorrentSearchFocusDeviceTest.log",
+        "evidence_run": "compact-player-final-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.AutoContainerPlayerFallbackDeviceTest#autoContainerFallbackRetainsPlayingClockAcrossIptvAndSports",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-poco\\0-AutoContainerPlayerFallbackDeviceTest.log",
+        "evidence_run": "compact-player-handoff-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.AutoContainerPlayerFallbackDeviceTest#autoContainerFallbackRetainsPausedClockAcrossIptvAndSports",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-ready-poco\\0-AutoContainerPlayerFallbackDeviceTest_autoContainerFallbackRetainsPausedClockAcrossIptvAndSports.log",
+        "evidence_run": "compact-player-ready-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerErrorPanelDeviceTest#touchOpenedDetailsReturnsToItsOriginAfterDpadDismissal",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\0-CompactPlayerErrorPanelDeviceTest.log",
+        "evidence_run": "compact-player-window-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\1-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log",
+        "evidence_run": "compact-player-window-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#missingCurrentCategoryReturnsToCloseAndStillAllowsBrowsing",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\2-MultiPlaybackPickerNavigationDeviceTest.log",
+        "evidence_run": "compact-player-window-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#backFromDeepChannelCategoryRestoresItsRowAndViewport",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\2-MultiPlaybackPickerNavigationDeviceTest.log",
+        "evidence_run": "compact-player-window-poco"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#categoriesActionRestoresItsRowWithoutAnotherLookup",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-poco\\2-MultiPlaybackPickerNavigationDeviceTest.log",
+        "evidence_run": "compact-player-window-poco"
+      }
+    ],
+    "tablet": [
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#portraitEditorKeepsAdjustmentGeometryWhileFocusMoves",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#landscapeEditorKeepsAdjustmentGeometryWhileFocusMoves",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#narrowLargeTextEditorKeepsActionsAndAdjustmentReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PictureEditorCompactDeviceTest#quickSettingsEditorBackReturnsToSettingsWithoutAnotherControl",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\1-PictureEditorCompactDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactIntroGestureDeviceTest#shortLandscapeKeepsDismissAndFooterReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\2-CompactIntroGestureDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactIntroGestureDeviceTest#portraitIntroAndGestureActionsHaveCompactStableFocusBounds",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\2-CompactIntroGestureDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactIntroGestureDeviceTest#landscapeIntroAndGestureActionsHaveCompactStableFocusBounds",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\2-CompactIntroGestureDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#speedDismissAndGeometryWide",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#engineChoicesAreCompactPortrait",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#subtitleHeadersAndOffAreCompactWide",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#speedDismissAndGeometryPortrait",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#subtitleHeadersAndOffAreCompactPortrait",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerChoiceSheetsDeviceTest#engineChoicesAreCompactWide",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\2-CompactPlayerChoiceSheetsDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#picturePreviewIsCompactSelectableAndReturnsDirectly",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#resizePreviewIsCompactSelectableAndReturnsDirectly",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#sportsPictureUsesSharedCompactPreview",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#pictureFooterFits280DpWindowWithLargerFonts",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#resizeFooterFits280DpWindowWithLargerFonts",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\3-PlayerPreviewOverlayDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#categorySearchBackReturnsDirectlyToSearch",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\5-PlayerSheetLayoutDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\5-PlayerSheetLayoutDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#playerChoicesDoNotMoveTheFullscreenDock",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\5-PlayerSheetLayoutDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#localPlaybackCommitsOnReleaseWithoutWaitingOrSeekingForEveryHeldRepeat",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#focusExitAndConfirmCommitTheLastHeldPreviewOnce",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#hidingControlsCommitsCursorButNewPlaybackAttemptDiscardsIt",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackProgressBarDeviceTest#removingControlsCommitsPendingPreview",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\6-PlaybackProgressBarDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#portraitCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\6-SeriesExtrasSheetDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#wideCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\6-SeriesExtrasSheetDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#touchOpenedSheetCanReturnUsingDpad",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\6-SeriesExtrasSheetDeviceTest.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\7-ProviderRelatedNavigationDeviceTest_availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#blankSeriesDescriptionHidesInfoAndKeepsAdjacentActionsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-tablet\\7-ProviderRelatedNavigationDeviceTest_availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog.log",
+        "evidence_run": "compact-player-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerErrorPanelDeviceTest#portraitRecoveryKeepsRetryAndDetailsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\0-CompactPlayerErrorPanelDeviceTest.log",
+        "evidence_run": "compact-player-window-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerErrorPanelDeviceTest#wideRecoveryKeepsRetryAndDetailsReachable",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\0-CompactPlayerErrorPanelDeviceTest.log",
+        "evidence_run": "compact-player-window-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.ScrollingBrowseHeaderDeviceTest#wideMenuScrollsAwayAndNormalUpReturnsThroughTheHero",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\4-ScrollingBrowseHeaderDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.torrent.TorrentHeaderScrollDeviceTest#wideMenuScrollsAwayWithHeroAndReturnsAtTheTop",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\5-TorrentHeaderScrollDeviceTest.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-verified-tablet\\6-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log",
+        "evidence_run": "compact-player-verified-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.torrent.TorrentSearchFocusDeviceTest#arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-final-tablet\\8-TorrentSearchFocusDeviceTest.log",
+        "evidence_run": "compact-player-final-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.AutoContainerPlayerFallbackDeviceTest#autoContainerFallbackRetainsPlayingClockAcrossIptvAndSports",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-handoff-tablet\\0-AutoContainerPlayerFallbackDeviceTest.log",
+        "evidence_run": "compact-player-handoff-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.AutoContainerPlayerFallbackDeviceTest#autoContainerFallbackRetainsPausedClockAcrossIptvAndSports",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-ready-tablet\\0-AutoContainerPlayerFallbackDeviceTest_autoContainerFallbackRetainsPausedClockAcrossIptvAndSports.log",
+        "evidence_run": "compact-player-ready-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.CompactPlayerErrorPanelDeviceTest#touchOpenedDetailsReturnsToItsOriginAfterDpadDismissal",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\0-CompactPlayerErrorPanelDeviceTest.log",
+        "evidence_run": "compact-player-window-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\1-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log",
+        "evidence_run": "compact-player-window-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#missingCurrentCategoryReturnsToCloseAndStillAllowsBrowsing",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\2-MultiPlaybackPickerNavigationDeviceTest.log",
+        "evidence_run": "compact-player-window-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#backFromDeepChannelCategoryRestoresItsRowAndViewport",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\2-MultiPlaybackPickerNavigationDeviceTest.log",
+        "evidence_run": "compact-player-window-tablet"
+      },
+      {
+        "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#categoriesActionRestoresItsRowWithoutAnotherLookup",
+        "passed": true,
+        "status": 0,
+        "log": "D:\\workspace\\artifacts\\clean-ui\\compact-player-window-tablet\\2-MultiPlaybackPickerNavigationDeviceTest.log",
+        "evidence_run": "compact-player-window-tablet"
+      }
+    ]
+  },
+  "unit_tests": {
+    "DiscoveryProviderWindowTest": 3,
+    "ProviderDiscoveryTest": 2,
+    "AutomaticContainerPlayerFallbackTest": 3
+  },
+  "network": "silent loopback fixtures; unit external DNS and sockets denied",
+  "firetv": "No new installation/navigation/playback test; pending checklist retained"
+}

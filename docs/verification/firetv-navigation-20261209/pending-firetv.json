@@ -1,0 +1,454 @@
+{
+  "status": "Fire TV testing stopped at user request; resume only when user says Fire TV is free.",
+  "planned_methods": 121,
+  "baseline_passed_prior_fix": 24,
+  "updated_passed": 29,
+  "pending_methods": 68,
+  "requires_isolated_retest": [
+    "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+    "com.nikhil.niktv.ui.ActorControlsDeviceTest#quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand",
+    "com.nikhil.niktv.ui.AdminProfilesDeviceTest#regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin",
+    "com.nikhil.niktv.ui.AdminProfilesDeviceTest#enabledChooserDoesNotExposeOtherProfilesOrManagement",
+    "com.nikhil.niktv.ui.AdminProfilesDeviceTest#regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel",
+    "com.nikhil.niktv.ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+    "com.nikhil.niktv.ui.ProfilePinDeviceTest#ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion"
+  ],
+  "not_completed": [
+    "com.nikhil.niktv.ui.SearchLayoutDeviceTest#hardwareEnterSubmitsInlineQueryWithoutReopeningKeyboard",
+    "com.nikhil.niktv.ui.SearchLayoutDeviceTest#inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback",
+    "com.nikhil.niktv.ui.SearchLayoutDeviceTest#sharedPortalMenusNavigateAndSearchWithoutChangingWidth",
+    "com.nikhil.niktv.ui.SearchPresentationDeviceTest#modernAndLegacySearchOpenFromHeaderAndReturnDirectly",
+    "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest#continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode",
+    "com.nikhil.niktv.ui.SeriesEpisodeNavigationDeviceTest#listViewSelectedInOneSeriesCarriesToAnotherSeriesFromOtherSource",
+    "com.nikhil.niktv.ui.SourceReadyFocusDeviceTest#readySourcesFocusPlayOnceAndLateResultsRespectNavigation",
+    "com.nikhil.niktv.ui.SportsHubDeviceTest#headerSourceSelectorAndContentAreReachableInBothDirections",
+    "com.nikhil.niktv.ui.SportsHubDeviceTest#switchingSourcesRetainsFocusAndGeometryWhenTheBrowseTreeChanges",
+    "com.nikhil.niktv.ui.SubtitleSelectionNavigationDeviceTest#compactLandscapeManyTracksOffTimingAndDismissStayReachable",
+    "com.nikhil.niktv.ui.TileActionSheetDeviceTest#dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights",
+    "com.nikhil.niktv.ui.TvActionFocusabilityDeviceTest#touchReportedTvActionsKeepExplicitFocusAndModalReturnWithoutFallback",
+    "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#blankSeriesDescriptionHidesInfoAndKeepsAdjacentActionsReachable",
+    "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#availableSeriesDescriptionIsReachableInBothDirectionsAndReturnsFromDialog",
+    "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#movieActionsAreCompactAndDpadFollowsRelatedThenCast",
+    "com.nikhil.niktv.ui.ProviderRelatedNavigationDeviceTest#actorCreditsOpenOnFirstDpadSelectionAndBackRestoresTheSelectedPoster",
+    "com.nikhil.niktv.ui.DiscoveryCastEpisodeNavigationDeviceTest#castSelectedSeriesRetainsSeasonToEpisodeRemoteNavigation",
+    "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest#filterSheetMatchesItsContentWidthInTvLayout",
+    "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest#browseGridKeepsDirectionAndReturnsToItsTrigger",
+    "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest#longProviderGridScrollsBothWaysAndFooterReturnsToExactChoice",
+    "com.nikhil.niktv.ui.TmdbBrowseControlsDeviceTest#televisionCollectionUsesTheSameDpadContract",
+    "com.nikhil.niktv.ui.TmdbBrowseControlsDeviceTest#iptvCategoryApplyDoesNotRestartInitialTileFocus",
+    "com.nikhil.niktv.ui.TmdbBrowseControlsDeviceTest#torrentCollectionUsesItsRealViewModelAndRetainsAppliedOptions",
+    "com.nikhil.niktv.ui.TmdbBrowseControlsDeviceTest#emptyTerminalPagesKeepFocusInProviderCollections",
+    "com.nikhil.niktv.ui.TmdbBrowseControlsDeviceTest#emptyTerminalPagesKeepFocusInIptvCategories",
+    "com.nikhil.niktv.ui.TmdbBrowseControlsDeviceTest#emptyTerminalPagesKeepFocusInTorrentCollections",
+    "com.nikhil.niktv.ui.SeriesEpisodeRefreshFocusDeviceTest#prependingEpisodesAndRefreshingMetadataKeepsTheSameFocusedNode",
+    "com.nikhil.niktv.ui.CompactSettingsDeviceTest#tvPickerAndNestedBackRestoreFocus",
+    "com.nikhil.niktv.ui.CompactSettingsDeviceTest#tabletDpadTraversesCategoriesPickersAndSingleStopSwitches",
+    "com.nikhil.niktv.ui.CompactSettingsDeviceTest#tabletDpadScrollsLongFormAndReturnsFromAccountActions",
+    "com.nikhil.niktv.ui.CompactSettingsDeviceTest#tabletDpadReachesCleanupWithRestrictedStorage",
+    "com.nikhil.niktv.ui.TorrentSourceSheetDeviceTest#movieSourcesSelectWithoutPlayingAndKeepFocusAcrossLateResultsAndMenus",
+    "com.nikhil.niktv.ui.TorrentEpisodeControlsDeviceTest#episodeSheetRefreshAndDownloadAreDistinctAndReturnToEpisode",
+    "com.nikhil.niktv.ui.TorrentEpisodeControlsDeviceTest#detailOptionsAndEpisodeOptionsRemainReachableWithDpad",
+    "com.nikhil.niktv.ui.PlayerQueueNavigationTest#retryLoadingFitsListAndGridAndRetainsItsFocusBounds",
+    "com.nikhil.niktv.ui.PlayerQueueNavigationTest#layoutToggleKeepsTheBrowsedChannelAndDoesNotPlayIt",
+    "com.nikhil.niktv.ui.PlayerQueueNavigationTest#horizontalNavigationKeepsScrolledRowStill",
+    "com.nikhil.niktv.ui.PlayerQueueNavigationTest#listUsesVerticalNavigationAndLeftCloses",
+    "com.nikhil.niktv.ui.PlayerQueueNavigationTest#pinned65KeepsItsProviderPositionBetween64And66",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitCountdownDoesNotStealFocusOrChangeActiveWindowAfterSeeking",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#splitSeekBarPreviewsUntilDpadReleaseAndKeepsOtherPanePlaying",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#paneSettingsChangeOnlySelectedPlayerAndRestorePopupFocus",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#savedCombinationReopensBothPanesAndSavesCurrentLayout",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#replacingAndAdvancingRetainsOtherPaneAndRemovalFreesCapacity",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges",
+    "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#liveGridDpadCoversFourTilesEnlargeAndRemovalWithoutExtraLookups",
+    "com.nikhil.niktv.ui.ManualAlternateSourceMenuDeviceTest#sharedTileMenuOpensSearchOnlySheetAndRequiresAnExplicitPlay",
+    "com.nikhil.niktv.ui.DirectMovieBoxMenuDeviceTest#movieBoxIsDirectlyReachableFromBothTileMenusWithoutOtherSourceLookups",
+    "com.nikhil.niktv.ui.DisplayOrderingDeviceTest#remoteMoveRetainsItemFocusAtBothBoundariesAndBackUnwinds",
+    "com.nikhil.niktv.ui.DisplayOrderingDeviceTest#pinnedOrderSupportsMovingAcrossTheViewportAndKeepsMembership",
+    "com.nikhil.niktv.ui.MandatoryUpdateNavigationDeviceTest#downloadRetryInstallAndSettingsHaveCompleteRemotePathsInShortViewport",
+    "com.nikhil.niktv.ui.LanPlaybackDesignDeviceTest#connectedIconControlsFollowDpadOrderAndKeepTheFooterVisible",
+    "com.nikhil.niktv.ui.MatchNavigationAuditDeviceTest#tabletSeriesTwoColumnMatchesReturnThroughHeaderAndUseSeriesCallback",
+    "com.nikhil.niktv.ui.ProfileCodeSetupDeviceTest#profileCodeOnlyLoadsOnOkAndSelectionWaitsForSave",
+    "com.nikhil.niktv.ui.OfflineRedownloadMenuDeviceTest#offlineDownloadMenuOffersRedownloadAndReturnsToItsOrigin",
+    "com.nikhil.niktv.ui.PortalQualityDialogDeviceTest#televisionDpadStartsAtSelectedQualityAndKeepsFocusWhileResolving",
+    "com.nikhil.niktv.ui.PortalQualityDialogDeviceTest#televisionManualSelectionReceivesEntryFocus",
+    "com.nikhil.niktv.ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPositionPauseAndFocus",
+    "com.nikhil.niktv.ui.VideoDecoderControlsDeviceTest#iptvDecoderSwitchPreservesPlayingIntent",
+    "com.nikhil.niktv.ui.VideoDecoderControlsDeviceTest#sportsDecoderSwitchPreservesPositionPauseAndFocus",
+    "com.nikhil.niktv.ui.VideoDecoderControlsDeviceTest#easyPlayerShowsSimpleChannelListFromButton"
+  ],
+  "baseline_results": [
+    {
+      "case": "com.nikhil.niktv.sports.SportsHubDeviceTest#tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch",
+      "passed": true,
+      "seconds": 29.8,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\0-SportsHubDeviceTest_tabsTilesSourceChoicesAndCategoryReturnSupportDpadAndTouch.log"
+    },
+    {
+      "case": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest#mobileLandscapeDownNeverWrapsToHeaderWhileRowsLoad",
+      "passed": true,
+      "seconds": 20.9,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\1-TorrentHomeScrollFocusDeviceTest_mobileLandscapeDownNeverWrapsToHeaderWhileRowsLoad.log"
+    },
+    {
+      "case": "com.nikhil.niktv.torrent.TorrentHomeScrollFocusDeviceTest#tvDownNeverWrapsToHeaderWhileRowsLoad",
+      "passed": true,
+      "seconds": 20.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\2-TorrentHomeScrollFocusDeviceTest_tvDownNeverWrapsToHeaderWhileRowsLoad.log"
+    },
+    {
+      "case": "com.nikhil.niktv.torrent.TorrentSearchFocusDeviceTest#arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard",
+      "passed": true,
+      "seconds": 19.5,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\3-TorrentSearchFocusDeviceTest_arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest#episodeGridKeepsEqualHeightsWhenLastWatchedChanges",
+      "passed": true,
+      "seconds": 16.8,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\4-ActionButtonFocusShapeDeviceTest_episodeGridKeepsEqualHeightsWhenLastWatchedChanges.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest#primarySecondaryAndTextActionsRetainObjectGeometryDuringDpadFocus",
+      "passed": true,
+      "seconds": 17.3,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\5-ActionButtonFocusShapeDeviceTest_primarySecondaryAndTextActionsRetainObjectGeometryDuringDpadFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActionButtonFocusShapeDeviceTest#touchAndModalHandoffsShowOnlyTheActiveDirectionalFrame",
+      "passed": true,
+      "seconds": 20.3,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\6-ActionButtonFocusShapeDeviceTest_touchAndModalHandoffsShowOnlyTheActiveDirectionalFrame.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest#portalOptionsBalanceFourChoicesThroughTheProductionHeader",
+      "passed": true,
+      "seconds": 20.8,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\7-AdaptiveSheetActionsDeviceTest_portalOptionsBalanceFourChoicesThroughTheProductionHeader.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdaptiveSheetActionsDeviceTest#sharedMenusUseReadableColumnsAndKeepDpadGeometryAcrossLayouts",
+      "passed": true,
+      "seconds": 50.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\8-AdaptiveSheetActionsDeviceTest_sharedMenusUseReadableColumnsAndKeepDpadGeometryAcrossLayouts.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual",
+      "passed": true,
+      "seconds": 57.1,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\9-AdminProfilesDeviceTest_compactPanelUnlocksOnFourthDigitAndKeepsButtonsEqual.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.CompactSettingsDeviceTest#sourceSettingsRemainNestedAndReturnToTheOriginatingControl",
+      "passed": true,
+      "seconds": 21.9,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\10-CompactSettingsDeviceTest_sourceSettingsRemainNestedAndReturnToTheOriginatingControl.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.EasyBrowseFocusDeviceTest#easyCardsRetainFocusAcrossHighlightMetadataAndDirectionalTraversal",
+      "passed": true,
+      "seconds": 17.3,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\11-EasyBrowseFocusDeviceTest_easyCardsRetainFocusAcrossHighlightMetadataAndDirectionalTraversal.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.InitialFocusAttachmentDeviceTest#delayedEntryWaitsForAttachmentWithoutFocusingTheFirstChildOrStealingLaterFocus",
+      "passed": true,
+      "seconds": 16.3,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\12-InitialFocusAttachmentDeviceTest_delayedEntryWaitsForAttachmentWithoutFocusingTheFirstChildOrStealingLaterFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.LibraryStorageNavigationAuditDeviceTest#myListHeroSavedRowsRemovalCancelAndBackSupportDpad",
+      "passed": true,
+      "seconds": 24.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\13-LibraryStorageNavigationAuditDeviceTest_myListHeroSavedRowsRemovalCancelAndBackSupportDpad.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.LiveCategoryFilterNavigationDeviceTest#touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu",
+      "passed": true,
+      "seconds": 20.7,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\14-LiveCategoryFilterNavigationDeviceTest_touchOpeningThenDpadClosingRestoresBrowseInsteadOfTopMenu.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest#categoryHeaderKeepsTitleSeparateFromCompactReachableActions",
+      "passed": true,
+      "seconds": 20.7,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\15-LiveChannelSubcategoryDeviceTest_categoryHeaderKeepsTitleSeparateFromCompactReachableActions.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest#profileChoicesSaveAndCollectionShowsChannelTypesWithCompactPhoneHeader",
+      "passed": true,
+      "seconds": 22.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\16-LiveChannelSubcategoryDeviceTest_profileChoicesSaveAndCollectionShowsChannelTypesWithCompactPhoneHeader.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest#programmeUpdatesDoNotResizeOpenActorsFilterOrDropFocus",
+      "passed": true,
+      "seconds": 25.1,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\17-LiveChannelSubcategoryDeviceTest_programmeUpdatesDoNotResizeOpenActorsFilterOrDropFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.LiveChannelSubcategoryDeviceTest#selectedFilterGetsDpadFocusAndReturnsDirectlyToTrigger",
+      "passed": true,
+      "seconds": 20.6,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\18-LiveChannelSubcategoryDeviceTest_selectedFilterGetsDpadFocusAndReturnsDirectlyToTrigger.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest#legacyTabletSearchSelectionShowsDetailsAndRestoresResult",
+      "passed": true,
+      "seconds": 27.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\19-MovieSearchDetailsDeviceTest_legacyTabletSearchSelectionShowsDetailsAndRestoresResult.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest#tabletSearchSelectionShowsDetailsAboveSearch",
+      "passed": true,
+      "seconds": 26.4,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\20-MovieSearchDetailsDeviceTest_tabletSearchSelectionShowsDetailsAboveSearch.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MovieSearchDetailsDeviceTest#tvLayoutSearchSelectionShowsDetailsAboveSearch",
+      "passed": true,
+      "seconds": 26.1,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\21-MovieSearchDetailsDeviceTest_tvLayoutSearchSelectionShowsDetailsAboveSearch.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackDeviceTest#mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger",
+      "passed": true,
+      "seconds": 21.8,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\22-MultiPlaybackDeviceTest_mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.NavigationAuditDeviceTest#selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation",
+      "passed": true,
+      "seconds": 45.9,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-baseline\\23-NavigationAuditDeviceTest_selectedHeaderDestinationsDismissRetainedDetailsOnFirstActivation.log"
+    }
+  ],
+  "updated_partial_results": [
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#missingCurrentCategoryReturnsToCloseAndStillAllowsBrowsing",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\0-MultiPlaybackPickerNavigationDeviceTest.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#backFromDeepChannelCategoryRestoresItsRowAndViewport",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\0-MultiPlaybackPickerNavigationDeviceTest.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest#categoriesActionRestoresItsRowWithoutAnotherLookup",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\0-MultiPlaybackPickerNavigationDeviceTest.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActorControlsDeviceTest#shortActorInformationFitsItsContentAndStartsOnClose",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\1-ActorControlsDeviceTest_quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActorControlsDeviceTest#quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\1-ActorControlsDeviceTest_quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActorControlsDeviceTest#delayedCreditsRespectHeaderNavigationAndInformationReturn",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\1-ActorControlsDeviceTest_quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\2-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#enabledChooserDoesNotExposeOtherProfilesOrManagement",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\2-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\2-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\2-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest#wideCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\3-SeriesExtrasSheetDeviceTest_wideCastRelatedAndTrailerUseSheetsWithoutMovingEpisodes.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.NavigationAuditDeviceTest#settingsDestinationsAndOfflineSupportRemoteTraversalAndReturn",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\4-NavigationAuditDeviceTest_settingsDestinationsAndOfflineSupportRemoteTraversalAndReturn.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#media3BackUnwindsPlayerControls",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#liveMedia3DownBackHidesControls",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#liveVlcDownBackHidesControls",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#sportsMedia3DownBackHidesControls",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#sportsVlcDownBackHidesControls",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#vlcBackUnwindsPlayerControls",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\5-PlaybackEngineFixtureTest_sportsVlcDownBackHidesControls.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerEpisodeQueueDeviceTest#deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\6-PlayerEpisodeQueueDeviceTest_deepGridAndListReachViewControlsWithoutClimbingAndRetainEpisode.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#picturePreviewIsCompactSelectableAndReturnsDirectly",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\7-PlayerPreviewOverlayDeviceTest_sportsPictureUsesSharedCompactPreview.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#resizePreviewIsCompactSelectableAndReturnsDirectly",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\7-PlayerPreviewOverlayDeviceTest_sportsPictureUsesSharedCompactPreview.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#sportsPictureUsesSharedCompactPreview",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\7-PlayerPreviewOverlayDeviceTest_sportsPictureUsesSharedCompactPreview.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#pictureFooterFits280DpWindowWithLargerFonts",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\7-PlayerPreviewOverlayDeviceTest_sportsPictureUsesSharedCompactPreview.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerPreviewOverlayDeviceTest#resizeFooterFits280DpWindowWithLargerFonts",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\7-PlayerPreviewOverlayDeviceTest_sportsPictureUsesSharedCompactPreview.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#categorySearchBackReturnsDirectlyToSearch",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\8-PlayerSheetLayoutDeviceTest_shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\8-PlayerSheetLayoutDeviceTest_shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlayerSheetLayoutDeviceTest#playerChoicesDoNotMoveTheFullscreenDock",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\8-PlayerSheetLayoutDeviceTest_shortLandscapeChoicesKeepButtonsSeparateAndActionsReachable.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfileNavigationDeviceTest#productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\9-ProfileNavigationDeviceTest_productionTabsKeepFocusAcrossRapidSwitchesBackAndProviderOutage.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfilePinDeviceTest#fourthDigitAutomaticallyChecksLoginAndWrongPinCanBeRetried",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\10-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfilePinDeviceTest#backgroundPasswordArrivalReplacesSetupAndRetainsDialogFocus",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\10-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfilePinDeviceTest#ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion",
+      "passed": false,
+      "status": -2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\10-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfilePinDeviceTest#unavailableGithubAllowsOverrideUnlockWithoutPasswordSetup",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\10-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfilePinDeviceTest#failedPasswordCheckOffersRetryThenUnlockWithoutSetup",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\10-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest#missingConfigurationIsReachableButCannotEnableProfile",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\11-ProfileSettingsDpadDeviceTest_rightEntersFirstProfileAndRemoteTogglesEachRowOnce.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ProfileSettingsDpadDeviceTest#rightEntersFirstProfileAndRemoteTogglesEachRowOnce",
+      "passed": true,
+      "status": 0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-dec09-final\\11-ProfileSettingsDpadDeviceTest_rightEntersFirstProfileAndRemoteTogglesEachRowOnce.log"
+    }
+  ],
+  "interrupted_group": "SearchLayoutDeviceTest: terminated by audit stop; Process crashed in its log is the intentional force-stop, not an established app crash.",
+  "do_not_repeat_as_failures": "No unfinished method is treated as passed or as a reproduced app bug.",
+  "additional_requested_checks": [
+    "Compact picture editor and equal-width modes: offscreen choices, stable adjustment/Cancel geometry, Settings/Back/adjacent Skip return.",
+    "Compact speed and subtitle sheets: reachable dismiss, header gaps, short windows, exact non-scaling focus bounds.",
+    "Compact Intro and Gestures: shared switch padding, rounded feedback, inset dismiss control.",
+    "Compact playback recovery: equal actions, Reauthenticate stays mounted, Details touch-to-D-pad return.",
+    "Auto unsupported-container handoff: silent local Media3-to-VLC playback, retained time and changed play/pause intent, no provider/auth callback.",
+    "Wide IPTV/Torrent menus: scroll away from page top, normal Up route restores them, no Back shortcut.",
+    "Series More: Info/Watch trailer only in menu; full-width Cast and direct originating-focus return."
+  ]
+}

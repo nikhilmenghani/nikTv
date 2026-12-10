@@ -1,0 +1,88 @@
+{
+  "firetv-dpad-fixes-poco": [
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+      "passed": true,
+      "seconds": 9.7,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-fixes-poco\\0-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActorControlsDeviceTest#delayedCreditsRespectHeaderNavigationAndInformationReturn",
+      "passed": true,
+      "seconds": 9.2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-fixes-poco\\1-ActorControlsDeviceTest_delayedCreditsRespectHeaderNavigationAndInformationReturn.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest",
+      "passed": false,
+      "seconds": 22.4,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-fixes-poco\\2-MultiPlaybackPickerNavigationDeviceTest.log"
+    }
+  ],
+  "firetv-dpad-picker-poco-final": [
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest",
+      "passed": true,
+      "seconds": 34.4,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-picker-poco-final\\0-MultiPlaybackPickerNavigationDeviceTest.log"
+    }
+  ],
+  "firetv-dpad-followup-tablet": [
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus",
+      "passed": true,
+      "seconds": 11.5,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-followup-tablet\\0-AdminProfilesDeviceTest_managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActorControlsDeviceTest#delayedCreditsRespectHeaderNavigationAndInformationReturn",
+      "passed": true,
+      "seconds": 10.6,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-followup-tablet\\1-ActorControlsDeviceTest_delayedCreditsRespectHeaderNavigationAndInformationReturn.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.ActorControlsDeviceTest#quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand",
+      "passed": true,
+      "seconds": 9.7,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-followup-tablet\\2-ActorControlsDeviceTest_quickSortsStaySynchronizedAndActorInfoLoadsOnlyOnDemand.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.MultiPlaybackPickerNavigationDeviceTest",
+      "passed": true,
+      "seconds": 31.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-followup-tablet\\3-MultiPlaybackPickerNavigationDeviceTest.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.PlaybackEngineFixtureTest#bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines",
+      "passed": true,
+      "seconds": 59.4,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-followup-tablet\\4-PlaybackEngineFixtureTest_bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines.log"
+    }
+  ],
+  "firetv-dpad-maintenance-poco": [
+    {
+      "case": "com.nikhil.niktv.ui.ProfilePinDeviceTest#ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion",
+      "passed": true,
+      "seconds": 12.2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-maintenance-poco\\0-ProfilePinDeviceTest_ownerPinAndOverrideWorkButWrongPinCannotAuthorizeDeletion.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#enabledChooserDoesNotExposeOtherProfilesOrManagement",
+      "passed": true,
+      "seconds": 5.5,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-maintenance-poco\\1-AdminProfilesDeviceTest_enabledChooserDoesNotExposeOtherProfilesOrManagement.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin",
+      "passed": true,
+      "seconds": 11.3,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-maintenance-poco\\2-AdminProfilesDeviceTest_regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.AdminProfilesDeviceTest#regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel",
+      "passed": true,
+      "seconds": 40.2,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\firetv-dpad-maintenance-poco\\3-AdminProfilesDeviceTest_regularChooserHasOnlyLoadingAndAdminPinOpensTheManagementPanel.log"
+    }
+  ]
+}
