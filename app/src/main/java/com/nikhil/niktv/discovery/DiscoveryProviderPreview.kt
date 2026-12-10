@@ -53,11 +53,10 @@ internal fun rememberDiscoveryProviderPreview(app: NikTvState, profile: String, 
     val providerSelections = remember(fullProviderSelections, scrollVariant.rowLimit) {
         fullProviderSelections.mapValues { (_, categories) -> discoveryTrialProviderScope(categories, scrollVariant.rowLimit) }
     }
-    val providerBindingSelections = remember(providerSelections, scrollVariant, nearbyRow) {
+    val providerWindow = remember(profile, surface) { DiscoveryProviderWindow() }
+    val providerBindingSelections = remember(providerWindow, providerSelections, scrollVariant, nearbyRow) {
         if (!scrollVariant.recycledRows) providerSelections else
-            providerSelections.mapValues { (type, categories) ->
-                discoveryRecycledProviderScope(categories, nearbyRow?.removePrefix("provider:${type.name}:"))
-            }
+            providerWindow.selections(providerSelections, nearbyRow)
     }
     val windowedProviderPreview = experiment && providerCatalog != null && scrollVariant.recycledRows
     val providerBindingScope = if (windowedProviderPreview) providerSelections else providerBindingSelections

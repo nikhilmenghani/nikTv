@@ -27,6 +27,7 @@ import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -117,6 +118,12 @@ internal fun DiscoveryLibraryFeed(state: NikTvState, destination: DiscoveryLibra
     val cache = remember(context) { DiscoveryCache(File(context.cacheDir, "discovery_preview")) }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
+    val publishHeaderScroll = LocalDiscoveryHeaderScroll.current
+    LaunchedEffect(list, publishHeaderScroll) {
+        if (publishHeaderScroll != null) snapshotFlow {
+            if (list.firstVisibleItemIndex > 0) Float.MAX_VALUE else list.firstVisibleItemScrollOffset.toFloat()
+        }.collect(publishHeaderScroll)
+    }
     val coordinator = remember(scope) { DiscoveryScrollCoordinator(scope) }
     DisposableEffect(coordinator) { onDispose { coordinator.cancel() } }
     val scrolling = list.isScrollInProgress

@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -15,11 +16,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.model.DashboardSurface
 import com.nikhil.niktv.ui.LocalViewingOwner
+import com.nikhil.niktv.ui.isTvLikeDevice
+import com.nikhil.niktv.ui.usesShortWideLayout
 
 /** Reserve control space without moving the artwork below the glass navigation. */
 internal val LocalHeroNavigationInset = staticCompositionLocalOf { 0.dp }
 internal val LocalDiscoverySceneArtwork = staticCompositionLocalOf { false }
 internal val LocalDiscoverySceneBounds = staticCompositionLocalOf { Rect.Zero }
+/** The header remains mounted for focus ownership, but scrolls away with the feed. */
+internal val LocalDiscoveryHeaderScroll = staticCompositionLocalOf<((Float) -> Unit)?> { null }
 
 @Composable
 internal fun DiscoveryArtworkShell(overlay: Boolean, phone: Boolean,
@@ -29,11 +34,21 @@ internal fun DiscoveryArtworkShell(overlay: Boolean, phone: Boolean,
     publishToParent: Boolean = false,
     header: @Composable () -> Unit, content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    var inset by remember(phone) { mutableStateOf(if (phone) 64.dp else 80.dp) }
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val short = configuration.usesShortWideLayout(
+        androidx.compose.ui.platform.LocalContext.current.isTvLikeDevice(configuration))
+    val initialInset = if (phone) 64.dp else if (short)
+        maxOf(46.dp, (20f * density.fontScale + 22f).dp) + 12.dp
+        else maxOf(56.dp, (24f * density.fontScale + 24f).dp) + 24.dp
+    var inset by remember(phone, short, density.fontScale) { mutableStateOf(initialInset) }
     var viewportTop by remember { mutableFloatStateOf(0f) }
     var viewportBounds by remember { mutableStateOf(Rect.Zero) }
     val owner = LocalViewingOwner.current
     val sceneIdentity = artworkIdentity?.let { owner to it }
+    var headerScroll by remember(owner, sceneIdentity, overlay, phone) { mutableFloatStateOf(0f) }
+    val publishHeaderScroll = remember(owner, sceneIdentity, overlay, phone) {
+        { offset: Float -> headerScroll = offset.coerceAtLeast(0f) }
+    }
     var failedArtwork by remember(sceneIdentity) { mutableStateOf<String?>(null) }
     // A prior visit may have ended on a different hero. Seed only from this route's current selection.
     var artwork by remember(sceneIdentity) { mutableStateOf(initialSceneArtwork?.let { MobileGlassSource(it, Rect.Zero) }) }
@@ -59,11 +74,14 @@ internal fun DiscoveryArtworkShell(overlay: Boolean, phone: Boolean,
                 })
             }
             CompositionLocalProvider(LocalHeroNavigationInset provides inset,
+                LocalDiscoveryHeaderScroll provides if (!phone) publishHeaderScroll else null,
                 LocalDiscoverySceneArtwork provides backdropBehindRows,
                 LocalDiscoverySceneBounds provides viewportBounds,
                 LocalPublishMobileGlassSource provides publish) { content() }
             if (!phone) {
-                Box(Modifier.fillMaxWidth().onSizeChanged { inset = with(density) { it.height.toDp() } }) { header() }
+                Box(Modifier.fillMaxWidth().graphicsLayer {
+                    translationY = -headerScroll.coerceAtMost(with(density) { inset.toPx() })
+                }.onSizeChanged { inset = with(density) { it.height.toDp() } }) { header() }
             } else CompositionLocalProvider(LocalMobileGlassArtwork provides artwork?.artwork,
                 LocalMobileGlassBounds provides (if (backdropBehindRows) viewportBounds else Rect.Zero),
                 LocalMobileGlassMovingBounds provides if (backdropBehindRows) null else movingBounds,

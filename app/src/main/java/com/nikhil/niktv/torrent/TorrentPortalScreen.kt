@@ -337,7 +337,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         if (windowFocused && !imeVisible) requestRouteEntry()
     }
 
-    val header: @Composable () -> Unit = {
+    val headerContent: @Composable () -> Unit = {
         val searchButton: @Composable () -> Unit = {
             DiscoveryAction("Search", Icons.Default.Search, iconOnly = true, focusHint = false,
                 modifier = entryModifier("search"),
@@ -410,6 +410,10 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 }, options = tools)
         }
     }
+    // The same header crosses feed/search slots without replacing its editor
+    // or focus targets when an inline query changes the content route.
+    val currentHeader by rememberUpdatedState(headerContent)
+    val header = remember { movableContentOf { currentHeader() } }
     CompositionLocalProvider(LocalPublishMobileGlassSource provides publishGlass,
         LocalPhoneBottomChromeHeight provides bottomChrome,
         LocalMobileGlassArtwork provides glassSource?.artwork,
@@ -423,7 +427,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     if (!phone && state.title?.series == false) {
         ProviderDetailArtwork(movieArtwork ?: requireNotNull(state.title), reduceMotion)
     }
-    if (!phone && (browsingFeeds || state.title != null)) {
+    if (!phone && state.title != null) {
         // Movie details own the backdrop and readability gradients, as in IPTV.
         // Keep the feed backdrop for Home and the overlay-style series page.
         if (state.title?.series != false) {
@@ -442,7 +446,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             if (!searchOwnsFocus && entryPending && !requestRouteEntry()) cancelFocusChange()
         }
     }.focusGroup()) {
-        if (!phone && state.title?.series != true) header()
+        if (!phone && state.title?.series != true && !browsingFeeds) header()
         val phoneDetails = phone && state.title != null
         Column(Modifier.weight(1f).fillMaxWidth()
             .padding(top = if (phone && state.title == null && !browsingFeeds && !myListSelected) 64.dp else 0.dp)
@@ -635,6 +639,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         presentation = { presentedCard = it }, contentFocused = feedFocused,
                         popup = browseMenu || categories || configure || manual || libraryOptions != null || sourceOptions != null || alternateOptions != null,
                         nativeFocusRestorer = homeFocusRestorer,
+                        header = header.takeUnless { phone },
                         reduceMotion = reduceMotion)
                     }
                 } else {

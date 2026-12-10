@@ -5,6 +5,7 @@ import android.os.Looper
 import com.nikhil.niktv.model.*
 import com.nikhil.niktv.data.ProfileStore
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.*
@@ -19,6 +20,47 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class ProviderDiscoveryTest {
+    @Test fun lastPreviewCategoryLoadsOnceWhenPublicRowsBecomeTheViewportAnchor() {
+        val source = Source()
+        val vm = ProviderDiscoveryViewModel(app, source)
+        val categories = mapOf(CatalogType.MOVIES to (0..19).map { category("$it") })
+        val window = DiscoveryProviderWindow()
+        val last = window.selections(categories, "provider:MOVIES:19")
+        vm.bind(session("last-preview"), categories, 60_000, preview = true,
+            initialPreviewWindow = last.mapValues { (_, cats) -> cats.mapTo(linkedSetOf()) { it.id } })
+        waitFor { vm.state.value.ready }
+        // Popular Genres follows the last provider row in the real Movies feed.
+        val publicBoundary = window.selections(categories, "genres")
+        vm.updatePreviewWindow(publicBoundary.mapValues { (_, cats) -> cats.mapTo(linkedSetOf()) { it.id } })
+        waitFor { vm.state.value.ready }
+        vm.load(CatalogType.MOVIES, categoryIds = setOf("19"))
+        waitFor { source.saved.isNotEmpty() && vm.state.value.loading.isEmpty() }
+        assertEquals(listOf("19" to 1), source.calls)
+        assertFalse(discoveryProviderSkeleton(session("last-preview").profile.cacheKey(), category("19"), vm.state.value))
+        vm.load(CatalogType.MOVIES, categoryIds = setOf("19"))
+        repeat(5) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals("Fresh preview pages do not refetch at the public-row boundary", listOf("19" to 1), source.calls)
+        vm.pause(release = true)
+    }
+
+    @Test fun outOfWindowDemandCannotToggleLoadingAndTriggerAnEmptyRequestLoop() {
+        val source = Source()
+        val vm = ProviderDiscoveryViewModel(app, source)
+        bindWindow(vm, setOf("c"))
+        val emissions = mutableListOf<ProviderDiscoveryState>()
+        val observer = CoroutineScope(Dispatchers.Unconfined).launch { vm.state.collect { emissions += it } }
+        val before = vm.state.value
+        try {
+            repeat(5) {
+                vm.load(CatalogType.MOVIES, categoryIds = setOf("a"))
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertSame("Ignored demand leaves the loading state untouched", before, vm.state.value)
+            assertEquals("Ignored requests must not publish loading transitions", listOf(before), emissions)
+            assertTrue(source.calls.isEmpty())
+            assertTrue(source.saved.isEmpty())
+        } finally { observer.cancel(); vm.pause(release = true) }
+    }
     private fun hydration(vm: ProviderDiscoveryViewModel): Job = ProviderDiscoveryViewModel::class.java
         .getDeclaredField("diskJob").apply { isAccessible = true }.get(vm) as Job
     private fun bindWindow(vm: ProviderDiscoveryViewModel, window: Set<String>, profile: String = "window") {

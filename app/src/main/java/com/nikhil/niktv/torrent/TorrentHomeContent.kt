@@ -61,7 +61,8 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     configuration: TorrentDiscoveryConfiguration, series: Boolean, showLibrary: Boolean,
     displayed: DiscoveryCard? = null,
     presentation: (DiscoveryCard?) -> Unit, contentFocused: Boolean, popup: Boolean, reduceMotion: Boolean,
-    nativeFocusRestorer: NativeDiscoveryFocusRestorer? = null) {
+    nativeFocusRestorer: NativeDiscoveryFocusRestorer? = null,
+    header: (@Composable () -> Unit)? = null) {
     val device = LocalConfiguration.current
     val television = LocalContext.current.isTvLikeDevice(device)
     val phone = device.usesPhoneLayout(television)
@@ -166,7 +167,9 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
         trialHeroBaseHeight(device.screenHeightDp.toFloat(), true, television), density.fontScale).dp
     // Match IPTV Home: retain native row/card pools and viewport state instead of
     // composing whole poster rails as they enter a nested LazyColumn/LazyRow.
-    RecycledDiscoveryRows(nativeRows, modifier.fillMaxSize().onPlaced { focus.placed("home:native") },
+    val feed: @Composable (Modifier) -> Unit = { feedModifier ->
+    val navigationInset = if (header == null) 0.dp else LocalHeroNavigationInset.current
+    RecycledDiscoveryRows(nativeRows, feedModifier.fillMaxSize().onPlaced { focus.placed("home:native") },
         focusEntry = focus.requester("home:native"),
         focusRestorer = nativeFocusRestorer,
         up = { runCatching { focus.requester("search").requestFocus() } },
@@ -176,12 +179,15 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
         showSkeletons = true, reconcileSkeletons = true, restoreTouchSelection = true,
         restoreSelection = true, restoreViewportOnEntry = true,
         retainFocusWhileLoading = true,
-        heroHeightPx = with(density) { heroHeight.roundToPx() },
+        // A measured header/search inset must not become an AndroidView key.
+        // Let this hero measure its reserved navigation space in the same host.
+        heroHeightPx = if (header == null) with(density) { heroHeight.roundToPx() } else null,
         focused = { row, item -> selected(row, item) },
         heroActivity = { activity = it },
         heroFocusEntry = { runCatching { focus.requester("home:hero").requestFocus() }.getOrDefault(false) },
         hero = { focused, down, up ->
-            Box(Modifier.fillMaxWidth().onPlaced { focus.placed("home:hero") }) {
+            Box(Modifier.fillMaxWidth().height(heroHeight + navigationInset).padding(top = navigationInset)
+                .onPlaced { focus.placed("home:hero") }) {
             // The recycled frame uses IPTV Home's compact hero budget, including on TV.
             // The full-size variant consumes that frame before the action row is measured.
             DiscoveryHero(hero, null, heroHeight, landscape = true, compact = true, detail = false,
@@ -198,6 +204,17 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
                     playLabel = "Open", openDetails = true, showListAction = true)
             }
         })
+    }
+    if (header == null) feed(modifier) else Box(modifier.fillMaxSize()) {
+        DiscoveryArtworkShell(overlay = true, phone = false, header = header, content = {
+            Box(Modifier.fillMaxSize()) {
+                // The wide feed owns one backdrop, as before; only the header's
+                // position now follows the existing native hero scroll offset.
+                DiscoveryBackdrop(hero, reduceMotion = reduceMotion)
+                feed(Modifier)
+            }
+        })
+    }
     LaunchedEffect(configuration.sections) { configuration.sections.take(2).forEach(actions.shelf) }
 }
 

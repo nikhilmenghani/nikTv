@@ -306,6 +306,11 @@ internal class ProviderDiscoveryViewModel @JvmOverloads constructor(app: Applica
         val active = session ?: return
         val snapshot = mutable.value
         if ((!snapshot.ready && !(previewWindow != null && refresh)) || jobs[type]?.isActive == true || snapshot.categories[type].isNullOrEmpty() || (!refresh && type in snapshot.capped)) return
+        val cats = snapshot.categories.getValue(type).filter { (categoryIds == null || it.id in categoryIds) &&
+            (previewWindow == null || it.id in previewWindow?.get(type).orEmpty()) }
+        // A stale viewport demand must be a true no-op. Toggling loading for an
+        // empty scope wakes the UI's demand effect again without fetching a page.
+        if (cats.isEmpty()) return
         val token = generation
         val loadToken = (loadGenerations[type] ?: 0) + 1
         loadGenerations[type] = loadToken
@@ -313,9 +318,6 @@ internal class ProviderDiscoveryViewModel @JvmOverloads constructor(app: Applica
         jobs[type] = viewModelScope.launch {
             mutable.update { it.copy(loading = it.loading + type, errors = it.errors - type) }
             try {
-                val cats = snapshot.categories.getValue(type).filter { (categoryIds == null || it.id in categoryIds) &&
-                    (previewWindow == null || it.id in previewWindow?.get(type).orEmpty()) }
-                if (cats.isEmpty()) return@launch
                 var pages = snapshot.pages[type].orEmpty().let { pages ->
                     if (refresh) pages.mapValues { (id, page) ->
                         if (categoryIds == null || id in categoryIds) page.copy(cachedAt = 0, hasMore = true) else page

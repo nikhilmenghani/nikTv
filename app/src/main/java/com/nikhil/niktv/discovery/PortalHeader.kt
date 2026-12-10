@@ -70,7 +70,7 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
                 }, null, Rect.Zero,
                 shape = if (connectSearch) RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp) else RoundedCornerShape(10.dp),
                 drawBorder = !connectSearch,
-                baseColor = if (attachedSearch) Color(0xF2171B24) else Color(0x77171B24)) {
+                baseColor = if (attachedSearch) Color(0xF2171B24) else Color(0xD9171B24)) {
                 CompositionLocalProvider(LocalDiscoveryGlassButtons provides true, LocalDiscoveryHeaderActionSizing provides true,
                     LocalUnifiedPortalMenu provides unified) {
                     Row(Modifier.fillMaxHeight().padding(5.dp), horizontalArrangement = Arrangement.spacedBy(if (unified) 3.dp else 4.dp),

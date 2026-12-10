@@ -87,6 +87,7 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
     val host = LocalView.current
     val parentComposition = rememberCompositionContext()
     val navigationInsetPx = with(LocalDensity.current) { LocalHeroNavigationInset.current.roundToPx() }
+    val headerScroll = LocalDiscoveryHeaderScroll.current
     val displayedRows = remember(rows, hero != null) {
         if (hero != null) listOf(NativeDiscoveryRow(HERO_ROW, "", emptyList(), isHero = true)) + rows else rows
     }
@@ -106,6 +107,7 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
                 else { runCatching { focusEntry.requestFocus() }; view.requestSavedFocus() }
             }
             view.navigationInsetPx = navigationInsetPx
+            view.onHeaderScroll = headerScroll
             view.setBackgroundColor(if (transparentBackground) Color.TRANSPARENT else Color.rgb(9, 11, 16))
             view.animateFocus = animateFocus
             view.restoreSelection = restoreSelection
@@ -118,6 +120,7 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
             view.retainFocusWhileLoading = retainFocusWhileLoading
             view.focusHost = host
             view.onUp = { view.leave(up) }; view.onVisible = visible; view.update(displayedRows)
+            view.publishHeaderScroll()
         })
     }
 }
@@ -147,6 +150,19 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     }
     private val tileCache = NativeTileCachePolicy(cacheTileDrawing)
     var navigationInsetPx = 0
+    var onHeaderScroll: ((Float) -> Unit)? = null
+    fun publishHeaderScroll() {
+        val publish = onHeaderScroll ?: return
+        val first = vertical.findFirstVisibleItemPosition()
+        val hero = (findViewHolderForAdapterPosition(0) as? RowHolder)?.itemView
+        val offset = when {
+            rowAdapter.currentList.firstOrNull()?.isHero != true -> 0
+            first == 0 && hero != null -> (-hero.top).coerceAtLeast(0)
+            first > 0 || savedAnchorRow.isNotBlank() && savedAnchorRow != HERO_ROW -> navigationInsetPx
+            else -> 0
+        }
+        publish(offset.coerceIn(0, navigationInsetPx.coerceAtLeast(0)).toFloat())
+    }
     var focusHost: View? = null
     var onNavigationTrace: ((String) -> Unit)? = null
     private fun trace(event: String) {
@@ -267,6 +283,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             postOnAnimation { if (target != null && ticket == epoch && pending == target && hasFocus()) reveal(target.first, target.second) }
         }
         reportHeroActivity()
+        publishHeaderScroll()
     }
     override fun onScrolled(dx: Int, dy: Int) {
         super.onScrolled(dx, dy)
@@ -277,6 +294,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             }
         }
         reportHeroActivity()
+        publishHeaderScroll()
     }
     override fun onScrollStateChanged(state: Int) { super.onScrollStateChanged(state); reportHeroActivity() }
     override fun requestChildRectangleOnScreen(child: View, rect: Rect, immediate: Boolean): Boolean {
