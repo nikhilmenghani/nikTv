@@ -69,10 +69,13 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
         categoryReturnId = category?.id
         category = null; channels = emptyList(); page = 1
     }
+    val categoryReturnFocus = remember(categoryReturnId) {
+        categoryReturnId?.let { categoryFocus.getOrPut(it) { FocusRequester() } }
+    }
     val entry = when {
         category != null && initialItem != null && category?.id == initialItem.portalCategoryId -> current
         category == null && categoriesReady && categories.any { it.id == categoryReturnId } ->
-            categoryFocus.getOrPut(requireNotNull(categoryReturnId)) { FocusRequester() }
+            requireNotNull(categoryReturnFocus)
         else -> close
     }
     NikContentSheet(onDismissRequest = { if (category != null) showCategories() else onDismiss() },

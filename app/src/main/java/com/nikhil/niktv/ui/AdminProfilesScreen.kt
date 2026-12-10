@@ -109,8 +109,9 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
         val wide = maxWidth >= 560.dp
         val actionWidth = 112.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
         val returnId = editorOrigin?.takeIf { id -> profiles.any { it.id == id } }
-        val returnTarget = returnId
-            ?.let { manageFocus.getOrPut(it) { FocusRequester() } } ?: entry
+        val returnTarget = remember(returnId) {
+            returnId?.let { manageFocus.getOrPut(it) { FocusRequester() } } ?: entry
+        }
         LaunchedEffect(returnId) {
             if (returnId != null) {
                 val index = profiles.indexOfFirst { it.id == returnId }
@@ -144,10 +145,13 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
             sync.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(profiles, key = { it.id }) { profile ->
+                    val manageRequester = remember(profile.id) {
+                        manageFocus.getOrPut(profile.id) { FocusRequester() }
+                    }
                     Surface(color = NikColors.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
                         AdminProfileCard(profile, wide, actionWidth,
                             manage = { editorOrigin = profile.id; originPlaced = false; editing = profile; editorOpen = true },
-                            manageModifier = Modifier.focusRequester(manageFocus.getOrPut(profile.id) { FocusRequester() })
+                            manageModifier = Modifier.focusRequester(manageRequester)
                                 .onGloballyPositioned { if (profile.id == returnId) originPlaced = true },
                             password = { pinStatus = profile }, delete = { deleting = profile })
                     }
