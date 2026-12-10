@@ -1692,10 +1692,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val target = LiveGuideTarget(session.profile.cacheKey(), item.portalCategoryId.orEmpty(), item.id)
         if (!force && selectedLiveGuideTarget == target && channelScheduleJob?.isActive == true) return
         channelScheduleJob?.cancel()
+        // Channel selection owns UI priority; it does not make its optional
+        // programme metadata a foreground network/authentication operation.
+        selectedLiveGuideTarget = target
         publishLiveChannelGuide(target.profileKey, item)
         // An old non-empty schedule can be expired; check what is airing now.
-        if (!force && (item.currentLiveProgramme(System.currentTimeMillis()) != null ||
-            System.currentTimeMillis() < liveGuideRetryPolicy.retryAt(target.profileKey, item.id))) return
+        val now = System.currentTimeMillis()
+        val retryAt = liveGuideRetryPolicy.retryAt(target.profileKey, item.id)
+        if (!force && (item.currentLiveProgramme(now) != null || now < retryAt ||
+            nextLiveGuideAttemptAt(item, now, liveGuideAttemptedAt[target.key], retryAt)?.let { it > now } == true)) return
         fun feedback(message: String) {
             if (force && _state.value.session?.profile?.cacheKey() == target.profileKey) {
                 Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
@@ -1707,16 +1712,16 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             _state.update { it.copy(manualLiveGuideLoadingId = item.id) }
             feedback("Refreshing programme…")
         }
-        selectedLiveGuideTarget = target
         channelScheduleJob = launchForViewer launch@ {
             val attemptedAt = System.currentTimeMillis()
+            val requestStarted = java.util.concurrent.atomic.AtomicBoolean(false)
             liveGuideAttemptedAt[target.key] = attemptedAt
             _state.update { it.copy(liveGuideLoadingIds = it.liveGuideLoadingIds + item.id) }
             try {
-                val enriched = withAutomaticSessionRetry(session) {
+                val enriched = withAutomaticSessionRetry(session, recoverAuthentication = force) {
                     portal.playingChannelSchedule(it,
                         item,
-                        userSelected = true,
+                        userSelected = force,
                         forceRefresh = force,
                         onProviderWait = { waitMillis ->
                             _state.update { state -> state.copy(
@@ -1725,6 +1730,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                             ) }
                         },
                         onRequestStarted = {
+                            requestStarted.set(true)
                             _state.update { state -> state.copy(
                                 liveGuideWaitingUntilById = state.liveGuideWaitingUntilById - item.id
                             ) }
@@ -1743,11 +1749,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     else -> "Current programme is already up to date"
                 })
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                liveGuideAttemptedAt.remove(target.key, attemptedAt)
+                // A sent lookup still counts when the user zaps away/back.
+                // Cancellation while waiting for capacity must remain free.
+                if (!requestStarted.get()) liveGuideAttemptedAt.remove(target.key, attemptedAt)
                 throw cancelled
             } catch (error: Exception) {
                 Log.w("NikTvLiveGuide", "Could not load the selected channel guide", error)
-                liveGuideRetryPolicy.recordFailure(target.profileKey, item.id, System.currentTimeMillis())
+                liveGuideRetryPolicy.recordFailure(target.profileKey, item.id, System.currentTimeMillis(),
+                    authenticationRejected = !force && error.isAuthenticationFailure(),
+                    providerRetryAt = portal.cooldownDeadlineMillis() ?: 0L)
+                if (!force) com.nikhil.niktv.data.PortalTrafficDiagnostics(getApplication()).guidePaused(session.profile,
+                    error.isAuthenticationFailure(), liveGuideRetryPolicy.retryAt(target.profileKey, item.id))
                 feedback(error.message ?: "Could not refresh programme. Please try again.")
             } finally {
                 _state.update { it.copy(
