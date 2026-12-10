@@ -15,6 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nikhil.niktv.data.ParentalControls
@@ -49,9 +56,7 @@ class CompactSettingsDeviceTest {
         assertTrue(message, passed)
     }
     private fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
-    private fun keyboardVisible() = instrumentation.uiAutomation.windows.any {
-        it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
-    }
+    private fun keyboardVisible() = visibleImeWindowRoot(instrumentation) != null
     private fun move(code: Int, target: String) {
         key(code)
         await("D-pad must focus $target") { focused(target) }
@@ -61,8 +66,12 @@ class CompactSettingsDeviceTest {
         return instrumentation.uiAutomation.rootInActiveWindow
     }
     private fun focusedPinField(): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 29 && !activeCompose { nodes ->
+            nodes.any { it.config.getOrNull(SemanticsProperties.Focused) == true }
+        }) return null
         val focused = activeRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
-        if (!focused.isFocused) return null
+        focused.refresh()
+        if (!focused.isFocused || focused.window?.isFocused != true) return null
         if (focused.isPassword) return focused
         // Compose can expose a read-only input as a view rather than an EditText.
         val label = find("PIN") ?: return null
@@ -97,7 +106,30 @@ class CompactSettingsDeviceTest {
         }
         instrumentation.waitForIdleSync()
     }
-    private fun focused(text: String): Boolean = matching(text).any { label ->
+    private fun <T> activeCompose(read: (List<SemanticsNode>) -> T): T {
+        var result: Any? = null
+        instrumentation.runOnMainSync {
+            val nodes = mutableListOf<SemanticsNode>()
+            fun visit(view: android.view.View) {
+                if (view is ViewRootForTest && view.hasWindowFocus() && view.hasFocus())
+                    nodes += view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }.forEach(::visit)
+            result = read(nodes)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+    private fun focused(text: String, choice: Boolean = false): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return activeCompose { nodes -> nodes.any {
+            it.config.getOrNull(SemanticsProperties.Focused) == true &&
+                (!choice || it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton) &&
+                (text in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                    it.config.getOrNull(SemanticsProperties.Text).orEmpty().firstOrNull()?.text
+                        ?.lineSequence()?.firstOrNull { line -> line.isNotBlank() } == text)
+        } }
+        return matching(text).any { label ->
         // A section heading can share its label with the real control below
         // it. Test every matching control instead of stopping at the heading.
         val owner = generateSequence(label) { it.parent }.take(8)
@@ -106,8 +138,14 @@ class CompactSettingsDeviceTest {
             // API 30 keeps ancestor focus snapshots after the picker opens.
             // Refresh the actual node instead of accepting an old cached value.
             it.refresh()
-            it.isFocused
+            fun primaryLabel(node: AccessibilityNodeInfo): String? =
+                node.text?.toString()?.lineSequence()?.firstOrNull { line -> line.isNotBlank() }
+                    ?: (0 until node.childCount).firstNotNullOfOrNull { index -> node.getChild(index)?.let(::primaryLabel) }
+            it.isFocused && it.window?.isFocused == true &&
+                (!choice || it.className?.toString() == "android.widget.RadioButton") &&
+                (it.contentDescription?.toString() == text || primaryLabel(it) == text)
         } == true
+        }
     }
     private fun screenshot(name: String) {
         instrumentation.waitForIdleSync()
@@ -123,6 +161,7 @@ class CompactSettingsDeviceTest {
         tv: Boolean,
         cleanup: DownloadedApkCleanup? = null,
         parental: Boolean = false,
+        phoneLandscape: Boolean = false,
         test: (AtomicReference<PlaybackEngine>, AtomicBoolean, AtomicInteger) -> Unit,
     ) {
         val context = instrumentation.targetContext
@@ -133,8 +172,14 @@ class CompactSettingsDeviceTest {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         instrumentation.setInTouchMode(false)
-        val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val configuration = context.resources.configuration
+        val landscapeHost = phoneLandscape && !tv && configuration.smallestScreenWidthDp < 600 &&
+            !context.isTvLikeDevice(configuration)
+        // These tablet-contract scenarios must own a genuine wide phone window
+        // on every instrumentation launch, not inherit a prior runner's rotation.
+        val hostClass = if (landscapeHost) LandscapeSearchFixtureHostActivity::class.java else PlaybackFixtureHostActivity::class.java
+        val host = instrumentation.startActivitySync(Intent(context, hostClass)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
         val engine = AtomicReference(PlaybackEngine.AUTO)
         val closed = AtomicBoolean(false)
         val destructive = AtomicInteger()
@@ -144,6 +189,11 @@ class CompactSettingsDeviceTest {
         val oldSystemBrightness = AppBrightnessPreferences.followsSystem(context)
         AppBrightnessPreferences.setFollowsSystem(context, true)
         try {
+            if (landscapeHost) await("Phone tablet-contract fixture owns a genuine landscape viewport") {
+                val config = host.resources.configuration
+                val metrics = host.resources.displayMetrics
+                config.screenWidthDp > config.screenHeightDp && metrics.widthPixels > metrics.heightPixels
+            }
             instrumentation.runOnMainSync { host.setContent {
                 val config = Configuration(LocalConfiguration.current).apply {
                     if (tv) uiMode = (uiMode and Configuration.UI_MODE_TYPE_MASK.inv()) or Configuration.UI_MODE_TYPE_TELEVISION
@@ -177,7 +227,7 @@ class CompactSettingsDeviceTest {
             instrumentation.runOnMainSync {
                 @Suppress("DEPRECATION")
                 val bottomInset = host.window.decorView.rootWindowInsets?.systemWindowInsetBottom ?: 0
-                safeBottom.set(context.resources.displayMetrics.heightPixels - bottomInset)
+                safeBottom.set(host.resources.displayMetrics.heightPixels - bottomInset)
             }
             instrumentation.waitForIdleSync()
             try { test(engine, closed, destructive) } catch (error: Throwable) {
@@ -198,10 +248,11 @@ class CompactSettingsDeviceTest {
     }
 
     @Test fun tvPickerAndNestedBackRestoreFocus() = fixture(true) { engine, closed, destructive ->
+        await("Playback category has initial remote focus") { focused("Playback") }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("Rail Right enters the first row") { focused("Playback engine") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Current value is focused in the picker") { focused("Automatic") }
+        await("Current value is focused in the picker") { focused("Automatic", choice = true) }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Picker invokes the setting callback") { engine.get() == PlaybackEngine.MEDIA3 }
@@ -256,26 +307,34 @@ class CompactSettingsDeviceTest {
         screenshot("settings-tablet-compact.png")
     }
 
-    @Test fun tabletDpadTraversesCategoriesPickersAndSingleStopSwitches() = fixture(false) { _, closed, destructive ->
+    @Test fun tabletDpadTraversesCategoriesPickersAndSingleStopSwitches() = fixture(false, phoneLandscape = true) { _, closed, destructive ->
+        val runtimeTv = instrumentation.targetContext.isTvLikeDevice(instrumentation.targetContext.resources.configuration)
+        val phoneControls = !runtimeTv && instrumentation.targetContext.resources.configuration.smallestScreenWidthDp < 600
         await("Playback category has initial focus") { focused("Playback") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
         assertNotNull("Moving rail focus alone must not replace the page", button("Playback engine"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         move(KeyEvent.KEYCODE_DPAD_RIGHT, "Modern menu search")
-        move(KeyEvent.KEYCODE_DPAD_DOWN, "Brightness")
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Brightness picker focuses its current value") { focused("System") }
-        key(KeyEvent.KEYCODE_BACK)
-        await("Cancel restores the picker row") { focused("Brightness") }
-        move(KeyEvent.KEYCODE_DPAD_DOWN, "Screen orientation")
+        if (runtimeTv) {
+            assertNull("TV does not expose device brightness", button("Brightness"))
+            assertNull("TV does not expose device rotation", button("Screen orientation"))
+        } else {
+            if (phoneControls) move(KeyEvent.KEYCODE_DPAD_DOWN, "On-screen D-pad")
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Brightness")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Brightness picker focuses its current value") { focused("System", choice = true) }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Cancel restores the picker row") { focused("Brightness") }
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Screen orientation")
+        }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Keep screen awake")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Current screen-awake choice is focused") { focused("While NikTV is open") }
+        await("Current screen-awake choice is focused") { focused("While NikTV is open", choice = true) }
         move(KeyEvent.KEYCODE_DPAD_UP, "During playback")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Selection returns to Keep screen awake") { focused("Keep screen awake") }
         assertNotNull(find("During playback"))
-        move(KeyEvent.KEYCODE_DPAD_UP, "Screen orientation")
+        move(KeyEvent.KEYCODE_DPAD_UP, if (runtimeTv) "Modern menu search" else "Screen orientation")
         move(KeyEvent.KEYCODE_DPAD_LEFT, "Display & controls")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -308,7 +367,7 @@ class CompactSettingsDeviceTest {
         await("Cache age remains reachable") { focused("Refresh cached lists after") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Initial category load")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Initial load picker focuses 14") { focused("14 items") }
+        await("Initial load picker focuses 14") { focused("14 items", choice = true) }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "28 items")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Initial-load callback and focus both update") { initialLoad.get() == 28 && focused("Initial category load") }
@@ -319,7 +378,8 @@ class CompactSettingsDeviceTest {
         assertEquals(0, destructive.get())
     }
 
-    @Test fun sourceSettingsRemainNestedAndReturnToTheOriginatingControl() = fixture(false) { _, closed, destructive ->
+    @Test fun sourceSettingsRemainNestedAndReturnToTheOriginatingControl() = fixture(false, phoneLandscape = true) { _, closed, destructive ->
+        await("Playback category has initial focus") { focused("Playback") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Library & backup")
@@ -344,7 +404,7 @@ class CompactSettingsDeviceTest {
         assertEquals(0, destructive.get())
     }
 
-    @Test fun tabletDpadScrollsLongFormAndReturnsFromAccountActions() = fixture(false) { _, closed, destructive ->
+    @Test fun tabletDpadScrollsLongFormAndReturnsFromAccountActions() = fixture(false, phoneLandscape = true) { _, closed, destructive ->
         await("Playback category has initial focus") { focused("Playback") }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
@@ -368,6 +428,14 @@ class CompactSettingsDeviceTest {
         await("OK explicitly opens and focuses the editor") { hasEditableField(requireFocus = true) }
         await("OK explicitly opens the editor keyboard") { keyboardVisible() }
         screenshot("settings-tablet-edit-popup.png")
+        if (instrumentation.targetContext.isTvLikeDevice(instrumentation.targetContext.resources.configuration)) {
+            // Fire TV's native keyboard owns D-pad keys. Back dismisses that
+            // window before the next arrow belongs to the application editor.
+            assertEditableFocusAcrossImeDismissal(instrumentation) {
+                key(KeyEvent.KEYCODE_BACK)
+                await("Back dismisses the TV keyboard without closing the editor") { !keyboardVisible() && hasEditableField(requireFocus = true) }
+            }
+        }
         move(KeyEvent.KEYCODE_DPAD_DOWN, "Cancel")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Cancel restores the field row") { focused("Backup device name") && !hasEditableField() }
@@ -426,6 +494,10 @@ class CompactSettingsDeviceTest {
     }
 
     private fun hasEditableField(requireFocus: Boolean = false): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return activeCompose { nodes -> nodes.any {
+            it.config.getOrNull(SemanticsActions.SetText) != null &&
+                (!requireFocus || it.config.getOrNull(SemanticsProperties.Focused) == true)
+        } }
         fun walk(node: AccessibilityNodeInfo?): Boolean {
             if (node == null) return false
             if (node.isEditable && (!requireFocus || node.isFocused)) return true
@@ -526,9 +598,7 @@ class CompactSettingsDeviceTest {
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
-        fun keyboardVisible() = automation.windows.any {
-            it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
-        }
+        fun keyboardVisible() = visibleImeWindowRoot(instrumentation) != null
         instrumentation.setInTouchMode(false)
         val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity

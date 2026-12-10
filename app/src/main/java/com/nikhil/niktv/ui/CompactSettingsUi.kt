@@ -33,8 +33,12 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -132,12 +136,13 @@ internal fun SettingsControlRow(
     val rail = LocalSettingsRailFocus.current
     val tv = LocalSettingsTv.current
     val dense = LocalCompactSettingsRows.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
     val interaction = if (checked != null && onToggle != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
         else if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier
     Surface(modifier = modifier.fillMaxWidth()
         .settingsFocusEntry(enabled && (onClick != null || onToggle != null))
         .focusProperties { if (rail != null) left = rail }
-        .remoteFocusFrame(shape).clip(shape).then(interaction), shape = shape,
+        .remoteFocusFrame(shape, drawBorder = windowFocused).clip(shape).then(interaction), shape = shape,
         color = Color.Transparent, contentColor = Color.White) {
         BoxWithConstraints {
             val stackValue = maxWidth < if (dense) 340.dp else 520.dp
@@ -190,29 +195,29 @@ internal fun <T> SettingsPickerRow(
     modifier: Modifier = Modifier
 ) {
     val configuration = LocalConfiguration.current
+    val context = LocalContext.current
+    val tv = LocalSettingsTv.current || context.isTvLikeDevice(configuration)
+    val parentWindowFocused = LocalWindowInfo.current.isWindowFocused
     val dialogWidth = (configuration.screenWidthDp - 32).coerceIn(240, 520).dp
     val dialogHeight = (configuration.screenHeightDp * .9f).dp
     var open by rememberSaveable { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
     val rowFocus = remember { FocusRequester() }
     val selectedFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
     fun dismiss() { open = false; restoreFocus = true }
-    LaunchedEffect(open) {
-        if (open) {
-            withFrameNanos { }
-            withFrameNanos { }
-            runCatching { selectedFocus.requestFocus() }
-        } else if (restoreFocus) {
-            withFrameNanos { }
-            runCatching { rowFocus.requestFocus() }
-            restoreFocus = false
+    LaunchedEffect(open, restoreFocus, parentWindowFocused) {
+        if (!open && restoreFocus && parentWindowFocused) {
+            if (runCatching { rowFocus.requestFocus() }.getOrDefault(false)) restoreFocus = false
         }
     }
     SettingsControlRow(title, options.firstOrNull { it.first == selected }?.second.orEmpty(),
         modifier = modifier.focusRequester(rowFocus), onClick = { open = true })
     if (open) NikContentSheet(onDismissRequest = ::dismiss) {
         NikPopupSurface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight)) {
-            Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(NikDesign.popupPadding)
+                .initialFocusEntry(if (options.isEmpty()) cancelFocus else selectedFocus),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.heightIn(max = dialogHeight * .3f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -225,11 +230,13 @@ internal fun <T> SettingsPickerRow(
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(options) { index, (value, label) ->
                         val isSelected = value == selected
-                        Surface(onClick = { onSelect(value); dismiss() },
+                        val optionShape = RoundedCornerShape(8.dp)
+                        Surface(onClick = { onSelect(value); dismiss() }, shape = optionShape,
             modifier = Modifier.fillMaxWidth()
                                 .semantics { role = Role.RadioButton; this.selected = isSelected }
                                 .then(if (index == initial) Modifier.focusRequester(selectedFocus) else Modifier)
-                                .remoteFocusFrame(RoundedCornerShape(8.dp)),
+                                .focusProperties { if (tv) canFocus = true }
+                                .remoteFocusFrame(optionShape),
             color = Color.Transparent,
             contentColor = Color.White) {
                             Row(Modifier.heightIn(min = 52.dp).padding(14.dp),
@@ -240,7 +247,8 @@ internal fun <T> SettingsPickerRow(
                         }
                     }
                 }
-                NikTvSecondaryActionButton(onClick = ::dismiss, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
+                NikTvSecondaryActionButton(onClick = ::dismiss,
+                    modifier = Modifier.align(Alignment.End).focusRequester(cancelFocus)) { Text("Cancel") }
             }
         }
     }
@@ -282,6 +290,9 @@ internal fun SettingsTextEditRow(title: String, value: String, onValueChange: (S
     SettingsControlRow(title, if (value.isBlank()) placeholder ?: "Not set" else if (password) "••••••••" else value,
         modifier = modifier.focusRequester(row), onClick = { draft = value; open = true })
     if (open) NikContentSheet(onDismissRequest = { dismiss(false) }) {
+        val sheetKeyboard = LocalSoftwareKeyboardController.current
+        val sheetView = LocalView.current
+        var ownsImeBack by remember { mutableStateOf(false) }
         Surface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight),
             color = Color.Transparent,
             contentColor = Color.White) {
@@ -290,14 +301,31 @@ internal fun SettingsTextEditRow(title: String, value: String, onValueChange: (S
                 Text(description, color = SettingsMuted)
                 OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth().focusRequester(field)
                     .focusProperties { down = cancel }
+                    .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                        if (event.nativeKeyEvent.keyCode != android.view.KeyEvent.KEYCODE_BACK) false
+                        else if (ownsImeBack) {
+                            // Keep the entire physical gesture out of the native
+                            // IME, which otherwise moves focus to the final button.
+                            if (event.type == KeyEventType.KeyUp) {
+                                ownsImeBack = false
+                                sheetKeyboard?.hide()
+                            }
+                            true
+                        } else if (event.type == KeyEventType.KeyDown &&
+                            androidx.core.view.ViewCompat.getRootWindowInsets(sheetView)
+                                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true) {
+                            ownsImeBack = true
+                            true
+                        } else false
+                    }
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                            keyboard?.hide()
+                            sheetKeyboard?.hide()
                             cancel.requestFocus()
                             true
                         } else if (event.type == KeyEventType.KeyDown &&
                             event.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
-                            keyboard?.show()
+                            sheetKeyboard?.show()
                             true
                         } else false
                     },
