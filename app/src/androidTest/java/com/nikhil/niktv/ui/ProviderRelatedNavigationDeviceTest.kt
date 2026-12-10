@@ -52,21 +52,27 @@ class ProviderRelatedNavigationDeviceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches Add") { focused("My List") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches Trailer") { focused("Watch trailer") }
-            if (description == null) assertNull("No empty Info action", label("Description"))
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches next visible action") { focused(if (description == null) "More" else "Description") }
-            if (description != null) {
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-                await("Right reaches More") { focused("More") }
-            }
+            await("Right reaches More without intermediate Trailer or Info icons") { focused("More") }
+            assertNull("Trailer is kept in More", label("Watch trailer"))
+            assertNull("Description is kept in More", label("Description"))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-            await("Left reaches previous visible action") { focused(if (description == null) "Watch trailer" else "Description") }
+            await("Left reaches the previous visible action directly") { focused("My List") }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right returns directly to More") { focused("More") }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Trailer is available in the options sheet") { label("Watch trailer") != null }
             if (description != null) {
+                navigateSheetDpadTo("More info")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Description opens") { label(description) != null }
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                await("Dialog closes directly to Description") { focused("Description") }
+                await("Dialog closes directly to More") { label(description) == null && focused("More") }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("The next key leaves More without a late restoration") { focused("My List") }
+            } else {
+                assertNull("Blank descriptions have no menu action", label("More info"))
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Closing options returns to More") { focused("More") }
             }
             NavigationAuditEvidence.capture("series-description-${if (description == null) "blank" else "present"}-focus")
         } finally {
@@ -171,14 +177,14 @@ class ProviderRelatedNavigationDeviceTest {
                     }
                 }
             } } }
-            await("Actor credits appear") { label("Featuring ${actor.name}") != null }
+            await("Actor credits appear") { label(actor.name) != null }
             NavigationAuditEvidence.capture("related-credits-${if (remote) "dpad" else "touch"}")
             if (!remote) {
                 click("About ${actor.name}")
                 await("Actor information opens") { label("Navigation fixture biography") != null }
                 NavigationAuditEvidence.capture("related-actor-information")
                 click("Close")
-                await("Closing information restores credits") { label("Featuring ${actor.name}") != null }
+                await("Closing information restores credits") { label(actor.name) != null }
             } else await("Credits initially focus the first poster") { focused(movie.title) }
             for (card in listOf(series, movie, series, movie)) {
                 if (remote) {
@@ -190,7 +196,7 @@ class ProviderRelatedNavigationDeviceTest {
                 } else click(card.title)
                 await("First selection must show ${card.title}, not reopen actor credits") {
                     models[card.key]?.state?.value?.detail?.key == card.key &&
-                        label("Featuring ${actor.name}") == null && label("Back") != null
+                        label(actor.name) == null && label("Back") != null
                 }
                 // Allow a second composition/Flow publication; this was the point
                 // where the old initialized + stale-null effect dismissed the route.
@@ -200,7 +206,7 @@ class ProviderRelatedNavigationDeviceTest {
                 if (remote) instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK) else click("Back")
                 await("One Back restores actor credits for ${card.title}") {
                     selected.value == null && (remote || models[card.key]?.state?.value?.detail == null) &&
-                        label("Featuring ${actor.name}") != null
+                        label(actor.name) != null
                 }
                 if (remote) await("Back restores the selected ${card.title} poster") { focused(card.title) }
                 NavigationAuditEvidence.capture("related-back-${if (card.series) "series" else "movie"}-${if (remote) "dpad" else "touch"}")

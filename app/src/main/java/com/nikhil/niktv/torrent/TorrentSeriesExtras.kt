@@ -36,7 +36,8 @@ internal fun TorrentSeriesExtras(card: DiscoveryCard, kind: String, origin: Focu
         catch (_: Exception) { failed = true }
         finally { busy = false }
     }
-    SeriesExtrasSheet(true, kind, origin, close, enter = { runCatching { entry.requestFocus() }.getOrDefault(false) }) {
+    SeriesExtrasSheet(true, kind, origin, close, enter = { runCatching { entry.requestFocus() }.getOrDefault(false) },
+        fullWidth = kind == "Cast") {
         val top = LocalSeriesExtrasClose.current
         when {
             busy -> Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

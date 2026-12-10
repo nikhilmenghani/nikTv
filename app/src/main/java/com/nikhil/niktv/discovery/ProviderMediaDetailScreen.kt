@@ -97,7 +97,11 @@ internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)
             modifier = modifier.focusRequester(anchor).then(infoFocus?.let { Modifier.focusRequester(it) } ?: Modifier)) { expanded = true }
         SeriesActionsMenu(expanded, { expanded = false }) {
             if (trailer != null) DiscoveryTrailerAction(trailer, sheetAction = true)
-            info?.let { EpisodeSortMenuItem("More info", Icons.Default.Info) { expanded = false; it() } }
+            info?.let { EpisodeSortMenuItem("More info", Icons.Default.Info) {
+                extrasHandoff = extrasInSheet
+                expanded = false
+                it()
+            } }
             cast?.let { EpisodeSortMenuItem("Cast", Icons.Default.People) { extrasHandoff = extrasInSheet; expanded = false; it() } }
             related?.let { EpisodeSortMenuItem("Related", Icons.Default.Movie) { extrasHandoff = extrasInSheet; expanded = false; it() } }
         }
@@ -410,14 +414,11 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                 previous = {}, next = {}, carousel = false, index = 0, count = 0, playLabel = playLabel, playEnabled = playEnabled,
                 portraitPhone = phone, phoneHeader = if (phone) toolbar else null, showTrailerAction = false, inlineCategoryActions = type == CatalogType.MOVIES, showSynopsis = !wideSeries, compactDetail = true,
                 categoryActions = ({
-                    if (wideSeries && !metadata.card.overview.isNullOrBlank()) DiscoveryAction("Description", Icons.Default.Info,
-                        iconOnly = true,
-                        modifier = Modifier.focusRequester(synopsisRequester)) { compactInfoOpen = true }
                     val extraActions = LocalProviderSynopsisActions.current
                     if (extraActions != null) extraActions()
                     else DetailMoreActions(cast = if (people.isNotEmpty()) ({ focus(castEntry) }) else null,
                         related = if (related.isNotEmpty()) ({ focus(relatedEntry) }) else null,
-                        trailer = metadata.card.takeIf { type == CatalogType.MOVIES && !it.adult })
+                        trailer = metadata.card.takeUnless { it.adult })
                     if (!wideSeries) LocalProviderEpisodeControls.current?.invoke()
                 }))
             progressLabel?.let {
@@ -537,7 +538,9 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
         LocalDetailActionGlass provides true,
         LocalSeriesTrailer provides metadata.card.takeIf { type == CatalogType.SERIES && !it.adult },
         LocalProviderMoreInfo provides metadata.card.overview?.takeIf(String::isNotBlank)?.let { { compactInfoOpen = true } },
-        LocalProviderInfoFocus provides if (wideSeries) null else synopsisRequester,
+        // Description now lives in More in every series layout. Keep the
+        // existing synopsis navigation route attached to that surviving button.
+        LocalProviderInfoFocus provides synopsisRequester,
         LocalSeriesArtworkGlass provides (tabletSeriesOverlay && !shortLandscapeSeries)) {
     layout(hero, castRow, supplementary,
         if (people.isEmpty()) null else ({ runCatching { castEntry.requestFocus() }.getOrDefault(false) }),

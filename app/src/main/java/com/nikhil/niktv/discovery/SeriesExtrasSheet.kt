@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.nikhil.niktv.ui.*
 
 internal val LocalSeriesExtrasClose = staticCompositionLocalOf<FocusRequester?> { null }
@@ -23,7 +24,7 @@ internal val LocalSeriesTrailer = staticCompositionLocalOf<DiscoveryCard?> { nul
 /** The episode viewport stays mounted while supplemental browsing owns a native sheet. */
 @Composable
 internal fun SeriesExtrasSheet(open: Boolean, title: String, origin: FocusRequester,
-    close: () -> Unit, enter: (() -> Boolean)? = null, content: @Composable () -> Unit) {
+    close: () -> Unit, enter: (() -> Boolean)? = null, fullWidth: Boolean = false, content: @Composable () -> Unit) {
     val active = LocalWindowInfo.current.isWindowFocused
     val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var returnPending by remember { mutableStateOf(false) }
@@ -37,7 +38,7 @@ internal fun SeriesExtrasSheet(open: Boolean, title: String, origin: FocusReques
         }
     }
     if (!open) return
-    NikContentSheet(close) {
+    NikContentSheet(close, sheetMaxWidth = if (fullWidth) Dp.Unspecified else tileActionSheetWidth()) {
         val sheetMode = LocalInputModeManager.current.inputMode
         LaunchedEffect(sheetMode) { if (sheetMode == InputMode.Keyboard) remoteReturn = true }
         val closeFocus = remember { FocusRequester() }

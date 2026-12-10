@@ -1,0 +1,18 @@
+{
+  "poco": [
+    {
+      "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest",
+      "passed": true,
+      "seconds": 23.9,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\actor-header-poco\\0-SeriesExtrasSheetDeviceTest.log"
+    }
+  ],
+  "tablet": [
+    {
+      "case": "com.nikhil.niktv.ui.SeriesExtrasSheetDeviceTest",
+      "passed": true,
+      "seconds": 24.9,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\actor-header-tablet\\0-SeriesExtrasSheetDeviceTest.log"
+    }
+  ]
+}

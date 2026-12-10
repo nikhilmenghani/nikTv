@@ -66,9 +66,11 @@ class SeriesExtrasSheetDeviceTest {
             await("Series details is ready") { action("More") != null }
             val before = rect("More")
             assertNull("Trailer is not an inline hero button", node("Watch trailer"))
+            assertNull("Description is not an inline hero button", node("Description"))
             for ((kind, first) in listOf("Cast" to "Fixture actor", "Related" to "Related fixture")) {
                 click("More")
                 await("Trailer stays available in More") { node("Watch trailer") != null }
+                assertNotNull("Series description stays available in More", node("More info"))
                 click(kind)
                 await("$kind native window is active") { action("Close $kind") != null }
                 if (touch) key(KeyEvent.KEYCODE_DPAD_UP)
@@ -83,6 +85,8 @@ class SeriesExtrasSheetDeviceTest {
                 }
                 val tileBounds = rect(first)
                 val density = host.resources.displayMetrics.density
+                if (kind == "Cast") assertTrue("Cast uses the available screen width",
+                    lastBounds.right > host.window.decorView.width * .85f)
                 assertTrue("The complete $kind tile is visible", tileBounds.top >= lastBounds.bottom &&
                     tileBounds.bottom <= host.window.decorView.height &&
                     tileBounds.height() >= (if (kind == "Cast") 80 else 140) * density)
@@ -92,6 +96,17 @@ class SeriesExtrasSheetDeviceTest {
                 if (kind == "Cast") {
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Actor details opens") { node("Back to cast") != null }
+                    val back = rect("Back to cast")
+                    val about = rect("About Fixture actor")
+                    val filter = rect("Sort & filter")
+                    assertEquals("Actor header controls share a row", back.top, filter.top)
+                    assertEquals("Actor header controls share a height", back.height(), filter.height())
+                    assertEquals("Info and filter have matching bounds", about.height(), filter.height())
+                    NavigationAuditEvidence.capture("actor-header-$wide")
+                    click("Sort & filter")
+                    await("Actor filters open") { action("Close filters") != null }
+                    click("Close filters")
+                    await("Actor filters return to their origin") { node("Close filters") == null && focus("Sort & filter") }
                     key(KeyEvent.KEYCODE_BACK)
                     await("Closing actor details restores its cast tile") { node("Back to cast") == null && focus(first) }
                 }

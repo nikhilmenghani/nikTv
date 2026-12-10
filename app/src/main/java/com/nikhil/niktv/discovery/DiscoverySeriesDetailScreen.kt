@@ -206,7 +206,8 @@ internal fun DiscoverySeriesDetailScreen(
                         trailer = LocalSeriesTrailer.current, extrasInSheet = true)
                 }
                 SeriesExtrasSheet(panel != null, if (panel == "cast") "Cast" else "Related", castFocus,
-                    close = { panel = null }, enter = if (panel == "cast") castEntry else relatedEntry) {
+                    close = { panel = null }, enter = if (panel == "cast") castEntry else relatedEntry,
+                    fullWidth = panel == "cast") {
                     if (panel == "cast") cast() else related()
                 }
                 val expanded: @Composable () -> Unit = {}
