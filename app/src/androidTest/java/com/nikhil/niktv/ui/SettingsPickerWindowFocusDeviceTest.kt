@@ -36,7 +36,6 @@ import org.junit.Test
 
 /** Real nested sheet windows and TV choices; no profile, provider or playback access. */
 @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-@androidx.annotation.RequiresApi(29)
 class SettingsPickerWindowFocusDeviceTest {
     private val ins get() = InstrumentationRegistry.getInstrumentation()
     private val tracedWindows = linkedSetOf<Window>()
