@@ -62,10 +62,11 @@ internal fun NikContentSheet(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
     sheetMaxWidth: Dp = tileActionSheetWidth(),
+    containerColor: Color = Color(0xF51D222D),
     content: @Composable () -> Unit
 ) {
     TileOptionsSheet(onDismissRequest, maxHeightFraction = .94f, sheetMaxWidth = sheetMaxWidth,
-        scrollContent = false, properties = properties, contentPadding = PaddingValues(0.dp)) {
+        scrollContent = false, properties = properties, contentPadding = PaddingValues(0.dp), containerColor = containerColor) {
         CompositionLocalProvider(LocalNikBottomSheet provides true) { content() }
     }
 }

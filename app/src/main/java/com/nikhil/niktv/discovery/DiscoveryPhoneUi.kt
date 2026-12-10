@@ -31,6 +31,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -421,24 +423,27 @@ private fun PhoneHeroIcon(label: String, icon: androidx.compose.ui.graphics.vect
 @Composable
 internal fun DiscoveryPhoneMediaCard(title: String, artwork: String?, subtitle: String, width: Dp,
     wide: Boolean, modifier: Modifier = Modifier, progress: Float? = null, matchCount: Int? = null,
-    onClick: () -> Unit, onLongClick: (() -> Unit)?, onFocus: () -> Unit, source: DiscoveryTileSource? = null) {
+    onClick: () -> Unit, onLongClick: (() -> Unit)?, onFocus: () -> Unit, source: DiscoveryTileSource? = null,
+    cardHeight: Dp? = null, directionalFocusOnly: Boolean = false) {
     val context = LocalContext.current
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     var focused by remember { mutableStateOf(false) }
     var failed by remember(artwork) { mutableStateOf(false) }
-    val focusBorder = remember { mutableFloatStateOf(0f) }
+    val directionalInput = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val focusBorder = rememberUpdatedState(if (focused && (!directionalFocusOnly || directionalInput && windowFocused)) 1f else 0f)
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.width(width).onFocusChanged {
-        focused = it.isFocused; focusBorder.floatValue = if (focused) 1f else 0f
+        focused = it.isFocused
         if (focused) onFocus()
     }.semantics(mergeDescendants = true) {
         contentDescription = title
         if (source != null || matchCount != null) stateDescription = discoveryTileStateDescription(source, matchCount)
     }
         .remoteCombinedClickable(onClick = onClick, onLongClick = onLongClick,
-            interactionSource = remember { MutableInteractionSource() }, showIndication = true)) {
+            interactionSource = remember { MutableInteractionSource() }, showIndication = !directionalFocusOnly)) {
         // Keep the existing card footprint; place readable metadata inside it like My List.
-        Box(Modifier.fillMaxWidth().height(phoneDiscoveryCardHeight(width.value, wide, fontScale).dp)
+        Box(Modifier.fillMaxWidth().height(cardHeight ?: phoneDiscoveryCardHeight(width.value, wide, fontScale).dp)
             .tileFocusOutline(true, focusBorder, shape, Color(0xFF30313B), 2.dp).clip(shape).background(Color(0xFF1E2029))) {
             AsyncImage(ImageRequest.Builder(context).data(thumbnailArtworkUrl(artwork, if (wide) 640 else 342))
                 .size(if (wide) 640 else 342, if (wide) 360 else 513).crossfade(false).build(), null,

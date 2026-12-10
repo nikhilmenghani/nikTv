@@ -906,8 +906,7 @@ internal fun DiscoverySeriesContent(
             title = if (expandedPanel == SeriesDetailPanel.CAST) "Cast" else "Related",
             origin = castButtonRequester,
             close = { expandedPanel = null },
-            enter = if (expandedPanel == SeriesDetailPanel.CAST) focusCast else focusRelated,
-            fullWidth = expandedPanel == SeriesDetailPanel.CAST
+            enter = if (expandedPanel == SeriesDetailPanel.CAST) focusCast else focusRelated
         ) { if (expandedPanel == SeriesDetailPanel.CAST) castRow() else supplementary() }
         val detailsPanel: @Composable () -> Unit = {}
         val seriesHero: @Composable () -> Unit = {

@@ -36,8 +36,7 @@ internal fun TorrentSeriesExtras(card: DiscoveryCard, kind: String, origin: Focu
         catch (_: Exception) { failed = true }
         finally { busy = false }
     }
-    SeriesExtrasSheet(true, kind, origin, close, enter = { runCatching { entry.requestFocus() }.getOrDefault(false) },
-        fullWidth = kind == "Cast") {
+    SeriesExtrasSheet(true, kind, origin, close, enter = { runCatching { entry.requestFocus() }.getOrDefault(false) }) {
         val top = LocalSeriesExtrasClose.current
         when {
             busy -> Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -46,17 +45,18 @@ internal fun TorrentSeriesExtras(card: DiscoveryCard, kind: String, origin: Focu
             failed -> Text("Could not load ${kind.lowercase()}. Close and try again.", Modifier.padding(16.dp))
             kind == "Cast" && people.isEmpty() || kind == "Related" && titles.isEmpty() ->
                 Text("No ${kind.lowercase()} available.", Modifier.padding(16.dp))
-            else -> LazyRow(Modifier.fillMaxWidth().onPreviewKeyEvent {
-                if (it.key == Key.DirectionUp) { if (it.type == KeyEventType.KeyDown) top?.requestFocus(); true } else false
-            }, contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (kind == "Cast") itemsIndexed(people, key = { _, p -> p.id!! }) { index, person ->
-                    val target = remember(person.id) { if (index == 0) entry else FocusRequester() }
-                    DiscoveryCastTile(person, Modifier.focusRequester(target)) { actorOrigin = target; actor = person }
-                } else itemsIndexed(titles, key = { _, c -> c.key }) { index, title ->
-                    val target = remember(title.key) { if (index == 0) entry else FocusRequester() }
-                    DiscoveryPhoneMediaCard(title.title, title.poster, title.date?.take(4).orEmpty(), 120.dp,
-                        source = DiscoveryTileSource.TMDB, wide = false, modifier = Modifier.focusRequester(target),
-                        onClick = { open(title) }, onLongClick = {}, onFocus = {})
+            else -> {
+                val targets = remember { mutableMapOf<String, FocusRequester>() }
+                if (kind == "Cast") SeriesExtrasCollection(people, key = { it.id.toString() }, requester = { index, person ->
+                    if (index == 0) entry else targets.getOrPut("person:${person.id}") { FocusRequester() }
+                }) { _, person, cell ->
+                    val target = if (person == people.first()) entry else targets.getValue("person:${person.id}")
+                    DiscoveryCastTile(person, cell) { actorOrigin = target; actor = person }
+                } else SeriesExtrasCollection(titles, key = { it.key }, requester = { index, title ->
+                    if (index == 0) entry else targets.getOrPut(title.key) { FocusRequester() }
+                }) { _, title, cell ->
+                    SeriesRelatedPosterTile(title.title, title.date?.take(4).orEmpty(), title.poster,
+                        modifier = cell, onClick = { open(title) })
                 }
             }
         }

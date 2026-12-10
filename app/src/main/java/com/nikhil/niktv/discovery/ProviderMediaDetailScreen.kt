@@ -447,7 +447,15 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
         Column(Modifier.fillMaxWidth().then(if (type == CatalogType.MOVIES) Modifier.background(Color(0xFF090B10)) else Modifier)) {
             if (people.isNotEmpty()) {
                 if (type != CatalogType.SERIES) Text("Cast", Modifier.padding(start = 24.dp, top = 18.dp), color = Color.White, fontWeight = FontWeight.Bold)
-                LazyRow(Modifier.onPreviewKeyEvent { event ->
+                if (sheetClose != null) {
+                    val targets = remember { mutableMapOf<Int, FocusRequester>() }
+                    SeriesExtrasCollection(people, key = { it.id.toString() }, requester = { index, person ->
+                        if (index == 0) castEntry else targets.getOrPut(person.id!!) { FocusRequester() }
+                    }) { _, person, cell ->
+                        val target = if (person == people.first()) castEntry else targets.getValue(person.id!!)
+                        DiscoveryCastTile(person, cell) { actorOrigin = target; actor = person }
+                    }
+                } else LazyRow(Modifier.onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { if (sheetClose != null) focus(sheetClose) else if (castUp != null) castUp() else if (type == CatalogType.SERIES) down() else focus(if (related.isNotEmpty()) relatedEntry else playRequester); true }
                     else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                         if (sheetClose != null) false else if (type == CatalogType.SERIES) { (episodeDown ?: down)(); true } else false
@@ -470,7 +478,23 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
             if (related.isNotEmpty()) {
                 if (type != CatalogType.SERIES) Text("Related", Modifier.padding(start = if (phone) 16.dp else 24.dp, top = 4.dp), color = Color.White,
                     fontSize = if (phone) 19.sp else 16.sp, lineHeight = if (phone) 24.sp else 20.sp, fontWeight = FontWeight.SemiBold)
-                LazyRow(Modifier.onPreviewKeyEvent { event ->
+                if (sheetClose != null) {
+                    val targets = remember { mutableMapOf<String, FocusRequester>() }
+                    SeriesExtrasCollection(related, key = { it.key }, requester = { index, card ->
+                        if (index == 0) relatedEntry else targets.getOrPut(card.key) { FocusRequester() }
+                    }) { _, card, cell ->
+                        val target = if (card == related.first()) relatedEntry else targets.getValue(card.key)
+                        var alternateOpen by remember(card.key) { mutableStateOf(false) }
+                        val subtitle = listOfNotNull(card.date?.take(4), card.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }).joinToString(" · ")
+                        SeriesRelatedPosterTile(card.title, subtitle, card.poster,
+                            modifier = cell, onClick = {
+                                if (openDiscoveryDetail != null) openDiscoveryDetail(card)
+                                else { relatedOrigin = target; relatedDetail = card }
+                            }, onLongClick = { alternateOpen = true })
+                        AlternateSourceOnlyMenu(alternateOpen, card.media,
+                            if (card.series) CatalogType.SERIES else CatalogType.MOVIES, dismiss = { alternateOpen = false })
+                    }
+                } else LazyRow(Modifier.onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { if (sheetClose != null) focus(sheetClose) else if (relatedUp != null) relatedUp() else if (type == CatalogType.SERIES) down() else focus(playRequester); true }
                     else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) { if (sheetClose != null) false else { if (type == CatalogType.SERIES) (episodeDown ?: down)() else if (people.isNotEmpty()) focus(castEntry); true } } else false
                 }, contentPadding = PaddingValues(start = if (phone) 16.dp else 24.dp, end = if (phone) 16.dp else 24.dp, top = 10.dp, bottom = if (phone) 12.dp else 4.dp), horizontalArrangement = Arrangement.spacedBy(if (phone) 10.dp else 12.dp)) {
