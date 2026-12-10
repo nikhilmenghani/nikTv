@@ -54,6 +54,47 @@ class SeriesEpisodeNavigationDeviceTest {
     private var lastFocusRead = "No focus target queried"
     private var lastLabelRefresh = "No cached label change observed"
 
+    @Test fun syncedEpisodeNewerThanIptvHeadDoesNotOpenManualLookup() {
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val series = MediaItem("ahead-history", "Synced history fixture", null, null)
+        val profile = com.nikhil.niktv.model.PortalProfile("Fixture", "https://fixture.invalid", "00:00:00:00:00:01")
+        val session = com.nikhil.niktv.model.PortalSession(profile, "fixture", "https://fixture.invalid/portal.php", "", "", "")
+        fun episode(n: Int) = MediaItem("provider-$n", "Episode $n", null, null, seasonNumber = 49, episodeNumber = n)
+        val played = episode(4889).copy(id = "synced-source-4889")
+        runBlocking { DiscoveryCache(java.io.File(context.cacheDir, "discovery_preview")).write(
+            "provider-presentation-v1:SERIES:null:${providerSeriesTmdbTitle(series.title)}", "[]") }
+        val model = mutableStateOf(NikTvState(selectedSeries = series, savedProfile = profile, session = session,
+            selectedType = CatalogType.SERIES, selectedSeriesSeason = 49, availableSeriesSeasons = listOf(49),
+            items = (4810..4885).map(::episode), episodeHasMore = true, episodePage = 3,
+            recentlyPlayed = listOf(com.nikhil.niktv.model.RecentItem(com.nikhil.niktv.model.FavoriteKind.SERIES,
+                series, series, played, profileKey = profile.cacheKey())),
+            useTmdbEpisodeMetadata = false, restoring = false, homeOpen = false))
+        val lookupCalls = AtomicInteger()
+        val committedCount = AtomicInteger()
+        val activity = startHost(landscape = true)
+        try {
+            instrumentation.setInTouchMode(false)
+            instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
+                val value = model.value
+                DiscoverySeriesContent(value, play = {}, closeSeries = {}, toggleFavorite = {}, toggleSeriesWatch = {},
+                    loadSeriesSeason = {}, setUseTmdbEpisodeMetadata = {}, refreshTmdbEpisodeCache = {},
+                    downloadForOffline = { _, _, _ -> }, removeOfflineDownload = { _, _ -> }, openSearch = {},
+                    openSettings = {}, refreshCatalog = {}, loadMoreEpisodes = {}, openTmdbMovie = {}, openTmdbSeries = {},
+                    goToEpisode = { lookupCalls.incrementAndGet() })
+                SideEffect { committedCount.set(value.items.size) }
+            } } }
+            await("Missing synced history leaves loaded IPTV episodes usable") { focused("Episode 4885") }
+            assertEquals("Opening cannot scan older pages for a newer episode", 0, lookupCalls.get())
+            NavigationAuditEvidence.capture("synced-episode-ahead-of-iptv")
+            instrumentation.runOnMainSync { model.value = model.value.copy(items = (4810..4889).map(::episode)) }
+            await("New head arrives") { committedCount.get() == 80 }
+            awaitRenderedFocusedBounds(activity, "Episode 4885")
+            assertTrue("Arrival does not steal the user's established focus", focused("Episode 4885"))
+            assertEquals(0, lookupCalls.get())
+        } finally { finishHost(activity) }
+    }
+
     @Test fun continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode() {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))

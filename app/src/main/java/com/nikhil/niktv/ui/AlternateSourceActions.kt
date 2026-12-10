@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.ManageSearch
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
@@ -117,7 +118,15 @@ internal fun ResetTileMenuItem(item: MediaItem, type: CatalogType? = null, dismi
 /** For metadata-only tiles which do not otherwise have a catalogue actions menu. */
 @Composable
 internal fun AlternateSourceOnlyMenu(expanded: Boolean, item: MediaItem, type: CatalogType, dismiss: () -> Unit) {
-    TileActionsDropdown(expanded = expanded, onDismissRequest = dismiss) {
-        AlternateSourceMenuItem(item, type, dismiss)
-    }
+    if (!expanded) return
+    val request = alternateSourceRequest(item, type)
+    val reset = LocalResetTileSources.current
+    val prefetch = request?.let { LocalEpisodePrefetchActions.current?.invoke(it) }
+    CategorizedTileActionSheet(actions = listOfNotNull(
+        tileMenuGroup("sources", "Play from another source", Icons.Default.AltRoute, sourceTileMenuActions(request, dismiss)),
+        tileMenuGroup("downloads", "Downloads", androidx.compose.material.icons.Icons.Default.Download,
+            prefetchTileMenuActions(prefetch, dismiss)),
+        tileMenuGroup("manage", "Manage tile", Icons.Default.RestartAlt, listOfNotNull(reset?.let { action ->
+            TileMenuAction("reset", "Reset this tile", Icons.Default.RestartAlt) { dismiss(); action(request ?: AlternateSourceRequest(item, type)) }
+        }))), close = dismiss)
 }

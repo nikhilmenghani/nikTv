@@ -57,12 +57,14 @@ class EpisodePrefetchMenuDeviceTest {
                     if(!torrentPrefetchRequestMatches(target, value)) null else EpisodePrefetchActions(policy.paused.value, policy.cancelled,
                         { if(policy.paused.value || policy.cancelled) policy.resume() else policy.pause(); revision++ },
                         { policy.cancel(); revision++ }, { policy.redownload(); redownloads++; revision++ })
-                }) { if(open) TileActionSheet("Episode 3", ::close) {
+                }) { if(open)
                     TorrentEpisodeTileActions({ plays++ }, {}, request = request, dismiss = ::close)
-                } }
+                 }
             } } }
             fun choose(label: String) {
                 await("Origin focused") { focused("Next episode") }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                navigateSheetDpadTo("Downloads")
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 navigateSheetDpadTo(label)
                 assertEquals(0, plays)

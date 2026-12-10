@@ -15,6 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -68,21 +70,28 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
             }
         }
         if (portrait) Box(Modifier.fillMaxSize()) {
+            // Artwork can be bright directly behind the caption. Keep the fade
+            // gentle and give the glyphs a small, density-scaled contrast halo.
+            val captionStyle = LocalTextStyle.current.copy(shadow = with(LocalDensity.current) {
+                Shadow(Color.Black.copy(alpha = .85f), Offset(0f, 1.dp.toPx()), 3.dp.toPx())
+            })
             if (!artwork.isNullOrBlank()) AsyncImage(thumbnailArtworkUrl(artwork, 342), null,
                 Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.Movie, null, Modifier.align(Alignment.Center), tint = Color.Gray)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                0f to Color.Transparent, .25f to Color(0x22090B10), .6f to Color(0xE6090B10), 1f to Color(0xFF090B10))))
+                0f to Color.Transparent, .25f to Color(0x08090B10), .4f to Color(0x40090B10),
+                .55f to Color(0x90090B10), .7f to Color(0xB8090B10), .9f to Color(0xD4090B10),
+                1f to Color(0xE0090B10))))
             downloadMedia?.let { com.nikhil.niktv.ui.MediaDownloadBadge(it,
                 Modifier.align(Alignment.TopEnd).padding(4.dp)) }
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, color = Color(0xFFCED2DA), fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                Text(label, color = Color(0xFFCED2DA), style = captionStyle, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
                 Text(title, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp,
-                    fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    style = captionStyle, fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(metadata.ifBlank { " " }, color = Color(0xFFB9BDC7), fontSize = 10.sp,
-                    lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = captionStyle, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.fillMaxWidth().height(30.dp * scale)) {
                     EpisodeViewingStatus(remaining, resume, compact = true, stacked = true)
                 }

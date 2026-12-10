@@ -84,19 +84,20 @@ internal fun rememberSeriesEpisodeViewport(identity: String, columns: Int): Seri
 internal fun <T> SeriesEpisodeGrid(
     items: List<T>, columns: Int, state: SeriesEpisodeViewportState, key: (T) -> String,
     modifier: Modifier = Modifier, tail: (@Composable () -> Unit)? = null,
-    visibleRows: Int? = null,
+    fitRows: Boolean = false,
     animateNewItems: Boolean = false,
     content: @Composable (Int, T, Modifier) -> Unit,
 ) {
     SideEffect { state.bodyCount = items.size; state.hasTail = tail != null }
     BoxWithConstraints(modifier) {
-        val compactTv = visibleRows != null && LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
-        val minimumRowHeight = if (compactTv) 60.dp else 68.dp
+        val compactTv = fitRows && LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
+        val minimumRowHeight = if (compactTv) 60.dp else 64.dp
         val gap = if (compactTv) 6.dp else 10.dp
         val verticalInset = if (compactTv) 2.dp else 4.dp
-        val rowHeight = visibleRows?.let { ((maxHeight - verticalInset * 2 - gap * (it - 1)) / it)
-            .coerceAtLeast(minimumRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f))
-            .coerceAtMost(78.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) }
+        val density = LocalDensity.current
+        val scale = density.fontScale.coerceAtLeast(1f)
+        val rowHeight = if (fitRows) with(density) { fittedEpisodeRowHeight(maxHeight.roundToPx(),
+            (78.dp * scale).roundToPx(), (minimumRowHeight * scale).roundToPx(), gap.roundToPx(), verticalInset.roundToPx()).toDp() } else null
         com.nikhil.niktv.discovery.DiscoveryVerticalFocusViewport(state.motion) {
             if (state.grid != null) LazyVerticalGrid(columns = GridCells.Fixed(columns), state = state.grid,
                 modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 4.dp, vertical = verticalInset),

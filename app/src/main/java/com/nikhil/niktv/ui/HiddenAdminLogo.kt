@@ -19,22 +19,29 @@ import com.nikhil.niktv.R
 import kotlinx.coroutines.*
 
 internal const val ADMIN_HOLD_MILLIS = 20_000L
+internal const val ADMIN_HOLD_FEEDBACK_DELAY_MILLIS = 5_000L
 
 @Composable internal fun HiddenAdminLogo(short: Boolean, open: () -> Unit) {
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(open)
     var progress by remember { mutableFloatStateOf(0f) }
     var holding by remember { mutableStateOf(false) }
+    var showProgress by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    fun stop() { job?.cancel(); job = null; holding = false; progress = 0f }
+    fun stop() { job?.cancel(); job = null; holding = false; showProgress = false; progress = 0f }
     fun start() {
         if (holding) return
         holding = true
         job = scope.launch {
             val started = android.os.SystemClock.elapsedRealtime()
+            // Ordinary presses must not reveal the hidden entry. The complete
+            // hold still lasts 20 seconds; feedback fills during the final 15.
+            delay(ADMIN_HOLD_FEEDBACK_DELAY_MILLIS)
+            showProgress = true
             while (isActive) {
-                progress = ((android.os.SystemClock.elapsedRealtime() - started).toFloat() / ADMIN_HOLD_MILLIS).coerceIn(0f, 1f)
-                if (progress >= 1f) { holding = false; progress = 0f; job = null; latest(); break }
+                progress = ((android.os.SystemClock.elapsedRealtime() - started - ADMIN_HOLD_FEEDBACK_DELAY_MILLIS).toFloat() /
+                    (ADMIN_HOLD_MILLIS - ADMIN_HOLD_FEEDBACK_DELAY_MILLIS)).coerceIn(0f, 1f)
+                if (progress >= 1f) { holding = false; showProgress = false; progress = 0f; job = null; latest(); break }
                 delay(50)
             }
         }
@@ -56,6 +63,6 @@ internal const val ADMIN_HOLD_MILLIS = 20_000L
             }
         }) {
         Image(painterResource(R.drawable.niktv_logo_foreground), "NikTV", Modifier.fillMaxSize().graphicsLayer { scaleX = 1.8f; scaleY = 1.8f })
-        if (holding) LinearProgressIndicator(progress = { progress }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp))
+        if (showProgress) LinearProgressIndicator(progress = { progress }, modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
     }
 }

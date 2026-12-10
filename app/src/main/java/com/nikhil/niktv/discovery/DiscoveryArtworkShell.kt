@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -61,7 +62,9 @@ internal fun DiscoveryArtworkShell(overlay: Boolean, phone: Boolean,
         else if (!backdropBehindRows || !value?.artwork.isNullOrBlank()) artwork = value?.copy(bounds = Rect.Zero)
         if (publishToParent) parentPublisher(value)
     } }
-    Box(Modifier.fillMaxSize().background(if (overlay) Color(0xFF090B10) else Color.Transparent).safeDrawingPadding().onGloballyPositioned {
+    // A translated header can draw outside its layout even after it has scrolled
+    // away. Clip inside the system insets so no menu/focus chrome remains in the status bar.
+    Box(Modifier.fillMaxSize().background(if (overlay) Color(0xFF090B10) else Color.Transparent).safeDrawingPadding().clipToBounds().onGloballyPositioned {
         viewportTop = it.positionInWindow().y
         viewportBounds = it.boundsInWindow()
     }) {

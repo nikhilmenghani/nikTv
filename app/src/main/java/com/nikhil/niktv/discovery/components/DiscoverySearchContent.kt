@@ -2141,38 +2141,8 @@ private fun SearchFavoriteMenu(
     onDismiss: () -> Unit,
     onToggle: () -> Unit
 ) {
-    com.nikhil.niktv.ui.TileActionsDropdown(expanded, onDismiss) {
-        item?.let {
-            AlternateSourceMenuItem(it, dismiss = onDismiss, includeReset = false)
-            ShowRecommendationsMenuItem(it, dismiss = onDismiss)
-        }
-        NikDropdownMenuItem(
-            text = {
-                Text(
-                    if (isFavorite) {
-                        "Remove from My List"
-                    } else {
-                        "Add to My List"
-                    }
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    if (isFavorite) {
-                        Icons.Default.HeartBroken
-                    } else {
-                        Icons.Default.FavoriteBorder
-                    },
-                    null
-                )
-            },
-            onClick = onToggle
-        )
-        item?.let {
-            ProviderMetadataLookupMenuItem(it, dismiss = onDismiss)
-            ResetTileMenuItem(it, dismiss = onDismiss)
-        }
-    }
+    ModernTileActionsMenu(expanded, isFavorite, onDismiss, onToggle,
+        clear = null, recommendationItem = item)
 }
 
 @Composable

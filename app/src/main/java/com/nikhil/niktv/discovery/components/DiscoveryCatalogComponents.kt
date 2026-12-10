@@ -10,6 +10,7 @@ import com.nikhil.niktv.model.TmdbBrowseOptions
 import com.nikhil.niktv.discovery.providerCollectionOccurrences
 import com.nikhil.niktv.discovery.providerCollectionRestoreIndex
 
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.filled.SportsCricket
 
 import com.nikhil.niktv.data.providerDisplayTitle
@@ -2423,140 +2424,71 @@ internal fun ModernTileActionsMenu(
                 com.nikhil.niktv.TrailerPlayerActivity::class.java)
                 .putExtra("video_key", key).putExtra("title", trailerItem.title))
         }, dismiss = { trailerOpen = false })
-    TileActionsDropdown(expanded = expanded, onDismissRequest = dismiss) {
-        programmeInfo?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .75f), maxLines = 3,
-            overflow = TextOverflow.Ellipsis) }
-        val alternateItem = alternateSource?.item ?: recommendationItem ?: trailerItem
-        playAction?.let { action ->
-            NikDropdownMenuItem(text = { Text("Play") },
-                leadingIcon = { Icon(Icons.Default.PlayArrow, null) },
-                onClick = { dismiss(); action() })
-        }
-        openSeries?.let { openAction ->
-            NikDropdownMenuItem(
-                text = { Text("Open series") },
-                leadingIcon = { Icon(Icons.Default.Tv, null) },
-                onClick = {
-                    dismiss()
-                    openAction()
-                }
-            )
-        }
-        alternateItem?.let { item ->
-            AlternateSourceMenuItem(item,
-                alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
-                dismiss, alternateSource?.series, alternateSource?.season, alternateSource?.episode, includeReset = false)
-        }
-        if (versionMovie != null && chooseVersion != null) {
-            NikDropdownMenuItem(text = { Text("Choose IPTV version") },
-                leadingIcon = { Icon(Icons.Default.Tune, null) },
-                onClick = { dismiss(); chooseVersion(versionMovie) })
-        }
-        viewDescription?.let { descriptionAction ->
-            NikDropdownMenuItem(
-                text = { Text("View description") },
-                leadingIcon = { Icon(Icons.Default.Info, null) },
-                onClick = {
-                    dismiss()
-                    descriptionAction()
-                }
-            )
-        }
-
-        trailerItem?.takeUnless { it.isAdult }?.let {
-            NikDropdownMenuItem(text = { Text("Watch trailer") },
-                leadingIcon = { Icon(Icons.Default.SmartDisplay, null) },
-                onClick = { dismiss(); trailerOpen = true })
-        }
-        (recommendationItem ?: trailerItem)?.let { item ->
-            ShowRecommendationsMenuItem(item,
-                recommendationType ?: if (trailerSeries) CatalogType.SERIES else null, dismiss)
-        }
-        if (showFavorite) NikDropdownMenuItem(
-            text = {
-                Text(if (isFavorite) "Remove from My List" else "Add to My List")
-            },
-            leadingIcon = {
-                Icon(
-                    if (isFavorite) Icons.Default.HeartBroken
-                    else Icons.Default.FavoriteBorder,
-                    null
-                )
-            },
-            onClick = {
-                dismiss()
-                toggleFavorite()
-            }
-        )
-        togglePin?.let { pinAction ->
-            NikDropdownMenuItem(
-                text = { Text(if (isPinned) "Unpin" else "Pin channel") },
-                leadingIcon = { Icon(Icons.Default.PushPin, null) },
-                onClick = {
-                    dismiss()
-                    pinAction()
-                }
-            )
-        }
-        downloadAction?.let { action ->
-            NikDropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(Icons.Default.Download, null) },
-                onClick = { dismiss(); action() })
-        }
-        alternateItem?.let { item ->
-            MarkUnwatchedMenuItem(item, alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
-                alternateSource?.series, dismiss)
-        }
-        markWatched?.let { action ->
-            NikDropdownMenuItem(
-                text = { Text("Mark as watched") },
-                leadingIcon = { Icon(Icons.Default.Check, null) },
-                onClick = { dismiss(); action() }
-            )
-        }
-        alternateItem?.let { item ->
-            ProviderMetadataLookupMenuItem(item, alternateSource?.type ?: recommendationType, dismiss)
-        }
-        refreshMatches?.let { refresh ->
-            NikDropdownMenuItem(
-                text = { Text("Refresh IPTV matches") },
-                leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                onClick = { dismiss(); refresh() }
-            )
-        }
-        refreshProgramme?.let { refresh ->
-            NikDropdownMenuItem(
-                text = { Text("Force fetch programme") },
-                leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                onClick = {
-                    dismiss()
-                    refresh()
-                }
-            )
-        }
-        alternateItem?.let { item ->
-            ResetTileMenuItem(item,
-                alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES else null,
-                dismiss, alternateSource?.series, alternateSource?.season, alternateSource?.episode)
-        }
-        toggleAvailability?.let { action ->
-            availabilityFlag?.let { flag -> Text(iptvFlagDescription(flag), Modifier.widthIn(max = 300.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-                color = Color(0xFFB5BBC7), style = MaterialTheme.typography.bodySmall) }
-            NikDropdownMenuItem(text = { Text(if (availabilityFlag == null) "Flag as unavailable" else "Remove flag") },
-                leadingIcon = { Icon(Icons.Default.Flag, null, tint = IptvAvailabilityAmber) },
-                onClick = { dismiss(); action() })
-        }
-        clear?.let { clearAction ->
-            NikDropdownMenuItem(
-                text = { Text("Clear from this list") },
-                leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                onClick = {
-                    dismiss()
-                    clearAction()
-                }
-            )
-        }
+    val alternateItem = alternateSource?.item ?: recommendationItem ?: trailerItem
+    val type = alternateSource?.type ?: recommendationType ?: if (trailerSeries) CatalogType.SERIES
+        else alternateItem?.let { LocalRecommendationTypeFor.current?.invoke(it, null) }
+    val request = alternateItem?.let { alternateSourceRequest(it, type, alternateSource?.series,
+        alternateSource?.season, alternateSource?.episode) }
+    val sources = sourceTileMenuActions(request, dismiss)
+    val prefetch = request?.let { LocalEpisodePrefetchActions.current?.invoke(it) }
+    val markUnwatched = LocalMarkUnwatched.current
+    val lookup = LocalOpenProviderMetadataLookup.current
+    val reset = LocalResetTileSources.current
+    val related = LocalShowRecommendations.current
+    val relatedItem = recommendationItem ?: trailerItem
+    val resolvedType = relatedItem?.let { LocalRecommendationTypeFor.current?.invoke(it, recommendationType) }
+    val programme = relatedItem?.let { rememberCurrentLiveProgramme(it).value }
+    val canRecommend = related != null && relatedItem != null && when (resolvedType) {
+        CatalogType.LIVE_TV -> programme != null && com.nikhil.niktv.data.liveProgrammeRecommendationItem(relatedItem, System.currentTimeMillis()) != null
+        CatalogType.MOVIES, CatalogType.SERIES -> !relatedItem.isAdult && relatedItem.channelNumber == null &&
+            relatedItem.liveProgramme == null && relatedItem.episodeNumber == null && recommendationType != CatalogType.LIVE_TV
+        else -> false
     }
+    val metadataType = alternateItem?.let { LocalRecommendationTypeFor.current?.invoke(it, type) ?: type }
+    val downloads = prefetchTileMenuActions(prefetch, dismiss) + listOfNotNull(downloadAction?.let { action ->
+        TileMenuAction("download", "Download for later", Icons.Default.Download) { dismiss(); action() }
+    })
+    val details = buildList {
+        openSeries?.let { action -> add(TileMenuAction("open-series", "Open series", Icons.Default.Tv) { dismiss(); action() }) }
+        viewDescription?.let { action -> add(TileMenuAction("description", "View description", Icons.Default.Info) { dismiss(); action() }) }
+        trailerItem?.takeUnless { it.isAdult }?.let {
+            add(TileMenuAction("trailer", "Watch trailer", Icons.Default.SmartDisplay) { dismiss(); trailerOpen = true })
+        }
+        if (canRecommend) add(TileMenuAction("related", "Show Related", Icons.Default.AutoAwesome) { dismiss(); related?.invoke(requireNotNull(relatedItem), resolvedType) })
+    }
+    val library = buildList {
+        if (showFavorite) add(TileMenuAction("favorite", if (isFavorite) "Remove from My List" else "Add to My List", Icons.Default.FavoriteBorder) { dismiss(); toggleFavorite() })
+        togglePin?.let { action -> add(TileMenuAction("pin", if (isPinned) "Unpin" else "Pin channel", Icons.Default.PushPin) { dismiss(); action() }) }
+        if (markUnwatched != null && alternateItem != null && (type == CatalogType.MOVIES ||
+            (type == CatalogType.SERIES && (alternateSource?.series != null || alternateItem.episodeNumber != null)))) {
+            add(TileMenuAction("unwatched", "Mark as unwatched", Icons.Default.Replay) { dismiss(); markUnwatched(alternateItem, requireNotNull(type), alternateSource?.series) })
+        }
+        markWatched?.let { action -> add(TileMenuAction("watched", "Mark as watched", Icons.Default.Check) { dismiss(); action() }) }
+    }
+    val manage = buildList {
+        if (versionMovie != null && chooseVersion != null) add(TileMenuAction("version", "Choose IPTV version", Icons.Default.Tune) { dismiss(); chooseVersion(versionMovie) })
+        if (lookup != null && alternateItem != null && metadataType in setOf(CatalogType.MOVIES, CatalogType.SERIES) &&
+            !alternateItem.id.startsWith("tmdb-") && !alternateItem.isAdult && alternateItem.episodeNumber == null) {
+            add(TileMenuAction("metadata", "Find TMDB details", Icons.Default.Search) { dismiss(); lookup(alternateItem, requireNotNull(metadataType)) })
+            add(TileMenuAction("poster", "Refresh poster", Icons.Default.Refresh) { dismiss(); lookup(alternateItem, requireNotNull(metadataType)) })
+        }
+        refreshMatches?.let { action -> add(TileMenuAction("matches", "Refresh IPTV matches", Icons.Default.Refresh) { dismiss(); action() }) }
+        refreshProgramme?.let { action -> add(TileMenuAction("programme", "Force fetch programme", Icons.Default.Refresh) { dismiss(); action() }) }
+        if (reset != null && alternateItem != null) add(TileMenuAction("reset", "Reset this tile", Icons.Default.RestartAlt) {
+            dismiss(); reset(request ?: AlternateSourceRequest(alternateItem, type ?: CatalogType.LIVE_TV, alternateSource?.series, alternateSource?.season, alternateSource?.episode))
+        })
+        toggleAvailability?.let { action -> add(TileMenuAction("availability", if (availabilityFlag == null) "Flag as unavailable" else "Remove flag", Icons.Default.Flag) { dismiss(); action() }) }
+        clear?.let { action -> add(TileMenuAction("clear", "Clear from this list", Icons.Default.DeleteOutline) { dismiss(); action() }) }
+    }
+    val actions = listOfNotNull(
+        playAction?.let { action -> TileMenuAction("play", "Play", Icons.Default.PlayArrow) { dismiss(); action() } },
+        tileMenuGroup("sources", "Play from another source", Icons.Default.AltRoute, sources),
+        tileMenuGroup("downloads", "Downloads", Icons.Default.Download, downloads),
+        tileMenuGroup("details", "Details & discover", Icons.Default.Info, details),
+        tileMenuGroup("library", "My List & progress", Icons.Default.FavoriteBorder, library),
+        tileMenuGroup("manage", "Manage tile", Icons.Default.Tune, manage))
+    if (expanded) CategorizedTileActionSheet(title = alternateItem?.title, actions = actions, close = dismiss)
+
 }
 
 /*
@@ -4387,7 +4319,7 @@ internal fun ModernLiveChannelTile(
                         }
                         if (currentProgrammeTitle != null) {
                             Text(
-                                "$channelName · $subcategoryLabel",
+                                "$channelName Â· $subcategoryLabel",
                                 color = Color.White.copy(alpha = .68f),
                                 style = if (isTv) modernTvTileSubtitleStyle() else MaterialTheme.typography.labelSmall,
                                 maxLines = 1,

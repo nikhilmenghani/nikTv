@@ -252,14 +252,12 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
     LaunchedEffect(profile, item.id, metadata.card.overview) { synopsisAvailable(!metadata.card.overview.isNullOrBlank()) }
     val television = context.isTvLikeDevice(configuration)
     val seriesDetail = type == CatalogType.SERIES
-    val phone = if (seriesDetail) usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, television) &&
-        configuration.screenHeightDp >= configuration.screenWidthDp
+    val phone = if (seriesDetail) configuration.usesSeriesPhoneLayout(television)
         else usesDiscoveryPhoneLayout(configuration, television)
     val landscape = if (seriesDetail) configuration.screenWidthDp >= 600 || television else !phone
     val shortLandscapeSeries = seriesDetail && configuration.usesShortWideLayout(television)
     val shortWide = !seriesDetail && configuration.usesShortWideLayout(television)
-    val wideSeries = seriesDetail && (configuration.smallestScreenWidthDp >= 600 || television ||
-        configuration.screenWidthDp > configuration.screenHeightDp)
+    val wideSeries = seriesDetail && !phone
     val tabletSeriesOverlay = wideSeries
     var artworkHostTop by remember(item.id, type) { mutableFloatStateOf(0f) }
     var episodePanelTop by remember(item.id, type) { mutableStateOf<Float?>(null) }

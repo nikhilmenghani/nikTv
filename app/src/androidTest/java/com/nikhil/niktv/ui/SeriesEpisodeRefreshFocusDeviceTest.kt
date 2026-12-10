@@ -66,7 +66,7 @@ class SeriesEpisodeRefreshFocusDeviceTest {
                     }) { Text("Back") }
                     val viewport = rememberSeriesEpisodeViewport("refresh-focus", 2)
                     SeriesEpisodeGrid(episodes.value, 2, viewport, key = { "episode:$it" },
-                        modifier = Modifier.fillMaxWidth().height(270.dp), visibleRows = 3) { _, episode, cell ->
+                        modifier = Modifier.fillMaxWidth().height(270.dp), fitRows = true) { _, episode, cell ->
                         val entry = remember(episode) { requesters.getOrPut(episode) { FocusRequester() } }
                         NikTvSecondaryActionButton({}, cell.focusRequester(entry).onFocusChanged {
                             if (it.isFocused) { current.set(episode); trace.add("focus:$episode") }

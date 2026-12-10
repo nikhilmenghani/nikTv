@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import com.nikhil.niktv.ui.*
 import com.nikhil.niktv.ui.TileSheetAction
 import com.nikhil.niktv.ui.AdaptiveSheetActions
 import com.nikhil.niktv.ui.AlternateSourceRequest
@@ -22,40 +23,22 @@ import com.nikhil.niktv.ui.initialFocusEntry
 internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorrents: () -> Unit,
     refreshMetadata: (() -> Unit)? = null, download: (() -> Unit)? = null, reset: (() -> Unit)? = null,
     searchAlternate: (() -> Unit)? = null, searchMovieBox: (() -> Unit)? = null,
-    request: AlternateSourceRequest? = null, dismiss: () -> Unit = {}) {
-    val resolvePrefetch = LocalEpisodePrefetchActions.current
-    val prefetch = request?.let { resolvePrefetch?.invoke(it) }
-    val entry = remember { FocusRequester() }
-    AdaptiveSheetActions(Modifier.initialFocusEntry(entry, enabled = searchAlternate == null)) {
-        prefetch?.let { EpisodePrefetchMenuActions(it, dismiss, sheetActions = true, entry = entry) }
-        playAlternate?.let { action ->
-            TileSheetAction("Play from another source", Icons.Default.AltRoute,
-                modifier = if (prefetch == null) Modifier.focusRequester(entry) else Modifier,
-                supportingText = "Automatically choose the best quality, or choose manually", onClick = action)
-        }
-        searchAlternate?.let { action ->
-            TileSheetAction("Search alternate sources", Icons.Default.ManageSearch,
-                preferredEntry = true, onClick = action)
-        }
-        searchMovieBox?.let { action ->
-            TileSheetAction("Search MovieBox", Icons.Default.ManageSearch,
-                modifier = if (prefetch == null && playAlternate == null && searchAlternate == null) Modifier.focusRequester(entry) else Modifier,
-                onClick = action)
-        }
-        TileSheetAction("Search torrent files", Icons.Default.Search,
-            modifier = if (prefetch == null && playAlternate == null && searchAlternate == null && searchMovieBox == null) Modifier.focusRequester(entry) else Modifier,
-            supportingText = "Skip server lookup and choose a torrent", onClick = searchTorrents)
-        download?.let { action ->
-            TileSheetAction("Download for later", Icons.Default.Download,
-                supportingText = "Choose a server and quality, or download using a torrent", onClick = action)
-        }
-        refreshMetadata?.let { action ->
-            TileSheetAction("Refresh TMDB info", Icons.Default.Refresh,
-                supportingText = "Refresh this episode's title, description and artwork", onClick = action)
-        }
-        reset?.let { action ->
-            TileSheetAction("Reset this tile", Icons.Default.RestartAlt,
-                supportingText = "Refresh sources. Watch progress and My List stay saved.", onClick = action)
-        }
+    request: AlternateSourceRequest? = null, dismiss: () -> Unit = {}, title: String? = null) {
+    val prefetch = request?.let { LocalEpisodePrefetchActions.current?.invoke(it) }
+    val sources = buildList {
+        searchAlternate?.let { action -> add(TileMenuAction("servers", "Alternate servers", Icons.Default.ManageSearch, invoke = action)) }
+        add(TileMenuAction("torrents", "Torrent files", Icons.Default.Search, invoke = searchTorrents))
+        searchMovieBox?.let { action -> add(TileMenuAction("moviebox", "MovieBox", Icons.Default.Search, invoke = action)) }
+        playAlternate?.let { action -> add(TileMenuAction("autoplay", "Play best available", Icons.Default.PlayArrow, invoke = action)) }
     }
+    val downloads = prefetchTileMenuActions(prefetch, dismiss) + listOfNotNull(download?.let { action ->
+        TileMenuAction("download", "Download for later", Icons.Default.Download, invoke = action)
+    })
+    val manage = listOfNotNull(
+        refreshMetadata?.let { TileMenuAction("metadata", "Refresh TMDB info", Icons.Default.Refresh, invoke = it) },
+        reset?.let { TileMenuAction("reset", "Reset this tile", Icons.Default.RestartAlt, invoke = it) })
+    CategorizedTileActionSheet(title, listOfNotNull(
+        tileMenuGroup("sources", "Play from another source", Icons.Default.AltRoute, sources),
+        tileMenuGroup("downloads", "Downloads", Icons.Default.Download, downloads),
+        tileMenuGroup("manage", "Manage tile", Icons.Default.Tune, manage)), dismiss)
 }

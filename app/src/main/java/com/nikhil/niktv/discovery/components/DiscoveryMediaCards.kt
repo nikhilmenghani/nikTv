@@ -528,26 +528,9 @@ internal fun ModernPosterCard(
             )
             footer?.invoke()
         }
-        com.nikhil.niktv.ui.TileActionsDropdown(menuOpen, { menuOpen = false }) {
-            AlternateSourceMenuItem(item, dismiss = { menuOpen = false }, includeReset = false)
-            ShowRecommendationsMenuItem(item, dismiss = { menuOpen = false })
-            toggleFavorite?.let { action ->
-                NikDropdownMenuItem(
-                    text = { Text(if (isFavorite) "Remove from My List" else "Add to My List") },
-                    leadingIcon = { Icon(if (isFavorite) Icons.Default.HeartBroken else Icons.Default.FavoriteBorder, null) },
-                    onClick = { menuOpen = false; action() }
-                )
-            }
-            MarkUnwatchedMenuItem(item, recommendationType, dismiss = { menuOpen = false })
-            ResetTileMenuItem(item, dismiss = { menuOpen = false })
-            removeAction?.let { action ->
-                NikDropdownMenuItem(
-                    text = { Text("Remove from recent") },
-                    leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                    onClick = { menuOpen = false; action() }
-                )
-            }
-        }
+        ModernTileActionsMenu(menuOpen, isFavorite, { menuOpen = false }, { toggleFavorite?.invoke() },
+            clear = removeAction, recommendationItem = item, recommendationType = recommendationType,
+            showFavorite = toggleFavorite != null)
     }
 }
 
@@ -885,42 +868,9 @@ internal fun ModernMediaListCard(
             }
         }
 
-        com.nikhil.niktv.ui.TileActionsDropdown(menuOpen, { menuOpen = false }) {
-            AlternateSourceMenuItem(item,
-                if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
-                dismiss = { menuOpen = false }, includeReset = false)
-            ShowRecommendationsMenuItem(item,
-                if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
-                dismiss = { menuOpen = false })
-            NikDropdownMenuItem(
-                text = {
-                    Text(
-                        if (isFavorite) {
-                            "Remove from My List"
-                        } else {
-                            "Add to My List"
-                        }
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        if (isFavorite) {
-                            Icons.Default.HeartBroken
-                        } else {
-                            Icons.Default.FavoriteBorder
-                        },
-                        contentDescription = null
-                    )
-                },
-                onClick = {
-                    menuOpen = false
-                    toggleFavorite()
-                }
-            )
-            ResetTileMenuItem(item,
-                if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null,
-                dismiss = { menuOpen = false })
-        }
+        ModernTileActionsMenu(menuOpen, isFavorite, { menuOpen = false }, toggleFavorite,
+            clear = null, recommendationItem = item,
+            recommendationType = if (channelStyle) com.nikhil.niktv.model.CatalogType.LIVE_TV else null)
     }
 }
 

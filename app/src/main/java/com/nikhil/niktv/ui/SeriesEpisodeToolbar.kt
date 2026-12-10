@@ -47,6 +47,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+internal fun Modifier.seriesEpisodeToolbarInsets(phone: Boolean): Modifier =
+    if (phone) background(Color(0xFF090B10)).padding(horizontal = 14.dp, vertical = 10.dp) else this
+
 /** One toolbar for both provider and TMDB episodes. Search stays local to the loaded season. */
 @Composable
 internal fun SeriesEpisodeToolbar(
@@ -227,7 +230,7 @@ internal fun EpisodeSortMenuItem(label: String, icon: ImageVector, selected: Boo
 }
 
 @Composable
-private fun EpisodeToolbarIcon(icon: ImageVector, label: String, active: Boolean,
+internal fun EpisodeToolbarIcon(icon: ImageVector, label: String, active: Boolean,
     modifier: Modifier = Modifier, click: () -> Unit) {
     if (com.nikhil.niktv.discovery.LocalDetailActionGlass.current) {
         com.nikhil.niktv.discovery.DiscoveryAction(label, icon, iconOnly = true,
@@ -235,7 +238,7 @@ private fun EpisodeToolbarIcon(icon: ImageVector, label: String, active: Boolean
         return
     }
     NikTvSecondaryActionButton(click,
-        modifier.size(48.dp).semantics { contentDescription = label; selected = active },
+        modifier.size(com.nikhil.niktv.discovery.detailActionSize()).semantics { contentDescription = label; selected = active },
         contentPadding = PaddingValues(0.dp)) {
         Box(Modifier.fillMaxSize().then(if (active) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)) else Modifier), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(19.dp), tint = if (active) MaterialTheme.colorScheme.primary else Color.White)

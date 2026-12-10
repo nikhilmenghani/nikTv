@@ -12,7 +12,7 @@ import com.nikhil.niktv.model.PlaybackProgress
 /** Portal-specific data/actions, rendered by the same card used by IPTV. */
 @Composable
 internal fun TorrentEpisodeCard(card: DiscoveryCard, episode: TmdbEpisode, saved: TorrentLibraryEntry?,
-    listView: Boolean, wide: Boolean, modifier: Modifier = Modifier,
+    listView: Boolean, wide: Boolean, compactList: Boolean = wide, modifier: Modifier = Modifier,
     onClick: () -> Unit, onOptionsRequest: () -> Unit) {
     val media = remember(card.id, card.backdrop, card.poster, episode) {
         MediaItem("torrent:tmdb:${card.id}:${episode.seasonNumber}:${episode.episodeNumber}",
@@ -27,6 +27,6 @@ internal fun TorrentEpisodeCard(card: DiscoveryCard, episode: TmdbEpisode, saved
     ModernEpisodeCard(media, card.media, progress, isCurrentResume = saved != null,
         onClick = onClick, offlineDownload = null, offlineRevision = 0L,
         onDownload = null, onRemoveDownload = null,
-        landscapePoster = !listView, wideList = listView && wide, compactList = wide,
+        landscapePoster = !listView, wideList = listView && wide, compactList = compactList,
         modifier = modifier, showAlternateSources = false, onOptionsRequest = onOptionsRequest)
 }

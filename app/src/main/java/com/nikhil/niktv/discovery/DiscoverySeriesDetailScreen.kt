@@ -41,8 +41,7 @@ internal fun DiscoverySeriesDetailScreen(
     val card = state.detail ?: return
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val phone = usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, context.isTvLikeDevice(configuration)) &&
-        configuration.screenHeightDp >= configuration.screenWidthDp
+    val phone = configuration.usesSeriesPhoneLayout(context.isTvLikeDevice(configuration))
     val reduceMotion = android.provider.Settings.Global.getFloat(context.contentResolver,
         android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     val playFocus = remember(card.key) { FocusRequester() }
@@ -89,6 +88,14 @@ internal fun DiscoverySeriesDetailScreen(
     val lastWatched = discoveryLastEpisode(card, state.profile, app.recentlyPlayed)?.takeIf {
         state.details == null || it.first in details.seasons
     }
+    val episodeProgress = remember(app.recentlyPlayed, app.playbackProgress, card.key, state.profile) {
+        app.recentlyPlayed.mapNotNull { recent ->
+            discoveryLastEpisode(card, state.profile, listOf(recent))?.let { coordinates ->
+                discoveryRecentProgress(recent, app.playbackProgress)?.let { coordinates to it }
+            }
+        }.sortedBy { it.second.updatedAtMillis }.toMap()
+    }
+    val resumeProgress = lastWatched?.let(episodeProgress::get)
     val playbackReturnEpisode = app.playbackReturnFocusId?.takeIf { app.nowPlaying == null }?.let { marker ->
         app.recentlyPlayed.firstOrNull { it.lastPlayed?.id == marker }?.let { recent ->
             discoveryLastEpisode(card, state.profile, listOf(recent))
@@ -161,7 +168,8 @@ internal fun DiscoverySeriesDetailScreen(
                 }, down = { false }, modifier = Modifier.fillMaxSize(), lastWatched = lastWatched, loadInitialSeason = false,
                 onNewestFirstChanged = { newestFirst = it }, onEpisodeEntry = { episodeEntry[0] = it },
                 playbackReturnKey = app.playbackReturnFocusId, playbackReturnEpisode = playbackReturnEpisode,
-                playbackReturnRequester = playbackReturnFocus, onPlaybackReturnHandled = { initialFocusDone = true }, header = header)
+                playbackReturnRequester = playbackReturnFocus, onPlaybackReturnHandled = { initialFocusDone = true }, header = header,
+                progressForEpisode = { episodeProgress[it.season to it.number] })
         }
         ProviderDetailHeader(card.media, CatalogType.SERIES, app,
             play = { primary?.let { play(card, it.first, it.second) } },
@@ -175,6 +183,9 @@ internal fun DiscoverySeriesDetailScreen(
             },
             playRequester = playFocus, backRequester = backFocus, compactSeries = phone, discoveryDetails = details,
             playLabel = if (lastWatched != null) "Resume" else if (newestFirst) "Play latest" else "Start series", playEnabled = primary != null,
+            progressLabel = lastWatched?.let { (season, episode) ->
+                listOfNotNull("S$season · Episode $episode", episodeRemainingLabel(resumeProgress)).joinToString(" · ")
+            }, progressFraction = discoveryProgressFraction(resumeProgress),
             down = { lastHeroControl = null; focusEpisodes() },
             topDown = {
                 if (primary != null) focusHeader(playFocus)

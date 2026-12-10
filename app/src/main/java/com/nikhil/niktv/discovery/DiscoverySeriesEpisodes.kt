@@ -37,7 +37,8 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
     onEpisodeEntry: ((() -> Unit) -> Unit) = {},
     playbackReturnKey: String? = null, playbackReturnEpisode: Pair<Int, Int>? = null,
     playbackReturnRequester: FocusRequester? = null, onPlaybackReturnHandled: () -> Unit = {},
-    header: (@Composable (@Composable () -> Unit) -> Unit)? = null) {
+    header: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    progressForEpisode: (DiscoveryEpisode) -> com.nikhil.niktv.model.PlaybackProgress? = { null }) {
     val card = state.detail ?: return
     val alternateSource = LocalPlayAlternateSource.current
     val searchAlternateSource = LocalSearchAlternateSource.current
@@ -45,8 +46,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
     val prefetch = LocalEpisodePrefetchActions.current
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val wide = configuration.smallestScreenWidthDp >= 600 || context.isTvLikeDevice(configuration) ||
-        configuration.screenWidthDp > configuration.screenHeightDp
+    val wide = !configuration.usesSeriesPhoneLayout(context.isTvLikeDevice(configuration))
     val seasons = state.details?.seasons.orEmpty()
     val chosen = state.season ?: discoveryInitialSeriesSeason(state.details, startSeason, lastWatched?.first)
     val (listView, setListView) = rememberSeriesEpisodeListView(defaultListView = !wide)
@@ -233,7 +233,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                     modifier = Modifier.focusRequester(searchInput).onFocusChanged { searchInputFocused = it.isFocused },
                     options = KeyboardOptions(imeAction = ImeAction.Search),
                     actions = KeyboardActions(onSearch = { searchEditing = false; keyboard?.hide() }))
-            }, modifier = Modifier.then(if (header != null || wide) Modifier else Modifier.padding(horizontal = 24.dp, vertical = 12.dp)).onPreviewKeyEvent { event ->
+            }, modifier = Modifier.seriesEpisodeToolbarInsets(!wide && header == null).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false else when (event.key) {
                     Key.DirectionUp -> {
                         searchEditing = false
@@ -272,6 +272,7 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             if (searchOpen && query.isNotBlank()) "No episodes match your search." else "No episodes are available for this season.",
             Modifier.padding(24.dp))
         val tile: @Composable (Int, DiscoveryEpisode, Modifier) -> Unit = { index, episode, cell ->
+            val progress = progressForEpisode(episode)
             val identity = "${episode.season}:${episode.number}"
             val requester = remember(identity) { requesters.getOrPut(identity) { FocusRequester() } }
             var options by remember { mutableStateOf(false) }
@@ -286,12 +287,18 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                 }
             }
             Box(cell) {
-            DiscoveryEpisodeTile(episode.title, episode.still, "S${episode.season} · E${episode.number}", episode.date.orEmpty(),
-                downloadMedia = card.media.copy(seasonNumber = episode.season, episodeNumber = episode.number),
-                listView = listView, compactList = twoColumnList, portrait = posterRow,
-                overview = episode.overview, resume = lastWatched == (episode.season to episode.number),
-                modifier = (if (posterRow) Modifier.fillMaxSize() else if (listView || wide) Modifier.fillMaxWidth() else Modifier.width(200.dp)).focusRequester(requester)
+            val media = card.media.copy(id = "${card.media.id}:s${episode.season}:e${episode.number}",
+                title = episode.title, logo = episode.still ?: card.poster, description = episode.overview,
+                seasonNumber = episode.season, episodeNumber = episode.number, episodeAirDate = episode.date)
+            ModernEpisodeCard(media, card.media, progress, lastWatched == (episode.season to episode.number),
+                onClick = { play(card, episode.season, episode.number) }, offlineDownload = null, offlineRevision = 0L,
+                onDownload = null, onRemoveDownload = null, landscapePoster = !listView,
+                wideList = listView && wide, compactList = twoColumnList, showAlternateSources = false,
+                onOptionsRequest = { runCatching { requester.requestFocus() }; options = true },
+                modifier = (if (listView || wide) Modifier.fillMaxWidth() else Modifier.width(170.dp))
+                    .then(if (!wide && listView) Modifier.padding(vertical = 4.dp) else Modifier).focusRequester(requester)
                     .then(if (playbackReturnRequester != null && playbackReturnEpisode == (episode.season to episode.number)) Modifier.focusRequester(playbackReturnRequester) else Modifier)
+                    .onFocusChanged { if (it.hasFocus) { rememberEpisode(identity); onFocus() } }
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) false else {
                         val cursor = episodes.indexOfFirst { "${it.season}:${it.number}" == focusedEpisode() }.takeIf { it >= 0 } ?: index
@@ -327,37 +334,27 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
                             else -> false
                         }
                         }
-                    },
-                onFocus = { rememberEpisode(identity); onFocus() }, onClick = { play(card, episode.season, episode.number) },
-                onLongClick = { runCatching { requester.requestFocus() }; options = true })
-            SeriesActionsMenu(options, { options = false }) {
+                    })
+            if (options) {
                     val alternateRequest = AlternateSourceRequest(card.media.copy(
                         id = "${card.media.id}:s${episode.season}:e${episode.number}",
                         title = episode.title, logo = episode.still ?: card.poster,
                         description = episode.overview, seasonNumber = episode.season,
                         episodeNumber = episode.number), CatalogType.SERIES, card.media,
                         episode.season, episode.number, releaseYear = card.date?.take(4)?.toIntOrNull())
-                    prefetch?.invoke(alternateRequest)?.let { EpisodePrefetchMenuActions(it, { options = false }) }
-                    alternateSource?.let { playAlternate ->
-                        EpisodeSortMenuItem("Play from another source", Icons.Default.PlayArrow, onClick = {
-                            options = false
-                            playAlternate(alternateRequest)
-                        })
-                    }
-                    searchAlternateSource?.let { search ->
-                        EpisodeSortMenuItem("Search alternate sources", Icons.Default.ManageSearch, onClick = {
-                            options = false; search(alternateRequest)
-                        })
-                    }
-                    searchMovieBox?.let { search ->
-                        EpisodeSortMenuItem("Search MovieBox", Icons.Default.ManageSearch, onClick = {
-                            options = false; search(alternateRequest)
-                        })
-                    }
-                    EpisodeSortMenuItem("Download episode", Icons.Default.Download, onClick = { options = false; download(card, episode.season, episode.number) })
-                    if (!episode.overview.isNullOrBlank()) EpisodeSortMenuItem("View description", Icons.Default.Info,
-                        onClick = { options = false; description = true })
+                val dismissActions = { options = false }
+                val sources = sourceTileMenuActions(alternateRequest, dismissActions)
+                val downloads = prefetchTileMenuActions(prefetch?.invoke(alternateRequest), dismissActions) +
+                    TileMenuAction("download", "Download episode", Icons.Default.Download) { options = false; download(card, episode.season, episode.number) }
+                val details = listOfNotNull(episode.overview?.takeIf { it.isNotBlank() }?.let {
+                    TileMenuAction("description", "View description", Icons.Default.Info) { options = false; description = true }
+                })
+                CategorizedTileActionSheet(episode.title, listOfNotNull(
+                    tileMenuGroup("sources", "Play from another source", Icons.Default.AltRoute, sources),
+                    tileMenuGroup("downloads", "Downloads", Icons.Default.Download, downloads),
+                    tileMenuGroup("details", "Details & discover", Icons.Default.Info, details)), dismissActions)
             }
+
             }
             if (description) FullDescriptionDialog(episode.title, episode.overview.orEmpty()) { description = false }
         }
@@ -366,10 +363,10 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
         // Local function references compare equal even when their captured episode
         // list changes. A lambda keeps the sidebar callback current after loading.
         if (twoColumnList) SeriesEpisodeGrid(episodes, listColumns, episodeState,
-            key = { "${it.season}:${it.number}" }, modifier = Modifier.weight(1f).fillMaxWidth(), visibleRows = 3, content = tile)
-        else if (listView) Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 24.dp)
+            key = { "${it.season}:${it.number}" }, modifier = Modifier.weight(1f).fillMaxWidth(), fitRows = true, content = tile)
+        else if (listView) Row(Modifier.fillMaxWidth().padding(start = if (wide) 0.dp else 14.dp, end = if (wide) 0.dp else 20.dp)
             .weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LazyColumn(Modifier.weight(1f), state = episodeState.list, contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.spacedBy(if (LocalConfiguration.current.usesShortWideLayout(LocalContext.current.isTvLikeDevice(LocalConfiguration.current))) 4.dp else 8.dp)) {
+            LazyColumn(Modifier.weight(1f).padding(end = if (wide) 6.dp else 0.dp), state = episodeState.list, contentPadding = PaddingValues(0.dp), verticalArrangement = Arrangement.spacedBy(if (LocalConfiguration.current.usesShortWideLayout(LocalContext.current.isTvLikeDevice(LocalConfiguration.current))) 4.dp else 8.dp)) {
                 if (episodes.isEmpty()) item("episode-status") {
                     Text(if ("season" in state.loading) "Loading episodes…"
                         else if (searchOpen && query.isNotBlank()) "No episodes match your search."
@@ -379,9 +376,8 @@ internal fun DiscoverySeriesEpisodes(state: DiscoveryState, startSeason: SeriesS
             }
         } else if (wide) SeriesEpisodeRow(episodes, episodeState,
             key = { "${it.season}:${it.number}" }, modifier = Modifier.weight(1f).fillMaxWidth(), content = tile)
-        else if (!listView) LazyRow(modifier = Modifier.weight(1f), state = episodeState.list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(episodes, key = { _, episode -> "${episode.season}:${episode.number}" }, ) { index, episode -> tile(index, episode, Modifier) }
-        }
+        else if (!listView) SeriesEpisodeRow(episodes, episodeState, key = { "${it.season}:${it.number}" },
+            modifier = Modifier.weight(1f).fillMaxWidth(), phone = true, content = tile)
         }
         if (wide) {
             header?.invoke(toolbar)

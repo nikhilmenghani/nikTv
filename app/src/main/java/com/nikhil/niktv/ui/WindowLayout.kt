@@ -9,6 +9,10 @@ internal fun Configuration.usesPhoneLayout(television: Boolean = false): Boolean
     return width < 600
 }
 
+/** All series sources choose the same layout from the actual available window. */
+internal fun Configuration.usesSeriesPhoneLayout(television: Boolean = false): Boolean =
+    usesPhoneLayout(television) && screenHeightDp >= screenWidthDp
+
 /** Wide composition on a short touch window needs compact spacing, not TV input behavior. */
 internal fun Configuration.usesShortWideLayout(television: Boolean = false): Boolean =
     !television && !usesPhoneLayout() && screenHeightDp in 1..479

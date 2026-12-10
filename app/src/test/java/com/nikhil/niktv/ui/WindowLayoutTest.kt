@@ -11,6 +11,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class WindowLayoutTest {
+    @Test fun seriesSourcesShareOneWindowPolicyAcrossRotationAndSplitScreen() {
+        assertTrue(window(390, 800).usesSeriesPhoneLayout())
+        assertFalse(window(800, 390).usesSeriesPhoneLayout())
+        assertFalse(window(592, 360).usesSeriesPhoneLayout())
+        assertTrue(window(450, 700, smallest = 800).usesSeriesPhoneLayout())
+        assertFalse(window(1000, 680).usesSeriesPhoneLayout())
+        assertFalse(window(390, 800).usesSeriesPhoneLayout(television = true))
+    }
     private fun window(width: Int, height: Int, smallest: Int = minOf(width, height)) = Configuration().apply {
         screenWidthDp = width; screenHeightDp = height; smallestScreenWidthDp = smallest
         orientation = if (width > height) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT

@@ -45,3 +45,16 @@ internal fun providerEpisodeReturnFocusId(marker: String?, played: com.nikhil.ni
     val number = played.episodeNumber ?: return marker
     return episodes.singleOrNull { it.seasonNumber == season && it.episodeNumber == number }?.id ?: marker
 }
+
+/** Later pages can restore older history, but cannot discover an episode newer
+ * than the provider's loaded head. Synced alternate-source history may be ahead
+ * of this portal. Leave that lookup to the explicit Last watched/Go to action. */
+internal fun automaticEpisodeLookupNumber(played: com.nikhil.niktv.model.MediaItem,
+    episodes: List<com.nikhil.niktv.model.MediaItem>): Int? {
+    val number = played.destinationEpisodeNumber() ?: return null
+    val season = played.seasonNumber ?: played.title.seasonNumberFromTitle()
+    val sameSeason = episodes.filter { (it.seasonNumber ?: it.title.seasonNumberFromTitle()) == season }
+    if (sameSeason.any { it.id == played.id || it.destinationEpisodeNumber() == number }) return null
+    val newest = sameSeason.mapNotNull { it.destinationEpisodeNumber() }.maxOrNull() ?: return null
+    return number.takeIf { it <= newest }
+}

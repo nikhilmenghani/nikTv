@@ -41,7 +41,7 @@ internal fun TorrentSeriesDetailOptions(prefetchEnabled: Boolean, canPrefetch: B
             restoreOrigin = false
     }
     Box {
-        PortalOptionsButton("Series options", modifier.focusRequester(origin), selected = open) {
+        com.nikhil.niktv.ui.EpisodeToolbarIcon(Icons.Default.MoreHoriz, "Series options", open, modifier.focusRequester(origin)) {
             origin.requestFocus()
             restoreOrigin = false
             open = true

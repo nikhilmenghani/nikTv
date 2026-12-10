@@ -53,7 +53,7 @@ class AdaptiveSheetActionsDeviceTest {
                 val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
                 var chosen = false
-                val labels = listOf("Play from another source", "Search alternate sources", "Search MovieBox", "Search torrent files", "Download for later", "Refresh TMDB info", "Reset this tile")
+                val labels = if (family == "torrent") listOf("Alternate servers", "Torrent files", "MovieBox", "Play best available") else listOf("Play from another source", "Search alternate sources", "Search MovieBox", "Search torrent files", "Download for later", "Refresh TMDB info", "Reset this tile")
                 try {
                     ins.runOnMainSync { host.setContent {
                         val configuration = Configuration(LocalConfiguration.current).apply {
@@ -70,11 +70,11 @@ class AdaptiveSheetActionsDeviceTest {
                                 Button({ open = true }, Modifier.focusRequester(origin)) { Text("Episode") }
                             }
                             when(family) {
-                                "torrent" -> if(open) TileActionSheet("Series · S5:E10", ::close) {
+                                "torrent" -> if(open)
                                     TorrentEpisodeTileActions({ chosen = true; close() }, { chosen = true; close() },
                                         refreshMetadata = { chosen = true; close() }, download = { chosen = true; close() }, reset = { close() },
-                                        searchAlternate = { chosen = true; close() }, searchMovieBox = { chosen = true; close() })
-                                }
+                                        searchAlternate = { chosen = true; close() }, searchMovieBox = { chosen = true; close() }, dismiss = ::close)
+
                                 "iptv" -> TileActionsDropdown(open, ::close) {
                                     labels.forEach { label -> NikDropdownMenuItem({ Text(label) }, { chosen = true; close() }) }
                                 }
@@ -87,6 +87,7 @@ class AdaptiveSheetActionsDeviceTest {
                     } }
                     await("Episode starts with focus") { action("Episode")?.isFocused == true }
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    if (family == "torrent") { navigateSheetDpadTo("Play from another source"); ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER) }
                     await("Action menu is open") { action(labels[0]) != null && action(labels[1]) != null }
                     // Wait for the sheet's entrance to settle before comparing geometry.
                     var last = bounds(labels[0]); var stable = 0

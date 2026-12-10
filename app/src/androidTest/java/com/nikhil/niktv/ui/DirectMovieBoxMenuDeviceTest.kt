@@ -35,17 +35,19 @@ class DirectMovieBoxMenuDeviceTest {
                     val movie = MediaItem("movie", "Movie", null, null)
                     val direct: () -> Unit = { catalogueCalls++; menu = false }
                     CompositionLocalProvider(LocalSearchMovieBox provides { direct() }, LocalPlayAlternateSource provides { otherCalls++ }) {
-                        if (torrent && menu) TileActionSheet("Movie", { menu = false }) {
-                            TorrentEpisodeTileActions(playAlternate = { otherCalls++ }, searchTorrents = { otherCalls++ }, searchMovieBox = direct)
-                        } else AlternateSourceOnlyMenu(menu, movie, CatalogType.MOVIES, { menu = false })
+                        if (torrent && menu)
+                            TorrentEpisodeTileActions(playAlternate = { otherCalls++ }, searchTorrents = { otherCalls++ }, searchMovieBox = direct, dismiss = { menu = false })
+                         else AlternateSourceOnlyMenu(menu, movie, CatalogType.MOVIES, { menu = false })
                     }
                 } } }
+                navigateSheetDpadTo("Play from another source")
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 val deadline = SystemClock.uptimeMillis() + 8000
                 var target: AccessibilityNodeInfo? = null
                 while (SystemClock.uptimeMillis() < deadline && target == null) {
                     ins.waitForIdleSync()
                     if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
-                    target = find(ins.uiAutomation.rootInActiveWindow, "Search MovieBox")
+                    target = find(ins.uiAutomation.rootInActiveWindow, "MovieBox")
                     SystemClock.sleep(40)
                 }
                 var focus = checkNotNull(target) { "Direct MovieBox action is visible" }

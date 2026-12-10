@@ -25,6 +25,7 @@ class TileMenuSearchFocusDeviceTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
             var searches = 0
             var plays = 0
+            val searchLabel = if (torrent) "Alternate servers" else "Search alternate sources"
             fun contains(node: AccessibilityNodeInfo?, text: String): Boolean {
                 node ?: return false
                 return node.text?.toString() == text || (0 until node.childCount).any { contains(node.getChild(it), text) }
@@ -33,7 +34,7 @@ class TileMenuSearchFocusDeviceTest {
                 ins.uiAutomation.clearCache()
                 fun focused(node: AccessibilityNodeInfo?): Boolean {
                     node ?: return false
-                    return (node.isFocused && contains(node, "Search alternate sources")) ||
+                    return (node.isFocused && contains(node, searchLabel)) ||
                         (0 until node.childCount).any { focused(node.getChild(it)) }
                 }
                 return focused(ins.uiAutomation.rootInActiveWindow)
@@ -43,15 +44,16 @@ class TileMenuSearchFocusDeviceTest {
                     var open by remember { mutableStateOf(true) }
                     CompositionLocalProvider(LocalSearchAlternateSource provides { searches++; open = false },
                         LocalPlayAlternateSource provides { plays++ }) {
-                        if (torrent && open) TileActionSheet("Episode", { open = false }) {
+                        if (torrent && open)
                             TorrentEpisodeTileActions(playAlternate = { plays++ }, searchTorrents = {},
-                                searchAlternate = { searches++; open = false })
-                        } else if (open) TileActionsDropdown(true, { open = false }) {
+                                searchAlternate = { searches++; open = false }, dismiss = { open = false })
+                         else if (open) TileActionsDropdown(true, { open = false }) {
                             NikDropdownMenuItem(text = { Text("Play") }, onClick = { plays++ })
                             AlternateSourceMenuItem(MediaItem("movie", "Movie", null, null), CatalogType.MOVIES, { open = false })
                         }
                     }
                 } } }
+                if (torrent) { navigateSheetDpadTo("Play from another source"); ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER) }
                 val until = SystemClock.uptimeMillis() + 6000
                 while (!focusedSearch() && SystemClock.uptimeMillis() < until) Thread.sleep(30)
                 assertTrue("Search is the default for torrent=$torrent", focusedSearch())
@@ -68,7 +70,7 @@ class TileMenuSearchFocusDeviceTest {
                 ins.uiAutomation.clearCache()
                 fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                     node ?: return null
-                    if (node.text?.toString() == "Search alternate sources") return node
+                    if (node.text?.toString() == searchLabel) return node
                     for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
                     return null
                 }

@@ -37,13 +37,13 @@ internal fun Modifier.sheetActionCell(): Modifier = then(ActionCell)
 
 /** Action buttons form a grid; fields, explanatory text and editor rows retain the full width. */
 @Composable
-internal fun AdaptiveSheetActions(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun AdaptiveSheetActions(modifier: Modifier = Modifier, maxColumns: Int = 3, content: @Composable () -> Unit) {
     val config = LocalConfiguration.current
     val television = rememberPlayerTvDevice()
     val density = LocalDensity.current
     val portraitPhone = !television && config.smallestScreenWidthDp < 600 && config.screenWidthDp < config.screenHeightDp
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = sheetActionColumns(maxWidth.value, density.fontScale, portraitPhone)
+        val columns = sheetActionColumns(maxWidth.value, density.fontScale, portraitPhone).coerceAtMost(maxColumns.coerceAtLeast(1))
         val gap = with(density) { 8.dp.roundToPx() }
         val cellWidth = with(density) { ((maxWidth.roundToPx() - gap * (columns - 1)) / columns).toDp() }
         CompositionLocalProvider(LocalTileActionWidth provides cellWidth) {

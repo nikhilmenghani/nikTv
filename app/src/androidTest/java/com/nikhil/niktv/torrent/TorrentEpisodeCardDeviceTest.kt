@@ -78,8 +78,8 @@ class TorrentEpisodeCardDeviceTest {
                             TorrentEpisodeCard(card,episode,saved,list,wide,
                                 modifier=cell.focusRequester(torrentFocus).semantics{contentDescription="Torrent card"},
                                 onClick={plays++},onOptionsRequest={actions=true})
-                            if(actions)TileActionSheet("Episode options",::close){TorrentEpisodeTileActions(playAlternate={plays++},searchTorrents={},
-                                searchAlternate={manual++;close()})}
+                            if(actions)TorrentEpisodeTileActions(playAlternate={plays++},searchTorrents={},
+                                searchAlternate={manual++;close()}, dismiss = ::close)
                         }}
                         LaunchedEffect(Unit){entry.requestFocus()}
                     }}
@@ -97,8 +97,8 @@ class TorrentEpisodeCardDeviceTest {
                 ins.sendKeySync(KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_CENTER,0))
                 await("Hold opens options without playing"){nodes().any{it.isFocused&&contains(it,"Play from another source")}}
                 assertEquals(0,plays)
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Manual source search remains reachable"){nodes().any{it.isFocused&&contains(it,"Search alternate sources")}}
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Manual source search remains reachable"){nodes().any{it.isFocused&&contains(it,"Alternate servers")}}
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Search action restores the original episode focus"){manual==1&&focused("Torrent card")}
                 assertEquals(0,plays)

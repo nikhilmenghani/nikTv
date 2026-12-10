@@ -34,13 +34,16 @@ class TorrentEpisodeControlsDeviceTest {
         return walk(ins.uiAutomation.rootInActiveWindow)
     }
     private fun focused(label: String): Boolean {
-        var n = node(label)
-        while (n != null) { if (n.isFocused) return true; n = n.parent }
-        return false
+        ins.uiAutomation.clearCache()
+        fun contains(n: AccessibilityNodeInfo): Boolean = n.text?.toString() == label ||
+            n.contentDescription?.toString() == label || (0 until n.childCount).any { n.getChild(it)?.let(::contains) == true }
+        fun visit(n: AccessibilityNodeInfo?): Boolean = n != null &&
+            ((n.isFocused && contains(n)) || (0 until n.childCount).any { visit(n.getChild(it)) })
+        return visit(ins.uiAutomation.rootInActiveWindow)
     }
     private fun await(label: String, check: () -> Boolean) {
         val until = SystemClock.uptimeMillis() + 6000
-        while (!check() && SystemClock.uptimeMillis() < until) Thread.sleep(30)
+        while (SystemClock.uptimeMillis() < until) { ins.waitForIdleSync(); if (check()) break; Thread.sleep(30) }
         val passed = check()
         if (!passed) NavigationAuditEvidence.capture("torrent-series-failed-$label")
         assertTrue(label, passed)
@@ -57,16 +60,18 @@ class TorrentEpisodeControlsDeviceTest {
         val manualSearch = AtomicInteger()
         try {
             ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                val input = androidx.compose.ui.platform.LocalInputModeManager.current
+                LaunchedEffect(Unit) { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
                 var open by remember { mutableStateOf(false) }
                 fun close() { origin.requestFocus(); open = false }
                 Column {
                     Button(onClick = { open = true }, modifier = Modifier.focusRequester(origin)) { Text("Episode 4886") }
-                    if (open) TileActionSheet("Series - S1:E4886", ::close) {
+                    if (open)
                         TorrentEpisodeTileActions(playAlternate = {}, searchTorrents = {},
                             searchAlternate = { manualSearch.incrementAndGet(); close() },
                             refreshMetadata = { refresh.incrementAndGet(); close() },
-                            download = { download.incrementAndGet(); close() })
-                    }
+                            download = { download.incrementAndGet(); close() }, dismiss = ::close)
+
                 }
                 LaunchedEffect(Unit) { origin.requestFocus() }
             } } }
@@ -78,19 +83,24 @@ class TorrentEpisodeControlsDeviceTest {
             fun openSheet() {
                 await("Episode owns focus before opening") { ownerReady() && focused("Episode 4886") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Episode sheet enters the preferred manual source search") { focused("Search alternate sources") }
+                await("Episode sheet enters Sources") { focused("Play from another source") }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Episode sheet enters the preferred manual source search") { focused("Alternate servers") }
             }
             openSheet()
-            navigateSheetDpadTo("Search alternate sources")
-            await("Manual server search is reachable independently of Play") { focused("Search alternate sources") }
+            navigateSheetDpadTo("Alternate servers")
+            await("Manual server search is reachable independently of Play") { focused("Alternate servers") }
             assertEquals(0, manualSearch.get())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Manual search returns to its exact episode") { ownerReady() && focused("Episode 4886") && manualSearch.get() == 1 }
             openSheet()
-            navigateSheetDpadTo("Search alternate sources")
-            await("Manual search remains before torrent search") { focused("Search alternate sources") }
-            navigateSheetDpadTo("Search torrent files")
-            await("Search action reachable") { focused("Search torrent files") }
+            navigateSheetDpadTo("Alternate servers")
+            await("Manual search remains before torrent search") { focused("Alternate servers") }
+            navigateSheetDpadTo("Torrent files")
+            await("Search action reachable") { focused("Torrent files") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            navigateSheetDpadTo("Downloads")
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             navigateSheetDpadTo("Download for later")
             await("Download action reachable") { focused("Download for later") }
             assertEquals(0, download.get())
@@ -98,6 +108,9 @@ class TorrentEpisodeControlsDeviceTest {
             await("Download returns to exact episode") { ownerReady() && focused("Episode 4886") && download.get() == 1 }
             assertEquals(0, refresh.get())
             openSheet()
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            navigateSheetDpadTo("Manage tile")
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             navigateSheetDpadTo("Refresh TMDB info")
             await("Refresh action reachable") { focused("Refresh TMDB info") }
             NavigationAuditEvidence.capture("torrent-per-episode-refresh-download")
@@ -133,6 +146,8 @@ class TorrentEpisodeControlsDeviceTest {
         }
         try {
             ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                val input = androidx.compose.ui.platform.LocalInputModeManager.current
+                LaunchedEffect(Unit) { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
                 var enabled by remember { mutableStateOf(true) }
                 var filter by remember { mutableStateOf(TorrentEpisodeFilter.ALL) }
                 var newest by remember { mutableStateOf(true) }

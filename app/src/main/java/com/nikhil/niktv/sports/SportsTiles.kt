@@ -11,11 +11,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nikhil.niktv.ui.*
 import java.time.Instant
@@ -88,6 +94,12 @@ internal val SportsWarning = Color(0xFFF3BE62)
 
 @Composable internal fun SportsEventTile(event: SportsEvent, now: Instant, favourite: Boolean, modifier: Modifier,
     click: () -> Unit, menu: () -> Unit, flag: SportsChannelFlag? = null, modern: Boolean = false) {
+    val configuration = LocalConfiguration.current
+    val television = LocalContext.current.isTvLikeDevice(configuration)
+    if (modern && !television && (configuration.smallestScreenWidthDp < 600 || configuration.screenWidthDp < 600)) {
+        CompactSportsEventTile(event, now, favourite, modifier, click, menu, flag)
+        return
+    }
     if (modern) {
         val subtitle = listOfNotNull(event.sport, sportsEventTime(event), sportsEventClock(event, now), flag?.label).filter(String::isNotBlank).joinToString(" · ")
         SportsHomeTile(event.title, subtitle, sportsOrigin(event.catalogue, event.slug).label(), modifier, click, menu,
@@ -121,6 +133,62 @@ internal val SportsWarning = Color(0xFFF3BE62)
         Text(sportsEventClock(event, now), color = if (event.status(now) == SportsStatus.LIVE) MaterialTheme.colorScheme.primary else Color.White,
             style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (flag != null) SportsFlagLabel(flag)
+    }
+}
+
+/** Phone events are horizontal summaries, rather than full-width poster cards. */
+@Composable
+private fun CompactSportsEventTile(event: SportsEvent, now: Instant, favourite: Boolean, modifier: Modifier,
+    click: () -> Unit, menu: () -> Unit, flag: SportsChannelFlag?) {
+    var focused by remember { mutableStateOf(false) }
+    val directional = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val showFocus = focused && directional
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val live = event.status(now) == SportsStatus.LIVE
+    Surface(modifier.heightIn(min = 112.dp * fontScale).onFocusChanged { focused = it.isFocused }
+        .semantics { contentDescription = event.title }
+        .remoteCombinedClickable(click, menu, showIndication = false), shape = SportsShape,
+        color = if (showFocus) Color(0xFF292F3B) else SportsSurface, contentColor = Color.White,
+        border = BorderStroke(2.dp, if (showFocus) Color.White else if (flag != null) SportsWarning else Color(0xFF353C49))) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                    color = Color.Black.copy(alpha = .35f), contentColor = Color(0xFFB6E7DC)) {
+                    Text(sportsOrigin(event.catalogue, event.slug).label(), Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                }
+                if (favourite) Icon(Icons.Default.Favorite, "Favourite", Modifier.size(13.dp), tint = Color(0xFFFF6778))
+                if (flag != null) Icon(Icons.Default.Flag, flag.label, Modifier.size(13.dp), tint = SportsWarning)
+                Text(sportsEventClock(event, now).removePrefix("Live · "), Modifier.weight(1f), color = SportsMuted,
+                    fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                if (live) Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+                    color = Color(0xFFB10619), contentColor = Color.White) {
+                    Text("LIVE", Modifier.padding(horizontal = 5.dp, vertical = 2.dp), fontSize = 10.sp, lineHeight = 12.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp * fontScale), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.width(78.dp), contentAlignment = Alignment.Center) {
+                    if (event.teamA.isBlank() || event.teamB.isBlank() || event.teamA.equals(event.teamB, true)) {
+                        SportsLogo(event.image.ifBlank { event.teamAFlag.ifBlank { event.teamBFlag } }, "", Modifier.size(40.dp))
+                    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        SportsLogo(event.teamAFlag.ifBlank { event.image }, "", Modifier.size(28.dp))
+                        Text("vs", color = SportsMuted, fontSize = 10.sp)
+                        SportsLogo(event.teamBFlag.ifBlank { event.image }, "", Modifier.size(28.dp))
+                    }
+                }
+                Box(Modifier.width(1.dp).height(46.dp).background(Color.White.copy(alpha = .14f)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(event.title, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(event.sport, sportsEventTime(event)).filter(String::isNotBlank).joinToString(" · "),
+                        color = SportsMuted, fontSize = 11.sp, lineHeight = 13.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 

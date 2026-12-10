@@ -44,6 +44,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -154,6 +155,7 @@ internal fun DiscoverySeriesContent(
     refreshEpisodeTmdb: (MediaItem) -> Unit = {},
     visibleEpisodeMetadata: (List<MediaItem>) -> Unit = {},
     dismissEpisodeTmdbRefresh: () -> Unit = {},
+    metadataSource: com.nikhil.niktv.discovery.DiscoveryDataSource? = null,
 ) {
     val series = state.selectedSeries ?: return
     var episodeSortDescending by rememberSaveable(series.id) { mutableStateOf(true) }
@@ -204,10 +206,7 @@ internal fun DiscoverySeriesContent(
         LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val compactPortrait = episodeConfiguration.screenWidthDp < 600 &&
         episodeConfiguration.orientation == Configuration.ORIENTATION_PORTRAIT
-    val mobileEpisodeLayout =
-        !episodeIsTv &&
-            episodeConfiguration.smallestScreenWidthDp < 600 &&
-            episodeConfiguration.screenHeightDp >= episodeConfiguration.screenWidthDp
+    val mobileEpisodeLayout = episodeConfiguration.usesSeriesPhoneLayout(episodeIsTv)
     val tabletEpisodeOverlay = !mobileEpisodeLayout
     val shortLandscapeEpisodes = episodeConfiguration.usesShortWideLayout(episodeIsTv)
     val (episodeListView, setEpisodeListView) = rememberSeriesEpisodeListView(defaultListView = mobileEpisodeLayout)
@@ -395,8 +394,11 @@ internal fun DiscoverySeriesContent(
         if (!initialEpisodeFocusComplete && !resumeLookupStarted && !state.loading &&
             season == state.selectedSeriesSeason && state.items.isNotEmpty() &&
             state.items.none { it.id == episode.id } && state.episodeHasMore) {
-            val number = episode.episodeNumber ?: episode.title.episodeNumberFromTitle()
-            if (number != null && goToEpisode != null) { resumeLookupStarted = true; goToEpisode(number) }
+            // History can refer to a newer episode played through another source.
+            // Older provider pages cannot contain it; do not start a blocking scan.
+            val number = automaticEpisodeLookupNumber(episode, state.items)
+            resumeLookupStarted = true
+            if (number != null && goToEpisode != null) goToEpisode(number)
         }
     }
     val recentEpisode = remember(state.recentlyPlayed, progressByEpisode, state.items, series.id) {
@@ -570,7 +572,7 @@ internal fun DiscoverySeriesContent(
         initialEntryPending = !initialEpisodeFocusComplete
     )
 
-    LaunchedEffect(remoteNavigationActive, series.id, episodeIds, state.loading, entryPlaybackReturnFocusId, initialEpisodeFocusComplete, handledPlaybackReturnFocusId) {
+    LaunchedEffect(remoteNavigationActive, series.id, episodeIds, state.loading, entryPlaybackReturnFocusId, initialEpisodeFocusComplete, handledPlaybackReturnFocusId, resumeLookupStarted) {
         navigationTrace?.invoke("provider-entry target=$entryFocusTarget remote=$remoteNavigationActive pending=$pendingPlaybackReturnId complete=$initialEpisodeFocusComplete")
         if (requestedSeasonFocus != null) return@LaunchedEffect
         if (!remoteNavigationActive && pendingPlaybackReturnId == null) return@LaunchedEffect
@@ -710,6 +712,7 @@ internal fun DiscoverySeriesContent(
                 (!initialEpisodeFocusComplete && state.loading) || entryFocusTarget == SeriesEpisodeEntryFocus.Loading))
     ) {
         com.nikhil.niktv.discovery.ProviderDetailHeader(series, CatalogType.SERIES, state,
+            metadataSource = metadataSource,
             compactSeries = mobileEpisodeLayout,
             play = { primaryEpisodeToPlay?.let(play) ?: refreshCatalog() }, close = closeSeries,
             favorite = { toggleFavorite(series) }, isFavorite = isFavorite,
@@ -768,8 +771,7 @@ internal fun DiscoverySeriesContent(
                 Column(
                     modifier = Modifier
                         .then(if (mobileEpisodeLayout) Modifier.fillMaxWidth() else Modifier).onSizeChanged { toolbarHeightPx = it.height }
-                        .then(if (mobileEpisodeLayout) Modifier.background(Color(0xFF090B10))
-                            .padding(horizontal = 14.dp, vertical = 10.dp) else Modifier),
+                        .seriesEpisodeToolbarInsets(mobileEpisodeLayout),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SeriesEpisodeToolbar(
@@ -1053,7 +1055,7 @@ internal fun DiscoverySeriesContent(
                             }
                             .padding(
                                 horizontal = if (verticalEpisodeLayout) (if (mobileEpisodeLayout) 14.dp else 24.dp) else 0.dp,
-                                vertical = if (mobileEpisodeLayout) 4.dp else if (episodeListView) 0.dp else 6.dp
+                                vertical = if (mobileEpisodeLayout && episodeListView) 4.dp else 0.dp
                             )
                     )
                 }
@@ -1108,7 +1110,7 @@ internal fun DiscoverySeriesContent(
                     } else SeriesEpisodeGrid(filteredEpisodes, viewportColumns, episodeRowState, key = { it.id },
                         animateNewItems = !reducedMotion,
                         modifier = Modifier.fillMaxWidth().height(wideEpisodeHeight).episodeViewportFocus(),
-                        visibleRows = if (twoColumnList) 4 else null,
+                        fitRows = twoColumnList,
                         tail = if ((state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) ({
                             NikTvSecondaryActionButton(loadMoreEpisodes, Modifier.fillMaxWidth().focusRequester(moreRequester)
                                 .onPreviewKeyEvent { event ->
@@ -1116,8 +1118,7 @@ internal fun DiscoverySeriesContent(
                                 }) { Text(if (state.episodeLoadingMore) "Loading episodes…" else "Load more episodes") }
                         }) else null) { _, episode, cell -> episodeCard(episode, cell) }
                 } else item("episode-row") {
-                    LazyRow(state = episodeRowState.list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    SeriesEpisodeRow(filteredEpisodes, episodeRowState, key = { it.id }, phone = true,
                         modifier = Modifier.fillMaxWidth().then(if (!mobileEpisodeLayout) Modifier.height(wideEpisodeHeight) else Modifier)
                             .episodeViewportFocus().onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) false else when (event.key) {
@@ -1128,9 +1129,7 @@ internal fun DiscoverySeriesContent(
                                 Key.DirectionDown -> true
                                 else -> false
                             }
-                        }) {
-                            items(filteredEpisodes, key = { it.id }) { episodeCard(it, Modifier) }
-                            if ((state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) item("episodes-load-more") {
+                        }, tail = if ((state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) ({
                                 Box(Modifier.width(200.dp).heightIn(min = 200.dp), contentAlignment = Alignment.Center) {
                                     NikTvSecondaryActionButton(onClick = loadMoreEpisodes,
                                         modifier = Modifier.fillMaxWidth().focusRequester(moreRequester).onPreviewKeyEvent { event ->
@@ -1142,8 +1141,7 @@ internal fun DiscoverySeriesContent(
                                         Text(if (state.episodeLoadingMore) "Loading episodes…" else "Load more episodes")
                                     }
                                 }
-                            }
-                        }
+                        }) else null) { _, episode, cell -> episodeCard(episode, cell) }
                 }
                 if (verticalEpisodeLayout && (state.episodeHasMore || state.episodeLoadingMore) && activeSearchQuery.isBlank()) {
                     item("episodes-load-more") {
@@ -1475,60 +1473,38 @@ internal fun ModernEpisodeCard(
         }
     }
     if (refreshingTmdb) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(8.dp).size(18.dp), strokeWidth = 2.dp)
-    SeriesActionsMenu(episodeActionsExpanded, { episodeActionsExpanded = false }) {
-        if (refreshTmdb != null) NikDropdownMenuItem(
-            text = { Text(if (refreshingTmdb) "Refreshing TMDB details…" else "Refresh TMDB details") },
-            leadingIcon = { if (refreshingTmdb) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Default.Cached, null) }, enabled = !refreshingTmdb,
-            onClick = { episodeActionsExpanded = false; refreshTmdb() })
-        if (showAlternateSources) AlternateSourceMenuItem(episode, CatalogType.SERIES,
-            dismiss = { episodeActionsExpanded = false }, series = series,
-            season = episode.seasonNumber ?: episode.title.seasonNumberFromTitle(),
-            episode = episode.episodeNumber ?: episode.title.episodeNumberFromTitle())
-        val canDownload = offlineDownload == null || displayedOfflineStatus in setOf(
-                OfflineDownloadStatus.FAILED,
-                OfflineDownloadStatus.MISSING
-            )
-        if (canDownload && onDownload != null) {
-            NikDropdownMenuItem(
-                text = { Text("Download episode") },
-                leadingIcon = { Icon(Icons.Default.DownloadForOffline, null) },
-                enabled = !downloadRequested,
-                onClick = {
-                    episodeActionsExpanded = false
-                    downloadRequested = true
-                    onDownload()
-                }
-            )
-        } else if (!canDownload && onRemoveDownload != null) {
-            NikDropdownMenuItem(
-                text = {
-                    Text(
-                        if (displayedOfflineStatus == OfflineDownloadStatus.COMPLETE) {
-                            "Delete download"
-                        } else {
-                            "Cancel download"
-                        }
-                    )
-                },
-                leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                onClick = {
-                    episodeActionsExpanded = false
-                    confirmRemoval = true
-                }
-            )
+    if (episodeActionsExpanded) {
+        val dismissActions = { episodeActionsExpanded = false }
+        val request = alternateSourceRequest(episode, CatalogType.SERIES, series,
+            episode.seasonNumber ?: episode.title.seasonNumberFromTitle(),
+            episode.episodeNumber ?: episode.title.episodeNumberFromTitle())
+        val sources = if (showAlternateSources) sourceTileMenuActions(request, dismissActions) else emptyList()
+        val prefetch = if (showAlternateSources) request?.let { LocalEpisodePrefetchActions.current?.invoke(it) } else null
+        val canDownload = offlineDownload == null || displayedOfflineStatus in setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)
+        val downloads = prefetchTileMenuActions(prefetch, dismissActions) + buildList {
+            if (canDownload && onDownload != null) add(TileMenuAction("download", "Download episode", Icons.Default.DownloadForOffline,
+                enabled = !downloadRequested) { dismissActions(); downloadRequested = true; onDownload() })
+            else if (!canDownload && onRemoveDownload != null) add(TileMenuAction("remove-download",
+                if (displayedOfflineStatus == OfflineDownloadStatus.COMPLETE) "Delete download" else "Cancel download", Icons.Default.DeleteOutline) {
+                dismissActions(); confirmRemoval = true
+            })
         }
-        episodeDescription?.takeIf(String::isNotBlank)?.let {
-            NikDropdownMenuItem(
-                text = { Text("View description") },
-                leadingIcon = { Icon(Icons.Default.Info, null) },
-                onClick = {
-                    episodeActionsExpanded = false
-                    releaseSearchEditingFocus()
-                    descriptionDialogOpen = true
-                }
-            )
+        val details = listOfNotNull(episodeDescription?.takeIf(String::isNotBlank)?.let {
+            TileMenuAction("description", "View description", Icons.Default.Info) {
+                dismissActions(); releaseSearchEditingFocus(); descriptionDialogOpen = true
+            }
+        })
+        val reset = LocalResetTileSources.current
+        val manage = buildList {
+            refreshTmdb?.let { action -> add(TileMenuAction("metadata", if (refreshingTmdb) "Refreshing TMDB details…" else "Refresh TMDB details",
+                Icons.Default.Cached, enabled = !refreshingTmdb) { dismissActions(); action() }) }
+            if (showAlternateSources && reset != null && request != null) add(TileMenuAction("reset", "Reset this tile", Icons.Default.RestartAlt) { dismissActions(); reset(request) })
         }
+        CategorizedTileActionSheet(episode.displayTitle(series), listOfNotNull(
+            tileMenuGroup("sources", "Play from another source", Icons.Default.AltRoute, sources),
+            tileMenuGroup("downloads", "Downloads", Icons.Default.Download, downloads),
+            tileMenuGroup("details", "Details & discover", Icons.Default.Info, details),
+            tileMenuGroup("manage", "Manage tile", Icons.Default.Tune, manage)), dismissActions)
     }
     } // Episode row and menu share a fixed overlay anchor.
     episodeDescription?.takeIf(String::isNotBlank)?.let { description ->

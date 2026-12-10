@@ -52,7 +52,7 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
         modifier = Modifier.tileMenuEntry(menuEntry)) {
         Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
             TileSheetHeader(onDismissRequest)
-            AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content)
+            AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
         }
     }
     }
