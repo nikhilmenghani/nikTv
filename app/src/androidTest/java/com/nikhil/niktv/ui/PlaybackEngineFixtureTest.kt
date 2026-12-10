@@ -253,10 +253,21 @@ class PlaybackEngineFixtureTest {
     @Test fun sportsVlcDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.VLC, true, true)
     @Test fun sportsMpvDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MPV, true, true)
 
+    /**
+     * Back-layer navigation is UI-only. On TV, explicit `headlessVideoOnly=true`
+     * uses the same local video without AAC. VOD starts paused so the finite
+     * clip cannot interrupt its longer traversal; Live starts playing, matching
+     * the real Live entry path. Default runs remain audiovisual and playing;
+     * no production playback policy is bypassed.
+     */
     private fun exerciseBackLayers(engine: com.nikhil.niktv.model.PlaybackEngine, live: Boolean = false, sports: Boolean = false) {
         check(context.packageName.endsWith(".regression"))
         (context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
             .setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
+        val headlessVideoOnly = InstrumentationRegistry.getArguments().getString("headlessVideoOnly").equals("true", ignoreCase = true) &&
+            context.isTvLikeDevice(context.resources.configuration)
+        val headlessPaused = headlessVideoOnly && !live
+        val transportLabel = if (headlessPaused) "Play" else "Pause"
         fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
         fun focused(label: String): Boolean {
             if (android.os.Build.VERSION.SDK_INT in 29..32) return activeComposeFocused(label)
@@ -282,19 +293,22 @@ class PlaybackEngineFixtureTest {
             }
             fail("D-pad Right must reach $label from the transport")
         }
-        FixtureServer().use { server ->
+        FixtureServer(videoOnly = headlessVideoOnly).use { server ->
             val activity = host()
             val frames = AtomicInteger()
             val exits = AtomicInteger()
             val focusEvents = observeControlFocus()
             val item = NikItem("back-current", "Player Back fixture", null, null)
             val next = NikItem("back-next", "Next fixture episode", null, null)
+            var pausedVlcFrame: PausedVlcFrameTestProbe.Snapshot? = null
+            var lastPausedVlcProbe = 0L
             try {
                 instrumentation.setInTouchMode(false)
                 main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
                     CompositionLocalProvider(LocalViewerLayout provides com.nikhil.niktv.data.ViewerLayout.EASY) {
                         val media = remember { PlayingMedia(item, "${server.base}/movie.mp4", if (live) CatalogType.LIVE_TV else CatalogType.SERIES,
-                            episodeQueue = listOf(item, next), progressKey = "back-$engine", profileKey = "isolated-back") }
+                            episodeQueue = listOf(item, next), progressKey = "back-$engine", profileKey = "isolated-back",
+                            playWhenReady = !headlessPaused, resumePositionMillis = if (headlessPaused) 1_000L else 0L) }
                         if (sports) com.nikhil.niktv.sports.player.PlayerScreen(media,
                             playbackDomain = PlaybackDomain.SPORTS,
                             onBack = { exits.incrementAndGet() }, onRetry = {}, onRetryAlternateDecoder = {},
@@ -307,20 +321,39 @@ class PlaybackEngineFixtureTest {
                             onVideoFrameRendered = { frames.incrementAndGet() })
                     }
                 } } }
-                await("The local video renders") { frames.get() > 0 }
+                await("The local video renders") {
+                    if (headlessVideoOnly && engine == com.nikhil.niktv.model.PlaybackEngine.VLC) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastPausedVlcProbe >= 250L) {
+                            pausedVlcFrame = PausedVlcFrameTestProbe.read(activity, sports)
+                            lastPausedVlcProbe = now
+                        }
+                        if (live) pausedVlcFrame?.let { snapshot ->
+                            // Live has no cold-paused prepare path. Prove it is
+                            // actually playing painted video and advancing from
+                            // its initial zero position before sending UI keys.
+                            snapshot.session && snapshot.playing == true && snapshot.viewsAttached == true &&
+                                snapshot.video != null && snapshot.coloredSamples > 30 &&
+                                snapshot.position?.let { it > 0L } == true
+                        } == true else pausedVlcFrame?.ready == true
+                    } else frames.get() > 0
+                }
+                pausedVlcFrame?.let { snapshot -> instrumentation.sendStatus(2, android.os.Bundle().apply {
+                    putString("stream", "\nHeadless VLC actual frame (live=$live, paused=$headlessPaused): $snapshot; callbacks=${frames.get()}\n")
+                }) }
                 key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
                 await("D-pad OK reveals the player controls") { control("More controls") != null }
                 key(android.view.KeyEvent.KEYCODE_BACK)
                 await("Initial Back hides controls") { control("More controls") == null }
                 key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Down focuses Pause") { focused("Pause") }
+                await("Down focuses $transportLabel") { focused(transportLabel) }
                 val downBackAt = focusEvents.size
                 key(android.view.KeyEvent.KEYCODE_BACK)
                 await("One Back after Down hides controls") { control("More controls") == null }
                 assertEquals(0, exits.get())
                 assertTrue("Dismissal must not visit Previous", focusEvents.drop(downBackAt).none { it.contains("Previous", true) })
                 key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Down reopens controls") { focused("Pause") }
+                await("Down reopens controls") { focused(transportLabel) }
                 if (live) {
                     if (sports) {
                         // Follow the actual live transport path; ACTION_FOCUS on
@@ -371,12 +404,20 @@ class PlaybackEngineFixtureTest {
                 await("Next Back hides the transport while staying in playback") { control("More controls") == null }
                 assertEquals(0, exits.get())
                 key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-                await("OK reopens controls on Play or Pause") { focused("Pause") || focused("Play") }
+                await("OK reopens controls on its transport action") {
+                    if (headlessPaused) focused(transportLabel) else focused("Pause") || focused("Play")
+                }
                 key(android.view.KeyEvent.KEYCODE_BACK)
                 await("Back hides reopened controls") { control("More controls") == null }
                 key(android.view.KeyEvent.KEYCODE_BACK)
                 await("Back from the bare video leaves playback") { exits.get() == 1 }
             } catch (failure: AssertionError) {
+                if (headlessVideoOnly && engine == com.nikhil.niktv.model.PlaybackEngine.VLC) {
+                    val state = runCatching { PausedVlcFrameTestProbe.read(activity, sports) }.getOrNull() ?: pausedVlcFrame
+                    instrumentation.sendStatus(2, android.os.Bundle().apply {
+                        putString("stream", "\nHeadless VLC failure state (live=$live, paused=$headlessPaused): $state; callbacks=${frames.get()}\n")
+                    })
+                }
                 NavigationAuditEvidence.capture("player-back-failure-$engine")
                 throw failure
             } finally {
@@ -387,10 +428,101 @@ class PlaybackEngineFixtureTest {
         }
     }
 
+    /**
+     * Diagnostic A/B for a TV whose HDMI audio sink is inactive. Both inputs
+     * contain the identical encoded video; the second asset only removes AAC.
+     * No player/track/audio policy is modified by this comparison.
+     */
+    @Test fun audioVersusVideoOnlyReportsHeadlessPlaybackClock() {
+        check(context.packageName.endsWith(".regression"))
+        val outcomes = linkedMapOf<String, Boolean>()
+        for (videoOnly in listOf(false, true)) FixtureServer(videoOnly = videoOnly).use { server ->
+            val activity = host()
+            val firstFrames = AtomicInteger()
+            val title = "Compact controls fixture"
+            val label = if (videoOnly) "video-only" else "silent-aac"
+            var native: ExoPlayer? = null
+            try {
+                main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
+                    val media = remember { PlayingMedia(NikItem("ribbon", title, null, null), "${server.base}/movie.mp4",
+                        CatalogType.MOVIES, progressKey = "ribbon-false-MEDIA3", profileKey = "isolated-ribbon",
+                        alternateSource = com.nikhil.niktv.model.AlternatePlaybackSource(
+                            com.nikhil.niktv.data.AlternateSourceTarget(title, false),
+                            listOf(com.nikhil.niktv.data.AlternateStream("moviebox:fixture", "1080p · MovieBox", "${server.base}/movie.mp4",
+                                format = "mp4", height = 1080)), "moviebox:fixture", "isolated-ribbon")) }
+                    PlayerScreen(media, onBack = {}, onRetry = {}, onRetryAlternateDecoder = {},
+                        onPlaybackAuthorizationFailure = {}, onPlayPrevious = {}, onPlayNext = {}, onProgress = { _, _, _ -> },
+                        playbackEngine = com.nikhil.niktv.model.PlaybackEngine.MEDIA3, controlsTimeoutSeconds = 0,
+                        startFullscreen = true, onVideoFrameRendered = { firstFrames.incrementAndGet() },
+                        onChooseAlternateSource = { _, _ -> }, onDownload = {})
+                } } }
+                await("$label diagnostic mounts the native Media3 player") {
+                    main {
+                        fun visit(view: android.view.View) {
+                            if (view is androidx.media3.ui.PlayerView) native = view.player as? ExoPlayer
+                            if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                        }
+                        visit(activity.window.decorView)
+                    }
+                    native != null
+                }
+                val started = SystemClock.elapsedRealtime()
+                var initialPosition = 0L
+                var maximumPosition = 0L
+                var lastRequestCount = 0
+                repeat(11) { sample ->
+                    if (sample > 0) {
+                        val remaining = started + sample * 1_000L - SystemClock.elapsedRealtime()
+                        if (remaining > 0L) SystemClock.sleep(remaining)
+                    }
+                    var status = ""
+                    main {
+                        val player = checkNotNull(native)
+                        val position = player.currentPosition
+                        if (sample == 0) initialPosition = position
+                        maximumPosition = maxOf(maximumPosition, position)
+                        val counters = player.videoDecoderCounters
+                        counters?.ensureUpdated()
+                        status = "state=${player.playbackState} ready=${player.playbackState == Player.STATE_READY} " +
+                            "playWhenReady=${player.playWhenReady} isPlaying=${player.isPlaying} positionMs=$position " +
+                            "bufferedPositionMs=${player.bufferedPosition} bufferedDurationMs=${player.totalBufferedDuration} " +
+                            "firstFrames=${firstFrames.get()} renderedFrames=${counters?.renderedOutputBufferCount} " +
+                            "suppression=${player.playbackSuppressionReason} errorCode=${player.playerError?.errorCode}"
+                    }
+                    val requests = server.paths.size
+                    assertTrue("$label cumulative fixture requests are monotonic", requests >= lastRequestCount)
+                    lastRequestCount = requests
+                    val line = "headless-clock input=$label sample=$sample elapsedMs=${SystemClock.elapsedRealtime() - started} " +
+                        "$status requests=$requests activeRequests=${server.current.get()}"
+                    android.util.Log.i("NikTvFixture", line)
+                    instrumentation.sendStatus(2, android.os.Bundle().apply { putString("stream", "\n$line\n") })
+                }
+                val advances = maximumPosition - initialPosition >= 2_000L
+                outcomes[label] = advances
+                val result = "headless-clock result input=$label advances=$advances initialMs=$initialPosition maxMs=$maximumPosition " +
+                    "requests=${server.paths.size} paths=${synchronized(server.paths) { server.paths.toList() }}"
+                instrumentation.sendStatus(2, android.os.Bundle().apply { putString("stream", "\n$result\n") })
+                NavigationAuditEvidence.capture("headless-clock-$label")
+            } finally { main { activity.finish() }; instrumentation.waitForIdleSync() }
+        }
+        instrumentation.sendStatus(2, android.os.Bundle().apply { putString("stream", "\nHeadless A/V clock comparison: $outcomes\n") })
+        assertEquals("The video-only control must advance before attributing failure to an audio clock", true, outcomes["video-only"])
+    }
+
+    /**
+     * Exercises the real control ribbons, not audio output. Explicitly passing
+     * `-e headlessVideoOnly true` selects the identical video without AAC on TV
+     * only, where an inactive HDMI sink can leave AudioTrack's clock stalled.
+     * Once that opt-in session genuinely advances, pause it through the media
+     * key so the finite clip cannot end during the longer control traversal.
+     * Default runs and all other playback tests retain the audiovisual source.
+     */
     @Test fun bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines() {
         check(context.packageName.endsWith(".regression"))
         val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
+        val headlessVideoOnly = InstrumentationRegistry.getArguments().getString("headlessVideoOnly").equals("true", ignoreCase = true) &&
+            context.isTvLikeDevice(context.resources.configuration)
         fun rect(label: String, prefix: Boolean = false): android.graphics.Rect {
             var node = checkNotNull(control(label, prefix))
             while (!node.isFocusable && node.parent != null) node = node.parent
@@ -417,12 +549,15 @@ class PlaybackEngineFixtureTest {
         }
         for (sports in listOf(false, true)) for (engine in listOf(
             com.nikhil.niktv.model.PlaybackEngine.MEDIA3, com.nikhil.niktv.model.PlaybackEngine.VLC)) {
-            FixtureServer().use { server ->
+            FixtureServer(videoOnly = headlessVideoOnly).use { server ->
                 val activity = host()
                 val frames = AtomicInteger()
                 val retries = AtomicInteger()
                 val title = "Compact controls fixture"
                 val downloadClicks = AtomicInteger()
+                val advancingPosition = AtomicLong()
+                val playbackIntent = AtomicInteger(1)
+                val transportLabel = if (headlessVideoOnly) "Play" else "Pause"
                 try {
                     main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
                         val media = remember { PlayingMedia(NikItem("ribbon", title, null, null), "${server.base}/movie.mp4",
@@ -433,25 +568,39 @@ class PlaybackEngineFixtureTest {
                                 "moviebox:fixture", "isolated-ribbon")) }
                         if (sports) com.nikhil.niktv.sports.player.PlayerScreen(media, onBack = {},
                             onRetry = { retries.incrementAndGet() }, onRetryAlternateDecoder = { retries.incrementAndGet() }, onPlaybackAuthorizationFailure = { retries.incrementAndGet() },
-                            onPlayPrevious = {}, onPlayNext = {}, onProgress = { _, _, _ -> },
+                            onPlayPrevious = {}, onPlayNext = {}, onProgress = { _, position, _ -> advancingPosition.set(position) },
                             playbackEngine = engine, controlsTimeoutSeconds = 0, startFullscreen = true,
+                            onPlaybackIntentChanged = { playbackIntent.set(if (it) 1 else 0) },
                             onVideoFrameRendered = { frames.incrementAndGet() },
                             onChooseAlternateSource = { _, _ -> }, onDownload = { downloadClicks.incrementAndGet() })
                         else PlayerScreen(media, onBack = {}, onRetry = { retries.incrementAndGet() },
                             onRetryAlternateDecoder = { retries.incrementAndGet() }, onPlaybackAuthorizationFailure = { retries.incrementAndGet() }, onPlayPrevious = {}, onPlayNext = {},
-                            onProgress = { _, _, _ -> }, playbackEngine = engine, controlsTimeoutSeconds = 0, startFullscreen = true,
+                            onProgress = { _, position, _ -> advancingPosition.set(position) }, playbackEngine = engine, controlsTimeoutSeconds = 0, startFullscreen = true,
+                            onPlaybackIntentChanged = { playbackIntent.set(if (it) 1 else 0) },
                             onVideoFrameRendered = { frames.incrementAndGet() },
                             onChooseAlternateSource = { _, _ -> }, onDownload = { downloadClicks.incrementAndGet() })
                     } } }
                     await("$sports/$engine renders the local fixture") { frames.get() > 0 }
+                    // A decoder can paint the first frame while the player is
+                    // still buffering. Controls must be tested over a healthy
+                    // session, not one later replaced by the startup error panel.
+                    await("$sports/$engine advances the local fixture before control navigation") {
+                        advancingPosition.get() > 0L
+                    }
                     showStabilityControls(activity, title)
+                    if (headlessVideoOnly) {
+                        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+                        await("$sports/$engine pauses the proven advancing headless fixture") {
+                            playbackIntent.get() == 0 && control("Play") != null && control("Playback unavailable") == null
+                        }
+                    }
                     await("Native duration exposes seek and rewind controls") {
                         control("Current playback time ", true) != null && control("Back 10 seconds") != null
                     }
                     // showStabilityControls uses a video tap. Establish actual
                     // remote input before asserting remote-only highlight/focus.
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-                    await("D-pad enters the visible transport on Pause") { focused("Pause") }
+                    await("D-pad enters the visible transport on $transportLabel") { focused(transportLabel) }
                     repeat(12) {
                         if (!focused("More controls")) {
                             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -460,9 +609,9 @@ class PlaybackEngineFixtureTest {
                     }
                     await("D-pad reaches the persistent settings trigger") { focused("More controls") }
                     // Compare the same unfocused transport state before/after
-                    // Settings opens. Pause intentionally zooms while focused;
+                    // Settings opens. Transport intentionally zooms while focused;
                     // its earlier focused bounds are not a dock-layout baseline.
-                    val play = rect("Pause")
+                    val play = rect(transportLabel)
                     val seek = rect("Current playback time ", true)
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Inline settings open without moving their persistent origin") { focused("Hide extra controls") }
@@ -471,8 +620,8 @@ class PlaybackEngineFixtureTest {
                     NavigationAuditEvidence.capture("bottom-settings-production-open-$sports-$engine")
                     val configuration = context.resources.configuration
                     val compact = configuration.usesPhoneLayout(false) || configuration.usesShortWideLayout(false)
-                    if (compact) assertNull("Phone settings use the transport's space", control("Pause"))
-                    else assertEquals("Tablet settings retain transport size", play.height(), rect("Pause").height())
+                    if (compact) assertNull("Phone settings use the transport's space", control(transportLabel))
+                    else assertEquals("Tablet settings retain transport size", play.height(), rect(transportLabel).height())
                     assertTrue("Settings share the bottom transport baseline (including pixel rounding)",
                         kotlin.math.abs(play.centerY() - rect("Subtitles").centerY()) <= 1)
                     assertEquals("Settings leave seek in place", seek, rect("Current playback time ", true))
@@ -497,8 +646,12 @@ class PlaybackEngineFixtureTest {
                         Thread.sleep(180L)
                         assertTrue("No delayed restoration steals focus back to Speed", focused("Video fit:", true))
                     }
+                    val selectedResize = VideoResizePreferences.mode(context).label
                     clickControl("Video fit:", true)
-                    await("Real resize picker opens") { control("Video resize") != null }
+                    await("Real resize picker owns input on its selected mode") {
+                        control("Video resize") != null &&
+                            (if (android.os.Build.VERSION.SDK_INT >= 29) activeComposeFocused(selectedResize) else focused(selectedResize))
+                    }
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Real picker returns to its exact origin") { control("Video resize") == null && focused("Video fit:", true) }
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -541,7 +694,7 @@ class PlaybackEngineFixtureTest {
                     NavigationAuditEvidence.capture("bottom-settings-${if (sports) "sports" else "iptv"}-${engine.name.lowercase()}")
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Closing returns directly to the surviving settings trigger") { control("Hide extra controls") == null && focused("More controls") }
-                    assertNotNull("Transport returns when settings collapse", control("Pause"))
+                    assertNotNull("Transport returns when settings collapse", control(transportLabel))
                     assertEquals("Settings never reload or reauthenticate the stream", 0, retries.get())
                 } finally { main { activity.finish() }; instrumentation.setInTouchMode(true) }
             }
@@ -823,7 +976,7 @@ class PlaybackEngineFixtureTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PlaybackFixtureHostActivity
     }
 
-    internal inner class FixtureServer : AutoCloseable {
+    internal inner class FixtureServer(videoOnly: Boolean = false) : AutoCloseable {
         private val socket = ServerSocket(0)
         private val workers = Executors.newCachedThreadPool()
         private val clients = Collections.synchronizedList(mutableListOf<Socket>())
@@ -843,6 +996,7 @@ class PlaybackEngineFixtureTest {
             ZipInputStream(instrumentation.context.assets.open("playback-fixtures.zip")).use { zip ->
                 while (true) { val entry = zip.nextEntry ?: break; files[entry.name] = zip.readBytes() }
             }
+            if (videoOnly) files["movie.mp4"] = instrumentation.context.assets.open("playback-video-only.mp4").use { it.readBytes() }
             workers.submit {
                 while (!socket.isClosed) try {
                     val client = socket.accept(); clients.add(client)
@@ -951,7 +1105,8 @@ class PlaybackEngineFixtureTest {
         if (afterReplacement) Thread.sleep(300L)
         val deadline = SystemClock.elapsedRealtime() + 3_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            assertNull("Opening controls must not hide a playback failure", control("This title can’t be played right now"))
+            assertNull("Opening controls must not hide a playback failure", control("Playback unavailable")
+                ?: control("This title can’t be played right now"))
             val visible = control("Pause") != null || control("Play") != null
             if (visible && (expectedTitle == null || control(expectedTitle) != null)) return
             if (!visible) {
@@ -1359,9 +1514,10 @@ class PlaybackEngineFixtureTest {
                         await("$engine picker returns focus to its originating button") { control("Close") == null && chooserFocused() }
                         Thread.sleep(300)
                         assertTrue("$engine Retry must not steal picker return focus", chooserFocused())
+                        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                        await("$engine Left returns from the adjacent player action to Retry") { retryFocused() }
                         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP)
-                        await("$engine Up returns from picker action to Retry") { retryFocused() }
-                        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP)
+                        await("$engine Retry Up reaches the compact panel's Details action") { activeComposeFocused("Details") }
                         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
                         await("$engine navigation outside the error can return to Retry") { retryFocused() }
                         repeat(2) {

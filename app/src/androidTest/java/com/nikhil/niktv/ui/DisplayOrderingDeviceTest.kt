@@ -12,6 +12,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.model.*
 import org.junit.Assert.*
@@ -47,10 +52,38 @@ class DisplayOrderingDeviceTest {
         if (node.contentDescription?.toString() == label) return true
         return (0 until node.childCount).any { index -> node.getChild(index)?.let { containsDescription(it, label) } == true }
     }
-    private fun focused(label: String) = find { node -> node.isFocused &&
+    private fun <T> activeCompose(read: (List<SemanticsNode>) -> T): T {
+        var result: Any? = null
+        ins.runOnMainSync {
+            val nodes = mutableListOf<SemanticsNode>()
+            fun visit(view: android.view.View) {
+                if (view is ViewRootForTest) nodes += view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::visit)
+            result = read(nodes)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+    private fun focused(label: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT in 29..32) return activeCompose { nodes -> nodes.any { node ->
+            node.config.getOrNull(SemanticsProperties.Focused) == true &&
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any {
+                    it == label || it == "Moving ${label.removePrefix("Arrange ")}"
+                }
+        } }
+        return find { node -> node.isFocused &&
         if (node.contentDescription?.startsWith("Moving ") == true) node.contentDescription.toString() == "Moving ${label.removePrefix("Arrange ")}"
         else containsDescription(node, label) } != null
+    }
     private fun ordinal(label: String): Int? {
+        // Fire OS can cache the previous BasicText ordinal after a keyed move,
+        // even while the current frame correctly draws the new number.
+        if (android.os.Build.VERSION.SDK_INT in 29..32) return activeCompose { nodes ->
+            nodes.firstOrNull { label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+                ?.config?.getOrNull(SemanticsProperties.Text)?.firstNotNullOfOrNull { it.text.toIntOrNull() }
+        }
         val parent = find { it.contentDescription?.toString() == label }?.parent ?: return null
         return (0 until parent.childCount).firstNotNullOfOrNull { parent.getChild(it)?.text?.toString()?.toIntOrNull() }
     }

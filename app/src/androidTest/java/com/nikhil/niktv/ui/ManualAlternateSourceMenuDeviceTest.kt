@@ -27,7 +27,7 @@ class ManualAlternateSourceMenuDeviceTest {
         var searches=0
         var committed=0
         fun nodes():List<AccessibilityNodeInfo> {
-            ins.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
             val all=mutableListOf<AccessibilityNodeInfo>()
             fun visit(n:AccessibilityNodeInfo?){n?:return;all+=n;repeat(n.childCount){visit(n.getChild(it))}}
             visit(ins.uiAutomation.rootInActiveWindow)

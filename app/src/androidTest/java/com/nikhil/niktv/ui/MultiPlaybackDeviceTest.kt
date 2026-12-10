@@ -300,6 +300,7 @@ class MultiPlaybackDeviceTest {
     @Test fun savedCombinationReopensBothPanesAndSavesCurrentLayout() {
         val host = host()
         var captured: SavedPlaybackCombination? = null
+        val savedSelections = java.util.concurrent.CopyOnWriteArrayList<Int>()
         try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
             var saved = SavedPlaybackCombination("fixture-saved", listOf(
                 SavedPlaybackPane(channel(0), CatalogType.MOVIES, positionMillis = 1200),
@@ -321,21 +322,33 @@ class MultiPlaybackDeviceTest {
                     assertTrue("Combination has its own portable preference", combinations.contains("fixture-saved"))
                 } finally { localStore.saveFavorites(before) }
             }
+            assertEquals("Portable combination retains the selected pane", 1, saved.selectedIndex)
             val primary = media("${server.base}/movie.mp4", CatalogType.MOVIES).copy(resumePositionMillis = 1200,
                 savedCombination = saved, companionMedia = listOf(PlayingMedia(channel(1), "${server.base}/movie.mp4", CatalogType.LIVE_TV)))
             val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") },
-                { error("Restored links must not resolve again") }, saveCombination = { value, _ -> captured = value })
+                { error("Restored links must not resolve again") }, saveCombination = { value, _ ->
+                    captured = value
+                    savedSelections += value.selectedIndex
+                    ins.sendStatus(2, android.os.Bundle().apply {
+                        putString("stream", "\nSaved-combination snapshot selected=${value.selectedIndex} panes=${value.panes.size} ratio=${value.ratio}\n")
+                    })
+                })
             main { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
                     PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3)
                 }
             } } }
             await("Saved combination opens automatically") { button("Save combination") != null && button("Fixture channel 1") != null }
+            await("Saved combination finishes entry before explicit save") { focused("Single player") }
+            NavigationAuditEvidence.capture("saved-combination-before-explicit-save")
+            // Entry also saves a snapshot automatically. Only a new callback can
+            // establish that pressing Save captured the current pane/layout.
+            main { captured = null }
             activate("Save combination")
             await("Save callback receives pane state") { captured != null }
             val snapshot = requireNotNull(captured)
             assertEquals(saved.id, snapshot.id); assertEquals(2, snapshot.panes.size)
-            assertEquals(1, snapshot.selectedIndex)
+            assertEquals("Saved active pane; snapshot history=$savedSelections", 1, snapshot.selectedIndex)
             assertEquals(.6f, snapshot.ratio, .0001f)
             assertEquals(0L, snapshot.panes[1].positionMillis)
             assertTrue(snapshot.panes[0].positionMillis >= 1200)

@@ -2,6 +2,7 @@ package com.nikhil.niktv.ui
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
+import android.media.AudioManager
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
@@ -33,6 +34,11 @@ class AuditAutomationListener : RunListener() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         check(instrumentation.targetContext.packageName.endsWith(".regression")) {
             "Audit automation is restricted to the isolated regression package"
+        }
+        val audio = instrumentation.targetContext.getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        check(audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)) {
+            "Navigation audit requires muted media before launching a fixture"
         }
         val automation = instrumentation.uiAutomation
         originalFlags = automation.serviceInfo.flags

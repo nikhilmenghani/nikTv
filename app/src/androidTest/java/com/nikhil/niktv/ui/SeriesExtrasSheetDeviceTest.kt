@@ -46,7 +46,10 @@ class SeriesExtrasSheetDeviceTest {
     private fun verify(wide: Boolean, touch: Boolean = false) {
         check(ins.targetContext.packageName.endsWith(".regression"))
         ins.setInTouchMode(touch)
-        val type = if (wide) LandscapeSearchFixtureHostActivity::class.java else PortraitFixtureHostActivity::class.java
+        // TV uses the wide series route. Forcing a portrait Activity there
+        // letterboxes that route and hides controls outside an artificial window.
+        val television = ins.targetContext.isTvLikeDevice(ins.targetContext.resources.configuration)
+        val type = if (wide || television) LandscapeSearchFixtureHostActivity::class.java else PortraitFixtureHostActivity::class.java
         val host = ins.startActivitySync(Intent(ins.targetContext, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
         val card = DiscoveryCard(1, true, "Series sheet fixture", overview = "Fixture description")
         val details = DiscoveryDetails(card, cast = listOf(DiscoveryPerson("Fixture actor", "Lead", id = 1)), seasons = listOf(1))

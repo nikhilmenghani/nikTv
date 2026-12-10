@@ -241,8 +241,8 @@ class AdminProfilesDeviceTest {
         }
         return visit(ins.uiAutomation.rootInActiveWindow)
     }
-    private fun await(message: String, check: () -> Boolean) {
-        val end = SystemClock.uptimeMillis() + 10000
+    private fun await(message: String, timeoutMillis: Long = 10_000L, check: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + timeoutMillis
         while (SystemClock.uptimeMillis() < end) { if (check()) return; Thread.sleep(50) }
         NavigationAuditEvidence.capture("profile-settings-failure-$message")
         fail(message)
@@ -263,11 +263,17 @@ class AdminProfilesDeviceTest {
             return visit(ins.uiAutomation.rootInActiveWindow)
         }
         val node = requireNotNull(firstInput())
-        val rect = android.graphics.Rect().also(node::getBoundsInScreen)
-        val now = SystemClock.uptimeMillis()
-        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
-            val event = android.view.MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, rect.centerX().toFloat(), rect.centerY().toFloat(), 0)
-            try { assertTrue(ins.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        if (ins.targetContext.isTvLikeDevice(ins.targetContext.resources.configuration)) {
+            assertTrue("Name field accepts remote focus", node.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        } else {
+            val rect = android.graphics.Rect().also(node::getBoundsInScreen)
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, rect.centerX().toFloat(), rect.centerY().toFloat(), 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                try { assertTrue(ins.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            }
         }
         await("Name editor activated") { firstInput()?.isEditable == true }
         assertTrue(requireNotNull(firstInput()).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
@@ -276,9 +282,39 @@ class AdminProfilesDeviceTest {
         key(KeyEvent.KEYCODE_BACK)
     }
     private fun digits(value: String) { value.forEach { key(KeyEvent.KEYCODE_0 + (it - '0')) } }
+    /** Fire OS can retain outgoing AX actions; use the active composed owner. */
+    private fun nativeAction(label: String, invoke: Boolean = false, requiresFocus: Boolean = false): Boolean {
+        var accepted = false
+        ins.runOnMainSync {
+            var click: (() -> Boolean)? = null
+            fun visit(view: View) {
+                if (click != null) return
+                if (view is ViewRootForTest) {
+                    val node = view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).firstOrNull { n ->
+                        (label in n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                            n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }) &&
+                            n.config.getOrNull(SemanticsProperties.Disabled) == null &&
+                            (!requiresFocus || n.config.getOrNull(SemanticsProperties.Focused) == true) &&
+                            n.config.getOrNull(SemanticsActions.OnClick)?.action != null
+                    }
+                    click = node?.config?.getOrNull(SemanticsActions.OnClick)?.action
+                }
+                if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::visit)
+            accepted = click?.let { if (invoke) it() else true } == true
+        }
+        return accepted
+    }
     private fun activate(label: String) {
-        await("Fresh enabled action $label") { find(label) != null && action(label).isEnabled }
-        assertTrue(action(label).performAction(AccessibilityNodeInfo.ACTION_CLICK)); ins.waitForIdleSync()
+        if (android.os.Build.VERSION.SDK_INT in 29..32) {
+            await("Fresh enabled action $label") { nativeAction(label) }
+            assertTrue(nativeAction(label, invoke = true))
+        } else {
+            await("Fresh enabled action $label") { find(label) != null && action(label).isEnabled }
+            assertTrue(action(label).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        ins.waitForIdleSync()
     }
     @Test fun regularSettingsAllowVisibilityAndPortalConfigurationWithoutAdmin() {
         val context = ins.targetContext
@@ -463,10 +499,26 @@ class AdminProfilesDeviceTest {
             if (!action("Sports").isChecked) activate("Sports")
             activate("Create & open")
             await("Create sets a profile PIN using the keypad") { find("Set password for Admin created viewer") != null }
-            digits("1357"); activate("Next"); digits("1357"); activate("Set password")
-            await("New person is persisted with a distinct identity") { runBlocking(Dispatchers.IO) {
-                users.profiles.first().any { it.name == "Admin created viewer" && it.id !in profiles.map { old -> old.id } }
-            } }
+            await("The PIN keypad owns its native input window before typing") {
+                if (android.os.Build.VERSION.SDK_INT in 29..32) nativeAction("1", requiresFocus = true)
+                else find("1") != null && action("1").isFocused
+            }
+            digits("1357"); activate("Next")
+            await("PIN keypad advances to confirmation before more digits") {
+                if (android.os.Build.VERSION.SDK_INT in 29..32) nativeAction("OK") else find("OK") != null
+            }
+            digits("1357")
+            val saveStarted = SystemClock.elapsedRealtime()
+            activate("Set password")
+            try {
+                await("New person is persisted with a distinct identity", timeoutMillis = 30_000L) { runBlocking(Dispatchers.IO) {
+                    users.profiles.first().any { it.name == "Admin created viewer" && it.id !in profiles.map { old -> old.id } }
+                } }
+            } finally {
+                ins.sendStatus(2, android.os.Bundle().apply {
+                    putString("stream", "\nAdmin asynchronous PIN/profile save awaited ${SystemClock.elapsedRealtime() - saveStarted} ms\n")
+                })
+            }
             val created = runBlocking(Dispatchers.IO) { users.profiles.first().first { it.name == "Admin created viewer" } }
             assertEquals("1357", created.adminPinValue)
             assertEquals(UserProfileType.GENERAL, created.type)

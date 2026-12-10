@@ -7,6 +7,8 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -15,6 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.discovery.*
@@ -54,6 +60,25 @@ class TmdbBrowseControlsDeviceTest {
         return null
     }
     private fun focused(label: String): Boolean {
+        // Fire OS API 30 can retain virtual accessibility focus from the
+        // preceding sheet. Read the focused owner in the active native window.
+        if (Build.VERSION.SDK_INT in 29..32) {
+            var found = false
+            i.runOnMainSync {
+                fun visit(view: View) {
+                    if (view is ViewRootForTest) found = found || view.semanticsOwner
+                        .getAllSemanticsNodes(mergingEnabled = true).any { item ->
+                            item.config.getOrNull(SemanticsProperties.Focused) == true &&
+                                (label in item.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                                    item.config.getOrNull(SemanticsProperties.Text).orEmpty().firstOrNull()?.text == label)
+                        }
+                    if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                }
+                android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .filter { it.hasWindowFocus() }.forEach(::visit)
+            }
+            return found
+        }
         var n = node(label)
         repeat(10) { n?.refresh(); if (n?.isFocused == true) return true; n = n?.parent }
         return false
@@ -61,7 +86,23 @@ class TmdbBrowseControlsDeviceTest {
     private fun await(message: String, condition: () -> Boolean) {
         val until = SystemClock.uptimeMillis() + 8_000
         while (!condition() && SystemClock.uptimeMillis() < until) Thread.sleep(40)
-        assertTrue(message, condition())
+        if (!condition()) {
+            NavigationAuditEvidence.capture("tmdb-browse-failure-${message.take(40).replace(' ', '-')}")
+            val focus = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= 29) i.runOnMainSync {
+                fun visit(view: View) {
+                    if (view is ViewRootForTest) view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                        .filter { it.config.getOrNull(SemanticsProperties.Focused) == true }.forEach {
+                            focus += (it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                                it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text }).joinToString(" / ")
+                        }
+                    if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                }
+                android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .filter { it.hasWindowFocus() }.forEach(::visit)
+            }
+            fail("$message; active native Compose focus=$focus")
+        }
     }
     private fun key(code: Int) = i.sendKeyDownUpSync(code)
     private fun click(label: String) {

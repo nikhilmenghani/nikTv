@@ -4,11 +4,18 @@ import android.app.Application
 import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,6 +24,7 @@ import com.nikhil.niktv.model.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.roundToInt
 
 /** Full cast-dialog -> series route, using only fixed public metadata and fake actions. */
 class DiscoveryCastEpisodeNavigationDeviceTest {
@@ -87,62 +95,104 @@ class DiscoveryCastEpisodeNavigationDeviceTest {
             await("Parent detail owns the window and focuses Play latest") {
                 focused("Play latest") && vm.state.value.episodes.isNotEmpty()
             }
-            repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
-            await("Parent Down reaches visible Cast action") { focused("Cast") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Parent Right reaches My List") { focused("My List") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Parent Right reaches the combined More action") { focused("More") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Cast panel expands") { focused("Hide cast") }
+            remoteTo("Cast")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Cast opens in its own sheet") { focused("Close Cast") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Expanded cast Down enters actor") { focused(actor.name) }
+            await("Cast sheet Down enters actor") { focused(actor.name) }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Actor Up reaches the sheet Close control") { focused("Close Cast") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Cast Back returns directly to More") { !present("Close Cast") && focused("More") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            remoteTo("Cast")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Reopening Cast still enters its Close control") { focused("Close Cast") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Reopened Cast reaches the same actor") { focused(actor.name) }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Actor credits dialog opens and focuses target series") {
-                label(actor.name) != null && focused(target.title)
+                present(actor.name) && focused(target.title)
             }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Cast selection opens the complete target detail route") {
                 vm.state.value.detail?.key == target.key && vm.state.value.season == 1 &&
-                    vm.state.value.episodes.size == 7 && focused("Play latest") && label(actor.name) == null
+                    vm.state.value.episodes.size == 7 && focused("Play latest") && !present(actor.name)
             }
-            repeat(3) { key(KeyEvent.KEYCODE_DPAD_RIGHT) }
-            await("Cast detail Down reaches visible Related action") { focused("Related") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Target Right reaches My List") { focused("My List") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Target Right reaches More") { focused("More") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            remoteTo("Related")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Related uses the sheet even when its result is empty") { focused("Close Related") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Related Back also returns directly to More") { !present("Close Related") && focused("More") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Cast detail Related Down reaches Search toolbar") { focused("Search episodes") }
+            await("More Down enters the current series episode") { focused("Cast series episode 7") }
+            // Select the production poster layout through its real menu. Other
+            // fixtures may have saved List view for this isolated viewer.
+            remoteTo("Episode options")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            remoteTo("Poster row")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Choosing the layout restores its options trigger") { !present("Poster row") && focused("Episode options") }
             NavigationAuditEvidence.capture("cast-series-detail-episode-toolbar")
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Cast detail toolbar Down enters first episode") { focused("Cast series episode 7") }
+            await("Target toolbar Down enters the first poster episode") { focused("Cast series episode 7") }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Episode Left reaches selected Season 1") { focused("Season 1") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("The season sheet opens on selected Season 1") { present("Choose season") && focused("Season 1") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Second and final season can focus without selecting it") { focused("Season 2") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right from Season 2 enters the selected Season 1 episode list") { focused("Cast series episode 7") }
+            assertFalse("Focusing an unselected season never loads it", loads.any { it.endsWith(":2") })
+            key(KeyEvent.KEYCODE_BACK)
+            await("Closing the season sheet restores the selected dropdown") { !present("Choose season") && focused("Season 1") }
             assertEquals(1, vm.state.value.season)
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Episode Down reaches another episode after cast navigation") { focused("Cast series episode 6") }
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
-            await("Left still returns to selected Season 1") { focused("Season 1") }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Season 2 remains reachable") { focused("Season 2") }
+            await("The season dropdown Down restores the current episode") { focused("Cast series episode 7") }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right restores the remembered episode after cast navigation") { focused("Cast series episode 6") }
-            key(KeyEvent.KEYCODE_DPAD_LEFT)
-            await("Remembered episode Left returns to Season 1") { focused("Season 1") }
+            await("Poster Right reaches the adjacent episode after cast navigation") { focused("Cast series episode 6") }
             key(KeyEvent.KEYCODE_DPAD_UP)
-            await("First season Up reaches toolbar") { focused("Search episodes") }
+            await("Episode Up reaches its options toolbar") { focused("Episode options") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Toolbar Left reaches Search") { focused("Search episodes") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Search Left reaches the season dropdown") { focused("Season 1") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Reopening seasons still focuses the selected season") { present("Choose season") && focused("Season 1") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Toolbar Down restores the episode") { focused("Cast series episode 6") }
+            await("Another season can be browsed without selecting it") { focused("Season 2") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores the original season control") { !present("Choose season") && focused("Season 1") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Toolbar Down restores the remembered episode") { focused("Cast series episode 6") }
             assertFalse("Focus alone must never load Season 2", loads.any { it.endsWith(":2") })
             assertEquals("Revealing the header/episode pane must not reload the first season", 1,
                 loads.count { it == "${target.key}:1" })
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Remembered episode returns to options") { focused("Episode options") }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
-            await("Return to first season before selecting another") { focused("Season 1") }
+            await("Options Left returns to Search") { focused("Search episodes") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Search Left reaches Season 1 before selecting another") { focused("Season 1") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Season choices open before selection") { present("Choose season") && focused("Season 1") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Second season is selectable") { focused("Season 2") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Second season finishes loading without losing sidebar focus") {
-                vm.state.value.season == 2 && vm.state.value.episodes.size == 7 && focused("Season 2")
+            await("Second season finishes loading without losing dropdown focus") {
+                vm.state.value.season == 2 && vm.state.value.episodes.size == 7 && !present("Choose season") && focused("Season 2")
             }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right enters newly loaded second-season episodes") { focused("Cast series episode 7") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters newly loaded second-season episodes") { focused("Cast series episode 7") }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left returns to the now-selected Season 2") { focused("Season 2") }
             assertTrue("Opening details and navigating never plays or searches providers", actions.isEmpty())
@@ -157,7 +207,31 @@ class DiscoveryCastEpisodeNavigationDeviceTest {
 
     private fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
     private fun label(value: String) = find { it.text?.toString() == value || it.contentDescription?.toString() == value }
+    private fun <T> activeCompose(read: (List<SemanticsNode>) -> T): T {
+        var result: Any? = null
+        instrumentation.runOnMainSync {
+            val nodes = mutableListOf<SemanticsNode>()
+            fun visit(view: View) {
+                if (view is ViewRootForTest) nodes += view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .filter { it.hasWindowFocus() && it.isShown }.forEach(::visit)
+            result = read(nodes)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+    private fun labels(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+        node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+    private fun present(value: String): Boolean = if (android.os.Build.VERSION.SDK_INT >= 29)
+        activeCompose { nodes -> nodes.any { value in labels(it) } } else label(value) != null
     private fun focused(value: String): Boolean {
+        // Fire OS API 30 can retain virtual-node focus from a closed window in
+        // accessibility's cache. Observe the actual active Compose owner.
+        if (android.os.Build.VERSION.SDK_INT in 29..32) return activeCompose { nodes -> nodes.any {
+            it.config.getOrNull(SemanticsProperties.Focused) == true && value in labels(it)
+        } }
         if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
         val tree = instrumentation.uiAutomation.rootInActiveWindow
         val current = tree?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
@@ -169,6 +243,45 @@ class DiscoveryCastEpisodeNavigationDeviceTest {
                 action.isFocused || action == owner
             }
         } != null
+    }
+    private data class RemoteTarget(val labels: List<String>, val bounds: Rect)
+    private fun remoteGeometry(target: String): Pair<RemoteTarget?, RemoteTarget?> {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return activeCompose { nodes ->
+            fun snapshot(node: SemanticsNode?): RemoteTarget? = node?.let {
+                val bounds = it.boundsInWindow
+                RemoteTarget(labels(it), Rect(bounds.left.roundToInt(), bounds.top.roundToInt(),
+                    bounds.right.roundToInt(), bounds.bottom.roundToInt()))
+            }
+            snapshot(nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }) to
+                snapshot(nodes.firstOrNull { target in labels(it) && it.config.getOrNull(SemanticsProperties.Focused) != null })
+        }
+        fun snapshot(node: AccessibilityNodeInfo?): RemoteTarget? = node?.let {
+            RemoteTarget(listOfNotNull(it.text?.toString(), it.contentDescription?.toString()), Rect().also(it::getBoundsInScreen))
+        }
+        val destination = label(target)?.let { generateSequence(it) { node -> node.parent }.firstOrNull { it.isFocusable } }
+        return snapshot(find { it.isFocused }) to snapshot(destination)
+    }
+    /** Only genuine arrow keys: the adaptive menu may use one, two or three columns. */
+    private fun remoteTo(target: String) {
+        await("$target and the active remote focus are attached") {
+            remoteGeometry(target).let { it.first != null && it.second != null }
+        }
+        repeat(12) {
+            if (focused(target)) return
+            val (current, destination) = remoteGeometry(target)
+            val from = requireNotNull(current)
+            val to = requireNotNull(destination)
+            key(when {
+                to.bounds.centerY() < from.bounds.top -> KeyEvent.KEYCODE_DPAD_UP
+                to.bounds.centerY() > from.bounds.bottom -> KeyEvent.KEYCODE_DPAD_DOWN
+                to.bounds.centerX() < from.bounds.centerX() -> KeyEvent.KEYCODE_DPAD_LEFT
+                else -> KeyEvent.KEYCODE_DPAD_RIGHT
+            })
+            await("An arrow advances remote focus toward $target") {
+                focused(target) || remoteGeometry(target).first?.let { it.labels != from.labels || it.bounds != from.bounds } == true
+            }
+        }
+        fail("Remote arrows cannot reach $target")
     }
     private fun find(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -199,6 +312,7 @@ class DiscoveryCastEpisodeNavigationDeviceTest {
         collect(focused)
         val bounds = focused?.let { node -> Rect().also(node::getBoundsInScreen) }
         println("Cast navigation failure: $message; hostFocused=${host?.hasWindowFocus()}; focused=$labels; bounds=$bounds")
+        NavigationAuditEvidence.capture("cast-series-detail-failure")
         fail(message)
     }
 }

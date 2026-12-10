@@ -4,6 +4,8 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -12,6 +14,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.discovery.*
@@ -44,6 +50,24 @@ class ActorControlsDeviceTest {
     }
     private fun focused(label: String): Boolean {
         var n = node(label); repeat(8) { if (n?.isFocused == true) return true; n = n?.parent }; return false
+    }
+    private fun activeWindowFocused(label: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return focused(label)
+        var found = false
+        test.runOnMainSync {
+            fun visit(view: View) {
+                if (view is ViewRootForTest) found = found || view.semanticsOwner
+                    .getAllSemanticsNodes(mergingEnabled = true).any { item ->
+                        item.config.getOrNull(SemanticsProperties.Focused) == true &&
+                            (label in item.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                                item.config.getOrNull(SemanticsProperties.Text).orEmpty().firstOrNull()?.text == label)
+                    }
+                if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .filter { it.hasWindowFocus() && it.hasFocus() }.forEach(::visit)
+        }
+        return found
     }
     private fun host(): PlaybackFixtureHostActivity {
         val context = test.targetContext; check(context.packageName.endsWith(".regression"))
@@ -83,11 +107,11 @@ class ActorControlsDeviceTest {
             action("Sort & filter", AccessibilityNodeInfo.ACTION_CLICK)
             await("Shared controls open") { focused("Sort titles") }
             action("Sort titles", AccessibilityNodeInfo.ACTION_CLICK)
-            await("Selected sort is focused") { focused("Newest first") }
+            await("Selected sort owns focus in the active native picker") { activeWindowFocused("Newest first") }
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-            await("Up reaches the preceding TMDB order choice") { focused("TMDB order") }
+            await("Up reaches the preceding TMDB order choice") { activeWindowFocused("TMDB order") }
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Nested picker returns to its control") { focused("Sort titles") }
+            await("Nested picker returns to its control") { activeWindowFocused("Sort titles") }
             action("Apply", AccessibilityNodeInfo.ACTION_CLICK)
             await("Apply retains its trigger instead of jumping into credits") { focused("Sort & filter") && node("2 titles · TMDB order") != null }
             NavigationAuditEvidence.capture("actor-shared-sort-filter-controls")

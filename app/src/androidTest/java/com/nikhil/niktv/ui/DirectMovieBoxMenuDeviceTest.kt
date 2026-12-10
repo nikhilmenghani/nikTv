@@ -43,7 +43,8 @@ class DirectMovieBoxMenuDeviceTest {
                 val deadline = SystemClock.uptimeMillis() + 8000
                 var target: AccessibilityNodeInfo? = null
                 while (SystemClock.uptimeMillis() < deadline && target == null) {
-                    ins.waitForIdleSync(); ins.uiAutomation.clearCache()
+                    ins.waitForIdleSync()
+                    if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
                     target = find(ins.uiAutomation.rootInActiveWindow, "Search MovieBox")
                     SystemClock.sleep(40)
                 }

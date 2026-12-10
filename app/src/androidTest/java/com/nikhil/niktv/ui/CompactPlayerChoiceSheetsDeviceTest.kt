@@ -68,7 +68,11 @@ class CompactPlayerChoiceSheetsDeviceTest {
         repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_UP) }
         await("Up reaches the formerly inaccessible dismiss control") { focused("Close") }
         val close = bounds("Close")
-        assertTrue("Entire dismiss frame stays in the native window", close.top >= 0 && close.right <= host.window.decorView.width)
+        // Accessibility bounds are in screen coordinates. A portrait activity
+        // may be letterboxed on TV, so its local width is not a screen edge.
+        val nativeWindow = Rect().also { checkNotNull(ins.uiAutomation.rootInActiveWindow?.window).getBoundsInScreen(it) }
+        if (!nativeWindow.contains(close)) NavigationAuditEvidence.capture("compact-speed-dismiss-outside-$wide")
+        assertTrue("Entire dismiss frame stays in the native window: Close=$close, window=$nativeWindow", nativeWindow.contains(close))
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Close Down returns to current preset") { focused("1.25×") }
         repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_UP) }

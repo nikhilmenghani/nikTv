@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import kotlin.math.roundToInt
 
 /** Isolated season/episode remote navigation: no providers, playback or normal app data. */
 class SeriesEpisodeNavigationDeviceTest {
@@ -65,6 +74,7 @@ class SeriesEpisodeNavigationDeviceTest {
                 playbackReturnFocusId = played.id, loading = true, refreshingEpisodeSeries = setOf(refreshKey),
                 useTmdbEpisodeMetadata = false, restoring = false, homeOpen = false))
             val events = CopyOnWriteArrayList<String>()
+            val composedEpisodeCount = AtomicInteger()
             val activity = startHost(landscape = true)
             try {
                 await("Saved-episode remote entry uses a genuine wide window") {
@@ -83,10 +93,12 @@ class SeriesEpisodeNavigationDeviceTest {
                 instrumentation.setInTouchMode(false)
                 instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
                     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace provides { events.add(it); diagnostic(it) }) {
-                        DiscoverySeriesContent(model.value, play = { fail("Focus must not start playback") }, closeSeries = {},
+                        val renderedModel = model.value
+                        DiscoverySeriesContent(renderedModel, play = { fail("Focus must not start playback") }, closeSeries = {},
                             toggleFavorite = {}, toggleSeriesWatch = {}, loadSeriesSeason = {}, setUseTmdbEpisodeMetadata = {},
                             refreshTmdbEpisodeCache = {}, downloadForOffline = { _, _, _ -> }, removeOfflineDownload = { _, _ -> },
                             openSearch = {}, openSettings = {}, refreshCatalog = {}, loadMoreEpisodes = {}, openTmdbMovie = {}, openTmdbSeries = {})
+                        SideEffect { composedEpisodeCount.set(renderedModel.items.size) }
                     }
                 } } }
                 await("Refresh activity is visible during the initial load") { label("Updating IPTV episodes") != null }
@@ -96,8 +108,8 @@ class SeriesEpisodeNavigationDeviceTest {
                 await("The user can select a different episode while refresh runs") { focused(episode(8).title) }
                 events.clear()
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..13).map(::episode)) }
-                instrumentation.waitForIdleSync()
-                Thread.sleep(250)
+                await("Inserted episode state is composed") { composedEpisodeCount.get() == 13 }
+                awaitRenderedFocusedBounds(activity, episode(8).title)
                 assertTrue("An inserted episode does not steal focus: $events", focused(episode(8).title))
                 assertFalse("The focused tile stays mounted: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
                 assertNotNull("Background refresh remains visible without replacing the cards", label("Updating IPTV episodes"))
@@ -382,7 +394,6 @@ class SeriesEpisodeNavigationDeviceTest {
                         layoutRequester = layout, onGoToEpisode = { choices.add(it) })
                 }
             } } }
-            instrumentation.waitForIdleSync()
             await("Standalone toolbar is attached") { activity.hasWindowFocus() && label("520 episodes") != null }
             instrumentation.runOnMainSync { sort.requestFocus() }
             await("Sort has remote focus") { focused("Sort episodes") }
@@ -397,11 +408,9 @@ class SeriesEpisodeNavigationDeviceTest {
             assertFalse("Entry focus alone must not open a keyboard", instrumentation.uiAutomation.windows.any {
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD })
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            instrumentation.waitForIdleSync()
             await("Explicit activation makes the number field editable") {
                 find { node -> node.isEditable && node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } } != null
             }
-            instrumentation.waitForIdleSync()
             key(KeyEvent.KEYCODE_3)
             await("First remote digit reaches the field") { find { it.isEditable && it.text?.toString() == "3" } != null }
             key(KeyEvent.KEYCODE_7)
@@ -1197,7 +1206,6 @@ class SeriesEpisodeNavigationDeviceTest {
         val activity = instrumentation.startActivitySync(Intent(context, hostClass)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
         currentHost = activity
-        instrumentation.waitForIdleSync()
         instrumentation.setInTouchMode(false)
         // An empty ComponentActivity need not have a focused content window yet.
         // Each fixture waits for its own rendered content after setContent.
@@ -1210,12 +1218,59 @@ class SeriesEpisodeNavigationDeviceTest {
         // lifecycle-timing failure. The next host launch clears this test task.
         runCatching {
             instrumentation.runOnMainSync { activity.finish() }
-            instrumentation.waitForIdleSync()
         }.onFailure { diagnostic("Fixture cleanup: ${it.javaClass.simpleName}") }
         currentHost = null
     }
 
     private fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
+    /** A refreshing spinner never becomes globally idle on Fire OS. Observe real
+     * rendered frames and the selected card instead, with a finite deadline. */
+    private fun awaitRenderedFocusedBounds(activity: androidx.activity.ComponentActivity, title: String) {
+        val deadline = SystemClock.uptimeMillis() + 8_000L
+        var previous: Rect? = null
+        var stableFrames = 0
+        val samples = ArrayDeque<String>()
+        while (SystemClock.uptimeMillis() < deadline) {
+            val drawn = CountDownLatch(1)
+            var observer: android.view.ViewTreeObserver? = null
+            val listener = android.view.ViewTreeObserver.OnPreDrawListener { drawn.countDown(); true }
+            instrumentation.runOnMainSync {
+                val decor = activity.window.decorView
+                observer = decor.viewTreeObserver
+                observer!!.addOnPreDrawListener(listener)
+                decor.postInvalidateOnAnimation()
+            }
+            val rendered = try {
+                drawn.await((deadline - SystemClock.uptimeMillis()).coerceIn(1L, 1_000L), TimeUnit.MILLISECONDS)
+            } finally {
+                instrumentation.runOnMainSync {
+                    observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+                }
+            }
+            // A full API-30 accessibility-tree refresh takes multiple IPCs per
+            // node. Sampling that tree can consume seconds per frame despite
+            // correct UI focus. Read this active Compose owner's live geometry.
+            var current: Rect? = null
+            if (rendered) instrumentation.runOnMainSync {
+                fun visit(view: android.view.View) {
+                    if (view is ViewRootForTest) view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+                        .firstOrNull { node -> node.config.getOrNull(SemanticsProperties.Focused) == true &&
+                            (title in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+                                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == title }) }
+                        ?.boundsInWindow?.let { current = Rect(it.left.roundToInt(), it.top.roundToInt(),
+                            it.right.roundToInt(), it.bottom.roundToInt()).takeUnless { box -> box.isEmpty } }
+                    if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                }
+                if (activity.hasWindowFocus()) visit(activity.window.decorView)
+            }
+            stableFrames = if (current != null && current == previous) stableFrames + 1 else if (current != null) 1 else 0
+            previous = current
+            samples += "rendered=$rendered bounds=$current stableFrames=$stableFrames"
+            if (samples.size > 12) samples.removeFirst()
+            if (stableFrames >= 8) return
+        }
+        fail("Focused episode '$title' did not retain stable bounds across rendered frames: $samples; $lastFocusRead")
+    }
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
     private fun label(value: String) = find { it.text?.toString() == value || it.contentDescription?.toString() == value }
     private fun focused(value: String): Boolean {

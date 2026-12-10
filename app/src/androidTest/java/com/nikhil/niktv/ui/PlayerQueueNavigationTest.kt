@@ -4,6 +4,11 @@ import android.content.Intent
 import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
@@ -42,31 +47,56 @@ class PlayerQueueNavigationTest {
             }
             fail(message)
         }
-        fun rect(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
-        fun retryOwner(): AccessibilityNodeInfo {
-            var node = requireNotNull(find("Retry loading"))
-            while (!node.isClickable && node.parent != null) node = node.parent
-            return node
-        }
         for (layout in listOf("LIST", "GRID")) {
             val host = instrumentation.startActivitySync(Intent(context, PlayerQueueRegressionActivity::class.java)
                 .putExtra("retryLoading", true).putExtra("layout", layout).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            data class RetryGeometry(val card: Rect, val label: Rect, val focused: Boolean)
+            fun geometry(): RetryGeometry? {
+                var result: RetryGeometry? = null
+                instrumentation.runOnMainSync {
+                    fun visit(view: android.view.View) {
+                        if (view is ViewRootForTest) {
+                            val nodes = view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+                            val label = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.Text).orEmpty()
+                                .any { text -> text.text == "Retry loading" } }
+                            var owner = label
+                            while (owner != null && owner.config.getOrNull(SemanticsActions.OnClick) == null) owner = owner.parent
+                            if (label != null && owner != null) {
+                                fun rect(node: androidx.compose.ui.semantics.SemanticsNode) = node.boundsInWindow.let {
+                                    Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                                }
+                                val card = rect(owner)
+                                result = RetryGeometry(card, rect(label), nodes.any {
+                                    it.config.getOrNull(SemanticsProperties.Focused) == true && rect(it) == card
+                                })
+                            }
+                        }
+                        if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                    }
+                    visit(host.window.decorView)
+                }
+                return result
+            }
             try {
                 await("Retry appears after failed automatic append in $layout") { find("Retry loading") != null }
-                val before = rect(retryOwner())
+                // The panel reveals horizontally. Wait for its rendered bounds,
+                // not a cached Fire OS accessibility child from an earlier frame.
+                val before = UiGeometrySettler.stableBounds(instrumentation, host,
+                    readBounds = { geometry()?.card }, ready = {
+                        geometry()?.let { !it.label.isEmpty && it.card.contains(it.label) } == true
+                    })
                 val screenshot = instrumentation.uiAutomation.takeScreenshot()
                 try { java.io.File(context.filesDir, "queue-retry-$layout.png").outputStream().use {
                     screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
                 } } finally { screenshot.recycle() }
-                val label = requireNotNull(find("Retry loading"))
-                val text = rect(label)
-                assertTrue("Retry label is visible in $layout", label.isVisibleToUser)
+                val text = requireNotNull(geometry()).label
+                assertTrue("Retry label is visible in $layout", !text.isEmpty)
                 assertTrue("Retry label fits inside its card in $layout: label=$text card=$before", before.contains(text))
                 assertTrue("Retry label has a full text line in $layout: $text", text.height() >= 16 * context.resources.displayMetrics.density)
                 await("Queue has an initial D-pad target in $layout") { bounds() != null }
                 repeat(if (layout == "LIST") 3 else 1) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-                await("D-pad reaches Retry in $layout") { retryOwner().isFocused }
-                assertEquals("Focusing Retry keeps the same bounds in $layout", before, rect(retryOwner()))
+                await("D-pad reaches Retry in $layout") { geometry()?.focused == true }
+                assertEquals("Focusing Retry keeps the same bounds in $layout", before, geometry()?.card)
                 val focusedScreenshot = instrumentation.uiAutomation.takeScreenshot()
                 try { java.io.File(context.filesDir, "queue-retry-$layout-focused.png").outputStream().use {
                     focusedScreenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
