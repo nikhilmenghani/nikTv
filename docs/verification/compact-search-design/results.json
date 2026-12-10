@@ -1,0 +1,54 @@
+{
+  "poco": [
+    {
+      "case": "com.nikhil.niktv.ui.CompactSearchDesignDeviceTest",
+      "passed": true,
+      "seconds": 15.1,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-poco\\0-CompactSearchDesignDeviceTest.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#deletingRecentSearchKeepsFocusOnReplacementOrPreviousRow",
+      "passed": true,
+      "seconds": 13.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-poco\\1-SearchLayoutDeviceTest_deletingRecentSearchKeepsFocusOnReplacementOrPreviousRow.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading",
+      "passed": true,
+      "seconds": 15.4,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-poco\\2-SearchLayoutDeviceTest_queryAndSubmitBoundsStayStableAcrossTypingAndLoading.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#underlineFiltersNavigateOnPhoneAndTvLayouts",
+      "passed": true,
+      "seconds": 7.6,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-poco\\3-SearchLayoutDeviceTest_underlineFiltersNavigateOnPhoneAndTvLayouts.log"
+    }
+  ],
+  "tablet": [
+    {
+      "case": "com.nikhil.niktv.ui.CompactSearchDesignDeviceTest",
+      "passed": true,
+      "seconds": 16.0,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-tablet\\0-CompactSearchDesignDeviceTest.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#deletingRecentSearchKeepsFocusOnReplacementOrPreviousRow",
+      "passed": true,
+      "seconds": 13.5,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-tablet\\1-SearchLayoutDeviceTest_deletingRecentSearchKeepsFocusOnReplacementOrPreviousRow.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#queryAndSubmitBoundsStayStableAcrossTypingAndLoading",
+      "passed": true,
+      "seconds": 17.6,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-tablet\\2-SearchLayoutDeviceTest_queryAndSubmitBoundsStayStableAcrossTypingAndLoading.log"
+    },
+    {
+      "case": "com.nikhil.niktv.ui.SearchLayoutDeviceTest#underlineFiltersNavigateOnPhoneAndTvLayouts",
+      "passed": true,
+      "seconds": 8.4,
+      "log": "D:\\workspace\\artifacts\\clean-ui\\compact-search-final-tablet\\3-SearchLayoutDeviceTest_underlineFiltersNavigateOnPhoneAndTvLayouts.log"
+    }
+  ]
+}

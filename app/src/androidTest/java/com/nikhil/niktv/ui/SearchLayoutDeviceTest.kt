@@ -779,8 +779,11 @@ class SearchLayoutDeviceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Arrow receives focus beside the query") { focused("Search") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Scope receives focus") { focused("Search type: All") }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            // Modern empty search omits the filters and enters history directly.
+            if (typeNode("All") != null) {
+                await("Scope receives focus") { focused("Search type: All") }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
             await("History receives focus") { focused("Recent fixture 1") }
             for (index in 2..8) {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -1006,7 +1009,6 @@ class SearchLayoutDeviceTest {
                 }
             } } }
             for (mode in 0..2) {
-                val isPhone = mode == 0
                 instrumentation.runOnMainSync { layout.value = mode; opened.set(null) }
                 await("Configured search appears") { typeNode("All") != null && label("Series fixture") != null }
                 instrumentation.runOnMainSync { query.requestFocus() }
@@ -1015,8 +1017,8 @@ class SearchLayoutDeviceTest {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("Configured Right reaches $target") { focused(target) }
                 }
-                val path = listOf("Search type: All") + (if (isPhone) listOf("All categories") else emptyList()) +
-                    listOf("Search provider again", "Series fixture")
+                // Categories now sit alongside the type tabs on narrow screens too.
+                val path = listOf("Search type: All", "Search provider again", "Series fixture")
                 for (target in path) {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                     await("Configured Down reaches $target") { focused(target) }
@@ -1098,8 +1100,6 @@ class SearchLayoutDeviceTest {
         val tree = root()
         val current = tree?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         current?.refresh()
-        // Material's active-tab focus wrapper can surround the clickable child.
-        if (current != null && find(current, ::matches) != null) return true
         val currentOwner = current?.let { generateSequence(it) { it.parent }.firstOrNull { it.isClickable } ?: it }
         // The header and query submit action both have the accessible name Search.
         // Match the nearest action so a focused row does not also count as its X.
@@ -1126,6 +1126,7 @@ class SearchLayoutDeviceTest {
         while (SystemClock.uptimeMillis() < end) { if (condition()) return; Thread.sleep(60) }
         currentHost?.let { host ->
             screenshot(host, "compact-search-failure")
+            NavigationAuditEvidence.capture("search-layout-failure")
             val focusDetails = mutableListOf<String>()
             find(root()) { node ->
                 if (node.isFocused || node.text?.contains("Recent fixture") == true)

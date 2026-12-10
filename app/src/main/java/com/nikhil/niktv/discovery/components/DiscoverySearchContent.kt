@@ -415,21 +415,24 @@ internal fun DiscoverySearchContent(
 
     @Composable
     fun SearchFilters(modifier: Modifier = Modifier) {
+        val iconCategory = !wideControls && !state.searchScopeLocked
         @Composable fun CategoryControl(modifier: Modifier) {
             SearchCategoryButton(selectedCategoryTitle, onClick = {
                 restoreCategoryFocus = true
                 categoryPickerOpen = true
-            }, modifier = modifier.focusRequester(categoryRequester).focusProperties {
-                up = if (wideControls || state.searchScopeLocked) searchRequester else selectedTypeRequester
-                left = if (state.searchScopeLocked) searchRequester else if (wideControls) typeRequesters.getValue(searchVisibleTypes.last()) else selectedTypeRequester
+            }, compact = iconCategory, active = searchingSpecificCategory,
+                modifier = modifier.focusRequester(categoryRequester).focusProperties {
+                up = searchRequester
+                left = if (state.searchScopeLocked) searchRequester else typeRequesters.getValue(searchVisibleTypes.last())
                 down = if (state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
                 right = FocusRequester.Cancel
             })
         }
         Column(modifier) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (iconCategory) 4.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 if (!state.searchScopeLocked) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(if (inlineHeader != null) 4.dp else 12.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(if (iconCategory || inlineHeader != null) 4.dp else 12.dp)) {
                     searchVisibleTypes.forEachIndexed { index, type ->
                         val count = when {
                             state.searchQuery.isBlank() -> null
@@ -441,18 +444,21 @@ internal fun DiscoverySearchContent(
                         SearchScopeButton(type, state.searchType == type, { setType(type) }, count,
                             Modifier.focusRequester(typeRequesters.getValue(type)).focusProperties {
                                 up = searchRequester
-                                down = if (!wideControls) categoryRequester else if (state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
+                                down = if (state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
                                 left = typeRequesters[searchVisibleTypes.getOrNull(index - 1)] ?: searchRequester
                                 right = typeRequesters[searchVisibleTypes.getOrNull(index + 1)] ?: categoryRequester
                             }, compact = inlineHeader != null)
                     }
                 }
-                if (wideControls || state.searchScopeLocked) CategoryControl(
-                    if (state.searchScopeLocked) Modifier.weight(1f) else Modifier.widthIn(max = 180.dp))
+                CategoryControl(when {
+                    state.searchScopeLocked -> Modifier.weight(1f)
+                    iconCategory -> Modifier.width(controlHeight)
+                    else -> Modifier.widthIn(max = 180.dp)
+                })
             }
-            if (!wideControls && !state.searchScopeLocked) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                CategoryControl(Modifier.widthIn(max = 220.dp))
-            }
+            if (iconCategory && searchingSpecificCategory) Text(selectedCategoryTitle,
+                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp), color = SearchMuted,
+                style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (inlineHeader == null) HorizontalDivider(color = SearchOutline)
         }
     }
@@ -829,37 +835,27 @@ internal fun DiscoverySearchContent(
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp))
         }
 
-        /*
-         * SEARCH_RECENTS_V4
-         *
-         * History is a navigation surface, not a chip cloud. A whole row is a
-         * comfortable touch/D-pad target; long-press removes the entry without
-         * introducing a tiny secondary focus target.
-         */
         if (
             state.searchQuery.isBlank() &&
             visibleRecentSearches.isNotEmpty() &&
             state.searchResults.isEmpty()
         ) {
-            Text(
-                "Recent searches",
-                Modifier.padding(top = 4.dp, bottom = 6.dp),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            if (!easy) Text(
-                "Select to search again · × to remove",
-                style = MaterialTheme.typography.bodySmall,
-                color = SearchMuted,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Recent searches", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(visibleRecentSearches.size.toString(), style = MaterialTheme.typography.labelSmall,
+                    color = SearchMuted)
+            }
             LazyColumn(
                 state = recentListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                    .weight(1f, fill = false)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (easy) palette.surfaceVariant else SearchSurface),
+                contentPadding = PaddingValues(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 itemsIndexed(
                     visibleRecentSearches,
@@ -1014,6 +1010,14 @@ private fun SearchButtonProgress(progress: Float?) {
 }
 
 @Composable
+private fun searchFocusVisible(): Boolean {
+    val input = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
+    val active = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val tv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
+    return active && (tv || input == androidx.compose.ui.input.InputMode.Keyboard)
+}
+
+@Composable
 private fun SearchQuietControl(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1023,9 +1027,10 @@ private fun SearchQuietControl(
     val isTv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
     val shape = RoundedCornerShape(6.dp)
     var focused by remember { mutableStateOf(false) }
+    val showFocus = searchFocusVisible() && focused
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-    Surface(onClick = onClick, color = if (focused) SearchRaised else Color.Transparent,
-        shape = shape, border = if (focused) BorderStroke(2.dp, remoteFocusColor) else null, modifier = modifier.height(searchControlHeight())
+    Surface(onClick = onClick, color = if (showFocus) SearchRaised else Color.Transparent,
+        shape = shape, border = if (showFocus) BorderStroke(2.dp, remoteFocusColor) else null, modifier = modifier.height(searchControlHeight())
             .onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false)) {
         Row(Modifier.fillMaxHeight().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1048,11 +1053,12 @@ private fun SearchControl(
     val height = if (flat) com.nikhil.niktv.discovery.discoveryHeaderActionSize() else searchControlHeight()
     val shape = RoundedCornerShape(10.dp)
     var focused by remember { mutableStateOf(false) }
+    val showFocus = searchFocusVisible() && focused
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (isTv || flat) 0.dp else height) {
         Surface(onClick = onClick,
             modifier = modifier.height(height).onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false),
             shape = shape, color = if (flat) Color.Transparent else if (selected) SearchAccent else SearchSurface,
-            border = if (flat && !focused) null else BorderStroke(if (focused) 2.dp else 1.dp, if (focused) remoteFocusColor else if (selected) SearchAccent else SearchOutline)) {
+            border = if (flat && !showFocus) null else BorderStroke(if (showFocus) 2.dp else 1.dp, if (showFocus) remoteFocusColor else if (selected) SearchAccent else SearchOutline)) {
             Row(Modifier.fillMaxHeight().padding(contentPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center, content = content)
@@ -1181,14 +1187,15 @@ private fun SearchScopeButton(type: SearchContentType, selected: Boolean, onClic
     val isTv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
     val shape = RoundedCornerShape(6.dp)
     var focused by remember { mutableStateOf(false) }
+    val showFocus = searchFocusVisible() && focused
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
     Surface(onClick = onClick, color = when {
-        compact && focused -> Color.White.copy(alpha = .22f)
+        compact && showFocus -> Color.White.copy(alpha = .22f)
         compact && selected -> Color.White.copy(alpha = .14f)
-        focused -> SearchRaised
+        showFocus -> SearchRaised
         else -> Color.Transparent
     }, shape = shape,
-        border = if (focused) BorderStroke(2.dp, remoteFocusColor) else null,
+        border = if (showFocus) BorderStroke(2.dp, remoteFocusColor) else null,
         modifier = modifier.widthIn(min = 48.dp).width(IntrinsicSize.Max).height(if (compact) 34.dp else searchControlHeight()).onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false)
             .semantics { this.selected = selected; contentDescription = "Search type: ${type.title}" }) {
         Column(Modifier.fillMaxWidth().padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1206,15 +1213,22 @@ private fun SearchScopeButton(type: SearchContentType, selected: Boolean, onClic
 }
 
 @Composable
-private fun SearchCategoryButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SearchCategoryButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    compact: Boolean = false, active: Boolean = false) {
     SearchQuietControl(onClick, modifier) {
-        Icon(Icons.Default.Tune, null, Modifier.size(16.dp), tint = SearchMuted)
-        Spacer(Modifier.width(6.dp))
-        Text(title, Modifier.weight(1f), color = Color.White,
-            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.width(4.dp))
-        Icon(Icons.Default.ExpandMore, "Choose category", Modifier.size(20.dp), tint = SearchMuted)
+        Box {
+            Icon(Icons.Default.Tune, if (compact) "Choose category" else null, Modifier.size(if (compact) 20.dp else 16.dp),
+                tint = if (active) SearchAccent else SearchMuted)
+            if (compact && active) Box(Modifier.size(5.dp).align(Alignment.TopEnd).background(SearchAccent, CircleShape))
+        }
+        if (!compact) {
+            Spacer(Modifier.width(6.dp))
+            Text(title, Modifier.weight(1f), color = Color.White,
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Default.ExpandMore, "Choose category", Modifier.size(20.dp), tint = SearchMuted)
+        }
     }
 }
 
@@ -1230,7 +1244,6 @@ private fun SearchCategoryPicker(
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val isTv = context.isSearchTvLikeDevice(configuration)
-    val remoteNavigationActive = context.usesRemoteNavigation(configuration)
     val options = remember(categories) {
         buildList {
             add(SearchCategoryOption("*", "All categories"))
@@ -1240,6 +1253,8 @@ private fun SearchCategoryPicker(
         }
     }
     NikContentSheet(onDismissRequest = close, sheetMaxWidth = 760.dp) {
+        val remoteNavigationActive = context.usesRemoteNavigation(configuration) ||
+            androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
         Box(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .88f).dp)) {
             SearchCategoryPickerContent(options, selectedCategoryId, contentType, isTv,
                 remoteNavigationActive, onSelect, close)
@@ -1496,11 +1511,23 @@ private fun SearchRecentRow(
 ) {
     val remoteFocusColor = LocalRemoteFocusColor.current
     var rowFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(if (easy) 12.dp else 14.dp)
+    val shape = RoundedCornerShape(8.dp)
     val palette = MaterialTheme.colorScheme
     val muted = if (easy) palette.onSurfaceVariant else SearchMuted
     val removeRequester = remember { FocusRequester() }
-    val remoteNavigationActive = LocalContext.current.usesRemoteNavigation(LocalConfiguration.current)
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val remote = context.isSearchTvLikeDevice(configuration) || inputMode == androidx.compose.ui.input.InputMode.Keyboard
+    val showRowFocus = rowFocused && remote && windowFocused
+    // Android expands smaller IconButton touch bounds to 48dp. Reserve that
+    // space in every orientation so the X never protrudes into the next row.
+    val actionHeight = 48.dp
+    val metadata = listOfNotNull(
+        recent.type.title.takeIf { recent.type != SearchContentType.ALL },
+        recent.categoryTitle.takeIf { recent.categoryId != "*" && it.isNotBlank() }
+    ).joinToString(" · ")
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -1509,50 +1536,39 @@ private fun SearchRecentRow(
             .semantics(mergeDescendants = true) { focused = rowFocused }
             .focusProperties { right = removeRequester }
             .remoteFocusFrame(shape, drawBorder = false)
-            // Do not install the app-wide preview-key click handler on this
-            // parent. Preview events reach the row before its focused X child,
-            // so DPAD_CENTER used to invoke the recent search instead of the X.
+            // The X owns its own click/OK handling; the row must not intercept it.
             .combinedClickable(
-                indication = if (remoteNavigationActive) null else LocalIndication.current,
+                indication = if (remote) null else LocalIndication.current,
                 interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick,
-                onLongClick = onRemove
+                onClick = onClick, onLongClick = onRemove
             ),
         shape = shape,
-        color = if (easy) palette.surfaceVariant else SearchSurface,
-        border = BorderStroke(if (rowFocused) 2.dp else 1.dp, if (rowFocused) remoteFocusColor
-            else if (easy) Color.Transparent else SearchOutline)
+        color = if (showRowFocus) { if (easy) palette.secondaryContainer else SearchRaised } else Color.Transparent,
+        // Reserve one border slot in every state, without changing measured bounds.
+        border = BorderStroke(2.dp, if (showRowFocus) remoteFocusColor else Color.Transparent)
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.heightIn(min = if (easy) 56.dp else actionHeight + 4.dp)
+                .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (easy) Icon(Icons.Default.History, null, Modifier.size(22.dp), tint = muted)
-            else Surface(shape = CircleShape, color = SearchRaised) {
-                Icon(Icons.Default.History, null, Modifier.padding(8.dp).size(19.dp), tint = SearchAccent)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(recent.query, style = if (easy) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, color = Color.White,
-                    maxLines = if (easy) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
-                if (!easy) Text("${recent.type.title} · ${recent.categoryTitle}", style = MaterialTheme.typography.bodySmall,
+            Icon(Icons.Default.History, null, Modifier.size(if (easy) 20.dp else 18.dp), tint = muted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(recent.query, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium, color = Color.White,
+                    maxLines = if (easy) 2 else 1, overflow = TextOverflow.Ellipsis)
+                if (!easy && metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.labelSmall,
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (showRemoveButton && easy) {
-                NikTvSecondaryActionButton(onRemove, Modifier.width(48.dp).focusRequester(removeRequester)
-                    .focusProperties { left = rowRequester }, contentPadding = PaddingValues(0.dp)) {
-                    Icon(Icons.Default.Close, "Remove ${recent.query}", Modifier.size(19.dp))
-                }
-            } else if (showRemoveButton) {
-                IconButton(
-                    onClick = onRemove,
-                    modifier = Modifier
-                        .focusRequester(removeRequester)
-                        .focusProperties { left = rowRequester }
-                        .remoteFocusFrame(CircleShape)
-                ) {
-                    Icon(Icons.Default.Close, "Remove ${recent.query}", tint = SearchMuted)
+            if (showRemoveButton) {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides actionHeight) {
+                    IconButton(onClick = onRemove,
+                        modifier = Modifier.size(actionHeight).focusRequester(removeRequester)
+                            .focusProperties { left = rowRequester }
+                            .remoteFocusFrame(CircleShape, drawBorder = remote && windowFocused)) {
+                        Icon(Icons.Default.Close, "Remove ${recent.query}", Modifier.size(18.dp), tint = muted)
+                    }
                 }
             }
         }
