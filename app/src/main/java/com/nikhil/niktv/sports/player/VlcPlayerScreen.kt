@@ -1,5 +1,6 @@
 package com.nikhil.niktv.sports.player
 
+import com.nikhil.niktv.ui.PlayerErrorPanel
 import com.nikhil.niktv.ui.playerSeriesSubtitle
 
 import com.nikhil.niktv.ui.*
@@ -2385,17 +2386,7 @@ internal fun VlcPlayerScreen(
             Text(if (restoringInitialPosition) "Restoring playback position…" else "Connecting to stream…", color = Color.White)
         }
         error?.takeIf { controlsVisible || (!focusMode && !embeddedMode) }?.let {
-            Surface(
-                Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 560.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xEE181818)
-            ) {
-                Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.ErrorOutline, null, Modifier.size(42.dp), tint = Color(0xFFE50914))
-                    Spacer(Modifier.height(10.dp))
-                    Text("This title can’t be played right now", style = MaterialTheme.typography.titleLarge)
-                    Text(it, color = Color.LightGray)
-                    Spacer(Modifier.height(12.dp))
+            PlayerErrorPanel(it, errorRetryRequester, Modifier.align(Alignment.Center).padding(16.dp)) {
                     PlayerErrorActions(
                         compact = compactPlayerSpacing,
                         canNavigate = hasPlaybackQueue,
@@ -2419,7 +2410,6 @@ internal fun VlcPlayerScreen(
                         onChooseSource = onChooseAlternateSource?.let { { chooseAlternateSource() } },
                         retryModifier = Modifier.focusRequester(errorRetryRequester)
                     )
-                }
             }
         }
         gestureFeedback?.let { (isBrightness, level) ->

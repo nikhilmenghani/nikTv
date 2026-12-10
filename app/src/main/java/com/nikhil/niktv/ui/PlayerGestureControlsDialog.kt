@@ -39,20 +39,23 @@ internal fun PlayerGestureControlsDialog(owner: UserScope, onDismiss: () -> Unit
     val close = remember(owner) { FocusRequester() }
     var saving by remember(owner) { mutableStateOf<PlayerSwipeGesture?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
-    NikContentSheet(onDismissRequest = onDismiss) {
-            Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())
+    NikContentSheet(onDismissRequest = onDismiss, sheetMaxWidth = 440.dp) {
+            Column(Modifier.fillMaxWidth().heightIn(max = (configuration.screenHeightDp * .84f).dp).padding(12.dp)
                 .playerChoiceFocusEntry(requesters.getValue(PlayerSwipeGesture.CHANNELS)),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Gestures", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    PlayerChromeIconButton(Icons.Default.Close, "Close gestures", onDismiss,
+                    TileSheetCloseButton(onDismiss,
                         Modifier.focusRequester(close).focusProperties {
                             down = requesters.getValue(PlayerSwipeGesture.CHANNELS)
                             left = requesters.getValue(PlayerSwipeGesture.CHANNELS)
-                        }, size = 36.dp, iconSize = 18.dp, compact = true, scaleOnFocus = false)
+                        }, label = "Close gestures", size = 44.dp)
                 }
                 Text("Touch controls for this profile", style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = .65f))
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CompositionLocalProvider(LocalCompactSettingsRows provides false) {
                 PlayerSwipeGesture.entries.forEachIndexed { index, gesture ->
                     val (title, description) = when (gesture) {
                         PlayerSwipeGesture.CHANNELS -> "Channels and episodes" to "Swipe up to open the playback list"
@@ -74,6 +77,8 @@ internal fun PlayerGestureControlsDialog(owner: UserScope, onDismiss: () -> Unit
                                 finally { saving = null }
                             }
                         })
+                }
+                }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }

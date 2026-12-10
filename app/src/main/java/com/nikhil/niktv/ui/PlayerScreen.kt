@@ -445,6 +445,7 @@ fun PlayerScreen(
     var manualDecoderSession by remember(media.decoderSessionId) { mutableStateOf<String?>(null) }
     val activeDecoderSession = manualDecoderSession ?: media.decoderSessionId
     var sessionEngineOverride by remember(media.media.id) { mutableStateOf<PlaybackEngine?>(null) }
+    val containerPlayerFallback = remember(media.playbackAttemptId) { AutomaticContainerPlayerFallback() }
     // Keep intent above the engine branch so a subtitle handoff also preserves Pause.
     var playbackRequested by remember(media.progressKey, media.playbackAttemptId) { mutableStateOf(media.playWhenReady) }
     LaunchedEffect(media.playbackAttemptId, media.playWhenReady) {
@@ -1427,6 +1428,23 @@ fun PlayerScreen(
                                     .coerceAtLeast(0L)
                             )
                         }
+                    }
+
+                    player === localPlayer && effectiveEngine.isMedia3Player() &&
+                        containerPlayerFallback.claim(selectedPlayerChoice,
+                            !media.offlinePlayback && media.streamDrm == null && media.separateAudioUrl == null &&
+                            vlcHeaderOptions(media.streamRequestHeaders) != null &&
+                            alternateSourceSupportsVlc(media.alternateSource),
+                            error.errorCode, httpStatus) -> {
+                        // The same bytes may be supported by VLC even when Media3 cannot
+                        // recognize their container. Keep Auto, URL, headers and pause intent.
+                        engineSwitchResumePosition = containerFallbackPosition(media.catalogType,
+                            player.currentPosition, engineSwitchResumePosition, playbackHasBeenReady)
+                        playbackError = null
+                        startupTimedOut = false
+                        decoderRecoveryInProgress = false
+                        sessionEngineOverride = PlaybackEngine.VLC
+                        android.util.Log.w("NikTvPlayback", "Auto container fallback to VLC; code=${error.errorCode}")
                     }
 
                     failedDecoder != null && allowDecoderRecovery(media.decoderRecoveryCount) -> {
@@ -3269,15 +3287,7 @@ fun PlayerScreen(
         val failure = playbackError ?: if (startupTimedOut) "The stream did not start within 25 seconds." else null
         if (failure != null) {
             val restartSession = retryWithoutRefreshingSource(playbackFailureCode, decoderFailurePending, startupTimedOut)
-            Surface(
-                Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 560.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xEE181818)
-            ) {
-                Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.ErrorOutline, null, Modifier.size(42.dp), tint = Color(0xFFE50914))
-                    Text("This title can’t be played right now", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    Text(failure, color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+            PlayerErrorPanel(failure, errorRetryFocusRequester, Modifier.align(Alignment.Center).padding(16.dp)) {
                     PlayerErrorActions(
                         compact = compactPlayerSpacing,
                         canNavigate = hasPlaybackQueue,
@@ -3313,9 +3323,7 @@ fun PlayerScreen(
                             choose(player.currentPosition.coerceAtLeast(0L)) { player.currentPosition.coerceAtLeast(0L) }
                         } },
                         retryModifier = Modifier.focusRequester(errorRetryFocusRequester)
-                            .playerControlFocus(RoundedCornerShape(12.dp)) { controlsFocused = it }
                     )
-                }
             }
         }
         gestureFeedback?.let { (isBrightness, level) ->
@@ -3887,18 +3895,21 @@ internal fun PlayerVisualChoiceButton(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val isTv = context.isTvLikeDevice(configuration)
-    val controlHeight = if (isTv) 56.dp else 44.dp
+    val controlHeight = if (isTv && !compact) 56.dp else 44.dp
     val shape = RoundedCornerShape(10.dp)
 
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier
-            .height(controlHeight)
+            .height(controlHeight).focusProperties { canFocus = enabled }
             // Preview choices share a compact grid and own their exact bounds.
             // Zooming a focused choice paints over its neighbours in a corner dialog.
             .playerControlFocus(shape, scaleOnFocus = false, minimumTargetSize = controlHeight) {},
@@ -3933,7 +3944,7 @@ internal fun PlayerVisualChoiceButton(
                 } else {
                     androidx.compose.ui.text.font.FontWeight.Medium
                 },
-                color = Color.White.copy(alpha = if (selected) 1f else 0.90f),
+                color = Color.White.copy(alpha = if (!enabled) .45f else if (selected) 1f else 0.90f),
                 maxLines = 2,
                 softWrap = true
             )
@@ -4256,24 +4267,8 @@ internal fun PlaybackProgressBar(
                 )
             },
             track = {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(if (compact) 4.dp else 5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.24f))
-                ) {
-                    bufferedPosition?.let { buffered ->
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(
-                            if (safeDuration > 0L) (buffered.toFloat() / safeDuration).coerceIn(0f, 1f) else 0f)
-                            .background(Color.White.copy(alpha = .35f)))
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(fraction)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
+                PlayerProgressTrack(fraction, compact,
+                    bufferedFraction = bufferedPosition?.let { if (safeDuration > 0L) it.toFloat() / safeDuration else 0f }) {
                     if (download != null && safeDuration > 0L) PlayerDownloadedTrackMarks(download, Modifier.matchParentSize())
                 }
             },

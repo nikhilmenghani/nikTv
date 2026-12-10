@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -31,6 +32,8 @@ class PlaybackProgressBarDeviceTest {
         val progress = FocusRequester()
         val other = FocusRequester()
         val seeks = CopyOnWriteArrayList<Pair<String, Long>>()
+        val focused = java.util.concurrent.atomic.AtomicBoolean()
+        val composedLocal = java.util.concurrent.atomic.AtomicBoolean()
     }
     private fun await(label: String, condition: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 4000
@@ -49,17 +52,20 @@ class PlaybackProgressBarDeviceTest {
                 Column(Modifier.fillMaxSize().padding(24.dp)) {
                     if (state.visible.value) {
                         val identity = state.identity.value
+                        val local = state.local.value
+                        SideEffect { state.composedLocal.set(local) }
                         PlaybackProgressBar(state.position.longValue, 600_000L, onSeek = { target ->
                             state.seeks += identity to target
                             state.position.longValue = target
-                        }, mediaKey = identity, active = state.active.value, commitOnRelease = state.local.value,
-                            modifier = Modifier.fillMaxWidth().focusRequester(state.progress).focusProperties { down = state.other })
+                        }, mediaKey = identity, active = state.active.value, commitOnRelease = local,
+                            modifier = Modifier.fillMaxWidth().focusRequester(state.progress).onFocusChanged { state.focused.set(it.isFocused) }.focusProperties { down = state.other })
                     }
                     Text("Other playback control", Modifier.focusRequester(state.other).focusable())
                 }
                 LaunchedEffect(Unit) { withFrameNanos { }; state.progress.requestFocus() }
             } } }
             ins.waitForIdleSync()
+            await("Actual progress control receives initial input focus") { state.focused.get() }
             test(state)
         } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
@@ -69,6 +75,7 @@ class PlaybackProgressBarDeviceTest {
 
     @Test fun localPlaybackCommitsOnReleaseWithoutWaitingOrSeekingForEveryHeldRepeat() = fixture { state ->
         ins.runOnMainSync { state.local.value = true }
+        await("Local release mode reached the mounted progress control") { state.composedLocal.get() }
         ins.waitForIdleSync()
         repeat(4) { down(KeyEvent.KEYCODE_DPAD_RIGHT) }
         assertTrue("Holding a direction does not issue intermediate seeks", state.seeks.isEmpty())

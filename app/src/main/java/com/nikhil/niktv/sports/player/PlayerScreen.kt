@@ -1,5 +1,6 @@
 package com.nikhil.niktv.sports.player
 
+import com.nikhil.niktv.ui.PlayerErrorPanel
 import com.nikhil.niktv.ui.playerControlFocus as sharedPlayerControlFocus
 
 import com.nikhil.niktv.ui.playerSeriesSubtitle
@@ -433,6 +434,11 @@ fun PlayerScreen(
     var manualDecoderSession by remember(media.decoderSessionId) { mutableStateOf<String?>(null) }
     val activeDecoderSession = manualDecoderSession ?: media.decoderSessionId
     var sessionEngineOverride by remember(media.media.id) { mutableStateOf<PlaybackEngine?>(null) }
+    val containerPlayerFallback = remember(media.playbackAttemptId) { AutomaticContainerPlayerFallback() }
+    var playbackRequested by remember(media.progressKey, media.playbackAttemptId) { mutableStateOf(media.playWhenReady) }
+    LaunchedEffect(media.playbackAttemptId, media.playWhenReady) {
+        playbackRequested = media.playWhenReady
+    }
     var subtitleDelayMs by remember(media.media.id) { mutableLongStateOf(0L) }
     var externalSubtitleFile by remember(media.media.id) { mutableStateOf<File?>(null) }
     var externalSubtitleEnabled by remember(media.media.id) { mutableStateOf(false) }
@@ -475,7 +481,7 @@ fun PlayerScreen(
         effectiveEngine else selectedPlayerChoice
     if (effectiveEngine == PlaybackEngine.VLC) {
         VlcPlayerScreen(
-            media = media,
+            media = media.copy(playWhenReady = playbackRequested),
             cricketScores = cricketScores,
             playbackDomain = playbackDomain,
             onTerminalPlaybackFailure = onTerminalPlaybackFailure,
@@ -495,7 +501,10 @@ fun PlayerScreen(
             liveQueueCategoryTitle = liveQueueCategoryTitle,
             liveQueueXtream = liveQueueXtream,
             onProgress = onProgress,
-            onPlaybackIntentChanged = onPlaybackIntentChanged,
+            onPlaybackIntentChanged = { requested ->
+                playbackRequested = requested
+                onPlaybackIntentChanged(requested)
+            },
             onChooseAlternateSource = onChooseAlternateSource,
             alternateSourceChooserOpen = alternateSourceChooserOpen,
             onVideoFrameRendered = onVideoFrameRendered,
@@ -685,7 +694,6 @@ fun PlayerScreen(
     }
 
     var isPlaying by remember(media.progressKey) { mutableStateOf(false) }
-    var playbackRequested by remember(media.progressKey, media.playbackAttemptId) { mutableStateOf(media.playWhenReady) }
     var playbackState by remember(media.progressKey) { mutableIntStateOf(Player.STATE_IDLE) }
     var playbackHasBeenReady by remember(media.progressKey) { mutableStateOf(false) }
     var bufferingIndicatorVisible by remember(media.progressKey) { mutableStateOf(true) }
@@ -1363,6 +1371,23 @@ fun PlayerScreen(
                                     .coerceAtLeast(0L)
                             )
                         }
+                    }
+
+                    player === localPlayer && effectiveEngine.isMedia3Player() &&
+                        containerPlayerFallback.claim(selectedPlayerChoice,
+                            !media.offlinePlayback && media.separateAudioUrl == null && media.streamDrm == null &&
+                            playbackDataSourceFactory == null &&
+                            vlcHeaderOptions(media.streamRequestHeaders) != null && alternateSourceSupportsVlc(media.alternateSource),
+                            error.errorCode, httpStatus) -> {
+                        // The same bytes may be supported by VLC even when Media3 cannot
+                        // recognize their container. Keep Auto, URL, headers and pause intent.
+                        engineSwitchResumePosition = containerFallbackPosition(media.catalogType,
+                            player.currentPosition, engineSwitchResumePosition, playbackHasBeenReady)
+                        playbackError = null
+                        startupTimedOut = false
+                        decoderRecoveryInProgress = false
+                        sessionEngineOverride = PlaybackEngine.VLC
+                        android.util.Log.w("NikTvPlayback", "Auto container fallback to VLC; code=${error.errorCode}")
                     }
 
                     failedDecoder != null && (if (playbackDomain == PlaybackDomain.SPORTS)
@@ -3172,15 +3197,7 @@ fun PlayerScreen(
         }
         val failure = playbackError ?: if (startupTimedOut) "The stream did not start within 25 seconds." else null
         if (failure != null && (controlsVisible || (!focusMode && !embeddedMode))) {
-            Surface(
-                Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 560.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xEE181818)
-            ) {
-                Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.ErrorOutline, null, Modifier.size(42.dp), tint = Color(0xFFE50914))
-                    Text("This title can’t be played right now", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    Text(failure, color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+            PlayerErrorPanel(failure, errorRetryFocusRequester, Modifier.align(Alignment.Center).padding(16.dp)) {
                     PlayerErrorActions(
                         compact = compactPlayerSpacing,
                         canNavigate = hasPlaybackQueue,
@@ -3215,9 +3232,7 @@ fun PlayerScreen(
                             choose(player.currentPosition.coerceAtLeast(0L)) { player.currentPosition.coerceAtLeast(0L) }
                         } },
                         retryModifier = Modifier.focusRequester(errorRetryFocusRequester)
-                            .playerControlFocus(RoundedCornerShape(12.dp)) { controlsFocused = it }
                     )
-                }
             }
         }
         gestureFeedback?.let { (isBrightness, level) ->

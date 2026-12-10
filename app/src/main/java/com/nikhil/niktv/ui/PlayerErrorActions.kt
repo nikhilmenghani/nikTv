@@ -1,26 +1,22 @@
 package com.nikhil.niktv.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
+private data class ErrorAction(val id: String, val label: String, val accessibleLabel: String, val icon: ImageVector,
+    val click: () -> Unit, val modifier: Modifier = Modifier, val enabled: Boolean = true, val primary: Boolean = false)
+
+/** Stable, equally sized actions; only explicit Retry is the primary recovery action. */
 @Composable
 internal fun PlayerErrorActions(
     compact: Boolean,
@@ -38,85 +34,35 @@ internal fun PlayerErrorActions(
     onChooseSource: (() -> Unit)? = null,
     retryLabel: String? = null
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
-    ) {
-        val retryAction: @Composable (Modifier) -> Unit = { actionModifier ->
-            NikTvPrimaryActionButton(onClick = onRetry, modifier = actionModifier.then(retryModifier),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (compact) 12.dp else 14.dp)) {
-                Icon(Icons.Default.Refresh, retryLabel ?: "Retry with fresh link")
-                if (!compact || retryLabel != null) { Spacer(Modifier.width(5.dp)); Text(retryLabel ?: "Retry") }
-            }
-        }
-        val navigationRow: @Composable (Boolean) -> Unit = { includeRetry -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (canNavigate) {
-                NikTvSecondaryActionButton(
-                    onClick = onPrevious,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (compact) 12.dp else 14.dp)
-                ) {
-                    Icon(Icons.Default.SkipPrevious, "Previous channel")
-                    if (!compact) { Spacer(Modifier.width(5.dp)); Text("Previous") }
+    val actions = buildList {
+        if (canNavigate) add(ErrorAction("previous", "Previous", "Previous channel", Icons.Default.SkipPrevious, onPrevious))
+        add(ErrorAction("back", "Back", "Go back", Icons.AutoMirrored.Filled.ArrowBack, onBack))
+        add(ErrorAction("retry", retryLabel ?: "Retry", retryLabel ?: "Retry with fresh link", Icons.Default.Refresh,
+            onRetry, retryModifier, primary = true))
+        if (canNavigate) add(ErrorAction("next", "Next", "Next channel", Icons.Default.SkipNext, onNext))
+        onReauthenticate?.let { add(ErrorAction("authenticate", if (reauthenticating) "Signing in…" else "Reauthenticate",
+            if (reauthenticating) "Signing in…" else "Reauthenticate", Icons.Default.VpnKey, { if (!reauthenticating) it() })) }
+        if (showAlternatePlayer) add(ErrorAction("player", "Choose player", "Choose player", Icons.Default.SwapHoriz,
+            onSwitchPlayer, switchPlayerModifier))
+        onChooseSource?.let { add(ErrorAction("source", "Sources", "Choose source and quality", Icons.Default.VideoLibrary, it)) }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val minimumWidth = (136 * fontScale).dp
+        val availableColumns = ((maxWidth + 8.dp) / (minimumWidth + 8.dp)).toInt().coerceIn(1, 3)
+        val columns = if (actions.size == 4 && availableColumns == 3) 2 else availableColumns
+        val cellWidth = (maxWidth - 8.dp * (columns - 1)) / columns
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    row.forEach { action -> key(action.id) {
+                        NikTvActionButton(action.label, action.click, primary = action.primary, icon = action.icon,
+                            enabled = action.enabled,
+                            modifier = action.modifier.width(cellWidth).height(44.dp)
+                                .semantics { contentDescription = action.accessibleLabel })
+                    } }
                 }
             }
-            NikTvSecondaryActionButton(
-                onClick = onBack,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (compact) 12.dp else 14.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Go back")
-                if (!compact) { Spacer(Modifier.width(5.dp)); Text("Back") }
-            }
-            if (includeRetry) retryAction(Modifier)
-            if (canNavigate) {
-                NikTvSecondaryActionButton(
-                    onClick = onNext,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (compact) 12.dp else 14.dp)
-                ) {
-                    Icon(Icons.Default.SkipNext, "Next channel")
-                    if (!compact) { Spacer(Modifier.width(5.dp)); Text("Next") }
-                }
-            }
-        } }
-        if (retryLabel != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                retryAction(Modifier.fillMaxWidth())
-                navigationRow(false)
-            }
-        } else navigationRow(true)
-        val recoveryActions: @Composable (Modifier) -> Unit = { actionModifier ->
-            if (onReauthenticate != null) NikTvSecondaryActionButton(
-                onClick = onReauthenticate,
-                enabled = !reauthenticating,
-                modifier = actionModifier,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
-            ) {
-                Icon(Icons.Default.VpnKey, null)
-                Spacer(Modifier.width(7.dp))
-                Text(if (reauthenticating) "Signing in…" else "Reauthenticate")
-            }
-            if (showAlternatePlayer) NikTvSecondaryActionButton(
-                onClick = onSwitchPlayer,
-                modifier = actionModifier.then(switchPlayerModifier),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
-            ) {
-                Icon(Icons.Default.SwapHoriz, null)
-                Spacer(Modifier.width(7.dp))
-                Text("Choose player")
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth >= 360.dp && onReauthenticate != null && showAlternatePlayer) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { recoveryActions(Modifier.weight(1f)) }
-            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                recoveryActions(Modifier.fillMaxWidth())
-            }
-        }
-        onChooseSource?.let { choose ->
-            NikTvSecondaryActionButton(choose, Modifier.fillMaxWidth()) { Text("Choose source and quality") }
         }
     }
 }

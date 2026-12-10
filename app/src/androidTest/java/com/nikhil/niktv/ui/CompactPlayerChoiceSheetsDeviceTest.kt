@@ -1,0 +1,129 @@
+package com.nikhil.niktv.ui
+
+import android.content.Intent
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.data.SubtitleSearchRequest
+import com.nikhil.niktv.model.PlaybackEngine
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Production choice sheets only; subtitle search is never submitted and no media is loaded. */
+class CompactPlayerChoiceSheetsDeviceTest {
+    private val ins get() = InstrumentationRegistry.getInstrumentation()
+    private fun node(label: String): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            n ?: return null
+            if (n.text?.toString() == label || n.contentDescription?.toString() == label) return n
+            repeat(n.childCount) { find(n.getChild(it))?.let { return it } }
+            return null
+        }
+        return find(ins.uiAutomation.rootInActiveWindow)
+    }
+    private fun owner(label: String) = node(label)?.let { generateSequence(it) { n -> n.parent }
+        .firstOrNull { n -> n.isFocusable || n.isClickable } }
+    private fun focused(label: String) = node(label)?.let { generateSequence(it) { n -> n.parent }.any { n -> n.isFocused } } == true
+    private fun bounds(label: String) = Rect().also { requireNotNull(owner(label)).getBoundsInScreen(it) }
+    private fun await(label: String, ready: () -> Boolean) {
+        val until = SystemClock.uptimeMillis() + 8000
+        while (SystemClock.uptimeMillis() < until) { if (ready()) return; SystemClock.sleep(40) }
+        NavigationAuditEvidence.capture("compact-choice-failure")
+        assertTrue(label, ready())
+    }
+    private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+    private fun fixture(wide: Boolean, body: (ComponentActivity) -> Unit) {
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(false)
+        val type = if (wide) LandscapeSearchFixtureHostActivity::class.java else PortraitFixtureHostActivity::class.java
+        val host = ins.startActivitySync(Intent(ins.targetContext, type)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
+        try { body(host) } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+    @Test fun speedDismissAndGeometryPortrait() = speed(false)
+    @Test fun speedDismissAndGeometryWide() = speed(true)
+    private fun speed(wide: Boolean) = fixture(wide) { host ->
+        val closed = AtomicInteger()
+        var speed by mutableFloatStateOf(1f)
+        ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+            PlaybackSpeedOverlay(speed, { speed = it }, { closed.incrementAndGet() })
+        } } }
+        await("Speed enters selected preset") { focused("1×") }
+        val density = host.resources.displayMetrics.density
+        val initial = bounds("1×")
+        assertTrue("Speed presets are compact", initial.height() <= 48 * density + 1)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Adjacent speed remains reachable") { focused("1.25×") }
+        assertEquals("Focusing does not resize a preset", initial.height(), bounds("1.25×").height())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Explicit OK updates speed") { speed == 1.25f }
+        repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_UP) }
+        await("Up reaches the formerly inaccessible dismiss control") { focused("Close") }
+        val close = bounds("Close")
+        assertTrue("Entire dismiss frame stays in the native window", close.top >= 0 && close.right <= host.window.decorView.width)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Close Down returns to current preset") { focused("1.25×") }
+        repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_UP) }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("Dismiss is a separate reachable action", 1, closed.get())
+        NavigationAuditEvidence.capture("compact-speed-$wide")
+    }
+    @Test fun subtitleHeadersAndOffAreCompactPortrait() = subtitles(false)
+    @Test fun subtitleHeadersAndOffAreCompactWide() = subtitles(true)
+    private fun subtitles(wide: Boolean) = fixture(wide) { host ->
+        ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+            SubtitleSelectionDialog(emptyList(), 0, {}, {}, {}, internetSearch = SubtitleSearchRequest("Local fixture"),
+                onExternalSubtitle = { fail("No subtitle download") })
+        } } }
+        await("Off is initially focused") { focused("Off") }
+        val density = host.resources.displayMetrics.density
+        assertTrue("Off is content sized", bounds("Off").width() <= 132 * density)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Up reaches Online") { focused("Find subtitles online") }
+        val online = bounds("Find subtitles online")
+        val close = bounds("Close")
+        assertTrue("Online and Close have a visible gap", close.left - online.right >= 6 * density)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Close remains horizontally reachable") { focused("Close") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Online exposes its alternate header action") { node("Show subtitle tracks") != null }
+        // The surviving header retains focus; Down and Up exercise the query return path.
+        await("Online mode retains its toolbar origin") { focused("Show subtitle tracks") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Online header Tracks is reachable") { focused("Show subtitle tracks") }
+        assertTrue("Tracks and Close use the same gap", bounds("Close").left - bounds("Show subtitle tracks").right >= 6 * density)
+        NavigationAuditEvidence.capture("compact-subtitles-$wide")
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back returns to tracks without searching") { node("Find subtitles online") != null }
+    }
+    @Test fun engineChoicesAreCompactPortrait() = engine(false)
+    @Test fun engineChoicesAreCompactWide() = engine(true)
+    private fun engine(wide: Boolean) = fixture(wide) { host ->
+        val selections = AtomicInteger(); val closes = AtomicInteger()
+        ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+            PlayerEngineQuickOverlay(PlaybackEngine.AUTO, { selections.incrementAndGet() }, { closes.incrementAndGet() })
+        } } }
+        await("Engine picker enters Auto") { focused("Auto") }
+        assertNotNull(node("Current: Auto"))
+        val density = host.resources.displayMetrics.density
+        assertTrue("Engine choices are compact", bounds("Auto").height() <= 48 * density + 1)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Engine right reaches ExoPlayer") { focused("ExoPlayer") }
+        assertEquals("Directional focus never selects an engine", 0, selections.get())
+        repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        await("Engine Close is reachable") { focused("Close") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, closes.get())
+        NavigationAuditEvidence.capture("compact-engine-$wide")
+    }
+}

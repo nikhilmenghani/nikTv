@@ -52,51 +52,42 @@ internal fun PlayerEngineQuickOverlay(
     val closeRequester = remember { FocusRequester() }
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
     val enabledIndices = options.indices.filter { options[it] !in unavailable }.toSet()
-    NikChoiceSheet(onDismissRequest = onDismiss,
+    val entryIndex = selectedIndex.takeIf { it in enabledIndices } ?: enabledIndices.firstOrNull()
+    val entry = entryIndex?.let { requesters[it] } ?: closeRequester
+    NikChoiceSheet(onDismissRequest = onDismiss, sheetMaxWidth = 460.dp, modifier = Modifier.initialFocusEntry(entry),
         title = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Choose player", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 Text("Current: ${selected.playerChoiceLabel()}", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary)
+                    color = Color(0xFFB8C0CE))
             }
         },
         text = {
             Column(
-                Modifier.playerChoiceFocusEntry(requesters[selectedIndex])
-                    .then(if (compactPhone) Modifier else Modifier.fillMaxWidth()),
+                Modifier.then(if (compactPhone) Modifier else Modifier.fillMaxWidth()),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val cellWidth = (maxWidth - 8.dp * (columns - 1)) / columns
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.chunked(columns).forEachIndexed { row, engines ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         engines.forEachIndexed { column, engine ->
                             val index = row * columns + column
                             val active = engine == selected
-                            val shape = RoundedCornerShape(10.dp)
-                            Surface(
-                                onClick = { onSelect(engine) }, enabled = engine !in unavailable,
-                                modifier = Modifier.weight(1f).height(if (compactPhone) 48.dp else 56.dp)
+                            PlayerVisualChoiceButton(engine.playerChoiceLabel(), active, compact = true, enabled = engine !in unavailable, onClick = { onSelect(engine) },
+                                modifier = Modifier.width(cellWidth).height(44.dp)
                                     .focusRequester(requesters[index])
                                     .focusProperties {
+                                        canFocus = engine !in unavailable
                                         left = playerPickerNeighbor(index, columns, -1, 0, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
                                         right = playerPickerNeighbor(index, columns, 1, 0, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
-                                        up = playerPickerNeighbor(index, columns, 0, -1, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
+                                        up = playerPickerNeighbor(index, columns, 0, -1, enabledIndices)?.let { requesters[it] } ?: closeRequester
                                         down = playerPickerNeighbor(index, columns, 0, 1, enabledIndices)?.let { requesters[it] } ?: closeRequester
-                                    }
-                                    .playerControlFocus(shape) {}
-                                    .semantics { this.selected = active },
-                                shape = shape,
-                                color = if (active) Color(0xFF303A49) else Color.White.copy(alpha = .055f),
-                                border = BorderStroke(if (active) 1.5.dp else 1.dp,
-                                    if (active) Color(0xFF9AA9BD) else Color.White.copy(alpha = .10f)),
-                                contentColor = if (engine in unavailable) Color(0xFF7E8797) else Color.White
-                            ) {
-                                Box(Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text(engine.playerChoiceLabel(), style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1, softWrap = false)
-                                }
-                            }
+                                    }.semantics { this.selected = active })
                         }
-                        repeat(columns - engines.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
                     }
                 }
                 unavailable.forEach { (engine, reason) -> Text("${engine.playerChoiceLabel()}: $reason",
@@ -105,7 +96,7 @@ internal fun PlayerEngineQuickOverlay(
         },
         confirmButton = {
             NikTvActionButton("Close", modifier = Modifier.width(96.dp).height(44.dp)
-                .focusRequester(closeRequester).focusProperties { up = requesters[selectedIndex] }, onClick = onDismiss)
+                .focusRequester(closeRequester).focusProperties { up = entry }, onClick = onDismiss)
         })
 }
 

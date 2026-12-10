@@ -123,18 +123,6 @@ internal fun SubtitleSelectionDialog(
     val canSearch = internetSearch != null && onExternalSubtitle != null
     val isTv = context.isTvLikeDevice(configuration)
     val compact = configuration.usesPhoneLayout(isTv) || configuration.usesShortWideLayout(isTv)
-    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    val panelWidthFraction = when {
-        isTv -> .36f
-        compact && landscape -> .54f
-        compact -> .94f
-        else -> .48f
-    }
-    val panelMaxWidth = when {
-        isTv -> 620.dp
-        compact -> 520.dp
-        else -> 540.dp
-    }
     val listHeight = when {
         compact && searchMode -> 132.dp
         compact -> 86.dp
@@ -305,7 +293,7 @@ internal fun SubtitleSelectionDialog(
 
     NikContentSheet(onDismissRequest = ::back,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = editing == null && !searchMode),
-        sheetMaxWidth = 720.dp) {
+        sheetMaxWidth = 480.dp) {
         // The dialog has its own text-input owner and keyboard controller.
         val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(editing, keyboardSession) {
@@ -357,16 +345,16 @@ internal fun SubtitleSelectionDialog(
                 Column(
                     Modifier.initialFocusEntry(initialTrackRequester)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 8.dp else 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (searchMode) "Find subtitles" else "Subtitles",
-                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
                         if (canSearch) NikTvTextActionButton(
                             onClick = { showSearch(!searchMode) },
-                            modifier = Modifier.heightIn(min = 44.dp).focusRequester(modeFocusRequester)
+                            modifier = Modifier.width(if (compact) 48.dp else 96.dp).height(48.dp).focusRequester(modeFocusRequester)
                                 .focusProperties {
                                     canFocus = true
                                     left = modeFocusRequester
@@ -400,7 +388,7 @@ internal fun SubtitleSelectionDialog(
                         }
                         NikTvTextActionButton(
                             onClick = ::dismissPopup,
-                            modifier = Modifier.heightIn(min = 44.dp).focusRequester(closeFocusRequester).focusProperties {
+                            modifier = Modifier.width(84.dp).height(48.dp).focusRequester(closeFocusRequester).focusProperties {
                                 canFocus = true
                                 left = when {
                                     !searchMode && onDeleteDownloadedSubtitle != null -> deleteFocusRequester
@@ -531,9 +519,9 @@ internal fun SubtitleSelectionDialog(
                     ) {
                         item(key = "subtitle-off") {
                             SubtitleTrackRow("Off", visibleTracks.none { it.selected },
-                                Modifier.focusRequester(offFocusRequester)
+                                Modifier.width(128.dp).focusRequester(offFocusRequester)
                                     .onFocusChanged { if (it.isFocused) focusedTrackId = null }
-                                    .focusProperties { left = offFocusRequester; right = offFocusRequester }) { selectTrack(null) }
+                                    .focusProperties { left = offFocusRequester; right = offFocusRequester }, fillRow = false) { selectTrack(null) }
                         }
                         items(visibleTracks.size, key = { "subtitle-track:${visibleTracks[it].id}" }) { index ->
                             val track = visibleTracks[index]
@@ -544,7 +532,8 @@ internal fun SubtitleSelectionDialog(
                                     .focusProperties { left = requester; right = requester }, loading = sidecarDownloadingId == track.id) { selectTrack(track.id) }
                         }
                         if (visibleTracks.isEmpty()) item(key = "subtitle-empty") {
-                            Text("No subtitle tracks are available in this stream.", Modifier.padding(12.dp))
+                            Text("No subtitle tracks are available in this stream.", Modifier.padding(vertical = 8.dp),
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C0CE))
                         }
                     }
                     if (!searchMode) sidecarError?.let {
@@ -701,10 +690,11 @@ private fun SubtitleTrackRow(
     selected: Boolean,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    fillRow: Boolean = true,
     onClick: () -> Unit
 ) {
     // NikTvTextActionButton owns the single matching rounded focus outline.
-    NikTvTextActionButton(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 44.dp)
+    NikTvTextActionButton(onClick = onClick, modifier = modifier.then(if (fillRow) Modifier.fillMaxWidth() else Modifier).heightIn(min = 44.dp)
         .focusProperties { canFocus = true }) {
         RadioButton(selected = selected, onClick = null)
         Text(label, Modifier.weight(1f).padding(start = 8.dp),

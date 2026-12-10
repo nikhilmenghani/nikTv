@@ -1688,525 +1688,100 @@ internal fun PlayerQueueOverlay(
 
 @Composable
 internal fun PlayerPictureModeEditor(
-    profiles: List<VideoAppearanceProfile>,
-    selectedId: String,
-    onDismiss: () -> Unit,
-    onPreview: (VideoAppearanceProfile) -> Unit,
-    onSelected: (String) -> Unit
+    profiles: List<VideoAppearanceProfile>, selectedId: String, onDismiss: () -> Unit,
+    onPreview: (VideoAppearanceProfile) -> Unit, onSelected: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val pictureEditorConfiguration = LocalConfiguration.current
-    val pictureEditorIsTv =
-        context.packageManager.hasSystemFeature(
-            android.content.pm.PackageManager.FEATURE_LEANBACK
-        ) ||
-            (
-                pictureEditorConfiguration.uiMode and
-                    android.content.res.Configuration.UI_MODE_TYPE_MASK
-                ) ==
-                android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
-            !context.packageManager.hasSystemFeature(
-                android.content.pm.PackageManager.FEATURE_TOUCHSCREEN
-            )
-    val compactMobileEditor = pictureEditorConfiguration.usesPhoneLayout(pictureEditorIsTv)
-
+    val configuration = LocalConfiguration.current
+    val compact = configuration.usesPhoneLayout(context.isTvLikeDevice(configuration))
     var selected by remember(selectedId) { mutableStateOf(profiles.firstOrNull { it.id == selectedId } ?: profiles.first()) }
     var brightness by remember(selected.id) { mutableFloatStateOf(selected.brightness) }
     var warmth by remember(selected.id) { mutableFloatStateOf(selected.warmth) }
     var coolness by remember(selected.id) { mutableFloatStateOf(selected.coolness) }
     var tint by remember(selected.id) { mutableFloatStateOf(selected.tint) }
     var dimming by remember(selected.id) { mutableFloatStateOf(selected.dimming) }
-    val restoreSelectionAndDismiss = {
-        onPreview(selected)
-        onDismiss()
-    }
+    val modeWidth = (100f * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
     val profileRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val brightnessRequester = remember { FocusRequester() }
-    val warmthRequester = remember { FocusRequester() }
-    val coolnessRequester = remember { FocusRequester() }
-    val tintRequester = remember { FocusRequester() }
-    val dimmingRequester = remember { FocusRequester() }
-    val cancelRequester = remember { FocusRequester() }
-    val saveRequester = remember { FocusRequester() }
-    val profileListState = androidx.compose.foundation.lazy.rememberLazyListState(
+    val sliders = remember { List(5) { FocusRequester() } }
+    val cancel = remember { FocusRequester() }
+    val save = remember { FocusRequester() }
+    val entry = remember(selected.id) { profileRequesters.getOrPut(selected.id) { FocusRequester() } }
+    val profileList = androidx.compose.foundation.lazy.rememberLazyListState(
         initialFirstVisibleItemIndex = profiles.indexOfFirst { it.id == selected.id }.coerceAtLeast(0))
-    val profileEntry = remember(selected.id) { profileRequesters.getOrPut(selected.id) { FocusRequester() } }
-    val profileChipShape =
-        androidx.compose.foundation.shape.RoundedCornerShape(
-            if (compactMobileEditor) 14.dp else 18.dp
-        )
-
+    val dismiss = { onPreview(selected); onDismiss() }
+    val last = if (selected.id == "default") entry else sliders.last()
     LaunchedEffect(selected, brightness, warmth, coolness, tint, dimming) {
         onPreview(selected.copy(brightness = brightness, warmth = warmth, coolness = coolness, tint = tint, dimming = dimming))
     }
-    BackHandler(onBack = restoreSelectionAndDismiss)
-    NikChoiceSheet(onDismissRequest = restoreSelectionAndDismiss,
-        modifier = Modifier.playerChoiceFocusEntry(profileEntry),
-        sheetMaxWidth = 460.dp,
-        title = { Column {
-                Text(
-                    "Picture mode · ${selected.name}",
-                    style =
-                        if (compactMobileEditor) {
-                            MaterialTheme.typography.titleMedium
-                        } else {
-                            MaterialTheme.typography.titleLarge
-                        },
-                    color = Color(0xFFF5F5F7)
-                )
-                Text(
-                    "Adjust while watching the video.",
-                    style =
-                        if (compactMobileEditor) {
-                            MaterialTheme.typography.labelSmall
-                        } else {
-                            MaterialTheme.typography.bodySmall
-                        },
-                    color = Color(0xFF9B9FA8)
-                )
-        } },
-        text = { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                androidx.compose.foundation.lazy.LazyRow(
-                    state = profileListState,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    itemsIndexed(
-                        items = profiles,
-                        key = { _, profile -> profile.id }
-                    ) { index, profile ->
-                        var focused by remember(profile.id) {
-                            mutableStateOf(false)
-                        }
-                        val profileRequester =
-                            remember(profileRequesters, profile.id) {
-                                profileRequesters.getOrPut(profile.id) { FocusRequester() }
-                            }
-                        val leftRequester =
-                            profiles.getOrNull(index - 1)
-                                ?.let { previous ->
-                                    profileRequesters.getOrPut(previous.id) {
-                                        FocusRequester()
-                                    }
-                                }
-                                ?: profileRequester
-                        val rightRequester =
-                            profiles.getOrNull(index + 1)
-                                ?.let { next ->
-                                    profileRequesters.getOrPut(next.id) {
-                                        FocusRequester()
-                                    }
-                                }
-                                ?: profileRequester
-
-                        Surface(
-                            Modifier
-                                .focusRequester(profileRequester)
-                                .focusProperties {
-                                    up = profileRequester
-                                    down = if (selected.id == "default") {
-                                        cancelRequester
-                                    } else {
-                                        brightnessRequester
-                                    }
-                                    left = leftRequester
-                                    right = rightRequester
-                                }
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type != KeyEventType.KeyDown) {
-                                        return@onPreviewKeyEvent false
-                                    }
-                                    when (event.key) {
-                                        Key.DirectionUp -> {
-                                            runCatching {
-                                                profileRequester.requestFocus()
-                                            }
-                                            true
-                                        }
-                                        Key.DirectionDown -> {
-                                            runCatching {
-                                                if (selected.id == "default") {
-                                                    cancelRequester.requestFocus()
-                                                } else {
-                                                    brightnessRequester.requestFocus()
-                                                }
-                                            }
-                                            true
-                                        }
-                                        Key.DirectionLeft -> {
-                                            runCatching {
-                                                leftRequester.requestFocus()
-                                            }
-                                            true
-                                        }
-                                        Key.DirectionRight -> {
-                                            runCatching {
-                                                rightRequester.requestFocus()
-                                            }
-                                            true
-                                        }
-                                        else -> false
-                                    }
-                                }
-                                .onFocusChanged {
-                                    focused = it.isFocused
-                                }
-                                .clip(profileChipShape)
-                                .then(
-                                    if (focused) {
-                                        Modifier.border(
-                                            2.dp,
-                                            Color(0xFFF2F3F5),
-                                            profileChipShape
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable {
-                                    selected = profile
-                                }
-                                .focusable(),
-                            color = when {
-                                focused -> Color(0xFF22252B)
-                                profile.id == selected.id -> Color(0xFF303A49)
-                                else -> Color(0xFF1B1D22)
-                            },
-                            shape = profileChipShape
-                        ) {
-                            Text(
-                                profile.name,
-                                Modifier.padding(
-                                    horizontal =
-                                        if (compactMobileEditor) 9.dp else 11.dp,
-                                    vertical =
-                                        if (compactMobileEditor) 4.dp else 7.dp
-                                ),
-                                color = Color(0xFFF5F5F7),
-                                style =
-                                    if (compactMobileEditor) {
-                                        MaterialTheme.typography.labelSmall
-                                    } else {
-                                        MaterialTheme.typography.labelMedium
-                                    }
-                            )
-                        }
+    PlayerPreviewOverlay(title = "Picture mode · ${selected.name}", subtitle = "Adjust while watching",
+        onDismissRequest = dismiss, modifier = Modifier.initialFocusEntry(entry),
+        actions = {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NikTvSecondaryActionButton(dismiss, Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).focusRequester(cancel)
+                    .focusProperties { up = last; down = FocusRequester.Cancel; left = FocusRequester.Cancel; right = save },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                    Text("Cancel", maxLines = 2, style = MaterialTheme.typography.labelLarge)
+                }
+                NikTvPrimaryActionButton({
+                    VideoAppearancePreferences.update(context, selected.copy(brightness = brightness, warmth = warmth,
+                        coolness = coolness, tint = tint, dimming = dimming))
+                    onSelected(selected.id); onDismiss()
+                }, Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).focusRequester(save)
+                    .focusProperties { up = last; down = FocusRequester.Cancel; left = cancel; right = FocusRequester.Cancel },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                    Text("Save changes", maxLines = 2, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }, content = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                androidx.compose.foundation.lazy.LazyRow(state = profileList, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(2.dp)) {
+                    itemsIndexed(profiles, key = { _, p -> p.id }) { index, profile ->
+                        val target = remember(profile.id) { profileRequesters.getOrPut(profile.id) { FocusRequester() } }
+                        PlayerVisualChoiceButton(profile.name, profile.id == selected.id,
+                            Modifier.width(modeWidth).focusRequester(target).focusProperties {
+                                up = FocusRequester.Cancel
+                                down = if (selected.id == "default") cancel else sliders.first()
+                                // Let LazyRow compose/reveal offscreen neighbours.
+                                left = if (index == 0) FocusRequester.Cancel else FocusRequester.Default
+                                right = if (index == profiles.lastIndex) FocusRequester.Cancel else FocusRequester.Default
+                            }, compact = true, onClick = { selected = profile })
                     }
                 }
-                if (selected.id == "default") {
-                    Text(
-                        "Default is the unfiltered reference. No brightness, color, tint or dimming filters are applied, and this mode cannot be edited.",
-                        color = Color.LightGray,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else {
-                    PlayerEditorSlider("Brightness", brightness, -1f..1f, brightnessRequester, remember(profileRequesters, selected.id) { profileRequesters.getOrPut(selected.id) { FocusRequester() } }, warmthRequester, compactMobileEditor) { brightness = it }
-                    PlayerEditorSlider("Warmth", warmth, 0f..1f, warmthRequester, brightnessRequester, coolnessRequester, compactMobileEditor) { warmth = it }
-                    PlayerEditorSlider("Coolness", coolness, 0f..1f, coolnessRequester, warmthRequester, tintRequester, compactMobileEditor) { coolness = it }
-                    PlayerEditorSlider("Color tint", tint, -1f..1f, tintRequester, coolnessRequester, dimmingRequester, compactMobileEditor) { tint = it }
-                    PlayerEditorSlider("Dimming", dimming, 0f..1f, dimmingRequester, tintRequester, cancelRequester, compactMobileEditor) { dimming = it }
+                if (selected.id == "default") Text("Unfiltered picture. Choose a mode to adjust it.",
+                    color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                else {
+                    PlayerEditorSlider("Brightness", brightness, -1f..1f, sliders[0], entry, sliders[1], compact) { brightness = it }
+                    PlayerEditorSlider("Warmth", warmth, 0f..1f, sliders[1], sliders[0], sliders[2], compact) { warmth = it }
+                    PlayerEditorSlider("Coolness", coolness, 0f..1f, sliders[2], sliders[1], sliders[3], compact) { coolness = it }
+                    PlayerEditorSlider("Color tint", tint, -1f..1f, sliders[3], sliders[2], sliders[4], compact) { tint = it }
+                    PlayerEditorSlider("Dimming", dimming, 0f..1f, sliders[4], sliders[3], cancel, compact) { dimming = it }
                 }
-
-        } },
-        confirmButton = {
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NikTvSecondaryActionButton(
-                        onClick = restoreSelectionAndDismiss,
-                        modifier = Modifier
-                            .focusRequester(cancelRequester)
-                            .focusProperties {
-                                up = if (selected.id == "default") {
-                                    profileRequesters.getOrPut(selected.id) {
-                                        FocusRequester()
-                                    }
-                                } else {
-                                    dimmingRequester
-                                }
-                                down = cancelRequester
-                                left = cancelRequester
-                                right = saveRequester
-                            }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) {
-                                    return@onPreviewKeyEvent false
-                                }
-                                when (event.key) {
-                                    Key.DirectionUp -> {
-                                        runCatching {
-                                            if (selected.id == "default") {
-                                                profileRequesters.getOrPut(selected.id) {
-                                                    FocusRequester()
-                                                }.requestFocus()
-                                            } else {
-                                                dimmingRequester.requestFocus()
-                                            }
-                                        }
-                                        true
-                                    }
-                                    Key.DirectionDown,
-                                    Key.DirectionLeft -> {
-                                        runCatching {
-                                            cancelRequester.requestFocus()
-                                        }
-                                        true
-                                    }
-                                    Key.DirectionRight -> {
-                                        runCatching {
-                                            saveRequester.requestFocus()
-                                        }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            }
-                    ) {
-                        Text("Cancel")
-                    }
-
-                    NikTvPrimaryActionButton(
-                        onClick = {
-                            VideoAppearancePreferences.update(
-                                context,
-                                selected.copy(
-                                    brightness = brightness,
-                                    warmth = warmth,
-                                    coolness = coolness,
-                                    tint = tint,
-                                    dimming = dimming
-                                )
-                            )
-                            onSelected(selected.id)
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .focusRequester(saveRequester)
-                            .focusProperties {
-                                up = if (selected.id == "default") {
-                                    profileRequesters.getOrPut(selected.id) {
-                                        FocusRequester()
-                                    }
-                                } else {
-                                    dimmingRequester
-                                }
-                                down = saveRequester
-                                left = cancelRequester
-                                right = saveRequester
-                            }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) {
-                                    return@onPreviewKeyEvent false
-                                }
-                                when (event.key) {
-                                    Key.DirectionUp -> {
-                                        runCatching {
-                                            if (selected.id == "default") {
-                                                profileRequesters.getOrPut(selected.id) {
-                                                    FocusRequester()
-                                                }.requestFocus()
-                                            } else {
-                                                dimmingRequester.requestFocus()
-                                            }
-                                        }
-                                        true
-                                    }
-                                    Key.DirectionDown,
-                                    Key.DirectionRight -> {
-                                        runCatching {
-                                            saveRequester.requestFocus()
-                                        }
-                                        true
-                                    }
-                                    Key.DirectionLeft -> {
-                                        runCatching {
-                                            cancelRequester.requestFocus()
-                                        }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            }
-                    ) {
-                        Text(
-                            if (selected.id == "custom") {
-                                "Save custom mode"
-                            } else {
-                                "Save changes"
-                            }
-                        )
-                    }
-                }
+            }
         })
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerEditorSlider(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    requester: FocusRequester,
-    upRequester: FocusRequester,
-    downRequester: FocusRequester,
-    compact: Boolean,
-    onValue: (Float) -> Unit
-) {
+private fun PlayerEditorSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+    requester: FocusRequester, upRequester: FocusRequester, downRequester: FocusRequester,
+    compact: Boolean, onValue: (Float) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val trackShape =
-        androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
-    val thumbShape =
-        androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
-    val percentage = (value * 100).roundToInt()
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(if (compact) 36.dp else 44.dp)
-            .focusRequester(requester)
-            .focusProperties {
-                up = upRequester
-                down = downRequester
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).focusRequester(requester)
+        .focusProperties { up = upRequester; down = downRequester }
+        .onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                Key.DirectionUp -> { upRequester.requestFocus(); true }
+                Key.DirectionDown -> { downRequester.requestFocus(); true }
+                Key.DirectionLeft -> { onValue((value - .01f).coerceIn(range.start, range.endInclusive)); true }
+                Key.DirectionRight -> { onValue((value + .01f).coerceIn(range.start, range.endInclusive)); true }
+                else -> false
             }
-            .onFocusChanged { focused = it.isFocused }
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) {
-                    return@onPreviewKeyEvent false
-                }
-                when (event.key) {
-                    Key.DirectionUp -> {
-                        runCatching { upRequester.requestFocus() }
-                        true
-                    }
-                    Key.DirectionDown -> {
-                        runCatching { downRequester.requestFocus() }
-                        true
-                    }
-                    Key.DirectionLeft -> {
-                        onValue(
-                            (value - .01f).coerceIn(
-                                range.start,
-                                range.endInclusive
-                            )
-                        )
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        onValue(
-                            (value + .01f).coerceIn(
-                                range.start,
-                                range.endInclusive
-                            )
-                        )
-                        true
-                    }
-                    else -> false
-                }
-            }
-            .focusable(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(
-            if (compact) 6.dp else 10.dp
-        )
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.width(if (compact) 78.dp else 94.dp),
-            color =
-                if (focused) Color(0xFFF5F5F7)
-                else Color(0xFFD4D7DC),
-            style =
-                if (compact) {
-                    MaterialTheme.typography.bodySmall
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                },
-            maxLines = 1
-        )
-
-        /*
-         * SLIDER_THUMB_FOCUS_V28
-         *
-         * Keep the full slider track visually neutral. D-pad focus is shown
-         * only on the current-value marker: a narrow vertical thumb receives
-         * the white focus outline instead of outlining the whole progress bar.
-         *
-         * The Row remains the actual focus/D-pad owner; Slider itself stays
-         * non-focusable so the editor focus trap/navigation is unchanged.
-         */
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(if (compact) 28.dp else 32.dp)
-                .background(
-                    Color(0xFF15171B),
-                    trackShape
-                )
-                .border(
-                    width = 1.dp,
-                    color = Color(0xFF30343B),
-                    shape = trackShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Slider(
-                value = value,
-                onValueChange = onValue,
-                valueRange = range,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (compact) 5.dp else 8.dp)
-                    .focusProperties { canFocus = false },
-                thumb = {
-                    Box(
-                        Modifier
-                            .width(
-                                if (focused) {
-                                    if (compact) 8.dp else 10.dp
-                                } else {
-                                    if (compact) 5.dp else 6.dp
-                                }
-                            )
-                            .height(if (compact) 22.dp else 26.dp)
-                            .background(
-                                if (focused) {
-                                    Color(0xFF22252B)
-                                } else {
-                                    Color(0xFFB9BDC5)
-                                },
-                                thumbShape
-                            )
-                            .then(
-                                if (focused) {
-                                    Modifier.border(
-                                        2.dp,
-                                        Color(0xFFF2F3F5),
-                                        thumbShape
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    )
-                }
-            )
-        }
-
-        Text(
-            text = "$percentage%",
-            modifier = Modifier.width(if (compact) 46.dp else 58.dp),
-            color =
-                if (focused) Color(0xFFF5F5F7)
-                else Color(0xFF9B9FA8),
-            style =
-                if (compact) {
-                    MaterialTheme.typography.labelSmall
-                } else {
-                    MaterialTheme.typography.labelMedium
-                },
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            maxLines = 1
-        )
+        }.semantics { contentDescription = "$label adjustment"; stateDescription = "${(value * 100).roundToInt()}%" }.focusable(),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.width(if (compact) 78.dp else 94.dp), maxLines = 2,
+            color = Color.White.copy(alpha = if (focused) 1f else .8f), style = MaterialTheme.typography.bodySmall)
+        PlayerAdjustmentSlider(value, onValue, range, "${(value * 100).roundToInt()}%", compact, focused,
+            modifier = Modifier.weight(1f), testLabel = label)
     }
 }

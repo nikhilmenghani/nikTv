@@ -5,6 +5,13 @@ import android.content.pm.ActivityInfo
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,7 +56,26 @@ class PlayerSheetLayoutDeviceTest {
     private fun await(message: String, condition: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8000
         while (!condition() && SystemClock.uptimeMillis() < end) Thread.sleep(40)
+        if (!condition()) {
+            NavigationAuditEvidence.capture("player-sheet-failure")
+            ins.sendStatus(2, android.os.Bundle().apply { putString("stream", "\n$message; actual focus=${actualFocus()} editorPresent=${node("Find a category or collection") != null}\n") })
+        }
         assertTrue(message, condition())
+    }
+    private fun actualFocus(): List<String> {
+        val result = mutableListOf<String>()
+        ins.runOnMainSync {
+            fun visit(view: View) {
+                if (view is ViewRootForTest) view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).forEach { node ->
+                    if (node.config.getOrNull(SemanticsProperties.Focused) == true)
+                        result += node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                }
+                if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::visit)
+        }
+        return result
     }
     private fun assertSeparateButtons(option: String) {
         val buttons = mutableListOf<Pair<String, Rect>>()
@@ -86,11 +112,11 @@ class PlayerSheetLayoutDeviceTest {
 
     @Test fun categorySearchBackReturnsDirectlyToSearch() {
         check(ins.targetContext.packageName.endsWith(".regression"))
-        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        ins.setInTouchMode(false)
+        val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
         try {
             ins.runOnMainSync {
-                host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 host.setContent { MaterialTheme(colorScheme = NikColors) {
                     var query by remember { mutableStateOf("") }
                     com.nikhil.niktv.discovery.components.CategoryBrowseControls(CategoryBrowseMode.PROVIDER, query,
@@ -99,8 +125,11 @@ class PlayerSheetLayoutDeviceTest {
             }
             await("Search control attached") { button("Find a category") != null }
             checkNotNull(button("Find a category")).performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            await("Category editor opens") { node("Find a category or collection") != null }
-            Thread.sleep(600)
+            await("Category editor is attached") { node("Find a category or collection") != null }
+            await("IME window is ready before Back") {
+                androidx.core.view.ViewCompat.getRootWindowInsets(host.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true ||
+                    ins.uiAutomation.rootInActiveWindow?.packageName?.toString()?.let { it != ins.targetContext.packageName } == true
+            }
             val reorderFocus = java.util.concurrent.atomic.AtomicBoolean(false)
             ins.uiAutomation.setOnAccessibilityEventListener { event ->
                 if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED &&
@@ -109,13 +138,13 @@ class PlayerSheetLayoutDeviceTest {
             }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Back closes editor and retains Search") {
-                node("Find a category or collection") == null && button("Find a category")?.isFocused == true
+                node("Find a category or collection") == null && actualFocus().contains("Find a category")
             }
             ins.uiAutomation.setOnAccessibilityEventListener(null)
             assertFalse("Reorder must never receive intermediate focus", reorderFocus.get())
-            assertFalse("Reorder must not own focus", button("Arrange categories")?.isFocused == true)
+            assertFalse("Reorder must not own focus", actualFocus().contains("Arrange categories"))
             NavigationAuditEvidence.capture("category-search-back-origin")
-        } finally { ins.uiAutomation.setOnAccessibilityEventListener(null); ins.runOnMainSync { host.finish() } }
+        } finally { ins.uiAutomation.setOnAccessibilityEventListener(null); ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
 
     private fun exercise(short: Boolean) {

@@ -30,6 +30,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipInputStream
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import kotlinx.coroutines.flow.first
 
 /** Local HTTP only, separate app package, silent generated fixtures. No provider or profile access. */
@@ -75,12 +79,48 @@ class PlaybackEngineFixtureTest {
         }
         return events
     }
+    private fun activeComposeFocusLabels(): List<String> {
+        if (android.os.Build.VERSION.SDK_INT < 29) return emptyList()
+        val labels = mutableListOf<String>()
+        main {
+            fun visit(view: android.view.View) {
+                if (view is ViewRootForTest) view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).forEach { node ->
+                    if (node.config.getOrNull(SemanticsProperties.Focused) == true) {
+                        labels += node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                        labels += node.config.getOrNull(SemanticsProperties.Text).orEmpty().flatMap { it.text.lineSequence().toList() }
+                    }
+                }
+                if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.hasWindowFocus() }.forEach(::visit)
+        }
+        return labels.distinct()
+    }
+    private fun activeComposeFocused(label: String, prefix: Boolean = false): Boolean = activeComposeFocusLabels()
+        .any { if (prefix) it.startsWith(label) else it == label }
+    private fun accessibilityFocusLabels(): List<String> {
+        val labels = mutableListOf<String>()
+        if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
+        fun visit(node: android.view.accessibility.AccessibilityNodeInfo?) {
+            node ?: return
+            if (node.isFocused) labels += "${node.contentDescription ?: node.text ?: node.className} @${android.graphics.Rect().also(node::getBoundsInScreen)}"
+            repeat(node.childCount) { visit(node.getChild(it)) }
+        }
+        visit(instrumentation.uiAutomation.rootInActiveWindow)
+        return labels
+    }
     private fun await(label: String, limit: Long = 20_000L, condition: () -> Boolean) {
         val until = SystemClock.elapsedRealtime() + limit
         while (SystemClock.elapsedRealtime() < until) {
             if (condition()) return
             Thread.sleep(50L)
         }
+        val native = runCatching { activeComposeFocusLabels() }.getOrElse { listOf("diagnostic failed: ${it.javaClass.simpleName}") }
+        val accessibility = runCatching { accessibilityFocusLabels() }.getOrElse { listOf("diagnostic failed: ${it.javaClass.simpleName}") }
+        instrumentation.sendStatus(2, android.os.Bundle().apply {
+            putString("stream", "\nPlayer focus failure: $label\nActual active-window Compose focus: $native\nAccessibility focus flags: $accessibility\n")
+        })
+        runCatching { NavigationAuditEvidence.capture("player-failure-${label.take(64)}") }
         fail(label)
     }
 
@@ -219,11 +259,12 @@ class PlaybackEngineFixtureTest {
             .setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
         fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
         fun focused(label: String): Boolean {
+            if (android.os.Build.VERSION.SDK_INT in 29..32) return activeComposeFocused(label)
             var node = control(label)
             node?.refresh()
             while (node != null && !node.isFocusable) { node = node.parent; node?.refresh() }
-            // API 30 keeps a stale isFocused flag after ACTION_FOCUS. Query the
-            // current input owner rather than trusting the cached node snapshot.
+            // Other Android versions expose the native input owner directly;
+            // do not infer input ownership from a cached virtual-node flag.
             return node != null && node == instrumentation.uiAutomation.rootInActiveWindow
                 ?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
         }
@@ -356,6 +397,7 @@ class PlaybackEngineFixtureTest {
             return android.graphics.Rect().also(node::getBoundsInScreen)
         }
         fun focused(label: String, prefix: Boolean = false): Boolean {
+            if (android.os.Build.VERSION.SDK_INT in 29..32) return activeComposeFocused(label, prefix)
             var node = control(label, prefix)
             node?.refresh()
             while (node != null && !node.isFocusable) { node = node.parent; node?.refresh() }
@@ -472,7 +514,7 @@ class PlaybackEngineFixtureTest {
                     }
                     await("Settings is focused in the picture picker") { focused("Settings") }
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("The detailed picture editor opens") { control("Adjust while watching the video.") != null }
+                    await("The detailed picture editor opens") { control("Adjust while watching") != null }
                     instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                     await("Back from the editor restores its Settings button") { control("Picture mode") != null && focused("Settings") }
                     NavigationAuditEvidence.capture("picture-editor-back-$sports-$engine")

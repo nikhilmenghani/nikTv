@@ -1,6 +1,7 @@
 package com.nikhil.niktv.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -10,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material.icons.Icons
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -33,51 +37,68 @@ internal fun adjustedPlaybackSpeed(value: Float, direction: Int): Float =
 @Composable
 internal fun PlaybackSpeedOverlay(speed: Float, onSpeed: (Float) -> Unit, onDismiss: () -> Unit) {
     val configuration = LocalConfiguration.current
-    val columns = 4
+    val columns = if ((configuration.screenWidthDp >= 600 || configuration.screenWidthDp > configuration.screenHeightDp) && configuration.fontScale <= 1.2f) 6 else 4
     val requesters = remember { PLAYBACK_SPEED_PRESETS.map { FocusRequester() } }
     val close = remember { FocusRequester() }
     val decrease = remember { FocusRequester() }
     val increase = remember { FocusRequester() }
     val slider = remember { FocusRequester() }
     val active = PLAYBACK_SPEED_PRESETS.indexOf(speed).takeIf { it >= 0 } ?: 4
-    NikContentSheet(onDismissRequest = onDismiss) {
-            Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState())
-                .playerChoiceFocusEntry(requesters[active]), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Playback speed · ${playbackSpeedLabel(speed)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).focusRequester(close)
-                        .focusProperties { down = requesters[active]; left = requesters[active] }) { Icon(Icons.Default.Close, "Close", Modifier.size(18.dp)) }
-                }
-                PLAYBACK_SPEED_PRESETS.chunked(columns).forEachIndexed { row, values ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        values.forEachIndexed { column, value ->
-                            val index = row * columns + column
-                            PlayerVisualChoiceButton(playbackSpeedLabel(value), speed == value,
-                                Modifier.weight(1f).height(48.dp).focusRequester(requesters[index]).focusProperties {
-                                    left = requesters.getOrNull(index - 1).takeIf { column > 0 } ?: FocusRequester.Cancel
-                                    right = requesters.getOrNull(index + 1).takeIf { column < columns - 1 } ?: FocusRequester.Cancel
-                                    up = requesters.getOrNull(index - columns) ?: FocusRequester.Cancel
-                                    down = requesters.getOrNull(index + columns) ?: when (column) { 0 -> decrease; 3 -> increase; else -> slider }
-                                }, onClick = { onSpeed(value) })
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onSpeed(adjustedPlaybackSpeed(speed, -1)) },
-                        modifier = Modifier.size(48.dp).focusRequester(decrease)
-                            .focusProperties { right = slider; up = requesters[PLAYBACK_SPEED_PRESETS.size - columns]; down = close }) {
-                        Icon(Icons.Default.Remove, "Decrease speed", Modifier.size(18.dp))
-                    }
-                    Slider(speed, { onSpeed((it * 10).roundToInt() / 10f) }, valueRange = .1f..4f, steps = 38,
-                        modifier = Modifier.weight(1f).height(48.dp).focusRequester(slider)
-                            .focusProperties { up = requesters[active]; down = close }
-                            .semantics { contentDescription = "Playback speed adjustment" })
-                    IconButton(onClick = { onSpeed(adjustedPlaybackSpeed(speed, 1)) },
-                        modifier = Modifier.size(48.dp).focusRequester(increase)
-                            .focusProperties { left = slider; up = requesters.last(); down = close }) {
-                        Icon(Icons.Default.Add, "Increase speed", Modifier.size(18.dp))
+    val entryIndex = remember { active }
+    var sliderFocused by remember { mutableStateOf(false) }
+    NikContentSheet(onDismissRequest = onDismiss, sheetMaxWidth = 460.dp) {
+        Column(Modifier.fillMaxWidth().padding(12.dp).verticalScroll(rememberScrollState())
+            .initialFocusEntry(requesters[entryIndex]), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Playback speed · ${playbackSpeedLabel(speed)}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                NikTvActionButton("Close", onDismiss, icon = Icons.Default.Close,
+                    modifier = Modifier.width(82.dp).height(44.dp).focusRequester(close)
+                        .focusProperties { down = requesters[active]; left = requesters[active]; up = close })
+            }
+            PLAYBACK_SPEED_PRESETS.chunked(columns).forEachIndexed { row, values ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    values.forEachIndexed { column, value ->
+                        val index = row * columns + column
+                        PlayerVisualChoiceButton(playbackSpeedLabel(value), speed == value, compact = true, onClick = { onSpeed(value) },
+                            modifier = Modifier.weight(1f).height(44.dp).focusRequester(requesters[index])
+                                .semantics { selected = speed == value }
+                                .focusProperties {
+                                    left = requesters.getOrNull(index - 1) ?: close
+                                    right = requesters.getOrNull(index + 1) ?: close
+                                    up = requesters.getOrNull(index - columns) ?: close
+                                    down = requesters.getOrNull(index + columns) ?: when (column) {
+                                        0 -> decrease; columns - 1 -> increase; else -> slider
+                                    }
+                                })
                     }
                 }
             }
+            HorizontalDivider(color = Color.White.copy(alpha = .12f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NikTvActionButton("−", { onSpeed(adjustedPlaybackSpeed(speed, -1)) },
+                    modifier = Modifier.size(44.dp).focusRequester(decrease)
+                        .semantics { contentDescription = "Decrease speed" }
+                        .focusProperties { right = slider; up = requesters[PLAYBACK_SPEED_PRESETS.size - columns]; down = close })
+                PlayerAdjustmentSlider(value = speed, onValueChange = { onSpeed((it * 10).roundToInt() / 10f) },
+                    range = .1f..4f, compact = true, focused = sliderFocused, valueLabel = playbackSpeedLabel(speed),
+                    modifier = Modifier.weight(1f).height(44.dp).focusRequester(slider)
+                        .onFocusChanged { sliderFocused = it.isFocused }
+                        .focusProperties { up = requesters[active]; down = close; left = decrease; right = increase }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                                Key.DirectionLeft -> { onSpeed(adjustedPlaybackSpeed(speed, -1)); true }
+                                Key.DirectionRight -> { onSpeed(adjustedPlaybackSpeed(speed, 1)); true }
+                                else -> false
+                            }
+                        }
+                        .semantics { contentDescription = "Playback speed adjustment" }
+                        .focusable())
+                NikTvActionButton("+", { onSpeed(adjustedPlaybackSpeed(speed, 1)) },
+                    modifier = Modifier.size(44.dp).focusRequester(increase)
+                        .semantics { contentDescription = "Increase speed" }
+                        .focusProperties { left = slider; up = requesters.last(); down = close })
+            }
+        }
     }
 }

@@ -102,6 +102,7 @@ internal fun PlayerPreviewOverlay(
                         Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC6CCD6))
                     }
                     Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+                    androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .12f))
                     actions()
                 }
             }

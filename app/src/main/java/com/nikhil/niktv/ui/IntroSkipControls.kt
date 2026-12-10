@@ -169,54 +169,56 @@ internal fun IntroTimingDialog(settings: IntroSkipSettings, durationMillis: Long
     NikChoiceSheet(onDismissRequest = { if (!settings.saving) onDismiss() },
         properties = androidx.compose.ui.window.DialogProperties(
             dismissOnBackPress = !settings.saving, dismissOnClickOutside = !settings.saving),
+        sheetMaxWidth = 440.dp,
         title = { Text("Intro timing", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(Modifier.fillMaxWidth().playerChoiceFocusEntry(markStart).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Mark the current position, or enter m:ss / h:mm:ss. Close and reopen to mark the other end while watching.",
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Mark the current position or enter m:ss / h:mm:ss.",
                     style = MaterialTheme.typography.bodySmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IntroTimeField("Start", settings.startText, { settings.startText = it }, !settings.saving, Modifier.weight(1f))
                     NikTvActionButton("Mark start", enabled = !settings.saving,
-                        modifier = Modifier.width(112.dp).height(48.dp).focusRequester(markStart),
+                        modifier = Modifier.width(104.dp).height(44.dp).focusRequester(markStart),
                         onClick = { settings.startText = introTime(currentPosition()) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IntroTimeField("End", settings.endText, { settings.endText = it }, !settings.saving, Modifier.weight(1f))
                     NikTvActionButton("Mark end", enabled = !settings.saving,
-                        modifier = Modifier.width(112.dp).height(48.dp),
+                        modifier = Modifier.width(104.dp).height(44.dp),
                         onClick = { settings.endText = introTime(currentPosition()) })
                 }
                 if (target.seasonKey != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerVisualChoiceButton(target.episodeLabel, settings.editScope == IntroScope.EPISODE,
-                            Modifier.weight(1f), onClick = { settings.editScope = IntroScope.EPISODE; settings.autoSkip = settings.timings.episode?.autoSkip ?: false })
+                            Modifier.weight(1f), compact = true, onClick = { settings.editScope = IntroScope.EPISODE; settings.autoSkip = settings.timings.episode?.autoSkip ?: false })
                         PlayerVisualChoiceButton(target.seasonLabel.orEmpty(), settings.editScope == IntroScope.SEASON,
-                            Modifier.weight(1f), onClick = { settings.editScope = IntroScope.SEASON; settings.autoSkip = settings.timings.season?.autoSkip ?: false })
+                            Modifier.weight(1f), compact = true, onClick = { settings.editScope = IntroScope.SEASON; settings.autoSkip = settings.timings.season?.autoSkip ?: false })
                     }
                     Text("Episode overrides take priority over season timings.", style = MaterialTheme.typography.labelSmall)
                 } else Text(target.episodeLabel, style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.fillMaxWidth().remoteFocusFrame(RoundedCornerShape(10.dp))
-                    .toggleable(settings.autoSkip, enabled = !settings.saving, role = Role.Switch, onValueChange = { settings.autoSkip = it }),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Automatically skip intro", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    SettingsSwitch(settings.autoSkip, null, enabled = !settings.saving)
+                CompositionLocalProvider(LocalCompactSettingsRows provides false) {
+                    SettingsControlRow("Automatically skip intro", checked = settings.autoSkip,
+                        enabled = !settings.saving, onToggle = { settings.autoSkip = it })
                 }
-                Text("Saved with this timing. A manual rewind will not skip the intro again during this playback.",
+                Text("Manual rewind will not skip the intro again during this playback.",
                     style = MaterialTheme.typography.labelSmall)
                 if (!valid) Text("Enter an end after the start and at least one second before the video ends.",
                     style = MaterialTheme.typography.bodySmall)
                 settings.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (selectedSaved != null) NikTvActionButton("Remove saved timing", enabled = !settings.saving,
-                    modifier = Modifier.fillMaxWidth().height(44.dp), onClick = { settings.write(null, onDismiss) })
+                    modifier = Modifier.width(172.dp).height(44.dp), onClick = { settings.write(null, onDismiss) })
             }
         },
         confirmButton = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NikTvActionButton("Close", enabled = !settings.saving, modifier = Modifier.weight(1f).height(44.dp), onClick = onDismiss)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HorizontalDivider(color = Color(0xFF343945))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                NikTvActionButton("Close", enabled = !settings.saving, modifier = Modifier.width(100.dp).height(44.dp), onClick = onDismiss)
                 NikTvActionButton(if (settings.saving) "Saving…" else "Save", primary = true,
-                    enabled = valid && !settings.saving, modifier = Modifier.weight(1f).height(44.dp),
+                    enabled = valid && !settings.saving, modifier = Modifier.width(100.dp).height(44.dp),
                     onClick = { range?.takeIf { it.validFor(durationMillis) }?.let { settings.write(it, onDismiss) } })
+            }
             }
         }, scrollBody = false)
 }
