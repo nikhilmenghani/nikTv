@@ -284,18 +284,6 @@ internal fun DiscoverySeriesContent(
 
     BackHandler(enabled = expandedPanel == SeriesDetailPanel.SEARCH) { closeEpisodeSearch() }
     SeriesSearchKeyboardDismiss(expandedPanel == SeriesDetailPanel.SEARCH && episodeTextEditing, ::closeEpisodeSearch)
-    BackHandler(enabled = mobileEpisodeLayout && expandedPanel in listOf(SeriesDetailPanel.CAST, SeriesDetailPanel.RELATED)) {
-        expandedPanel = null
-    }
-    var hadInlineExtras by remember(series.id) { mutableStateOf(false) }
-    LaunchedEffect(expandedPanel) {
-        if (expandedPanel == SeriesDetailPanel.CAST || expandedPanel == SeriesDetailPanel.RELATED) hadInlineExtras = true
-        else if (mobileEpisodeLayout && hadInlineExtras) {
-            hadInlineExtras = false
-            episodeListState.scrollToItem(0)
-        }
-    }
-
     LaunchedEffect(expandedPanel) {
         if (expandedPanel != SeriesDetailPanel.SEARCH) {
             episodeTextEditing = false
@@ -908,29 +896,17 @@ internal fun DiscoverySeriesContent(
                         }
                     },
                 cast = focusCast?.let { { expandedPanel = if (expandedPanel == SeriesDetailPanel.CAST) null else SeriesDetailPanel.CAST } },
-                related = focusRelated?.let { { expandedPanel = if (expandedPanel == SeriesDetailPanel.RELATED) null else SeriesDetailPanel.RELATED } })
+                related = focusRelated?.let { { expandedPanel = if (expandedPanel == SeriesDetailPanel.RELATED) null else SeriesDetailPanel.RELATED } },
+                trailer = com.nikhil.niktv.discovery.LocalSeriesTrailer.current, extrasInSheet = true)
         }
-        val detailsPanel: @Composable () -> Unit = {
-                AnimatedContent(expandedPanel, contentAlignment = Alignment.TopStart,
-                    transitionSpec = {
-                        (fadeIn(tween(if (reducedMotion) 0 else 120)) togetherWith fadeOut(tween(if (reducedMotion) 0 else 90)))
-                            .using(SizeTransform(clip = true, sizeAnimationSpec = { _, _ -> tween(if (reducedMotion) 0 else 180, easing = FastOutSlowInEasing) }))
-                    }, label = "seriesDetailsPanel") { panel ->
-                    Box(Modifier.fillMaxWidth()
-                        .then(if (mobileEpisodeLayout) Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()) else Modifier)
-                        .onFocusChanged {
-                        inlinePanelFocused = it.hasFocus
-                        if (it.hasFocus) focusedPanel = panel
-                    }) {
-                        when (panel) {
-                            SeriesDetailPanel.SEARCH -> Unit
-                            SeriesDetailPanel.CAST -> castRow()
-                            SeriesDetailPanel.RELATED -> supplementary()
-                            null -> Unit
-                        }
-                    }
-                }
-        }
+        com.nikhil.niktv.discovery.SeriesExtrasSheet(
+            open = expandedPanel == SeriesDetailPanel.CAST || expandedPanel == SeriesDetailPanel.RELATED,
+            title = if (expandedPanel == SeriesDetailPanel.CAST) "Cast" else "Related",
+            origin = castButtonRequester,
+            close = { expandedPanel = null },
+            enter = if (expandedPanel == SeriesDetailPanel.CAST) focusCast else focusRelated
+        ) { if (expandedPanel == SeriesDetailPanel.CAST) castRow() else supplementary() }
+        val detailsPanel: @Composable () -> Unit = {}
         val seriesHero: @Composable () -> Unit = {
             CompositionLocalProvider(
                 com.nikhil.niktv.discovery.LocalProviderSynopsisActions provides detailsTools,
@@ -943,7 +919,7 @@ internal fun DiscoverySeriesContent(
             Modifier.fillMaxSize().then(if (mobileEpisodeLayout) Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
                 .onSizeChanged { contentHeightPx = it.height } else Modifier.onSizeChanged { panelViewportHeightPx = it.height }),
             state = episodeListState,
-            userScrollEnabled = mobileEpisodeLayout && (expandedPanel == SeriesDetailPanel.CAST || expandedPanel == SeriesDetailPanel.RELATED),
+            userScrollEnabled = false,
             contentPadding = PaddingValues(0.dp)
         ) {
             item("series-hero") {

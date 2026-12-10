@@ -202,15 +202,14 @@ internal fun DiscoverySeriesDetailScreen(
                     DetailMoreActions(Modifier.focusRequester(castFocus).focusRequester(relatedFocus)
                         .panelRoutes(panel ?: "cast", castFocus, if (panel == "cast") castEntry else relatedEntry),
                         cast = castEntry?.let { { panel = if (panel == "cast") null else "cast" } },
-                        related = { panel = if (panel == "related") null else "related" })
+                        related = { panel = if (panel == "related") null else "related" },
+                        trailer = LocalSeriesTrailer.current, extrasInSheet = true)
                 }
-                val expanded: @Composable () -> Unit = {
-                    Column(Modifier.fillMaxWidth().animateContentSize().heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState())) {
-                        if (panel == "cast") cast()
-                        if (panel == "related") related()
-                    }
+                SeriesExtrasSheet(panel != null, if (panel == "cast") "Cast" else "Related", castFocus,
+                    close = { panel = null }, enter = if (panel == "cast") castEntry else relatedEntry) {
+                    if (panel == "cast") cast() else related()
                 }
+                val expanded: @Composable () -> Unit = {}
                 if (!phone) {
                     episodePane { toolbar ->
                         CompositionLocalProvider(LocalProviderSynopsisActions provides actions,

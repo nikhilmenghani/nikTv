@@ -738,6 +738,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 val inList = state.library.isSaved(title)
                 val toggleSaved = { model.toggleSaved(title) }
                 val openMagnet = { manual = true }
+                var seriesExtras by remember(title.key) { mutableStateOf<String?>(null) }
                 var seriesDescriptionOpen by remember(title.key) { mutableStateOf(false) }
                 var seriesTrailerOpen by remember(title.key) { mutableStateOf(false) }
                 val trailerContext = LocalContext.current
@@ -750,8 +751,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         entryModifier("series-options"),
                         onDescription = if (title.overview.isNullOrBlank()) null else ({ seriesDescriptionOpen = true }),
                         onWatchTrailer = if (title.adult) null else ({ seriesTrailerOpen = true }),
-                        onRefreshMetadata = model::refreshEpisodeMetadata)
+                        onRefreshMetadata = model::refreshEpisodeMetadata,
+                        onCast = { seriesExtras = "Cast" }, onRelated = { seriesExtras = "Related" })
                 }
+                seriesExtras?.let { kind -> TorrentSeriesExtras(title, kind, requester("series-options"),
+                    close = { handoff("series-options") { seriesExtras = null } },
+                    open = { related -> seriesExtras = null; navigate { model.openRelated(related) } }) }
                 if (seriesDescriptionOpen && !title.overview.isNullOrBlank()) FullDescriptionDialog(title.title, title.overview) {
                     handoff("series-options") { seriesDescriptionOpen = false }
                 }

@@ -74,17 +74,21 @@ internal val LocalProviderMoreInfo = staticCompositionLocalOf<(() -> Unit)?> { n
 internal val LocalProviderInfoFocus = staticCompositionLocalOf<FocusRequester?> { null }
 
 @Composable
-internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)? = null, related: (() -> Unit)? = null, trailer: DiscoveryCard? = null) {
+internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)? = null, related: (() -> Unit)? = null, trailer: DiscoveryCard? = null, extrasInSheet: Boolean = false) {
     val info = LocalProviderMoreInfo.current
     val infoFocus = LocalProviderInfoFocus.current
     var expanded by remember { mutableStateOf(false) }
     val anchor = remember { FocusRequester() }
     val host = LocalView.current
     var hadMenu by remember { mutableStateOf(false) }
+    var extrasHandoff by remember { mutableStateOf(false) }
     LaunchedEffect(expanded) {
         if (expanded) hadMenu = true
         else if (hadMenu) {
             hadMenu = false
+            // The new sheet owns return focus. Do not leave a menu restoration
+            // request pending while the user is navigating its child window.
+            if (extrasHandoff) { extrasHandoff = false; return@LaunchedEffect }
             repeat(30) { withFrameNanos { }; if (host.hasWindowFocus() && runCatching { anchor.requestFocus() }.getOrDefault(false)) return@LaunchedEffect }
         }
     }
@@ -94,8 +98,8 @@ internal fun DetailMoreActions(modifier: Modifier = Modifier, cast: (() -> Unit)
         SeriesActionsMenu(expanded, { expanded = false }) {
             if (trailer != null) DiscoveryTrailerAction(trailer, sheetAction = true)
             info?.let { EpisodeSortMenuItem("More info", Icons.Default.Info) { expanded = false; it() } }
-            cast?.let { EpisodeSortMenuItem("Cast", Icons.Default.People) { expanded = false; it() } }
-            related?.let { EpisodeSortMenuItem("Related", Icons.Default.Movie) { expanded = false; it() } }
+            cast?.let { EpisodeSortMenuItem("Cast", Icons.Default.People) { extrasHandoff = extrasInSheet; expanded = false; it() } }
+            related?.let { EpisodeSortMenuItem("Related", Icons.Default.Movie) { extrasHandoff = extrasInSheet; expanded = false; it() } }
         }
     }
 }
@@ -230,24 +234,14 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
         if (!runCatching { requester.requestFocus() }.getOrDefault(false)) fallback()
     }
     fun restoreActor() {
+        // The originating tile remains mounted under the child window. Preserve
+        // its focus before closing; a later request could steal the next key.
+        runCatching { actorOrigin?.requestFocus() }
         actor = null
-        scope.launch {
-            repeat(60) {
-                withFrameNanos { }
-                if (host.hasWindowFocus() && runCatching { actorOrigin?.requestFocus() == true }.getOrDefault(false)) return@launch
-            }
-        }
     }
     fun dismissRelated() {
+        if (actor == null) runCatching { relatedOrigin?.requestFocus() }
         relatedDetail = null
-        // Actor credits restore their own selected poster. A direct related-row
-        // visit returns to the poster that opened it in the provider detail.
-        if (actor == null) scope.launch {
-            repeat(60) {
-                withFrameNanos { }
-                if (host.hasWindowFocus() && runCatching { relatedOrigin?.requestFocus() == true }.getOrDefault(false)) return@launch
-            }
-        }
     }
     val people = metadata.cast.filter { (it.id ?: 0) > 0 }.distinctBy { it.id }
     LaunchedEffect(profile, item.id, metadata.seasonEpisodeCounts) { seasonCounts(metadata.seasonEpisodeCounts) }
@@ -356,7 +350,7 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                                 modifier = Modifier.focusRequester(playRequester), onClick = play)
                             DiscoveryAction(if (isFavorite) "In My List" else "Add to My List",
                                 if (isFavorite) Icons.Default.Check else Icons.Default.Add, iconOnly = true, onClick = favorite)
-                            DiscoveryTrailerAction(metadata.card, iconOnly = true)
+                            if (type != CatalogType.SERIES) DiscoveryTrailerAction(metadata.card, iconOnly = true)
                             LocalProviderSynopsisActions.current?.invoke()
                         }
                         LocalProviderEpisodeControls.current?.invoke()
@@ -388,7 +382,6 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                         enabled = playEnabled, modifier = Modifier.focusRequester(playRequester), onClick = play)
                     DiscoveryAction(if (isFavorite) "In My List" else "Add to My List",
                         if (isFavorite) Icons.Default.Check else Icons.Default.Add, iconOnly = true, onClick = favorite)
-                    DiscoveryTrailerAction(metadata.card, iconOnly = true)
                     LocalProviderSynopsisActions.current?.invoke()
 
                 }
@@ -415,7 +408,7 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                 onDown = { if (type == CatalogType.SERIES) down() else if (related.isNotEmpty()) focus(relatedEntry) else if (people.isNotEmpty()) focus(castEntry) else down() },
                 onUp = { if (wideSeries) { if (heroUp != null) { heroUp(); true } else runCatching { backRequester.requestFocus() }.getOrDefault(false) } else false },
                 previous = {}, next = {}, carousel = false, index = 0, count = 0, playLabel = playLabel, playEnabled = playEnabled,
-                portraitPhone = phone, phoneHeader = if (phone) toolbar else null, showTrailerAction = type != CatalogType.MOVIES, inlineCategoryActions = type == CatalogType.MOVIES, showSynopsis = !wideSeries, compactDetail = true,
+                portraitPhone = phone, phoneHeader = if (phone) toolbar else null, showTrailerAction = false, inlineCategoryActions = type == CatalogType.MOVIES, showSynopsis = !wideSeries, compactDetail = true,
                 categoryActions = ({
                     if (wideSeries && !metadata.card.overview.isNullOrBlank()) DiscoveryAction("Description", Icons.Default.Info,
                         iconOnly = true,
@@ -451,13 +444,14 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
         }
     }
     val castRow: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().background(Color(0xFF090B10))) {
+        val sheetClose = LocalSeriesExtrasClose.current
+        Column(Modifier.fillMaxWidth().then(if (type == CatalogType.MOVIES) Modifier.background(Color(0xFF090B10)) else Modifier)) {
             if (people.isNotEmpty()) {
                 if (type != CatalogType.SERIES) Text("Cast", Modifier.padding(start = 24.dp, top = 18.dp), color = Color.White, fontWeight = FontWeight.Bold)
                 LazyRow(Modifier.onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { if (castUp != null) castUp() else if (type == CatalogType.SERIES) down() else focus(if (related.isNotEmpty()) relatedEntry else playRequester); true }
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { if (sheetClose != null) focus(sheetClose) else if (castUp != null) castUp() else if (type == CatalogType.SERIES) down() else focus(if (related.isNotEmpty()) relatedEntry else playRequester); true }
                     else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                        if (type == CatalogType.SERIES) { (episodeDown ?: down)(); true } else false
+                        if (sheetClose != null) false else if (type == CatalogType.SERIES) { (episodeDown ?: down)(); true } else false
                     } else false
                 }, contentPadding = if (type == CatalogType.MOVIES) PaddingValues(24.dp) else PaddingValues(start = if (phone) 14.dp else 24.dp, end = if (phone) 14.dp else 24.dp,
                     top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(if (type == CatalogType.MOVIES) 16.dp else 12.dp)) {
@@ -472,13 +466,14 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
         }
     }
     val supplementary: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().background(Color(0xFF090B10))) {
+        val sheetClose = LocalSeriesExtrasClose.current
+        Column(Modifier.fillMaxWidth().then(if (type == CatalogType.MOVIES) Modifier.background(Color(0xFF090B10)) else Modifier)) {
             if (related.isNotEmpty()) {
                 if (type != CatalogType.SERIES) Text("Related", Modifier.padding(start = if (phone) 16.dp else 24.dp, top = 4.dp), color = Color.White,
                     fontSize = if (phone) 19.sp else 16.sp, lineHeight = if (phone) 24.sp else 20.sp, fontWeight = FontWeight.SemiBold)
                 LazyRow(Modifier.onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { if (relatedUp != null) relatedUp() else if (type == CatalogType.SERIES) down() else focus(playRequester); true }
-                    else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) { if (type == CatalogType.SERIES) (episodeDown ?: down)() else if (people.isNotEmpty()) focus(castEntry); true } else false
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) { if (sheetClose != null) focus(sheetClose) else if (relatedUp != null) relatedUp() else if (type == CatalogType.SERIES) down() else focus(playRequester); true }
+                    else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) { if (sheetClose != null) false else { if (type == CatalogType.SERIES) (episodeDown ?: down)() else if (people.isNotEmpty()) focus(castEntry); true } } else false
                 }, contentPadding = PaddingValues(start = if (phone) 16.dp else 24.dp, end = if (phone) 16.dp else 24.dp, top = 10.dp, bottom = if (phone) 12.dp else 4.dp), horizontalArrangement = Arrangement.spacedBy(if (phone) 10.dp else 12.dp)) {
                     itemsIndexed(related, key = { _, card -> card.key }) { index, card ->
                         val requester = remember(card.key, index == 0) { if (index == 0) relatedEntry else FocusRequester() }
@@ -510,8 +505,8 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) false
                         else when (event.key) {
-                            Key.DirectionUp -> { relatedUp?.invoke(); true }
-                            Key.DirectionDown -> { (episodeDown ?: down)(); true }
+                            Key.DirectionUp -> { if (sheetClose != null) focus(sheetClose) else relatedUp?.invoke(); true }
+                            Key.DirectionDown -> { if (sheetClose != null) false else { (episodeDown ?: down)(); true } }
                             else -> false
                         }
                     }.focusable(), shape = RoundedCornerShape(10.dp), color = Color(0xFF181C24),
@@ -540,6 +535,7 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
     CompositionLocalProvider(LocalMobileGlassEnabled provides true,
         LocalSeriesEpisodePanelTop provides if (tabletSeriesOverlay) ({ top: Float -> episodePanelTop = top }) else null,
         LocalDetailActionGlass provides true,
+        LocalSeriesTrailer provides metadata.card.takeIf { type == CatalogType.SERIES && !it.adult },
         LocalProviderMoreInfo provides metadata.card.overview?.takeIf(String::isNotBlank)?.let { { compactInfoOpen = true } },
         LocalProviderInfoFocus provides if (wideSeries) null else synopsisRequester,
         LocalSeriesArtworkGlass provides (tabletSeriesOverlay && !shortLandscapeSeries)) {

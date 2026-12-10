@@ -8,6 +8,8 @@ The inventory contains **128 original host sites**: **81 migrated interactive po
 
 Use bottom sheets for actions, selectors, filters, compact editors and player choices. They reuse the Continue Watching action-sheet surface, rounded focus frames, colors and shared dismissal host. Rich selectors retain a larger tablet/TV width. Mobile landscape uses the same host with bounded height.
 
+Series details now open Cast and Related from More into the shared bounded sheet on mobile, tablet/TV and mobile landscape. Episode content remains mounted underneath. Watch trailer belongs in More rather than the series hero action row. IPTV/TMDB reuse existing metadata rows; Torrent loads supplemental metadata through the shared cache on demand.
+
 Keep PIN/password entry and confirmations centered: they are deliberate, short decisions rather than browsing surfaces. Keep compact preparation/progress and recoverable-error dialogs centered. Preserve page-sized cast/related/provider browsers, profile/connection setup and trailer playback so they retain their viewport and navigation context. Passive hover labels stay non-modal.
 
 ### Converted to shared bottom sheets
