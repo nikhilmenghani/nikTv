@@ -252,6 +252,8 @@ internal fun VlcPlayerScreen(
         }
     }
     var controlsFocused by remember(media.progressKey) { mutableStateOf(false) }
+    val controlsOpeningFocus = remember(media.progressKey) { PlayerControlsOpeningFocus() }
+    SideEffect { controlsOpeningFocus.visibilityChanged(controlsVisible, automatic = !embeddedMode) }
     var dpadInteraction by remember(media.progressKey) { mutableIntStateOf(0) }
     var suppressNextEmbeddedPlayerFocusHandoff by remember(media.progressKey) {
         mutableStateOf(false)
@@ -692,11 +694,8 @@ internal fun VlcPlayerScreen(
     }
 
     fun showControls() {
+        controlsOpeningFocus.requestFromVideo()
         controlsVisible = true
-        scope.launch {
-            delay(80)
-            runCatching { playRequester.requestFocus() }
-        }
     }
     fun refreshAudioTracks() {
         audioTracks = player.audioTracks.orEmpty()
@@ -782,21 +781,6 @@ internal fun VlcPlayerScreen(
             if (embeddedMode) {
                 suppressNextEmbeddedPlayerFocusHandoff = true
                 videoView?.requestFocus()
-            }
-        }
-    }
-    LaunchedEffect(controlsVisible, embeddedMode, media.progressKey, watching.awaiting) {
-        if (
-            controlsVisible &&
-            !embeddedMode &&
-            !playerOptionsOpen && returnControlFocus == null &&
-            !focusPlayerSwitchOnEnter &&
-            error == null &&
-            !watching.awaiting
-        ) {
-            delay(80)
-            if (!currentPlayerOptionsOpen && returnControlFocus == null && !watching.awaiting) {
-                runCatching { playRequester.requestFocus() }
             }
         }
     }
@@ -1676,7 +1660,10 @@ internal fun VlcPlayerScreen(
         )
 
         }
-        PlayerControlsLayer(transition = controlsTransition) {
+        PlayerControlsLayer(transition = controlsTransition, openingFocus = controlsOpeningFocus,
+            entryRequester = playRequester,
+            entryAllowed = controlsVisible && !playerOptionsOpen && returnControlFocus == null &&
+                !focusPlayerSwitchOnEnter && error == null && !watching.awaiting) {
             DisposableEffect(videoView) {
                 val captionLayout = videoView as? VlcCaptionSafeLayout
                 captionLayout?.setControlsMounted(true)

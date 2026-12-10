@@ -692,6 +692,8 @@ fun PlayerScreen(
         }
     }
     var controlsFocused by remember(media.progressKey) { mutableStateOf(false) }
+    val controlsOpeningFocus = remember(media.progressKey) { PlayerControlsOpeningFocus() }
+    SideEffect { controlsOpeningFocus.visibilityChanged(controlsVisible, automatic = !embeddedMode) }
     var dpadInteraction by remember(media.progressKey) { mutableIntStateOf(0) }
     var suppressNextEmbeddedPlayerFocusHandoff by remember(media.progressKey) {
         mutableStateOf(false)
@@ -1762,36 +1764,6 @@ fun PlayerScreen(
             }
         }
     }
-/*
- * Automatically focus Play/Pause only for the standalone/fullscreen player.
- *
- * In embedded Live TV mode, the channel list owns initial focus.
- * Otherwise the embedded PlayerView can briefly receive focus, make
- * controlsVisible=true, and this delayed requestFocus() steals focus
- * from the currently playing channel row.
- */
-    LaunchedEffect(
-        controlsVisible,
-        media.progressKey,
-        embeddedMode,
-        watching.awaiting
-    ) {
-        if (
-            !embeddedMode &&
-            controlsVisible &&
-            !playerOptionsOpen && returnControlFocus == null &&
-            !restorePlayerSwitchFocus &&
-            playbackError == null &&
-            !startupTimedOut &&
-            !watching.awaiting
-        ) {
-            delay(80L)
-
-            if (!currentPlayerOptionsOpen && returnControlFocus == null && !watching.awaiting) {
-                runCatching { playPauseFocusRequester.requestFocus() }
-            }
-        }
-    }
     LaunchedEffect(playbackError, startupTimedOut, media.progressKey, watching.awaiting) {
         if ((playbackError != null || startupTimedOut) && !currentPlayerOptionsOpen && !watching.awaiting) {
             delay(120L)
@@ -1799,11 +1771,8 @@ fun PlayerScreen(
         }
     }
     fun showControlsAndFocusPlayPause() {
+        controlsOpeningFocus.requestFromVideo()
         controlsVisible = true
-        coroutineScope.launch {
-            delay(80L)
-            runCatching { playPauseFocusRequester.requestFocus() }
-        }
     }
 
     fun showEpisodeQueue() {
@@ -2400,7 +2369,10 @@ fun PlayerScreen(
             }
         )
         }
-        PlayerControlsLayer(transition = controlsTransition) {
+        PlayerControlsLayer(transition = controlsTransition, openingFocus = controlsOpeningFocus,
+            entryRequester = playPauseFocusRequester,
+            entryAllowed = controlsVisible && !playerOptionsOpen && returnControlFocus == null &&
+                !restorePlayerSwitchFocus && playbackError == null && !startupTimedOut && !watching.awaiting) {
             val seekable = duration > 0L && media.catalogType != CatalogType.LIVE_TV
             val topDownRequester = if (seekable) progressFocusRequester else if (hideTransportForSettings) extraControlsRequester else playPauseFocusRequester
             val firstMediaActionRequester = if (media.catalogType == CatalogType.LIVE_TV && recordingThisChannel) {

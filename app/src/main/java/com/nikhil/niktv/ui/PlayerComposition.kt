@@ -82,6 +82,9 @@ internal fun rememberPlayerControlsTransition(visible: Boolean): MutableTransiti
 @Composable
 internal fun BoxScope.PlayerControlsLayer(
     transition: MutableTransitionState<Boolean>,
+    openingFocus: PlayerControlsOpeningFocus? = null,
+    entryRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    entryAllowed: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     AnimatedVisibility(
@@ -90,7 +93,11 @@ internal fun BoxScope.PlayerControlsLayer(
         enter = fadeIn(tween(240, easing = FastOutSlowInEasing)),
         exit = fadeOut(tween(200, easing = FastOutSlowInEasing))
     ) {
-        Box(Modifier.fillMaxSize().focusProperties { canFocus = transition.targetState }, content = content)
+        val entry = if (openingFocus != null && entryRequester != null)
+            Modifier.playerControlsOpeningFocus(openingFocus, entryRequester,
+                allowed = transition.targetState && entryAllowed)
+        else Modifier
+        Box(Modifier.fillMaxSize().then(entry).focusProperties { canFocus = transition.targetState }, content = content)
     }
 }
 
