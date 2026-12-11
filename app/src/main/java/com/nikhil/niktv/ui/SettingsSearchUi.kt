@@ -58,11 +58,10 @@ internal class SettingsSearchHistory(private val context: Context) {
 internal fun SamsungSettingsTopBar(title: String?, back: () -> Unit, description: String = "Back", profile: String? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, description, tint = Color.White) }
-        if (title != null) Text(title, Modifier.weight(1f), color = Color.White, fontSize = 23.sp,
-            lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        IconButton(onClick = back, modifier = Modifier.remoteFocusFrame(CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, description, tint = Color.White) }
+        if (title != null) Text(title, Modifier.weight(1f), color = Color.White, style = SettingsTypography.heading, maxLines = 2, overflow = TextOverflow.Ellipsis)
         else Spacer(Modifier.weight(1f))
-        profile?.let { Text(it, Modifier.widthIn(max = 180.dp), color = SettingsMuted, fontSize = 13.sp,
+        profile?.let { Text(it, Modifier.widthIn(max = 180.dp), color = SettingsMuted, style = SettingsTypography.body,
             maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
@@ -96,19 +95,20 @@ internal fun SettingsSearchDock(open: Boolean, query: String, change: (String) -
     LaunchedEffect(open, imeVisible) {
         if (!open || imeVisible) keyboardRequested = false
     }
-    val border = if (focused && input == InputMode.Keyboard && window) Color.White else Color(0xFF383838)
+    val border = if (focused && input == InputMode.Keyboard && window) Color.White else NikDesign.samsungSettingsDivider
     Surface(modifier = modifier.onFocusChanged { focused = it.hasFocus }, shape = shape,
-        color = Color(0xFF232323), border = BorderStroke(if (focused && input == InputMode.Keyboard && window) 2.dp else 1.dp, border)) {
+        color = NikDesign.samsungSettingsSurface, border = BorderStroke(if (focused && input == InputMode.Keyboard && window) 2.dp else 1.dp, border)) {
         if (!open) Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(shape)
             .focusRequester(dockRequester).focusProperties { canFocus = true }
             .semantics { contentDescription = "Search settings" }.clickable(onClick = onOpen)
             .padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Default.Search, null, tint = Color(0xFFB4B4B8))
-            Text("Search", color = Color(0xFFB4B4B8), fontSize = 18.sp)
+            Text("Search", color = SettingsMuted, style = SettingsTypography.title)
         } else Row(Modifier.fillMaxWidth().backgroundSearchGradient().padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TextField(state = editorState, lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = SettingsTypography.title,
                 placeholder = { Text("Search settings", maxLines = 1) },
                 modifier = Modifier.weight(1f).focusRequester(editorRequester)
                     .onPreviewKeyEvent { event ->
@@ -135,8 +135,9 @@ internal fun SettingsSearchDock(open: Boolean, query: String, change: (String) -
     }
 }
 
+@Composable
 private fun Modifier.backgroundSearchGradient() = this.then(Modifier.background(
-    Brush.horizontalGradient(listOf(Color(0xFF5C587E), Color(0xFF3C6863)))))
+    Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .45f), NikDesign.samsungSettingsSurface))))
 
 @Composable
 internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry>, results: List<SettingsSearchEntry>,
@@ -152,7 +153,7 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
             if (recent.isNotEmpty()) {
                 item("recent-settings") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Recently used settings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Recently used settings", color = Color.White, style = SettingsTypography.title)
                         SettingsSearchChips(recent.map { it.title to { pick(it) } })
                     }
                 }
@@ -163,13 +164,13 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
                         Text("Recent searches", Modifier.weight(1f), color = SettingsMuted, fontWeight = FontWeight.SemiBold)
                         if (recentQueries.isNotEmpty()) TextButton(onClick = clearQueries) { Text("Clear all", color = SettingsMuted) }
                     }
-                    if (recentQueries.isEmpty()) Text("Search all NikTV settings", color = SettingsMuted, fontSize = 14.sp)
+                    if (recentQueries.isEmpty()) Text("Search all NikTV settings", color = SettingsMuted, style = SettingsTypography.body)
                     else SettingsRecentQueryChips(recentQueries, useQuery, removeQuery)
                 }
             }
         } else {
             item("count") { Text(if (results.isEmpty()) "No results found" else "Results (${results.size})", color = Color.White,
-                fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+                style = SettingsTypography.title) }
             results.groupBy { it.page.destination }.forEach { (category, matches) ->
                 item("group:${category.name}") {
                     Surface(Modifier.fillMaxWidth(), shape = NikDesign.samsungSettingsGroupShape, color = NikDesign.samsungSettingsSurface) {
@@ -201,8 +202,8 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
 @Composable
 private fun SettingsSearchChips(chips: List<Pair<String, () -> Unit>>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        chips.forEach { (label, click) -> Surface(onClick = click, shape = RoundedCornerShape(50), color = NikDesign.samsungSettingsSurface) {
-            Text(label, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White, fontSize = 14.sp)
+        chips.forEach { (label, click) -> Surface(onClick = click, modifier = Modifier.remoteFocusFrame(CircleShape), shape = CircleShape, color = NikDesign.samsungSettingsSurface) {
+            Text(label, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White, style = SettingsTypography.body)
         } }
     }
 }
@@ -214,7 +215,7 @@ private fun SettingsRecentQueryChips(queries: List<String>, use: (String) -> Uni
         queries.forEach { query -> Surface(shape = RoundedCornerShape(50), color = NikDesign.samsungSettingsSurface) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { use(query) }, modifier = Modifier.weight(1f, fill = false)) {
-                    Text(query, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(query, color = Color.White, style = SettingsTypography.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { remove(query) }, Modifier.size(36.dp)) { Icon(Icons.Default.Close, "Remove recent search $query", Modifier.size(16.dp)) }
             }

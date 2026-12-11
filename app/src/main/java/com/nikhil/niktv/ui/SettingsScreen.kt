@@ -717,7 +717,7 @@ internal fun ModernSettingsScreen(
                     }
                 }
             }.focusGroup(),
-        containerColor = Color.Black,
+        containerColor = NikDesign.settingsBackground,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             if (settingsSearchOpen) SamsungSettingsTopBar(null, closeSettingsSearch, "Close settings search")
@@ -3277,11 +3277,12 @@ internal fun SettingsDestinationRail(
     onEnterContent: ((SettingsDestination) -> Unit)? = null
 ) {
     val samsung = LocalSamsungSettingsStyle.current
-    val showRemoteBorder = !samsung || LocalSettingsTv.current ||
-        androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
+    val television = LocalSettingsTv.current
+    val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
+    val showRemoteBorder = !samsung || television || inputMode == androidx.compose.ui.input.InputMode.Keyboard
     Surface(
         modifier = modifier,
-        color = if (samsung) Color.Black else Color(0xFF0B0D10)
+        color = NikDesign.settingsBackground
     ) {
         Column(
             Modifier
@@ -3404,8 +3405,7 @@ internal fun CompactSettingsOptionRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(icon, null, Modifier.size(22.dp), tint = iconTint)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = if (tv) 17.sp else 15.sp, lineHeight = if (tv) 23.sp else 21.sp),
+                    Text(title, style = SettingsTypography.title,
                         fontWeight = FontWeight.Medium, color = titleColor)
                     if (subtitle.isNotBlank()) Text(subtitle,
                         style = MaterialTheme.typography.bodySmall, color = subtitleColor)

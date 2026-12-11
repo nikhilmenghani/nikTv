@@ -60,7 +60,7 @@ private enum class NikTvActionEmphasis {
 }
 
 @Composable
-private fun actionFocusVisible(focused: Boolean): Boolean {
+internal fun actionFocusVisible(focused: Boolean): Boolean {
     // Read every local before deriving styling: an inactive window still owns
     // its logical target, and touch must not render a retained remote frame.
     val context = LocalContext.current

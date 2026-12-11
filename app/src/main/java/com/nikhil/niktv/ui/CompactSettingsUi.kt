@@ -120,10 +120,9 @@ internal fun SettingsCategoryIndex(modifier: Modifier = Modifier, scrollState: S
     Column(modifier.verticalScroll(scrollState).padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (samsung) 20.dp else 8.dp)) {
         if (samsung) {
-            Column(Modifier.fillMaxWidth().padding(top = 78.dp, bottom = 70.dp),
+            Column(Modifier.fillMaxWidth().padding(vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Settings", color = Color.White, fontSize = 42.sp, lineHeight = 50.sp,
-                    fontWeight = FontWeight.Bold)
+                Text("Settings", color = Color.White, style = SettingsTypography.heading)
             }
         }
         val groups = if (samsung) SettingsDestination.entries.chunked(2) else SettingsDestination.entries.map { listOf(it) }
@@ -201,23 +200,22 @@ internal fun SettingsControlRow(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, color = if (danger) MaterialTheme.colorScheme.error else Color(0xFFF3F5F8),
-                        fontSize = if (dense) 14.sp else if (samsung) 18.sp else if (tv) 17.sp else 15.sp, lineHeight = if (dense) 18.sp else if (samsung) 25.sp else if (tv) 23.sp else 21.sp,
-                        fontWeight = if (samsung) FontWeight.Normal else FontWeight.Medium)
+                        style = if (dense) SettingsTypography.body else SettingsTypography.title)
                     description?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                        Text(it, color = SettingsMuted, style = SettingsTypography.body)
                     }
                     if (stackValue && checked == null && value.isNotBlank()) Text(value, color = SettingsMuted,
-                        style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        style = SettingsTypography.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
                 if (checked != null) Switch(checked, onCheckedChange = null,
                     modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
                     colors = SwitchDefaults.colors(checkedTrackColor = if (samsung) NikDesign.samsungSettingsSwitch else NikColors.primary,
-                        checkedThumbColor = Color.White, uncheckedTrackColor = if (samsung) NikDesign.samsungSettingsSwitch else SettingsOutline,
+                        checkedThumbColor = Color.White, uncheckedTrackColor = SettingsOutline,
                         uncheckedThumbColor = if (samsung) Color.White else SettingsMuted))
                 else {
                     if (!stackValue && value.isNotBlank()) Text(value, color = SettingsMuted,
                         modifier = Modifier.widthIn(max = 220.dp), textAlign = TextAlign.End,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = if (tv) 15.sp else 14.sp)
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, style = SettingsTypography.body)
                     if (onClick != null && !samsung) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = SettingsMuted)
                 }
             }

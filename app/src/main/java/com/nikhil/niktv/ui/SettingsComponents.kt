@@ -19,8 +19,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-internal val SettingsSurface = Color(0xFF171B23)
-internal val SettingsOutline = Color(0xFF292D35)
+internal val SettingsSurface = NikDesign.samsungSettingsSurface
+internal val SettingsOutline = NikDesign.samsungSettingsDivider
 internal val SettingsMuted = Color(0xFFA7ADB8)
 
 @Suppress("UNUSED_PARAMETER")
@@ -48,7 +48,7 @@ internal fun RowScope.SettingsChoiceButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().settingsFocusEntry(enabled)
+        modifier = modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().settingsFocusEntry(enabled).remoteFocusFrame(shape)
             .semantics { role = Role.RadioButton; this.selected = selected },
         shape = shape,
         color = if (samsung) { if (selected) Color(0xFF3B3B3D) else NikDesign.samsungSettingsSurface }
@@ -57,7 +57,7 @@ internal fun RowScope.SettingsChoiceButton(
         border = if (samsung) null else BorderStroke(1.dp, if (selected) Color(0xFFAC3945) else SettingsOutline)
     ) {
         Box(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-            ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), content)
+            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), content)
         }
     }
 }

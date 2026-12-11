@@ -21,17 +21,18 @@ internal fun SettingsSwitch(
     enabled: Boolean = true
 ) {
     var focused by remember { mutableStateOf(false) }
+    val showFocus = actionFocusVisible(focused)
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         modifier = modifier.onFocusChanged { focused = it.isFocused }.drawWithContent {
             drawContent()
-            if (focused) {
+            if (showFocus) {
                 val width = 58.dp.toPx()
                 val height = 38.dp.toPx()
                 drawRoundRect(
-                    color = Color(0xFFFFB3B8),
+                    color = Color.White,
                     topLeft = Offset((size.width - width) / 2, (size.height - height) / 2),
                     size = Size(width, height),
                     cornerRadius = CornerRadius(height / 2),
