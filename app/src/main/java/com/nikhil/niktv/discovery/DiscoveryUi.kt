@@ -1948,14 +1948,14 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
 
 /** Non-focusable caption: D-pad hints never resize the action or own navigation. */
 @Composable
-private fun DiscoveryActionHint(label: String) {
+internal fun DiscoveryActionHint(label: String, above: Boolean = false, accessibilityLabel: String? = null) {
     val density = LocalDensity.current
     var popupOrigin by remember { mutableStateOf(IntOffset.Zero) }
     val artwork = LocalMobileGlassArtwork.current
     val bounds = LocalMobileGlassBounds.current
     val movingBounds = LocalMobileGlassMovingBounds.current
     val detailGlass = LocalDetailActionGlass.current
-    val position = remember(density) {
+    val position = remember(density, above) {
         val gap = with(density) { 6.dp.roundToPx() }
         val margin = with(density) { 12.dp.roundToPx() }
         object : androidx.compose.ui.window.PopupPositionProvider {
@@ -1965,7 +1965,8 @@ private fun DiscoveryActionHint(label: String) {
                 val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
                     .coerceIn(margin, (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin))
                 val below = anchorBounds.bottom + gap
-                val y = if (below + popupContentSize.height <= windowSize.height - margin) below
+                val y = if (above && anchorBounds.top - gap - popupContentSize.height >= margin) anchorBounds.top - gap - popupContentSize.height
+                    else if (below + popupContentSize.height <= windowSize.height - margin) below
                     else (anchorBounds.top - gap - popupContentSize.height).coerceAtLeast(margin)
                 return IntOffset(x, y).also { popupOrigin = it }
             }
@@ -1978,7 +1979,7 @@ private fun DiscoveryActionHint(label: String) {
         // artwork as the buttons in that coordinate system.
         val offset = Offset(-popupOrigin.x.toFloat(), -popupOrigin.y.toFloat())
         CompositionLocalProvider(LocalMobileGlassMovingBounds provides movingBounds?.let { source -> { source().translate(offset) } }) {
-        DiscoveryGlassPanel(Modifier.widthIn(max = 200.dp), artwork, bounds.translate(offset),
+        DiscoveryGlassPanel(Modifier.widthIn(max = 200.dp).then(if (accessibilityLabel != null) Modifier.semantics { contentDescription = accessibilityLabel } else Modifier), artwork, bounds.translate(offset),
             fitArtwork = LocalMobileGlassFit.current, topAligned = LocalMobileGlassTopAligned.current,
             fillWidth = LocalMobileGlassFillWidth.current,
             baseColor = if (detailGlass) Color(0x66242A34) else Color(0x77171B24),

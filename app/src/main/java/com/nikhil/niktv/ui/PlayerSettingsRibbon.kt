@@ -18,6 +18,10 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.input.InputMode
+import kotlinx.coroutines.delay
 
 internal enum class PlayerSettingKind(val title: String, val primaryOrder: Int? = null) {
     SUBTITLES("Subtitles", 0), AUDIO("Audio", 1), SPEED("Speed", 2), FIT("Video fit", 3),
@@ -130,8 +134,22 @@ internal fun RowScope.PlayerSettingsRibbon(
         actions.forEachIndexed { index, action -> key(action.kind) {
             val previous = actions.getOrNull(index - 1)?.requester ?: left
             val next = actions.getOrNull(index + 1)?.requester ?: toggle
+            var focused by remember { mutableStateOf(false) }
+            var showHint by remember { mutableStateOf(false) }
+            var hintActivity by remember { mutableIntStateOf(0) }
+            val directional = LocalInputModeManager.current.inputMode == InputMode.Keyboard || rememberPlayerTvDevice()
+            val activeWindow = LocalWindowInfo.current.isWindowFocused
+            LaunchedEffect(focused, directional, activeWindow, hintActivity) {
+                showHint = false
+                if (focused && directional && activeWindow) { delay(900); showHint = true }
+            }
+            Box {
             PlayerChromeIconButton(action.icon, action.contentDescription, action.onClick,
                 modifier = Modifier.then(action.modifier).focusRequester(action.requester)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) { showHint = false; hintActivity++ }
+                        false
+                    }
                     .onGloballyPositioned { state.attach(action.requester) }
                     .semantics { stateDescription = action.displayValue() }
                     .focusProperties { this.left = previous; right = next; this.up = up }
@@ -139,7 +157,11 @@ internal fun RowScope.PlayerSettingsRibbon(
                 selected = action.selected, progress = action.progress,
                 indeterminateProgress = action.indeterminateProgress, badgeText = action.badgeText,
                 size = 40.dp, iconSize = 19.dp, scaleOnFocus = false, compact = true,
-                onFocused = onFocused)
+                onFocused = { focused = it; if (!it) showHint = false; onFocused(it) })
+            if (showHint && focused && directional && activeWindow)
+                com.nikhil.niktv.discovery.DiscoveryActionHint(action.kind.title + action.displayValue().takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),
+                    above = true, accessibilityLabel = "Player control help")
+            }
         } }
         }
     }

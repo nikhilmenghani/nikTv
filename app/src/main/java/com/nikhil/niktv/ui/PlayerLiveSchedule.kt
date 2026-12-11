@@ -138,8 +138,9 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
     }
 
     NikChoiceSheet(onDismissRequest = onDismiss,
-        modifier = Modifier.widthIn(min = 300.dp, max = 430.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = true),
+        modifier = Modifier.fillMaxWidth(),
+        sheetMaxWidth = actionOptionsSheetWidth(),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(

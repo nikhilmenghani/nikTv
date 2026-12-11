@@ -151,6 +151,16 @@ class PlayerOverflowControlsDeviceTest {
             assertEquals("Opening leaves seek anchored", seekBefore, dockLayoutBounds["Seek fixture"])
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left enters the physically adjacent last setting") { focused("Stream info") }
+            fun helpVisible(): Boolean {
+                fun scan(node: AccessibilityNodeInfo?): Boolean {
+                    node ?: return false
+                    if (node.contentDescription?.toString() == "Player control help") return true
+                    return (0 until node.childCount).any { scan(node.getChild(it)) }
+                }
+                return ins.uiAutomation.windows.any { scan(it.root) }
+            }
+            await("Paused directional focus reveals its helper without taking focus") { helpVisible() && focused("Stream info") }
+            NavigationAuditEvidence.capture("player-settings-helper-${if (narrow) "narrow" else "wide"}")
             assertEquals("Left must not jump across the row", listOf("Stream info"), history.drop(openedAt))
             if (narrow) await("Nearest setting finishes entering its viewport") { bounds("Stream info").right <= bounds("Settings fixture").left }
             NavigationAuditEvidence.capture("player-settings-first-left-${if (narrow) "narrow" else "wide"}")
@@ -158,6 +168,7 @@ class PlayerOverflowControlsDeviceTest {
             assertEquals("Settings-to-Left must not move the seek control", seekBefore, dockLayoutBounds["Seek fixture"])
             repeat(actionsCount - 1) { key(KeyEvent.KEYCODE_DPAD_LEFT) }
             await("Opening enters the first quick control") { focused("Subtitles") }
+            assertFalse("Quick navigation cancels the prior helper", helpVisible())
             val subtitlesBefore = bounds("Subtitles")
             val paintedSubtitleBefore = paintedWidths[PlayerSettingKind.SUBTITLES]
             val expectedSettingDp = if (ins.targetContext.isTvLikeDevice(ins.targetContext.resources.configuration)) 40 else 44

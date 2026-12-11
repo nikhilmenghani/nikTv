@@ -182,7 +182,9 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
                                 Text(category.title, color = SettingsMuted, fontWeight = FontWeight.SemiBold)
                             }
                             matches.forEachIndexed { index, entry ->
-                                val requester = resultRequesters.getOrPut(entry.id) { FocusRequester() }
+                                val requester = remember(entry.id, resultRequesters) {
+                                    resultRequesters.getOrPut(entry.id) { FocusRequester() }
+                                }
                                 SettingsControlRow(entry.title, description = entry.breadcrumb,
                                     modifier = Modifier.focusRequester(requester), onClick = { pick(entry) })
                                 if (index < matches.lastIndex) SettingsDivider()
