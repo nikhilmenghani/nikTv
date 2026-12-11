@@ -32,7 +32,7 @@ Keep PIN/password entry and confirmations centered: they are deliberate, short d
 | Destructive/import/restore/exit confirmations | Centered confirmation, including profile deletion, My List removal, downloads/recordings, storage cleanup, playlist removal, catalog merge, GitHub restore and exit |
 | Playback/import/backup/error notices | Compact centered recovery dialog, including missing IPTV match, expired authorization/portal diagnostics, unavailable streams/highlights and external-player failure |
 | Stream/episode preparation | Existing compact centered Torrent preparation/file selector, alternate-episode progress and Go to episode loading/retry |
-| Updates and still-watching | Existing centered update decision, mandatory update flow and time-sensitive still-watching confirmation |
+| Updates and still-watching | Mandatory update page and time-sensitive still-watching confirmation; Settings update choices now use the shared bottom sheet |
 | Page-sized flows | Full-screen actor credits, related/movie details, providers/genres, profile/connection setup and trailer/video surfaces |
 | Focus hints and Android UI | Two passive hover/caption hints remain non-modal. Android owns permission, keyboard and file-picker windows. |
 | Continue Watching/media long press | Existing bottom-sheet action hosts retained as the visual reference |
@@ -231,3 +231,7 @@ Offline validation: tablet wide and TV-configuration checks passed (portrait pho
 
 
 Related poster correction: the original full-bleed poster, bottom gradient, overlaid metadata and source badge are restored through `DiscoveryPhoneMediaCard`; only its height/width are constrained to the compact Cast footprint. The source badge remains decorative and exposes its source through the containing tile's accessibility state description. The corrected style, geometry and navigation checks passed on tablet and Poco; final evidence is under `D:/workspace/artifacts/related-poster-release-check-20261210`.
+
+### Update presentation refinement (2026-12-10)
+
+The startup/profile update gate remains a compact centered panel within its own full-screen page. Settings → App updates uses the same panel in `NikContentSheet`, replacing the older centered update dialog. Update settings remain in `NikChoiceSheet`. Header and actions stay visible while status/error details scroll in short windows. Installation requests use the app-specific update cache; explicitly saving an APK to public Downloads remains a separate action with legacy Android permission guidance.

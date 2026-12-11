@@ -47,6 +47,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -64,7 +65,8 @@ enum class UpdatePackage(val assetSuffix: String, val displayName: String) {
 data class UpdateInfo(
     val version: String,
     val downloadUrl: String,
-    val updatePackage: UpdatePackage = UpdatePackage.UNIVERSAL
+    val updatePackage: UpdatePackage = UpdatePackage.UNIVERSAL,
+    val totalBytes: Long? = null
 )
 
 data class DownloadedApkCleanup(
@@ -146,6 +148,9 @@ object AppUpdates {
     private const val BACKGROUND_DOWNLOAD = "niktv-background-update-download"
     private const val PREF_BACKGROUND_TARGET = "background_download_target"
     private const val PREF_PRIVATE_DOWNLOAD = "private_download"
+    private const val PREF_TOTAL_BYTES = "total_bytes"
+    private const val PREF_FILE_NAME = "file_name"
+    private const val PREF_PENDING_TOTAL_BYTES = "pending_total_bytes"
     private const val PREFS = "app_update_download"
     private const val PREF_ID = "download_id"
     private const val PREF_VERSION = "version"
@@ -329,7 +334,7 @@ object AppUpdates {
             )
         }
 
-        val assetUrl = release["assets"]
+        val asset = release["assets"]
             ?.jsonArray
             ?.firstOrNull { asset ->
                 asset.jsonObject["name"]
@@ -337,9 +342,6 @@ object AppUpdates {
                     ?.contentOrNull == expectedAssetName
             }
             ?.jsonObject
-            ?.get("browser_download_url")
-            ?.jsonPrimitive
-            ?.contentOrNull
             ?: error(
                 "Release '$expectedTag' does not contain the expected APK " +
                     "'$expectedAssetName'"
@@ -347,8 +349,10 @@ object AppUpdates {
 
         val update = UpdateInfo(
             version = version,
-            downloadUrl = assetUrl,
-            updatePackage = selectedPackage
+            downloadUrl = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull
+                ?: error("Release APK download URL is missing"),
+            updatePackage = selectedPackage,
+            totalBytes = asset["size"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
         )
 
         check(isUpdateForCurrentChannel(update)) {
@@ -359,7 +363,8 @@ object AppUpdates {
     }
 
     @Synchronized
-    fun download(context: Context, update: UpdateInfo, background: Boolean = false): Long {
+    fun download(context: Context, update: UpdateInfo, background: Boolean = false,
+        privateStorage: Boolean = background, restartWaiting: Boolean = false): Long {
         check(!isolatedRegression) { "App updates are disabled in the isolated regression build." }
         ensureInitialized(context)
         require(update.version.isNotBlank()) { "Update version is missing" }
@@ -368,11 +373,17 @@ object AppUpdates {
             val channel = if (distribution.development) "debug" else "release"
             "The requested APK does not belong to the $channel update channel"
         }
-        reusableUpdateDownload(mutableDownloadState.value, update)?.let { id ->
+        // Never replace the installer's open file from background prefetch.
+        if (background) when (val state = mutableDownloadState.value) {
+            is UpdateDownloadState.Installing -> return state.downloadId
+            is UpdateDownloadState.InstallerLaunched -> return state.downloadId
+            else -> Unit
+        }
+        reusableUpdateDownload(mutableDownloadState.value, update, restartWaiting = restartWaiting)?.let { id ->
             clearPendingUpdate(update)
             return id
         }
-        if (!background && !canWritePublicDownloads(context)) {
+        if (!privateStorage && !canWritePublicDownloads(context)) {
             persistPendingUpdate(update)
             throw SecurityException(PUBLIC_DOWNLOADS_PERMISSION_MESSAGE)
         }
@@ -392,8 +403,12 @@ object AppUpdates {
                 .onFailure { Log.w(TAG, "Could not remove failed download $previousId", it) }
         }
 
-        val fileName = apkFileName(update.version, update.updatePackage)
-        val request = if (background) backgroundUpdateRequest(appContext, update, fileName)
+        val kind = updatePackageForUrl(update.downloadUrl) ?: update.updatePackage.takeUnless { it == UpdatePackage.AUTO } ?: effectiveUpdatePackage()
+        val fileName = reusableApkFileName(distribution, kind)
+        val folder = if (privateStorage) File(requireNotNull(appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)), "updates")
+            else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NikTV")
+        prepareReusableUpdateApk(folder, fileName, downloadManager().installerDownloads()) { id -> downloadManager().remove(id) > 0 }
+        val request = if (privateStorage) privateUpdateRequest(appContext, update, fileName, allowMetered = !background)
             else DownloadManager.Request(Uri.parse(update.downloadUrl))
             .setTitle("${distribution.appName} ${update.version}")
             .setDescription("Downloading NikTV update")
@@ -415,7 +430,9 @@ object AppUpdates {
                 .putLong(PREF_ID, id)
                 .putString(PREF_VERSION, update.version)
                 .putString(PREF_URL, update.downloadUrl)
-                .putBoolean(PREF_PRIVATE_DOWNLOAD, background)
+                .putBoolean(PREF_PRIVATE_DOWNLOAD, privateStorage)
+                .putString(PREF_FILE_NAME, fileName)
+                .putLong(PREF_TOTAL_BYTES, update.totalBytes?.takeIf { it > 0L } ?: -1L)
                 .apply()
             mutableDownloadState.value = UpdateDownloadState.Queued(id, update.version, update.downloadUrl)
             clearPendingUpdate(update)
@@ -444,11 +461,33 @@ object AppUpdates {
         check(!isolatedRegression) { "App updates are disabled in the isolated regression build." }
         ensureInitialized(context)
         preferences().edit().putBoolean(PREF_INSTALL_AFTER_DOWNLOAD, true).apply()
-        val id = download(context, update)
+        val id = download(context, update, privateStorage = true, restartWaiting = true)
         if (mutableDownloadState.value is UpdateDownloadState.Ready) {
             handOffCompletedDownload()
         }
         return id
+    }
+
+    /** Explicit cancellation is recoverable: keep the offered version, remove its partial file. */
+    @Synchronized
+    fun cancelDownload(context: Context) {
+        check(!isolatedRegression) { "App updates are disabled in the isolated regression build." }
+        ensureInitialized(context)
+        val state = mutableDownloadState.value
+        val update = when (state) {
+            is UpdateDownloadState.Queued -> UpdateInfo(state.version, state.downloadUrl)
+            is UpdateDownloadState.Downloading -> UpdateInfo(state.version, state.downloadUrl, totalBytes = state.totalBytes)
+            is UpdateDownloadState.Paused -> UpdateInfo(state.version, state.downloadUrl, totalBytes = state.totalBytes)
+            else -> return
+        }
+        val id = requireNotNull(currentDownloadIfUsable()).downloadId
+        pollJob?.cancel()
+        downloadManager().remove(id)
+        WorkManager.getInstance(appContext).cancelUniqueWork(BACKGROUND_DOWNLOAD)
+        preferences().edit().putBoolean(PREF_INSTALL_AFTER_DOWNLOAD, false).remove(PREF_BACKGROUND_TARGET).apply()
+        clearDownloadMetadata()
+        mutableDownloadState.value = UpdateDownloadState.Idle
+        persistPendingUpdate(update)
     }
 
     fun retry(context: Context): Long {
@@ -597,10 +636,14 @@ object AppUpdates {
         }
     }
 
-    fun savedLocation(version: String): String =
-        if (initialized && preferences().getBoolean(PREF_PRIVATE_DOWNLOAD, false) && preferences().getString(PREF_VERSION, null) == version)
-            "NikTV update cache/${apkFileName(version, effectiveUpdatePackage())}"
-        else "Downloads/NikTV/${apkFileName(version, effectiveUpdatePackage())}"
+    fun savedLocation(version: String): String {
+        val ownDownload = initialized && preferences().getString(PREF_VERSION, null) == version
+        // Old downloads keep their actual versioned path until the next transfer replaces them.
+        val name = if (ownDownload) preferences().getString(PREF_FILE_NAME, null)
+            ?: legacyApkFileName(version, effectiveUpdatePackage()) else reusableApkFileName(distribution, effectiveUpdatePackage())
+        return if (ownDownload && preferences().getBoolean(PREF_PRIVATE_DOWNLOAD, false)) "NikTV update cache/$name"
+            else "Downloads/NikTV/$name"
+    }
 
     suspend fun obsoleteDownloadedApks(context: Context): DownloadedApkCleanup =
         withContext(Dispatchers.IO) {
@@ -822,7 +865,7 @@ object AppUpdates {
             val rawTotal = cursor.getLong(
                 cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
             )
-            val total = rawTotal.takeIf { it > 0L }
+            val total = rawTotal.takeIf { it > 0L } ?: preferences().getLong(PREF_TOTAL_BYTES, -1L).takeIf { it > 0L }
             val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
             when (status) {
                 DownloadManager.STATUS_PENDING -> {
@@ -913,14 +956,14 @@ object AppUpdates {
     }
 
     private fun clearDownloadMetadata() {
-        preferences().edit().remove(PREF_ID).remove(PREF_VERSION).remove(PREF_URL).apply()
+        preferences().edit().remove(PREF_ID).remove(PREF_VERSION).remove(PREF_URL).remove(PREF_TOTAL_BYTES).remove(PREF_FILE_NAME).apply()
     }
 
     private fun restorePendingUpdate() {
         val prefs = preferences()
         val version = prefs.getString(PREF_PENDING_VERSION, null).orEmpty()
         val url = prefs.getString(PREF_PENDING_URL, null).orEmpty()
-        val restoredUpdate = UpdateInfo(version, url)
+        val restoredUpdate = UpdateInfo(version, url, totalBytes = prefs.getLong(PREF_PENDING_TOTAL_BYTES, -1L).takeIf { it > 0L })
         mutablePendingUpdate.value = if (
             version.isNotBlank() &&
             url.startsWith("https://") &&
@@ -929,7 +972,7 @@ object AppUpdates {
         ) {
             restoredUpdate
         } else {
-            preferences().edit().remove(PREF_PENDING_VERSION).remove(PREF_PENDING_URL).apply()
+            preferences().edit().remove(PREF_PENDING_VERSION).remove(PREF_PENDING_URL).remove(PREF_PENDING_TOTAL_BYTES).apply()
             null
         }
     }
@@ -939,13 +982,14 @@ object AppUpdates {
         preferences().edit()
             .putString(PREF_PENDING_VERSION, update.version)
             .putString(PREF_PENDING_URL, update.downloadUrl)
+            .putLong(PREF_PENDING_TOTAL_BYTES, update.totalBytes?.takeIf { it > 0L } ?: -1L)
             .apply()
         mutablePendingUpdate.value = update
     }
 
     private fun clearPendingUpdate(update: UpdateInfo) {
-        if (mutablePendingUpdate.value != update) return
-        preferences().edit().remove(PREF_PENDING_VERSION).remove(PREF_PENDING_URL).apply()
+        if (mutablePendingUpdate.value?.let { it.version == update.version && it.downloadUrl == update.downloadUrl } != true) return
+        preferences().edit().remove(PREF_PENDING_VERSION).remove(PREF_PENDING_URL).remove(PREF_PENDING_TOTAL_BYTES).apply()
         mutablePendingUpdate.value = null
     }
 
@@ -1150,7 +1194,7 @@ object AppUpdates {
         }
     }
 
-    private fun apkFileName(
+    private fun legacyApkFileName(
         version: String,
         updatePackage: UpdatePackage = effectiveUpdatePackage()
     ): String {
@@ -1227,10 +1271,17 @@ internal fun formatDownloadBytes(bytes: Long): String {
     return String.format(Locale.US, if (value >= 10) "%.0f %s" else "%.1f %s", value, units[unit])
 }
 
+internal fun updateDownloadSizeText(bytesDownloaded: Long, totalBytes: Long?): String {
+    val total = totalBytes?.takeIf { it > 0L }
+    val downloaded = bytesDownloaded.coerceAtLeast(0L).let { if (total != null) it.coerceAtMost(total) else it }
+    return if (total == null) "${formatDownloadBytes(downloaded)} downloaded · Total size unavailable"
+        else "${formatDownloadBytes(downloaded)} / ${formatDownloadBytes(total)} · ${formatDownloadBytes(total - downloaded)} remaining"
+}
+
 internal fun pausedReasonMessage(reason: Int): String = when (reason) {
     DownloadManager.PAUSED_WAITING_TO_RETRY -> "Paused while Android waits to retry"
     DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Paused until a network is available"
-    DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Paused until Wi-Fi is available"
+    DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Android is waiting for an unmetered connection. Retry the download to start it manually."
     DownloadManager.PAUSED_UNKNOWN -> "Download paused by Android"
     else -> "Download paused (reason $reason)"
 }
@@ -1274,21 +1325,6 @@ class UpdateActionReceiver : BroadcastReceiver() {
         val url = intent.getStringExtra("url").orEmpty()
         val update = UpdateInfo(version, url)
         try {
-            if (!AppUpdates.canWritePublicDownloads(context)) {
-                AppUpdates.deferDownloadAndInstall(context, update)
-                context.startActivity(
-                    Intent(context, MainActivity::class.java)
-                        .setAction(AppUpdates.ACTION_REQUEST_UPDATE_DOWNLOAD)
-                        .putExtra("version", version)
-                        .putExtra("url", url)
-                        .addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        )
-                )
-                return
-            }
             AppUpdates.downloadAndInstall(context, update)
         } catch (exception: Exception) {
             Log.e("UpdateActionReceiver", "Could not start update download", exception)

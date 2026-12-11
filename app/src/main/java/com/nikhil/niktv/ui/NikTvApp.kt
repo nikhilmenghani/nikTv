@@ -185,8 +185,8 @@ internal fun com.nikhil.niktv.data.OfflineDownloadInfo.progressLabel(): String {
 
 internal fun UpdateDownloadState.updateInfoOrNull(): UpdateInfo? = when (this) {
     is UpdateDownloadState.Queued -> UpdateInfo(version, downloadUrl)
-    is UpdateDownloadState.Downloading -> UpdateInfo(version, downloadUrl)
-    is UpdateDownloadState.Paused -> UpdateInfo(version, downloadUrl)
+    is UpdateDownloadState.Downloading -> UpdateInfo(version, downloadUrl, totalBytes = totalBytes)
+    is UpdateDownloadState.Paused -> UpdateInfo(version, downloadUrl, totalBytes = totalBytes)
     is UpdateDownloadState.Ready -> UpdateInfo(version, downloadUrl)
     is UpdateDownloadState.Installing -> UpdateInfo(version, downloadUrl)
     is UpdateDownloadState.InstallerLaunched -> UpdateInfo(version, downloadUrl)

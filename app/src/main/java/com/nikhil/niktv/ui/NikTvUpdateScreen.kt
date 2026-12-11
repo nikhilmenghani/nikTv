@@ -1,329 +1,188 @@
 package com.nikhil.niktv.ui
 
-import android.Manifest
-import android.content.ClipData
-import android.content.Context
-import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.view.WindowManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import coil3.compose.AsyncImage
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
 import com.nikhil.niktv.BuildConfig
-import com.nikhil.niktv.R
-import com.nikhil.niktv.data.TrendingMovie
-import com.nikhil.niktv.data.TrendingSeries
-import com.nikhil.niktv.data.TmdbMovie
-import com.nikhil.niktv.data.artworkRequest
-import com.nikhil.niktv.data.cast4kLegacyDeviceIdentity
-import com.nikhil.niktv.model.*
-import com.nikhil.niktv.update.AppUpdates
-import com.nikhil.niktv.update.UpdateDownloadState
-import com.nikhil.niktv.update.UpdateInfo
-import com.nikhil.niktv.update.DownloadedApkCleanup
-import com.nikhil.niktv.update.formatDownloadBytes
-import com.nikhil.niktv.data.OfflineMediaDownloads
-import com.nikhil.niktv.data.OfflineDownloadStatus
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import com.nikhil.niktv.update.*
 
+/** One recovery-capable update panel for startup, profiles and Settings. */
 @Composable
 internal fun MandatoryNikTvUpdateScreen(
-    checking: Boolean,
-    update: UpdateInfo?,
-    downloadState: UpdateDownloadState,
-    enforcementEnabled: Boolean,
-    setEnforcementEnabled: (Boolean) -> Unit,
-    downloadUpdate: ((UpdateInfo) -> Unit)? = null,
-    installUpdate: (() -> Unit)? = null,
-    onLater: (() -> Unit)? = null,
+    checking: Boolean, update: UpdateInfo?, downloadState: UpdateDownloadState,
+    enforcementEnabled: Boolean, setEnforcementEnabled: (Boolean) -> Unit,
+    downloadUpdate: ((UpdateInfo) -> Unit)? = null, installUpdate: (() -> Unit)? = null,
+    onLater: (() -> Unit)? = null, cancelUpdate: (() -> Unit)? = null,
+    embedded: Boolean = false, onSaveApk: (() -> Unit)? = null, externalError: String? = null,
 ) {
     val context = LocalContext.current
-    val actionRequester = remember { FocusRequester() }
+    val actionRequester = remember(checking) { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
     val enforcementRequester = remember { FocusRequester() }
-    var restoreSettingsFocus by remember { mutableStateOf(false) }
+    var restoreSettings by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
-    var permissionUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val pending = permissionUpdate
-        permissionUpdate = null
-        if (granted && pending != null) {
-            runCatching { AppUpdates.downloadAndInstall(context, pending) }
-                .onFailure { actionError = it.message ?: "Could not start the update" }
-        } else if (!granted) {
-            actionError = AppUpdates.PUBLIC_DOWNLOADS_PERMISSION_MESSAGE
-        }
+    val windowActive = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(restoreSettings, settingsOpen, windowActive) {
+        if (restoreSettings && !settingsOpen && windowActive && runCatching { settingsRequester.requestFocus() }.getOrDefault(false))
+            restoreSettings = false
     }
-    val busy = downloadState is UpdateDownloadState.Queued ||
-        downloadState is UpdateDownloadState.Downloading ||
-        downloadState is UpdateDownloadState.Paused ||
-        downloadState is UpdateDownloadState.Installing
-    val actionable = !checking && update != null && !busy
-
-    fun downloadAndInstall(target: UpdateInfo) {
-        actionError = null
-        if (downloadUpdate != null) {
-            runCatching { downloadUpdate(target) }.onFailure { actionError = it.message ?: "Could not start the update" }
-            return
-        }
-        if (!AppUpdates.canWritePublicDownloads(context) && AppUpdates.requiresLegacyStoragePermission()) {
-            permissionUpdate = target
-            AppUpdates.deferDownloadAndInstall(context, target)
-            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        } else {
-            runCatching { AppUpdates.downloadAndInstall(context, target) }
-                .onFailure { actionError = it.message ?: "Could not start the update" }
-        }
+    BackHandler { onLater?.invoke() }
+    val total = when (downloadState) {
+        is UpdateDownloadState.Downloading -> downloadState.totalBytes
+        is UpdateDownloadState.Paused -> downloadState.totalBytes
+        else -> null
+    }?.takeIf { it > 0 } ?: update?.totalBytes?.takeIf { it > 0 }
+    val downloaded = when (downloadState) {
+        is UpdateDownloadState.Downloading -> downloadState.bytesDownloaded
+        is UpdateDownloadState.Paused -> downloadState.bytesDownloaded
+        else -> 0L
     }
-
-    LaunchedEffect(actionable, busy, checking, update != null, settingsOpen) {
-        if (!checking && update != null && !settingsOpen) {
-            val entry = if (restoreSettingsFocus || !actionable) settingsRequester else actionRequester
-            repeat(20) {
-                withFrameNanos { }
-                if (runCatching { entry.requestFocus() }.getOrDefault(false)) {
-                    restoreSettingsFocus = false
-                    return@LaunchedEffect
-                }
-            }
-        }
+    val percent = downloadPercent(downloaded, total)
+    val downloading = downloadState is UpdateDownloadState.Downloading
+    val installing = downloadState is UpdateDownloadState.Installing
+    val ready = downloadState is UpdateDownloadState.Ready || downloadState is UpdateDownloadState.InstallerLaunched
+    val problem = actionError ?: externalError ?: (downloadState as? UpdateDownloadState.Failed)?.message
+    val status = when {
+        checking -> "Checking for updates…"
+        problem != null -> "Download needs attention"
+        downloading -> "Downloading"
+        downloadState is UpdateDownloadState.Queued -> "Waiting to start"
+        downloadState is UpdateDownloadState.Paused -> "Download paused"
+        installing -> "Opening installer…"
+        ready -> "Ready to install"
+        else -> "Ready to download"
     }
-    BackHandler(enabled = true) { onLater?.invoke() }
-
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF090909)) {
-        Box(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFF181818))
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 34.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    Surface(Modifier.size(76.dp), CircleShape, color = Color(0xFFE50914)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (checking) CircularProgressIndicator(color = Color.White)
-                            else Icon(Icons.Default.SystemUpdateAlt, null, Modifier.size(38.dp), tint = Color.White)
-                        }
-                    }
-                    Text(
-                        when {
-                            checking -> "Checking for updates…"
-                            onLater != null -> "Update available"
-                            else -> "Update required"
-                        },
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        if (checking) "Confirming that NikTV is up to date."
-                        else if (onLater != null) "NikTV ${update?.version} is available. Installed version ${BuildConfig.VERSION_NAME}."
-                        else "NikTV ${update?.version} is available. Update from ${BuildConfig.VERSION_NAME} to continue.",
-                        color = Color(0xFFB3B3B3),
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-
-                    when (val state = downloadState) {
-                        is UpdateDownloadState.Downloading -> {
-                            LinearProgressIndicator(
-                                progress = { (state.percent ?: 0) / 100f },
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
-                                color = Color(0xFFE50914)
-                            )
-                            Text(
-                                "Downloading ${state.percent?.let { "$it%" } ?: "…"} · ${formatDownloadBytes(state.bytesDownloaded)}",
-                                color = Color.LightGray
-                            )
-                        }
-                        is UpdateDownloadState.Queued -> {
-                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFE50914))
-                            Text("Preparing download…", color = Color.LightGray)
-                        }
-                        is UpdateDownloadState.Paused -> {
-                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFE50914))
-                            Text(state.reason, color = Color.LightGray, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
-                        is UpdateDownloadState.Installing -> {
-                            CircularProgressIndicator(color = Color(0xFFE50914))
-                            Text("Opening Android’s installer…", color = Color.LightGray)
-                        }
-                        is UpdateDownloadState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        else -> Unit
-                    }
-                    actionError?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-
-                    if (!checking && update != null) {
-                        NikTvPrimaryActionButton(
-                            onClick = {
-                                when (downloadState) {
-                                    is UpdateDownloadState.Ready,
-                                    is UpdateDownloadState.InstallerLaunched -> runCatching { if (installUpdate != null) installUpdate() else AppUpdates.install(context) }
-                                        .onFailure { actionError = it.message ?: "Could not open the installer" }
-                                    else -> downloadAndInstall(update)
-                                }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(54.dp)
-                                .focusRequester(actionRequester)
-                                .remoteFocusFrame(RoundedCornerShape(10.dp)),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914), contentColor = Color.White)
-                        ) {
-                            Icon(Icons.Default.Download, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                when (downloadState) {
-                                    is UpdateDownloadState.Ready -> if (downloadState.awaitingUnknownSourcesPermission) "Allow installation" else "Install update"
-                                    is UpdateDownloadState.InstallerLaunched -> "Install update"
-                                    is UpdateDownloadState.Failed -> "Retry download"
-                                    else -> "Download & Install"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        NikTvSecondaryActionButton(
-                            onClick = { restoreSettingsFocus = true; settingsOpen = true },
-                            modifier = Modifier.fillMaxWidth().height(50.dp).focusRequester(settingsRequester).remoteFocusFrame(RoundedCornerShape(10.dp)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Settings, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Update settings")
-                        }
-                    }
-                    if (onLater != null) {
-                        NikTvTextActionButton(onClick = onLater, modifier = Modifier.fillMaxWidth()) {
-                            Text("Back to profiles")
-                        }
-                    } else Text(
-                        "The latest version is required to continue using NikTV.",
-                        color = Color.Gray,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
-            }
-        }
+    val guidance = when {
+        problem != null -> problem
+        downloadState is UpdateDownloadState.Paused -> downloadState.reason + " Tap Retry download to restart manually."
+        downloadState is UpdateDownloadState.Queued -> "Android has queued this download. If it does not start, select Download now."
+        downloadState is UpdateDownloadState.Ready && downloadState.awaitingUnknownSourcesPermission ->
+            "Allow NikTV to install apps on the next Android screen, then return and select Install update."
+        installing || ready -> "Android will ask you to confirm installation."
+        checking -> "Looking for the latest version of NikTV."
+        downloading -> "Your download continues in the background."
+        else -> "Download & Install uses NikTV’s update cache. No storage permission is needed."
     }
-    if (settingsOpen) {
-        NikChoiceSheet(onDismissRequest = { settingsOpen = false },
-            title = { Text("Update settings") },
-            text = {
-                ListItem(
-                    headlineContent = { Text("Require updates before using NikTV") },
-                    supportingContent = {
-                        Text(if (BuildConfig.DEBUG) "Off by default for Android Studio development builds." else "Turn off to continue without installing an available update.")
-                    },
-                    trailingContent = {
-                        Switch(
-                            modifier = Modifier.focusRequester(enforcementRequester).initialFocusEntry(enforcementRequester),
-                            checked = enforcementEnabled,
-                            onCheckedChange = {
-                                setEnforcementEnabled(it)
-                                if (!it) settingsOpen = false
+    val primaryLabel = when {
+        downloading -> "Cancel download"
+        installing -> "Opening installer…"
+        downloadState is UpdateDownloadState.Ready && downloadState.awaitingUnknownSourcesPermission -> "Allow installation"
+        ready -> "Install update"
+        downloadState is UpdateDownloadState.Queued -> "Download now"
+        downloadState is UpdateDownloadState.Paused || downloadState is UpdateDownloadState.Failed -> "Retry download"
+        else -> "Download & Install"
+    }
+    val shape = RoundedCornerShape(10.dp)
+    Surface(if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize(), color = Color.Transparent) {
+        BoxWithConstraints((if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF090D14), Color(0xFF141C29))))
+            .statusBarsPadding().navigationBarsPadding().padding(16.dp)), contentAlignment = Alignment.Center) {
+            Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = maxHeight)
+                .initialFocusEntry(actionRequester, enabled = !checking && update != null),
+                shape = RoundedCornerShape(20.dp), color = Color(0xFF1D222D),
+                border = BorderStroke(1.dp, Color(0xFF3C4554))) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(Modifier.size(44.dp), shape = RoundedCornerShape(12.dp), color = Color(0xFF45202D)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.SystemUpdateAlt, null, Modifier.size(24.dp), tint = Color(0xFFFF7B8C))
                             }
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                )
-            },
-            confirmButton = { NikTvTextActionButton(onClick = { settingsOpen = false }) { Text("Done") } })
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(if (checking) "Checking for updates…" else if (onLater != null) "Update available" else "Update required",
+                                color = Color.White, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
+                            if (!checking && update != null) Text("NikTV ${update.version}", color = Color(0xFFBFC9D9),
+                                fontSize = 14.sp, lineHeight = 20.sp)
+                        }
+                        if (onLater != null) TileSheetCloseButton(onLater, label = if (embedded) "Later" else "Back to profiles", size = 40.dp)
+                    }
+                    Text("Installed ${BuildConfig.VERSION_NAME}" + (total?.let { "  ·  APK size: ${formatDownloadBytes(it)}" } ?: ""),
+                        color = Color(0xFFADB8C9), style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider(color = Color(0xFF343E4C))
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(status, Modifier.weight(1f), color = if (problem != null) Color(0xFFFFC277) else Color.White,
+                                style = MaterialTheme.typography.titleSmall)
+                            if (downloading && percent != null) Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        }
+                        if (checking || downloading || downloadState is UpdateDownloadState.Queued || downloadState is UpdateDownloadState.Paused) {
+                            val bar = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp))
+                            if (percent != null && (downloading || downloadState is UpdateDownloadState.Paused))
+                                LinearProgressIndicator(progress = { percent / 100f }, modifier = bar,
+                                    color = Color(0xFFE50925), trackColor = Color(0xFF343E4C), gapSize = 0.dp, drawStopIndicator = {})
+                            else LinearProgressIndicator(modifier = bar, color = Color(0xFFE50925), trackColor = Color(0xFF343E4C), gapSize = 0.dp)
+                        }
+                        if (downloading || downloadState is UpdateDownloadState.Paused)
+                            Text(updateDownloadSizeText(downloaded, total), color = Color(0xFFCCD4E0), style = MaterialTheme.typography.bodySmall)
+                        Text(guidance, color = if (problem != null) Color(0xFFFFC277) else Color(0xFFADB8C9),
+                            style = MaterialTheme.typography.bodySmall)
+                        if (problem != null && onSaveApk != null && !AppUpdates.canWritePublicDownloads(context)) {
+                            NikTvTextActionButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}"))) }) { Text("Open Android app settings") }
+                        }
+                    }
+                    if (!checking && update != null) {
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            NikTvPrimaryActionButton(onClick = {
+                                actionError = null
+                                runCatching {
+                                    when {
+                                        installing -> Unit // Keep the focused node mounted while Android opens.
+                                        downloading -> if (cancelUpdate != null) cancelUpdate() else AppUpdates.cancelDownload(context)
+                                        ready -> if (installUpdate != null) installUpdate() else AppUpdates.install(context)
+                                        else -> if (downloadUpdate != null) downloadUpdate(update) else AppUpdates.downloadAndInstall(context, update)
+                                    }
+                                }.onFailure { actionError = it.message ?: "Could not complete the update action. Try again." }
+                            }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                                .focusRequester(actionRequester), shape = shape) {
+                                Icon(if (downloading) Icons.Default.Close else if (ready) Icons.Default.InstallMobile else Icons.Default.Download,
+                                    null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(primaryLabel, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2)
+                            }
+                            NikTvSecondaryActionButton(onClick = { restoreSettings = true; settingsOpen = true },
+                                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).focusRequester(settingsRequester), shape = shape) {
+                                Icon(Icons.Default.Settings, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                                Text("Update settings", fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2)
+                            }
+                        }
+                    }
+                    onSaveApk?.let { save -> NikTvTextActionButton(onClick = save, modifier = Modifier.fillMaxWidth()) { Text("Save APK to Downloads") } }
+                    if (onLater == null && !checking) Text("Install the latest version to continue.", color = Color(0xFF8895A8),
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
     }
+    if (settingsOpen) NikChoiceSheet(onDismissRequest = { settingsOpen = false }, title = { Text("Update settings") }, text = {
+        SettingsControlRow("Require updates before using NikTV", checked = enforcementEnabled,
+            description = "Turn off to continue without installing an available update.", modifier = Modifier.focusRequester(enforcementRequester)
+                .initialFocusEntry(enforcementRequester), onToggle = { enabled -> setEnforcementEnabled(enabled); if (!enabled) settingsOpen = false })
+    }, confirmButton = { NikTvTextActionButton(onClick = { settingsOpen = false }) { Text("Done") } })
 }

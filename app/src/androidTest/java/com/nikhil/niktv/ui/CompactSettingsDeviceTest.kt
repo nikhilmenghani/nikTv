@@ -48,6 +48,7 @@ class CompactSettingsDeviceTest {
     private val initialLoad = AtomicInteger(14)
     private val safeBottom = AtomicInteger()
     private val accountNavigation = AtomicReference<String?>(null)
+    private val offeredUpdate = MutableStateFlow<UpdateInfo?>(null)
     private fun await(message: String, test: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8_000
         while (!test() && SystemClock.uptimeMillis() < end) Thread.sleep(40)
@@ -186,6 +187,7 @@ class CompactSettingsDeviceTest {
         reauthenticationChanges.set(0)
         initialLoad.set(14)
         accountNavigation.set(null)
+        offeredUpdate.value = null
         val oldSystemBrightness = AppBrightnessPreferences.followsSystem(context)
         AppBrightnessPreferences.setFollowsSystem(context, true)
         try {
@@ -201,7 +203,7 @@ class CompactSettingsDeviceTest {
                 val profile = remember { PortalProfile("Settings fixture", "https://settings.invalid", "00:11:22:33:44:55") }
                 var state by remember { mutableStateOf(NikTvState(restoring = false, savedProfile = profile, profiles = listOf(profile))) }
                 val updates = remember { SettingsUpdateStreams(MutableStateFlow(UpdateDownloadState.Idle),
-                    MutableStateFlow<UpdateInfo?>(null), MutableStateFlow(false), MutableStateFlow(false),
+                    offeredUpdate, MutableStateFlow(false), MutableStateFlow(false),
                     MutableStateFlow(UpdatePackage.AUTO), { cleanup }) }
                 CompositionLocalProvider(LocalConfiguration provides config, LocalSettingsUpdateStreams provides updates,
                     LocalOpenUserProfiles provides { accountNavigation.set("profiles") },
@@ -222,7 +224,7 @@ class CompactSettingsDeviceTest {
                     }
                 } }
             } }
-            await("Settings is rendered") { button("Playback engine") != null }
+            await("Settings is rendered") { button("Playback engine") != null || button("Playback") != null }
             await("Fixture owns window focus") { host.hasWindowFocus() }
             instrumentation.runOnMainSync {
                 @Suppress("DEPRECATION")
@@ -245,6 +247,20 @@ class CompactSettingsDeviceTest {
             AppBrightnessPreferences.setFollowsSystem(context, oldSystemBrightness)
             automation.serviceInfo = automation.serviceInfo.apply { flags = previousFlags }
         }
+    }
+
+    @Test fun pendingUpdateOpensModernSheetFromTheRealSettingsEntry() = fixture(false) { _, closed, destructive ->
+        offeredUpdate.value = UpdateInfo("999.0", "https://updates.fixture.invalid/NikTV.apk", totalBytes = 90L * 1024 * 1024)
+        await("The real Settings entry opens the update sheet with its primary action focused") { focused("Download & Install") }
+        assertNotNull(find("Update available"))
+        assertNull(find("Storage permission is needed to save the update in Downloads/NikTV. Allow it and try again."))
+        NavigationAuditEvidence.capture("modern-update-real-settings-entry")
+        move(KeyEvent.KEYCODE_DPAD_RIGHT, "Update settings")
+        move(KeyEvent.KEYCODE_DPAD_DOWN, "Save APK to Downloads")
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back dismisses the update sheet without leaving Settings") { find("Update available") == null && (button("Playback engine") != null || button("Playback") != null) }
+        assertFalse(closed.get())
+        assertEquals(0, destructive.get())
     }
 
     @Test fun tvPickerAndNestedBackRestoreFocus() = fixture(true) { engine, closed, destructive ->

@@ -28,6 +28,15 @@ class AppUpdatesFormattingTest {
         assertEquals("1.5 MB", formatDownloadBytes(1_572_864))
     }
 
+    @Test fun downloadSizeShowsTotalRemainingAndUnknownLength() {
+        val mb = 1024L * 1024
+        assertEquals("30 MB / 90 MB · 60 MB remaining", updateDownloadSizeText(30 * mb, 90 * mb))
+        assertEquals("90 MB / 90 MB · 0 B remaining", updateDownloadSizeText(100 * mb, 90 * mb))
+        assertEquals("0 B / 90 MB · 90 MB remaining", updateDownloadSizeText(-10, 90 * mb))
+        assertEquals("512 B downloaded · Total size unavailable", updateDownloadSizeText(512, null))
+        assertEquals("0 B downloaded · Total size unavailable", updateDownloadSizeText(-1, -1))
+    }
+
     @Test
     fun downloadManagerReasonsAreMeaningful() {
         assertTrue(

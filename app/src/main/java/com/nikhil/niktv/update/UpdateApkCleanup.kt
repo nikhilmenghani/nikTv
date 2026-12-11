@@ -78,3 +78,26 @@ internal fun olderUpdateInstallers(
 }
 
 internal const val NO_DOWNLOAD_ID = -1L
+
+
+internal fun updatePackageForUrl(url: String): UpdatePackage? = UpdatePackage.entries
+    .firstOrNull { it != UpdatePackage.AUTO && url.substringBefore('?').endsWith("-${it.assetSuffix}.apk") }
+
+internal fun reusableApkFileName(channel: UpdateChannel, kind: UpdatePackage): String {
+    require(kind != UpdatePackage.AUTO) { "Resolve the APK type before choosing its filename" }
+    return "NikTV-${if (channel.development) "dev-" else ""}update-${kind.assetSuffix}.apk"
+}
+
+/** Download Manager refuses to overwrite a destination. Clear only this exact owned leaf. */
+internal fun prepareReusableUpdateApk(directory: File, fileName: String,
+    downloads: List<UpdateInstallerDownload>, removeDownload: (Long) -> Boolean) {
+    require(Regex("NikTV-(dev-)?update-(arm64-v8a|armeabi-v7a|universal|firetv)\\.apk").matches(fileName))
+    val folder = directory.canonicalFile
+    check(folder.exists() || folder.mkdirs()) { "Could not open the update download folder" }
+    val target = File(folder, fileName)
+    check(target.canonicalFile == target) { "Update destination must not be a symbolic link" }
+    val records = downloads.filter { it.file.parentFile?.canonicalFile == folder && it.file.name == fileName }
+    check(records.all { it.completed }) { "Another update download is still using this file. Try again after it finishes." }
+    for (record in records) check(removeDownload(record.id)) { "Could not replace the previous update download. Try again." }
+    check(!target.exists() || target.isFile && target.delete()) { "Could not replace the previous update APK. Check access to the download folder." }
+}

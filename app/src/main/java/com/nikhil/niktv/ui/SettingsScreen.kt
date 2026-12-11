@@ -119,6 +119,7 @@ import com.nikhil.niktv.update.UpdateInfo
 import com.nikhil.niktv.update.UpdatePackage
 import com.nikhil.niktv.update.DownloadedApkCleanup
 import com.nikhil.niktv.update.formatDownloadBytes
+import com.nikhil.niktv.update.updateDownloadSizeText
 import com.nikhil.niktv.data.OfflineMediaDownloads
 import com.nikhil.niktv.data.OfflineDownloadStatus
 import com.nikhil.niktv.data.RemoteCredentials
@@ -386,14 +387,12 @@ internal fun ModernSettingsScreen(
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var downloadActionMessage by remember { mutableStateOf<String?>(null) }
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
-    val updateDownloadRequester = remember { FocusRequester() }
     val versionRequester = remember { FocusRequester() }
     val settingsContentEntryRequester = remember { FocusRequester() }
     var profileSetupExplanation by remember { mutableStateOf<String?>(null) }
     profileSetupExplanation?.let { explanation ->
         FullDescriptionDialog("Portal setup", explanation, dismiss = { profileSetupExplanation = null })
     }
-    var updateDialogNavigationEnabled by remember { mutableStateOf(false) }
     var restoreVersionFocus by remember { mutableStateOf(false) }
     var pendingPermissionUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var pendingPermissionInstallAfterDownload by remember { mutableStateOf(false) }
@@ -423,11 +422,9 @@ internal fun ModernSettingsScreen(
     }
     val performDownload: (UpdateInfo) -> Unit = { update ->
         downloadActionMessage = null
-        runCatching { AppUpdates.download(context, update) }
+        runCatching { AppUpdates.download(context, update, restartWaiting = true) }
             .onSuccess {
                 updateMessage = "Downloading ${update.version}…"
-                restoreVersionFocus = true
-                availableUpdate = null
             }
             .onFailure {
                 downloadActionMessage = it.message ?: "Could not start the update download"
@@ -439,7 +436,6 @@ internal fun ModernSettingsScreen(
         runCatching { AppUpdates.downloadAndInstall(context, update) }
             .onSuccess {
                 updateMessage = "Updating to ${update.version} · installer will open automatically"
-                availableUpdate = null
             }
             .onFailure {
                 downloadActionMessage = it.message ?: "Could not start the one-click update"
@@ -461,7 +457,7 @@ internal fun ModernSettingsScreen(
             }
         } else {
             downloadActionMessage =
-                "${AppUpdates.PUBLIC_DOWNLOADS_PERMISSION_MESSAGE} Select Allow & download to request it again."
+                "${AppUpdates.PUBLIC_DOWNLOADS_PERMISSION_MESSAGE} Select Save APK to Downloads to request it again, or use Download & Install without storage permission."
             updateMessage = AppUpdates.PUBLIC_DOWNLOADS_PERMISSION_MESSAGE
         }
     }
@@ -469,7 +465,7 @@ internal fun ModernSettingsScreen(
         update: UpdateInfo,
         installAfterDownload: Boolean = false
     ) {
-        if (AppUpdates.canWritePublicDownloads(context)) {
+        if (installAfterDownload || AppUpdates.canWritePublicDownloads(context)) {
             if (installAfterDownload) {
                 performDownloadAndInstall(update)
             } else {
@@ -485,19 +481,13 @@ internal fun ModernSettingsScreen(
     LaunchedEffect(pendingUpdate) {
         pendingUpdate?.let { update ->
             availableUpdate = update
-            updateMessage = "Version ${update.version} needs storage permission to download"
-            downloadActionMessage = AppUpdates.PUBLIC_DOWNLOADS_PERMISSION_MESSAGE
+            updateMessage = "NikTV ${update.version} is available"
+            downloadActionMessage = null
         }
     }
-    LaunchedEffect(availableUpdate) {
-        if (availableUpdate != null) {
-            updateDialogNavigationEnabled = false
-            withFrameNanos { }
-            runCatching { updateDownloadRequester.requestFocus() }
-            withFrameNanos { }
-            updateDialogNavigationEnabled = true
-        } else if (restoreVersionFocus) {
-            delay(80L)
+    val updateParentWindowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(availableUpdate, restoreVersionFocus, updateParentWindowFocused) {
+        if (availableUpdate == null && restoreVersionFocus && updateParentWindowFocused) {
             runCatching { versionRequester.requestFocus() }
             restoreVersionFocus = false
         }
@@ -1564,14 +1554,7 @@ internal fun ModernSettingsScreen(
 
                 downloadedBytes?.let { (bytes, total) ->
                     Text(
-                        buildString {
-                            append(
-                                "Downloaded ${formatDownloadBytes(bytes)}"
-                            )
-                            total?.let {
-                                append(" of ${formatDownloadBytes(it)}")
-                            }
-                        },
+                        updateDownloadSizeText(bytes, total),
                         Modifier.padding(
                             start =
                                 56.dp,
@@ -1656,7 +1639,7 @@ internal fun ModernSettingsScreen(
                                 UpdateInfo(
                                     failed.version,
                                     failed.downloadUrl
-                                )
+                                ), installAfterDownload = true
                             )
                         },
                         modifier = Modifier
@@ -1875,59 +1858,19 @@ internal fun ModernSettingsScreen(
         )
     }
     availableUpdate?.let { update ->
-        Dialog(onDismissRequest = {
+        val dismissUpdate = {
+            AppUpdates.dismissPendingUpdate(update)
             restoreVersionFocus = true
             availableUpdate = null
-        }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 620.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
-                tonalElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(Modifier.size(48.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.SystemUpdate, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("NikTV ${update.version} is available", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Current version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Text("Download the signed APK to ${AppUpdates.savedLocation(update.version)}. Android will ask you to confirm installation when it is ready.")
-                    downloadActionMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        NikTvSecondaryActionButton(
-                            onClick = {
-                                AppUpdates.dismissPendingUpdate(update)
-                                restoreVersionFocus = true
-                                availableUpdate = null
-                                pendingPermissionUpdate = null
-                            },
-                            modifier = Modifier.height(44.dp)
-                                .focusProperties { canFocus = updateDialogNavigationEnabled }
-                                .remoteFocusFrame(RoundedCornerShape(12.dp)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) { Text("Later") }
-                        NikTvPrimaryActionButton(
-                            onClick = { requestUpdateDownload(update) },
-                            enabled = AppUpdates.canStartDownload(update),
-                            modifier = Modifier.height(44.dp).focusRequester(updateDownloadRequester).remoteFocusFrame(RoundedCornerShape(12.dp)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (AppUpdates.canWritePublicDownloads(context)) "Download" else "Allow & download")
-                        }
-                    }
-                }
-            }
+            pendingPermissionUpdate = null
+        }
+        NikContentSheet(dismissUpdate, sheetMaxWidth = 640.dp) {
+            MandatoryNikTvUpdateScreen(false, update, downloadState, updateEnforcementEnabled,
+                setEnforcementEnabled = AppUpdates::setUpdateEnforcementEnabled,
+                downloadUpdate = { requestUpdateDownload(it, installAfterDownload = true) },
+                onLater = dismissUpdate, embedded = true,
+                onSaveApk = { requestUpdateDownload(update, installAfterDownload = false) },
+                externalError = downloadActionMessage)
         }
     }
     }

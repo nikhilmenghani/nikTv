@@ -34,6 +34,8 @@ class RegressionUpdaterSafetyTest {
         assertEquals(DownloadedApkCleanup(0, 0L), AppUpdates.deleteObsoleteDownloadedApks(context))
         try { AppUpdates.download(context, update); fail("Regression downloads must be rejected") }
         catch (expected: IllegalStateException) { assertTrue(expected.message!!.contains("disabled")) }
+        try { AppUpdates.cancelDownload(context); fail("Regression cancellation must be rejected") }
+        catch (expected: IllegalStateException) { assertTrue(expected.message!!.contains("disabled")) }
         try { AppUpdates.install(context); fail("Regression installer handoff must be rejected") }
         catch (expected: IllegalStateException) { assertTrue(expected.message!!.contains("disabled")) }
         Unit

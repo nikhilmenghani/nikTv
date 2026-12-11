@@ -50,4 +50,49 @@ class UpdateApkCleanupTest {
         assertEquals(listOf(files[4]),
             olderUpdateInstallers(directory, UpdateChannel.DEVELOPMENT, "0.1.80-dev", records, 13).map { it.file })
     }
+    @Test fun reusableNamesSeparateChannelsAndPackages() {
+        assertEquals("NikTV-update-arm64-v8a.apk", reusableApkFileName(UpdateChannel.STABLE, UpdatePackage.ARM64))
+        assertEquals("NikTV-dev-update-firetv.apk", reusableApkFileName(UpdateChannel.DEVELOPMENT, UpdatePackage.FIRE_TV))
+        assertEquals(UpdatePackage.ARM32, updatePackageForUrl("https://example.invalid/NikTV-v1.2.3-armeabi-v7a.apk"))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { reusableApkFileName(UpdateChannel.STABLE, UpdatePackage.AUTO) }
+    }
+
+    @Test fun replacesTheExactCompletedApkAndRetainsOtherPackagesAndChannels() {
+        val directory = temp.newFolder("reused")
+        val target = File(directory, "NikTV-update-arm64-v8a.apk").apply { writeText("previous APK") }
+        val other = File(directory, "NikTV-dev-update-arm64-v8a.apk").apply { writeText("Dev APK") }
+        val differentPackage = File(directory, "NikTV-update-firetv.apk").apply { writeText("Fire TV APK") }
+        val removed = mutableListOf<Long>()
+        prepareReusableUpdateApk(directory, target.name, listOf(UpdateInstallerDownload(12, target, 12, true))) { removed += it; true }
+        assertEquals(listOf(12L), removed)
+        org.junit.Assert.assertFalse(target.exists())
+        assertEquals("Dev APK", other.readText())
+        assertEquals("Fire TV APK", differentPackage.readText())
+        target.writeText("new APK")
+        prepareReusableUpdateApk(directory, target.name, emptyList()) { error("No registered download") }
+        org.junit.Assert.assertFalse(target.exists())
+    }
+
+    @Test fun activeDownloadAndFailedRemovalCannotDeleteTheApk() {
+        val directory = temp.newFolder("active")
+        val target = File(directory, "NikTV-update-universal.apk").apply { writeText("keep") }
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            prepareReusableUpdateApk(directory, target.name, listOf(UpdateInstallerDownload(9, target, 4, false))) { error("Active download must survive") }
+        }
+        assertEquals("keep", target.readText())
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            prepareReusableUpdateApk(directory, target.name, listOf(UpdateInstallerDownload(9, target, 4, true))) { false }
+        }
+        assertEquals("keep", target.readText())
+    }
+
+    @Test fun replacementRejectsTraversalAndNonInstallerNames() {
+        val directory = temp.newFolder("bounded")
+        for (name in listOf("../NikTV-update-firetv.apk", "recording.mp4", "NikTV-v1.2.3-firetv.apk")) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                prepareReusableUpdateApk(directory, name, emptyList()) { error("Nothing to remove") }
+            }
+        }
+    }
+
 }
