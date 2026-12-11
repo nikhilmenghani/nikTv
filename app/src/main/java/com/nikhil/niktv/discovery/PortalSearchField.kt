@@ -65,8 +65,9 @@ internal class PortalSearchActivation { var consumed = 0 }
         if (returnControl) editFinished()
     }
     fun dismissEditing() {
+        // Hide only the IME. The header owns the subsequent Back that closes
+        // search; results and the query remain mounted after this one.
         stopEditing(returnControl = inlineClose == null)
-        inlineClose?.invoke()
     }
     fun submitEditedQuery() {
         stopEditing()
@@ -119,7 +120,9 @@ internal class PortalSearchActivation { var consumed = 0 }
     // Back may arrive before the keyboard window attaches. Once attached,
     // intercept it before the IME so editing ends in the same key event, not
     // in a later inset-observation effect that could swallow the next arrow.
-    BackHandler(enabled = editing, onBack = ::dismissEditing)
+    BackHandler(enabled = editing || inlineClose != null) {
+        if (editing) dismissEditing() else inlineClose?.invoke()
+    }
     BasicTextField(value, change, modifier.heightIn(min = fieldHeight).focusRequester(requester)
         .onFocusChanged {
             // First placement can report unfocused before the explicit edit
@@ -147,8 +150,10 @@ internal class PortalSearchActivation { var consumed = 0 }
                     focusManager.moveFocus(direction)
                 }
                 true
-            } else if (editing && event.key == Key.Back) {
-                if (event.type == KeyEventType.KeyUp) dismissEditing()
+            } else if (event.key == Key.Back && (editing || inlineClose != null)) {
+                if (event.type == KeyEventType.KeyUp) {
+                    if (editing) dismissEditing() else inlineClose?.invoke()
+                }
                 true
             } else false
         }

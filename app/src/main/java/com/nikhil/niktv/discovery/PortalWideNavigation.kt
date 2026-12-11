@@ -69,7 +69,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
         }
     }
     val imeShown = rememberPortalImeVisibility()
-    BackHandler(searchOpen) { if (modernSearch || !imeShown) close() else keyboard?.hide() }
+    BackHandler(searchOpen) { if (imeShown) keyboard?.hide() else close() }
     fun Modifier.target(label: String, requester: FocusRequester, left: FocusRequester? = null,
         right: FocusRequester? = null): Modifier = focusRequester(requester)
         .onFocusChanged { if (it.isFocused) owner.focusedTab = label }

@@ -330,11 +330,9 @@ internal fun DiscoverySearchContent(
         queryActivationKey = null
         searchEditing = false
         keyboard?.hide()
-        if (inlineHeader != null) {
-            restoreQueryFocus = false
-            sharedHeader?.searchRequester?.let { runCatching { it.requestFocus() } }
-            (inlineClose ?: close)()
-        } else restoreQueryFocus = true
+        // Ending keyboard editing must not dismiss the result surface. Keep
+        // the mounted query focused so the next Down can select a result.
+        restoreQueryFocus = !queryFocused
     }
 
     fun submitEditedQuery() {
@@ -378,7 +376,7 @@ internal fun DiscoverySearchContent(
             dismissEditing()
         } else if (!editorWindowFocused && editorView.onCheckIsTextEditor()) {
             // Fire TV's floating IME can keep insets at zero. Observe its real
-            // window handoff so a consumed Back still closes modern search.
+            // window handoff so a consumed Back ends editing without closing results.
             editSessionLostWindow = true
         }
     }
@@ -391,7 +389,9 @@ internal fun DiscoverySearchContent(
         }
     }
 
-    BackHandler(enabled = searchEditing, onBack = ::dismissEditing)
+    BackHandler {
+        if (searchEditing) dismissEditing() else (inlineClose ?: close)()
+    }
 
     LaunchedEffect(remoteNavigationActive) {
         if (remoteNavigationActive && !easy) {
@@ -581,9 +581,9 @@ internal fun DiscoverySearchContent(
                                     }
                                 }
                                 .onPreInterceptKeyBeforeSoftKeyboard { event ->
-                                    if (searchEditing && event.key == Key.Back) {
+                                    if (event.key == Key.Back) {
                                         if (event.type == KeyEventType.KeyUp) {
-                                            dismissEditing()
+                                            if (searchEditing) dismissEditing() else (inlineClose ?: close)()
                                         }
                                         true
                                     } else false

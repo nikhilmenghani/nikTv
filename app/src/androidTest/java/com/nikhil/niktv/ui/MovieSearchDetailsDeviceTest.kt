@@ -22,17 +22,21 @@ import org.junit.Test
 class MovieSearchDetailsDeviceTest {
     @Test fun tabletSearchSelectionShowsDetailsAboveSearch() = verify(false)
     @Test fun tvLayoutSearchSelectionShowsDetailsAboveSearch() = verify(true)
+    @Test fun portraitSearchKeepsResultsAfterKeyboardDismissal() = verify(false, phone = true)
 
     @Test fun legacyTabletSearchSelectionShowsDetailsAndRestoresResult() = verify(false, modern = false)
 
-    private fun verify(tv: Boolean, modern: Boolean = true) {
+    private fun verify(tv: Boolean, modern: Boolean = true, phone: Boolean = false) {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         val previousLayout = SearchLayoutPreferences.modern(ins.targetContext)
         SearchTestWindows.observe(ins)
         check(!TmdbClient().configured) { "This isolated fixture must not have metadata credentials" }
-        val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
+        val hostType = if (phone) PortraitFixtureHostActivity::class.java else LandscapeSearchFixtureHostActivity::class.java
+        val host = ins.startActivitySync(Intent(ins.targetContext, hostType)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
+        fun imeVisibleNow() = if (tv) SearchTestWindows.keyboardVisible(ins) else
+            host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
         val profile = PortalProfile("Fixture", "https://fixture.invalid", "fixture")
         val movie = MediaItem("english", "Avengers: Age of Ultron (English)", null, null,
             description = "A local movie description", portalCategoryId = "movies", searchResultType = SearchContentType.MOVIES)
@@ -227,8 +231,8 @@ class MovieSearchDetailsDeviceTest {
             assertTrue(requireNotNull(search).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await("Search action opens the production search route") { app.value.searchOpen }
             // The genuine phone-landscape IME can cover the result viewport.
-            // Complete the header's normal Search action before selecting one;
-            // Back would close modern search rather than submit the query.
+            // Back must hide that IME without removing the result surface;
+            // the retained editor can then be reopened or navigated away from.
             run {
                 await("Search focuses its query editor") {
                     queryOwnsFocus()
@@ -237,8 +241,18 @@ class MovieSearchDetailsDeviceTest {
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 }
                 await("Search owns an editable query and active IME before submission") {
-                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable == true && SearchTestWindows.keyboardVisible(ins)
+                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable == true && imeVisibleNow()
                 }
+                val queryBeforeBack = app.value.searchQuery
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Dismissing keyboard preserves the production query and results") {
+                    app.value.searchOpen && SearchTestWindows.appOwnsInput(ins) &&
+                        !imeVisibleNow() && queryOwnsFocus()
+                }
+                assertEquals(queryBeforeBack, app.value.searchQuery)
+                NavigationAuditEvidence.capture("movie-search-keyboard-dismissed-$modern-$tv")
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Retained query can reopen its keyboard") { imeVisibleNow() }
                 assertTrue("The active editor accepts the IME Search action", SearchTestWindows.submitSearch(ins, host,
                     if (tv) android.view.inputmethod.EditorInfo.IME_ACTION_NEXT else android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH))
                 await("Submit invokes the query's production Search action") { searchSubmits.get() == 1 }

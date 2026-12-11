@@ -166,9 +166,12 @@ class SearchLayoutDeviceTest {
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("OK reopens keyboard in layout $layout") { WindowInsetsVisible(host) && editor()?.isFocused == true }
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                    await("First Back closes modern search and keyboard in layout $layout") {
-                        !WindowInsetsVisible(host) && !expanded && SearchTestWindows.appOwnsInput(instrumentation) && focused("Search")
+                    await("First Back hides only the keyboard in layout $layout") {
+                        !WindowInsetsVisible(host) && expanded && SearchTestWindows.appOwnsInput(instrumentation) && editor()?.isFocused == true
                     }
+                    assertEquals("friends", editor()?.text?.toString())
+                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    await("Second Back closes search directly to Search") { !expanded && focused("Search") }
                     instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Search can reopen after native Back") { expanded && editor()?.isFocused == true && WindowInsetsVisible(host) }
                     assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
@@ -217,7 +220,8 @@ class SearchLayoutDeviceTest {
         try {
             instrumentation.setInTouchMode(true)
             instrumentation.uiAutomation.setOnAccessibilityEventListener { event ->
-                if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+                if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED &&
+                    event.packageName?.toString() == instrumentation.targetContext.packageName)
                     focusEvents += (event.contentDescription?.toString() ?: event.text.joinToString())
             }
             instrumentation.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
@@ -299,7 +303,7 @@ class SearchLayoutDeviceTest {
             }
             val input = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "friends") }
             assertTrue(queryNode()!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input))
-            // Submit completes editing; Back intentionally closes modern search.
+            // Submit completes editing while retaining the search result surface.
             // On phone landscape the IME covers results, so finish editing before
             // inspecting or activating filters on every physical screen size.
             assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
@@ -346,22 +350,30 @@ class SearchLayoutDeviceTest {
             await("Close remains reachable to the right of Search") { focused("Close search") }
             instrumentation.runOnMainSync { app.value = app.value.copy(searchQuery = "avengers") }
             await("Populated search retains Close focus") { focused("Close search") && control("Clear search") != null }
+            focusEvents.clear()
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("X closes the populated search") { !app.value.searchOpen }
             await("Search origin receives focus directly") { control("Search")?.let { clickable(it).isFocused } == true }
             assertEquals("Closing search never remounts browse", 1, sceneMounts.get())
             assertEquals(0, sceneDisposals.get())
             assertEquals(originScroll, browseScroll.firstVisibleItemIndex)
-            assertFalse("Closing must not focus Back", focusEvents.takeLast(3).any { it == "Back" })
-            assertFalse("Closing must not focus Home", focusEvents.takeLast(3).any { it == "Home" })
+            assertFalse("Closing must not focus Back", focusEvents.any { it == "Back" })
+            assertFalse("Closing must not focus Home", focusEvents.any { it == "Home" })
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Reopening starts with a blank editable search") { app.value.searchOpen && queryNode()?.isFocused == true && app.value.searchQuery.isEmpty() }
+            await("Reopening starts with a blank editable search and its own keyboard") {
+                app.value.searchOpen && queryNode()?.isFocused == true && app.value.searchQuery.isEmpty() && WindowInsetsVisible(host)
+            }
+            focusEvents.clear()
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await("First native Back closes reopened inline search and keeps its Search origin") {
+            await("First native Back preserves reopened search without the keyboard") {
+                app.value.searchOpen && queryNode()?.isFocused == true && !WindowInsetsVisible(host)
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("Second native Back closes inline search and keeps its Search origin") {
                 !app.value.searchOpen && control("Search")?.let { clickable(it).isFocused } == true &&
                     host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) != true
             }
-            assertFalse("Native Back must not flash Home or Back", focusEvents.takeLast(3).any { it == "Home" || it == "Back" })
+            assertFalse("Native Back must not flash Home or Back: $focusEvents", focusEvents.any { it == "Home" || it == "Back" })
             screenshot(host, "iptv-inline-menu-search-closed")
         } finally {
             instrumentation.uiAutomation.setOnAccessibilityEventListener(null)
@@ -1105,7 +1117,7 @@ class SearchLayoutDeviceTest {
         // Match the nearest action so a focused row does not also count as its X.
         return find(tree) { node ->
             if (!matches(node)) false else {
-                val owner = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node
+                val owner = generateSequence(node) { it.parent }.firstOrNull { it.isFocused || it.isClickable } ?: node
                 owner.refresh()
                 owner.isFocused || owner == currentOwner
             }
