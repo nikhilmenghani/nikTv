@@ -25,7 +25,7 @@ class TileMenuSearchFocusDeviceTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
             var searches = 0
             var plays = 0
-            val searchLabel = if (torrent) "Alternate servers" else "Search alternate sources"
+            val searchLabel = if (torrent) "Search from another source" else "Search alternate sources"
             fun contains(node: AccessibilityNodeInfo?, text: String): Boolean {
                 node ?: return false
                 return node.text?.toString() == text || (0 until node.childCount).any { contains(node.getChild(it), text) }
@@ -53,7 +53,6 @@ class TileMenuSearchFocusDeviceTest {
                         }
                     }
                 } } }
-                if (torrent) { navigateSheetDpadTo("Play from another source"); ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER) }
                 val until = SystemClock.uptimeMillis() + 6000
                 while (!focusedSearch() && SystemClock.uptimeMillis() < until) Thread.sleep(30)
                 assertTrue("Search is the default for torrent=$torrent", focusedSearch())

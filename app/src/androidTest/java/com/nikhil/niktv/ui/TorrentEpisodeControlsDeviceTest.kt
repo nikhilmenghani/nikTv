@@ -83,24 +83,19 @@ class TorrentEpisodeControlsDeviceTest {
             fun openSheet() {
                 await("Episode owns focus before opening") { ownerReady() && focused("Episode 4886") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Episode sheet enters Sources") { focused("Play from another source") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Episode sheet enters the preferred manual source search") { focused("Alternate servers") }
+                await("Episode sheet enters the preferred manual source search") { focused("Search from another source") }
             }
             openSheet()
-            navigateSheetDpadTo("Alternate servers")
-            await("Manual server search is reachable independently of Play") { focused("Alternate servers") }
+            navigateSheetDpadTo("Search from another source")
+            await("Manual server search is reachable independently of Play") { focused("Search from another source") }
             assertEquals(0, manualSearch.get())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Manual search returns to its exact episode") { ownerReady() && focused("Episode 4886") && manualSearch.get() == 1 }
             openSheet()
-            navigateSheetDpadTo("Alternate servers")
-            await("Manual search remains before torrent search") { focused("Alternate servers") }
-            navigateSheetDpadTo("Torrent files")
-            await("Search action reachable") { focused("Torrent files") }
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            navigateSheetDpadTo("Downloads")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            navigateSheetDpadTo("Search from another source")
+            await("Manual search remains before torrent search") { focused("Search from another source") }
+            navigateSheetDpadTo("Search torrent files")
+            await("Search action reachable") { focused("Search torrent files") }
             navigateSheetDpadTo("Download for later")
             await("Download action reachable") { focused("Download for later") }
             assertEquals(0, download.get())
@@ -108,9 +103,6 @@ class TorrentEpisodeControlsDeviceTest {
             await("Download returns to exact episode") { ownerReady() && focused("Episode 4886") && download.get() == 1 }
             assertEquals(0, refresh.get())
             openSheet()
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            navigateSheetDpadTo("Manage tile")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             navigateSheetDpadTo("Refresh TMDB info")
             await("Refresh action reachable") { focused("Refresh TMDB info") }
             NavigationAuditEvidence.capture("torrent-per-episode-refresh-download")

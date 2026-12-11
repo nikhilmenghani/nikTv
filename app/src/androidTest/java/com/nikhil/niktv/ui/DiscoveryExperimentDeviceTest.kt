@@ -108,12 +108,10 @@ class DiscoveryExperimentDeviceTest {
             instrumentation.sendKeySync(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 100)
             instrumentation.sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-            await("Categorized tile menu enters Sources") { semantic("Play from another source") { it.config.getOrNull(SemanticsProperties.Focused) == true } }
+            await("Flat tile menu enters Play") { semantic("Play") { it.config.getOrNull(SemanticsProperties.Focused) == true } }
             await("Popup owns input before navigation") {
                 !host.hasWindowFocus() && android.view.inspector.WindowInspector.getGlobalWindowViews().any { it.hasWindowFocus() }
             }
-            navigateSheetDpadTo("Details & discover")
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
             navigateSheetDpadTo("Open series")
             await("Open series owns focus before activation") { semantic("Open series") { it.config.getOrNull(SemanticsProperties.Focused) == true } }
             key(KeyEvent.KEYCODE_DPAD_CENTER)

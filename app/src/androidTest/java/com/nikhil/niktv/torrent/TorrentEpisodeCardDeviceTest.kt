@@ -95,10 +95,9 @@ class TorrentEpisodeCardDeviceTest {
                 val down=SystemClock.uptimeMillis();ins.sendKeySync(KeyEvent(down,down,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_CENTER,0))
                 SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong()+150)
                 ins.sendKeySync(KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_CENTER,0))
-                await("Hold opens options without playing"){nodes().any{it.isFocused&&contains(it,"Play from another source")}}
+                await("Hold opens options on manual source search"){nodes().any{it.isFocused&&contains(it,"Search from another source")}}
                 assertEquals(0,plays)
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Manual source search remains reachable"){nodes().any{it.isFocused&&contains(it,"Alternate servers")}}
+                assertEquals("Opening the flat menu does not start a search",0,manual)
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Search action restores the original episode focus"){manual==1&&focused("Torrent card")}
                 assertEquals(0,plays)

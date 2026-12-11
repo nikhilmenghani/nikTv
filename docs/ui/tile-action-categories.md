@@ -1,27 +1,20 @@
-# Media tile action categories
+# Media tile action menus
 
-Media tiles share `CategorizedTileActionSheet` and typed `TileMenuAction` nodes. Actions keep their existing portal callbacks; categories do not inspect translated labels or execute callbacks to discover capabilities.
+The visible category/submenu presentation has been reverted. Media tiles now show all applicable actions directly in one compact, adaptive bottom sheet. See the [seven-sheet menu inventory](media-action-menu-inventory.md) for every affected entrypoint, current labels and conditional actions.
 
-| Root action | Contents when available |
-| --- | --- |
-| Play | Existing direct playback action |
-| Play from another source | Manual alternate-server lookup, torrent lookup, MovieBox, explicit Play best available |
-| Downloads | Download for later, matching next-episode pause/resume/cancel/redownload, native offline removal |
-| Details & discover | Open details/series, description, trailer, related media |
-| My List & progress | Add/remove favorite, pin/unpin, watched/unwatched |
-| Manage tile | Metadata/poster lookup, IPTV version/matches/programme refresh, availability flag, reset, clear/remove history |
+`TileMenuAction` groups remain an internal way for callers to organize capabilities; `flatTileMenuActions` recursively renders only leaves. The old visible groups (Sources, Downloads, Details & discover, My List & progress and Manage tile) do not create menu pages or appear as headings. Existing portal callbacks and availability rules are preserved.
 
-Only supported actions and nonempty groups appear. This reorganizes existing capabilities; it does not add a torrent-search bridge to portals which do not already expose one. Explicit Play best available preserves the automatic playback route. Entering a category never starts a source lookup; manual lookup still requires selecting its source.
+The current source actions are **Search from another source**, **Search MovieBox**, **Play from another source** and **Search torrent files**, where supported. Search from another source receives initial directional focus. Entering or navigating the sheet never starts a source lookup or autoplay; selecting a leaf explicitly performs its action.
 
-Submenus replace the contents of the same sheet window. Back pops one level and enters the originating category; root Back and Close dismiss the menu. Close always dismisses the whole menu. Stable node IDs own focus targets independently of changing labels and download state. The shared one-shot entry helper selects Sources at the root and the first enabled child on entry; touch uses selected styling without directional focus chrome. Body scrolling retains the shared sheet's no-drag-dismiss policy.
+Back and Close dismiss the sheet directly and return to the originating tile. Wide layouts use balanced adaptive columns; portrait phones use one. The bounded body scrolls without dragging, minimizing or dismissing the host, while the header stays accessible. Touch does not show remote focus chrome.
 
-Wide layouts use at most two balanced columns, portrait phones one. The viewport reserves enough room for the largest group, capped at 90% of the screen, so a smaller submenu does not move the sheet's top edge. Long groups scroll inside the fixed header.
+## Historical grouped-layout validation
 
-## Validation
+The checks below describe the earlier grouped implementation introduced in `a24c87c9`; they are not execution evidence for the restored flat layout. The current regression methods are documented in the [inventory](media-action-menu-inventory.md#scope-and-checks).
 
 - Two focused offline unit tests passed; debug lint passed.
 - Nine targeted tablet instrumentation methods passed, including category/window identity, Back restoration, source isolation, prefetch pause/cancel/resume/redownload, metadata versus download routing, balanced layouts, actual episode-card long press and return to a scrolled Home tile.
 - Two core category methods passed on Poco. The fixtures exercised portrait, mobile landscape, tablet and TV configuration branches. Actual Fire TV was not used.
-- Device cases use local callbacks and isolated regression packages. Unit/build checks used Gradle offline mode and the loopback-only network guard.
+- Device cases used local callbacks and isolated regression packages. Unit/build checks used Gradle offline mode and the loopback-only network guard.
 
-Local raw evidence: `D:/workspace/artifacts/clean-ui/categorized-menu-final-tablet-20261210`, `categorized-menu-return-tablet-20261210`, and `categorized-menu-poco-20261210`. APK identities/hashes are under `D:/workspace/artifacts/categorized-tile-actions-20261210/`.
+Historical raw evidence: `D:/workspace/artifacts/clean-ui/categorized-menu-final-tablet-20261210`, `categorized-menu-return-tablet-20261210`, and `categorized-menu-poco-20261210`. APK identities/hashes are under `D:/workspace/artifacts/categorized-tile-actions-20261210`.

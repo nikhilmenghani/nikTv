@@ -64,8 +64,6 @@ class EpisodePrefetchMenuDeviceTest {
             fun choose(label: String) {
                 await("Origin focused") { focused("Next episode") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                navigateSheetDpadTo("Downloads")
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 navigateSheetDpadTo(label)
                 assertEquals(0, plays)
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)

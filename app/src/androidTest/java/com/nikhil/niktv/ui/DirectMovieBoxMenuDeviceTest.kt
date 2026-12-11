@@ -40,17 +40,17 @@ class DirectMovieBoxMenuDeviceTest {
                          else AlternateSourceOnlyMenu(menu, movie, CatalogType.MOVIES, { menu = false })
                     }
                 } } }
-                navigateSheetDpadTo("Play from another source")
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 val deadline = SystemClock.uptimeMillis() + 8000
                 var target: AccessibilityNodeInfo? = null
                 while (SystemClock.uptimeMillis() < deadline && target == null) {
                     ins.waitForIdleSync()
                     if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
-                    target = find(ins.uiAutomation.rootInActiveWindow, "MovieBox")
+                    target = find(ins.uiAutomation.rootInActiveWindow, "Search MovieBox")
                     SystemClock.sleep(40)
                 }
                 var focus = checkNotNull(target) { "Direct MovieBox action is visible" }
+                assertEquals("Opening the flat menu does not search MovieBox", 0, catalogueCalls)
+                assertEquals("Opening the flat menu does not start alternate playback", 0, otherCalls)
                 while (!focus.isFocusable && focus.parent != null) focus = focus.parent
                 assertTrue(focus.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
