@@ -33,13 +33,21 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** Isolated device fixtures can diagnose IME ownership without logging user queries. */
+internal fun traceSettingsSearch(context: Context, detail: String) {
+    if (com.nikhil.niktv.BuildConfig.DEBUG && context.packageName.endsWith(".regression"))
+        android.util.Log.d("SettingsSearchTrace", detail)
+}
 
 /** Settings search is a local label index. It never reads credential values or calls providers. */
 internal class SettingsSearchHistory(private val context: Context) {
@@ -53,8 +61,9 @@ internal class SettingsSearchHistory(private val context: Context) {
 }
 
 @Composable
-internal fun SamsungSettingsTopBar(title: String?, back: () -> Unit, description: String = "Back", profile: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+internal fun SamsungSettingsTopBar(title: String?, back: () -> Unit, description: String = "Back", profile: String? = null,
+    compact: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IconButton(onClick = back, modifier = Modifier.remoteFocusFrame(CircleShape)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, description, tint = Color.White) }
         if (title != null) Text(title, Modifier.weight(1f), color = Color.White, style = SettingsTypography.heading, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -70,6 +79,7 @@ internal fun SettingsSearchDock(open: Boolean, editorState: TextFieldState,
     dockRequester: FocusRequester, editorRequester: FocusRequester, modifier: Modifier = Modifier,
     showKeyboardOnEntry: Boolean = true) {
     val keyboard = LocalSoftwareKeyboardController.current
+    val traceContext = LocalContext.current
     val query = editorState.text.toString()
     val shape = RoundedCornerShape(50)
     var focused by remember { mutableStateOf(false) }
@@ -80,6 +90,8 @@ internal fun SettingsSearchDock(open: Boolean, editorState: TextFieldState,
     val input = LocalInputModeManager.current.inputMode
     val window = LocalWindowInfo.current.isWindowFocused
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    SideEffect { traceSettingsSearch(traceContext,
+        "dock open=$open length=${query.length} ime=$imeVisible requested=$keyboardRequested focused=$focused") }
     LaunchedEffect(open, imeVisible) {
         if (!open || imeVisible) keyboardRequested = false
     }
@@ -132,10 +144,12 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
     recentQueries: List<String>, recentIds: List<String>, listState: LazyListState,
     resultRequesters: MutableMap<String, FocusRequester>, pick: (SettingsSearchEntry) -> Unit,
     useQuery: (String) -> Unit, removeQuery: (String) -> Unit, clearQueries: () -> Unit,
-    modifier: Modifier = Modifier, bottomPadding: androidx.compose.ui.unit.Dp = 88.dp) {
+    modifier: Modifier = Modifier, bottomPadding: androidx.compose.ui.unit.Dp = 88.dp,
+    compactResults: Boolean = false) {
     LazyColumn(modifier, state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 20.dp, bottom = bottomPadding + 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = if (compactResults) 0.dp else 20.dp,
+            bottom = bottomPadding + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactResults) 6.dp else 20.dp)) {
         if (query.isBlank()) {
             val recent = recentIds.mapNotNull { id -> entries.firstOrNull { it.id == id } }
             if (recent.isNotEmpty()) {
@@ -157,13 +171,16 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
                 }
             }
         } else {
-            item("count") { Text(if (results.isEmpty()) "No results found" else "Results (${results.size})", color = Color.White,
-                style = SettingsTypography.title) }
+            if (!compactResults || results.isEmpty()) item("count") {
+                Text(if (results.isEmpty()) "No results found" else "Results (${results.size})", color = Color.White,
+                    style = SettingsTypography.title)
+            }
             results.groupBy { it.page.destination }.forEach { (category, matches) ->
                 item("group:${category.name}") {
-                    Surface(Modifier.fillMaxWidth(), shape = NikDesign.samsungSettingsGroupShape, color = NikDesign.samsungSettingsSurface) {
-                        Column(Modifier.padding(4.dp)) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    Surface(Modifier.fillMaxWidth(), shape = if (compactResults) NikDesign.settingsRowShape else NikDesign.samsungSettingsGroupShape,
+                        color = NikDesign.samsungSettingsSurface) {
+                        Column(Modifier.padding(if (compactResults) 0.dp else 4.dp)) {
+                            if (!compactResults) Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Surface(Modifier.size(28.dp), CircleShape, color = settingsCategoryColor(category)) {
                                     Box(contentAlignment = Alignment.Center) { Icon(category.icon(), null, Modifier.size(18.dp), tint = Color.White) }
@@ -174,8 +191,13 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
                                 val requester = remember(entry.id, resultRequesters) {
                                     resultRequesters.getOrPut(entry.id) { FocusRequester() }
                                 }
-                                SettingsControlRow(entry.title, description = entry.breadcrumb,
-                                    modifier = Modifier.focusRequester(requester), onClick = { pick(entry) })
+                                CompositionLocalProvider(LocalCompactSettingsRows provides compactResults) {
+                                    SettingsControlRow(entry.title, description = entry.breadcrumb.takeUnless { compactResults },
+                                        leadingIcon = category.icon().takeIf { compactResults },
+                                        leadingIconBackground = settingsCategoryColor(category).takeIf { compactResults },
+                                        modifier = Modifier.focusRequester(requester).semantics { stateDescription = entry.breadcrumb },
+                                        onClick = { pick(entry) })
+                                }
                                 if (index < matches.lastIndex) SettingsDivider()
                             }
                         }

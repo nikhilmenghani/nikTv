@@ -103,8 +103,82 @@ class CompactSettingsDeviceTest {
     }
     private fun click(text: String) {
         await("Reachable action: $text") { button(text) != null }
-        val bounds = Rect().also { requireNotNull(button(text)).getBoundsInScreen(it) }
+        val bounds = if (text in setOf("Search settings", "Clear settings search", "Close settings search")) {
+            // API 30's accessibility cache may retain the dock's old IME
+            // coordinates after it moves. Native touch must use live layout.
+            await("Current Settings search action is laid out: $text") { settingsSearchActionBounds(text) != null }
+            requireNotNull(settingsSearchActionBounds(text))
+        } else Rect().also { requireNotNull(button(text)).getBoundsInScreen(it) }
+        if (text in setOf("Search settings", "Clear settings search", "Close settings search"))
+            instrumentation.sendStatus(2, android.os.Bundle().apply { putString("stream", "\nSettings native touch: $text at $bounds\n") })
         tapBounds(bounds)
+    }
+    private fun settingsSearchActionBounds(label: String): Rect? {
+        var result: Rect? = null
+        instrumentation.runOnMainSync { result = settingsSearchActionPlacement(label)?.second }
+        return result
+    }
+    /** Read only on the UI thread; bounds must fit the current native visible frame. */
+    private fun settingsSearchActionPlacement(label: String): Pair<android.view.View, Rect>? {
+        var result: Pair<android.view.View, Rect>? = null
+        fun visit(view: android.view.View) {
+            if (result != null) return
+            if (view is ViewRootForTest && view.hasWindowFocus()) {
+                val node = view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).firstOrNull {
+                    it.config.getOrNull(SemanticsActions.OnClick) != null &&
+                        label in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                }
+                node?.boundsInWindow?.takeIf { it.width > 0 && it.height > 0 }?.let { bounds ->
+                    val screen = IntArray(2).also(view::getLocationOnScreen)
+                    val window = IntArray(2).also(view::getLocationInWindow)
+                    val offsetX = screen[0] - window[0]
+                    val offsetY = screen[1] - window[1]
+                    val current = Rect((bounds.left + offsetX).toInt(), (bounds.top + offsetY).toInt(),
+                        (bounds.right + offsetX).toInt(), (bounds.bottom + offsetY).toInt())
+                    val visibleFrame = Rect().also(view::getWindowVisibleDisplayFrame)
+                    if (visibleFrame.contains(current)) result = view to current
+                }
+            }
+            if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+        }
+        android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.hasWindowFocus() }.forEach(::visit)
+        return result
+    }
+    private fun awaitApi30ImeInputHandoff(target: Rect) {
+        if (android.os.Build.VERSION.SDK_INT != 30) return
+        var evidence = "Native input state has not been observed"
+        try {
+            await("The restored Search dock owns its native input point after IME dismissal") {
+                // API 30 withdraws the accessibility IME root before its exit
+                // animation removes the native touchable surface. Observe the
+                // actual input dispatcher; rendered dock bounds alone cannot
+                // acknowledge this handoff. Never retry the tap itself.
+                val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    instrumentation.uiAutomation.executeShellCommand("dumpsys input")
+                ).bufferedReader().use { it.readText() }
+                check("Input Dispatcher State:" in dump) { "Native input dump is unavailable: $dump" }
+                val windows = dump.lineSequence().filter { "name='Window{" in it && "touchableRegion=" in it }.toList()
+                check(windows.isNotEmpty()) { "Native input dump contains no window geometry: $dump" }
+                val focused = windows.filter { "hasFocus=true" in it }
+                val ime = windows.filter { "type=0x000007db" in it && "visible=true" in it }
+                val blockingIme = ime.filter { window ->
+                    val region = window.substringAfter("touchableRegion=").substringBefore(", inputFeatures=")
+                    val rectangles = Regex("\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]").findAll(region).toList()
+                    check(rectangles.isNotEmpty()) { "Unrecognized native IME touchable region: $window" }
+                    rectangles.any { match ->
+                        val (left, top, right, bottom) = match.destructured
+                        Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()).contains(target.centerX(), target.centerY())
+                    }
+                }
+                evidence = "target=$target focused=$focused blockingIme=$blockingIme"
+                focused.any { "${instrumentation.targetContext.packageName}/" in it } && blockingIme.isEmpty()
+            }
+        } catch (failure: AssertionError) {
+            throw AssertionError("API 30 IME input handoff failed: $evidence", failure)
+        }
+        instrumentation.sendStatus(2, android.os.Bundle().apply {
+            putString("stream", "\nSettings native input handoff: $evidence\n")
+        })
     }
     private fun tapBounds(bounds: Rect) {
         val downAt = SystemClock.uptimeMillis()
@@ -282,6 +356,7 @@ class CompactSettingsDeviceTest {
             } }
             await("Settings is rendered") { button("Playback engine") != null || button("Playback") != null }
             await("Fixture owns window focus") { host.hasWindowFocus() }
+            await("The previous Activity's keyboard has left the new Settings window") { !keyboardVisible() }
             instrumentation.runOnMainSync {
                 @Suppress("DEPRECATION")
                 val bottomInset = host.window.decorView.rootWindowInsets?.systemWindowInsetBottom ?: 0
@@ -353,51 +428,75 @@ class CompactSettingsDeviceTest {
             } == true
     } }
 
+    private fun awaitSettingsEditing(message: String, condition: () -> Boolean) {
+        try { await(message, condition) }
+        catch (failure: AssertionError) {
+            val fields = activeCompose { nodes -> nodes.filter {
+                it.config.getOrNull(SemanticsProperties.EditableText) != null
+            }.map {
+                "text=${it.config.getOrNull(SemanticsProperties.EditableText)?.text} " +
+                    "selection=${it.config.getOrNull(SemanticsProperties.TextSelectionRange)} " +
+                    "focused=${it.config.getOrNull(SemanticsProperties.Focused)} bounds=${it.boundsInWindow}"
+            } }
+            val details = "Settings native editor: fields=$fields keyboardVisible=${keyboardVisible()}"
+            instrumentation.sendStatus(2, android.os.Bundle().apply { putString("stream", "\n$details\n") })
+            throw AssertionError("$message\n$details", failure)
+        }
+    }
+
     @Test fun settingsSearchPortraitKeepsRapidNativeTypingAndCursor() = settingsRapidTyping(false)
     @Test fun settingsSearchLandscapeKeepsRapidNativeTypingAndCursor() = settingsRapidTyping(true)
 
     private fun settingsRapidTyping(wide: Boolean) = fixture(false, phonePortrait = !wide, phoneLandscape = wide) { _, _, _ ->
+        await("The initial Search dock has visible native bounds") { settingsSearchActionBounds("Search settings") != null }
+        val originalDock = requireNotNull(settingsSearchActionBounds("Search settings"))
         click("Search settings")
-        await("The native keyboard and empty editor are ready for rapid typing") {
+        awaitSettingsEditing("The native keyboard and empty editor are ready for rapid typing") {
             keyboardVisible() && settingsSearchTextIs("") && settingsSearchEditor()?.isFocused == true
         }
         // This shared rendered-frame monitor also covers the input updates;
         // it samples the editor continuously and for eight frames afterwards.
         assertEditableFocusAcrossImeDismissal(instrumentation) {
             rapidSettingsKeys(KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_U)
-            await("Rapid typing preserves every character, the caret and the keyboard") {
+            awaitSettingsEditing("Rapid typing preserves every character, the caret and the keyboard") {
                 settingsSelectionIs("menu", 4) && keyboardVisible() && button("Modern menu search") != null
             }
         }
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Caret can move inside the query") { settingsSelectionIs("menu", 2) }
+        awaitSettingsEditing("Caret can move inside the query") { settingsSelectionIs("menu", 2) }
         rapidSettingsKeys(KeyEvent.KEYCODE_R)
-        await("A mid-query edit is not moved to the end by search updates") { settingsSelectionIs("mernu", 3) && keyboardVisible() }
+        awaitSettingsEditing("A mid-query edit is not moved to the end by search updates") { settingsSelectionIs("mernu", 3) && keyboardVisible() }
         rapidSettingsKeys(KeyEvent.KEYCODE_DEL)
-        await("Deletion preserves the editor's own selection") { settingsSelectionIs("menu", 2) && keyboardVisible() }
+        awaitSettingsEditing("Deletion preserves the editor's own selection") { settingsSelectionIs("menu", 2) && keyboardVisible() }
         assertEditableFocusAcrossImeDismissal(instrumentation) {
             key(KeyEvent.KEYCODE_BACK)
-            await("Back hides only the keyboard after rapid typing") {
+            awaitSettingsEditing("Back hides only the keyboard after rapid typing") {
                 !keyboardVisible() && settingsSelectionIs("menu", 2) && button("Modern menu search") != null
             }
         }
         NavigationAuditEvidence.capture("settings-rapid-typed-$wide")
         click("Clear settings search")
-        await("Explicit clear synchronously empties the same editor without opening IME") {
+        awaitSettingsEditing("Explicit clear synchronously empties the same editor without opening IME") {
             settingsSelectionIs("", 0) && !keyboardVisible()
         }
         tapSettingsSearchEditor()
-        await("The cleared editor reopens the keyboard") { keyboardVisible() && settingsSearchEditor()?.isFocused == true }
+        awaitSettingsEditing("The cleared editor reopens the keyboard") { keyboardVisible() && settingsSearchEditor()?.isFocused == true }
         rapidSettingsKeys(KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_U)
-        await("Typing after clear remains complete") { settingsSelectionIs("menu", 4) && keyboardVisible() }
+        awaitSettingsEditing("Typing after clear remains complete") { settingsSelectionIs("menu", 4) && keyboardVisible() }
         click("Close settings search")
-        await("Explicit close returns to the Search trigger") { settingsSearchEditor() == null && focused("Search settings") }
+        await("Explicit close hides the keyboard and returns to the Search trigger") {
+            settingsSearchEditor() == null && !keyboardVisible() && focused("Search settings")
+        }
+        await("The closed Search dock returns to its original window geometry") {
+            settingsSearchActionBounds("Search settings") == originalDock
+        }
+        awaitApi30ImeInputHandoff(originalDock)
         click("Search settings")
-        await("Reopening starts with a fresh editable query") { settingsSelectionIs("", 0) && keyboardVisible() }
+        awaitSettingsEditing("Reopening starts with a fresh editable query") { settingsSelectionIs("", 0) && keyboardVisible() }
         rapidSettingsKeys(KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_O,
             KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_R)
-        await("A second rapid native query remains complete and searches locally") {
+        awaitSettingsEditing("A second rapid native query remains complete and searches locally") {
             settingsSelectionIs("decoder", 7) && keyboardVisible() && button("Playback engine") != null
         }
         NavigationAuditEvidence.capture("settings-rapid-reopened-$wide")

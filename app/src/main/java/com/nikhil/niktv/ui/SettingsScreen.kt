@@ -77,6 +77,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -595,6 +596,16 @@ internal fun ModernSettingsScreen(
     val searchDockEntry = remember(searchOpening) { InitialFocusEntry() }
     val searchResultRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val settingsKeyboard = LocalSoftwareKeyboardController.current
+    val settingsSearchView = LocalView.current
+    fun hideSettingsKeyboardBeforeUnmount() {
+        if (android.os.Build.VERSION.SDK_INT == 30) {
+            // The legacy resize path can already report hidden IME insets
+            // while its native input surface still intercepts the dock. Send
+            // the platform hide while the editor still owns its window token.
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(settingsSearchView.windowToken, 0)
+        } else settingsKeyboard?.hide()
+    }
     val settingsImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val settingsSearchScroll = rememberLazyListState()
     val searchableSettings = remember(state.savedProfile != null) { settingsSearchEntries(state.savedProfile != null, BuildConfig.DEBUG) }
@@ -626,7 +637,8 @@ internal fun ModernSettingsScreen(
         if (save) saveSearchHistory()
     }
     val closeSettingsSearch = {
-        settingsKeyboard?.hide()
+        traceSettingsSearch(context, "close ime=$settingsImeVisible restoreDock=$restoreSearchDock")
+        hideSettingsKeyboardBeforeUnmount()
         settingsSearchOpen = false; settingsSearchEditorState.setTextAndPlaceCursorAtEnd(""); searchDetailPage = null
         highlightedSetting = null
         selectedSettingsPage = searchOriginPage; selectedSettingsDestination = searchOriginPage.destination
@@ -635,6 +647,9 @@ internal fun ModernSettingsScreen(
         restoreSearchDock = true
     }
     val openSettingsSearch: () -> Unit = {
+        traceSettingsSearch(context, "activate ime=$settingsImeVisible restoreDock=$restoreSearchDock")
+        // Explicit activation supersedes any still-pending closed-dock return.
+        restoreSearchDock = false
         searchOriginPage = selectedSettingsPage; searchOriginCategories = mobileCategoriesOpen
         restoringSearchResults = false; searchEntryResult = null; searchOpening++; settingsSearchOpen = true
         scope.launch { settingsSearchScroll.scrollToItem(0) }
@@ -643,7 +658,7 @@ internal fun ModernSettingsScreen(
         rememberSettingsQuery(save = false)
         recentSettingsIds = (listOf(entry.id) + recentSettingsIds.filterNot { it == entry.id }).take(6)
         saveSearchHistory()
-        settingsKeyboard?.hide(); selectedSearchResult = entry.id
+        hideSettingsKeyboardBeforeUnmount(); selectedSearchResult = entry.id
         pendingSearchTarget = entry.id.takeUnless { it.startsWith("page:") }
         highlightedSetting = pendingSearchTarget
         searchDetailPage = entry.page; settingsSearchOpen = false
@@ -731,7 +746,7 @@ internal fun ModernSettingsScreen(
         containerColor = NikDesign.settingsBackground,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (settingsSearchOpen) SamsungSettingsTopBar(null, closeSettingsSearch, "Close settings search")
+            if (settingsSearchOpen) SamsungSettingsTopBar(null, closeSettingsSearch, "Close settings search", compact = shortWideSettings)
             else if (!(compactSettingsHeader && mobileCategoriesOpen))
                 SamsungSettingsTopBar(if (compactSettingsHeader) selectedSettingsPage.title else "Settings", settingsBack,
                     profile = if (compactSettingsHeader) null else selectedUserProfile?.name)
@@ -1922,7 +1937,15 @@ internal fun ModernSettingsScreen(
         if (settingsSearchOpen) {
             val entry = searchEntryResult?.let { searchResultRequesters.getOrPut(it) { FocusRequester() } }
                 ?: searchEditorRequester
-            Box(Modifier.fillMaxSize().initialFocusEntry(entry)) {
+            BoxWithConstraints(Modifier.fillMaxSize().initialFocusEntry(entry)) {
+                // Native resize, a tall keyboard or split-screen can leave only
+                // one row above the dock, even with zero remaining IME insets.
+                // Use the actual available viewport, not a keyboard flag.
+                val availableSearchHeight = maxHeight - padding.calculateTopPadding() - padding.calculateBottomPadding()
+                val compactSearchResults = availableSearchHeight < 180.dp
+                SideEffect { traceSettingsSearch(context,
+                    "viewport max=$maxHeight top=${padding.calculateTopPadding()} bottom=${padding.calculateBottomPadding()} " +
+                        "available=$availableSearchHeight ime=$settingsImeVisible compact=$compactSearchResults") }
                 SettingsSearchPage(settingsSearchQuery, searchableSettings, settingsSearchResults,
                     recentSettingsQueries, recentSettingsIds, settingsSearchScroll, searchResultRequesters,
                     pick = pickSetting,
@@ -1930,7 +1953,7 @@ internal fun ModernSettingsScreen(
                     removeQuery = { query -> searchEditorRequester.requestFocus(); recentSettingsQueries = recentSettingsQueries.filterNot { it == query }; saveSearchHistory() },
                     clearQueries = { searchEditorRequester.requestFocus(); recentSettingsQueries = emptyList(); saveSearchHistory() },
                     modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                    bottomPadding = padding.calculateBottomPadding())
+                    bottomPadding = padding.calculateBottomPadding(), compactResults = compactSearchResults)
             }
         } else if (compactSettingsHeader) {
             if (mobileCategoriesOpen) {
