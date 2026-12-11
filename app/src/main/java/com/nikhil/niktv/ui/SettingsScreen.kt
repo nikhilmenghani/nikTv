@@ -218,7 +218,7 @@ internal fun ModernSettingsScreen(
     val openUserProfiles = LocalOpenUserProfiles.current
     val openAccount = LocalOpenAccountScreen.current
     val selectedUserProfile = LocalSelectedUserProfile.current
-    MaterialTheme(shapes = MaterialTheme.shapes.copy(
+    SettingsInteractionTheme(shapes = MaterialTheme.shapes.copy(
         small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(10.dp),
         large = RoundedCornerShape(10.dp), extraLarge = RoundedCornerShape(10.dp)
     )) {
@@ -227,9 +227,11 @@ internal fun ModernSettingsScreen(
     val settingsWindow = remember(context) { context.findActivity()?.window }
     DisposableEffect(settingsWindow) {
         val previousMode = settingsWindow?.attributes?.softInputMode
+        // Legacy Android needs ADJUST_RESIZE to dispatch usable IME insets.
+        // The page owns top/sides only; the dock handles the bottom once.
         if (previousMode != null) settingsWindow?.setSoftInputMode(
             (previousMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         onDispose { if (previousMode != null) settingsWindow?.setSoftInputMode(previousMode) }
     }
     var appBrightness by remember(context) {
@@ -708,7 +710,9 @@ internal fun ModernSettingsScreen(
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            // Keep the page/header at full height. Only the floating dock owns
+            // bottom system/IME insets; results get its measured clearance.
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .focusProperties {
                 onEnter = {
                     when {
@@ -726,7 +730,9 @@ internal fun ModernSettingsScreen(
                     profile = if (compactSettingsHeader) null else selectedUserProfile?.name)
         },
         bottomBar = {
-            Box(Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
                 SettingsSearchDock(settingsSearchOpen, settingsSearchQuery,
                     change = changeSettingsQuery,
                     onOpen = openSettingsSearch, clear = { searchEditorRequester.requestFocus(); changeSettingsQuery("") },
@@ -3393,7 +3399,7 @@ internal fun CompactSettingsOptionRow(
     val tv = LocalSettingsTv.current
     val samsung = LocalSamsungSettingsStyle.current
     val rowId = settingsSearchId(LocalSettingsPage.current, title)
-    val highlighted = LocalSettingsHighlightedId.current == rowId
+    val highlighted = actionFocusVisible(LocalSettingsHighlightedId.current == rowId)
     val searchTarget = if (samsung) Modifier.settingsFocusEntry(key = rowId) else Modifier
     BoxWithConstraints(searchTarget.then(modifier).fillMaxWidth().clip(NikDesign.settingsRowShape)
         .background(if (highlighted) NikDesign.samsungSettingsHighlight else Color.Transparent)) {

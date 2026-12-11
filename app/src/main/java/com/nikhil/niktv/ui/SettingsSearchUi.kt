@@ -129,7 +129,7 @@ internal fun SettingsSearchDock(open: Boolean, query: String, change: (String) -
                 // alone must never open it. Native taps already activate it.
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = keyboardRequested),
                 onKeyboardAction = { keyboardRequested = false; submit(); keyboard?.hide() })
-            if (query.isNotEmpty()) IconButton(onClick = clear) { Icon(Icons.Default.Close, "Clear settings search", tint = Color.White) }
+            if (query.isNotEmpty()) IconButton(onClick = clear, modifier = Modifier.remoteFocusFrame(CircleShape)) { Icon(Icons.Default.Close, "Clear settings search", tint = Color.White) }
             else Icon(Icons.Default.Search, null, Modifier.padding(12.dp), tint = Color.White)
         }
     }
@@ -162,7 +162,7 @@ internal fun SettingsSearchPage(query: String, entries: List<SettingsSearchEntry
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Recent searches", Modifier.weight(1f), color = SettingsMuted, fontWeight = FontWeight.SemiBold)
-                        if (recentQueries.isNotEmpty()) TextButton(onClick = clearQueries) { Text("Clear all", color = SettingsMuted) }
+                        if (recentQueries.isNotEmpty()) TextButton(onClick = clearQueries, modifier = Modifier.remoteFocusFrame(CircleShape), shape = CircleShape) { Text("Clear all", color = SettingsMuted) }
                     }
                     if (recentQueries.isEmpty()) Text("Search all NikTV settings", color = SettingsMuted, style = SettingsTypography.body)
                     else SettingsRecentQueryChips(recentQueries, useQuery, removeQuery)
@@ -214,10 +214,10 @@ private fun SettingsRecentQueryChips(queries: List<String>, use: (String) -> Uni
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         queries.forEach { query -> Surface(shape = RoundedCornerShape(50), color = NikDesign.samsungSettingsSurface) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { use(query) }, modifier = Modifier.weight(1f, fill = false)) {
+                TextButton(onClick = { use(query) }, modifier = Modifier.weight(1f, fill = false).remoteFocusFrame(CircleShape), shape = CircleShape) {
                     Text(query, color = Color.White, style = SettingsTypography.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { remove(query) }, Modifier.size(36.dp)) { Icon(Icons.Default.Close, "Remove recent search $query", Modifier.size(16.dp)) }
+                IconButton(onClick = { remove(query) }, Modifier.size(36.dp).remoteFocusFrame(CircleShape)) { Icon(Icons.Default.Close, "Remove recent search $query", Modifier.size(16.dp)) }
             }
         } }
     }

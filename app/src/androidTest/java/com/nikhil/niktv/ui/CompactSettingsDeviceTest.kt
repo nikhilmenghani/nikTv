@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -51,6 +54,7 @@ class CompactSettingsDeviceTest {
     private val safeBottom = AtomicInteger()
     private val accountNavigation = AtomicReference<String?>(null)
     private val offeredUpdate = MutableStateFlow<UpdateInfo?>(null)
+    private val settingsInputMode = AtomicReference<InputMode?>(null)
     private fun await(message: String, test: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8_000
         while (!test() && SystemClock.uptimeMillis() < end) Thread.sleep(40)
@@ -100,6 +104,9 @@ class CompactSettingsDeviceTest {
     private fun click(text: String) {
         await("Reachable action: $text") { button(text) != null }
         val bounds = Rect().also { requireNotNull(button(text)).getBoundsInScreen(it) }
+        tapBounds(bounds)
+    }
+    private fun tapBounds(bounds: Rect) {
         val downAt = SystemClock.uptimeMillis()
         for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
             val event = android.view.MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action,
@@ -160,6 +167,38 @@ class CompactSettingsDeviceTest {
             bitmap.recycle()
         }
     }
+    private fun assertSettingsRowHasUnfilledSurface(label: String, evidenceName: String) {
+        await("Touch input owns the visible $label row") {
+            settingsInputMode.get() == InputMode.Touch && button(label)?.isVisibleToUser == true
+        }
+        instrumentation.waitForIdleSync()
+        instrumentation.uiAutomation.waitForIdle(400, 3_000)
+        val bounds = Rect().also { requireNotNull(button(label)).getBoundsInScreen(it) }
+        val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            java.io.File(instrumentation.targetContext.cacheDir, "$evidenceName.png").outputStream().use {
+                image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            val density = instrumentation.targetContext.resources.displayMetrics.density
+            // Row content starts at 16dp. Sample its blank left padding, well
+            // inside the rounded edge and away from text, icons and switches.
+            val x = bounds.left + (8 * density).toInt()
+            val y = bounds.centerY()
+            val radius = density.toInt().coerceAtLeast(1)
+            val patch = Rect(x - radius, y - radius, x + radius + 1, y + radius + 1)
+            assertTrue("$label has a visible interior sample: $bounds / $patch",
+                bounds.contains(patch) && Rect(0, 0, image.width, image.height).contains(patch))
+            val expected = NikDesign.samsungSettingsSurface.toArgb()
+            for (sampleY in patch.top until patch.bottom) for (sampleX in patch.left until patch.right) {
+                val actual = image.getPixel(sampleX, sampleY)
+                val matchesSurface = listOf(0, 8, 16, 24).all { shift ->
+                    kotlin.math.abs(((actual ushr shift) and 0xff) - ((expected ushr shift) and 0xff)) <= 2
+                }
+                assertTrue("Touch must leave $label unfilled at ($sampleX,$sampleY): " +
+                    "expected #%08X, found #%08X; evidence=$evidenceName.png".format(expected, actual), matchesSurface)
+            }
+        } finally { image.recycle() }
+    }
     private fun fixture(
         tv: Boolean,
         cleanup: DownloadedApkCleanup? = null,
@@ -197,6 +236,7 @@ class CompactSettingsDeviceTest {
         initialLoad.set(14)
         accountNavigation.set(null)
         offeredUpdate.value = null
+        settingsInputMode.set(null)
         val oldSystemBrightness = AppBrightnessPreferences.followsSystem(context)
         AppBrightnessPreferences.setFollowsSystem(context, true)
         try {
@@ -211,6 +251,8 @@ class CompactSettingsDeviceTest {
                 config.screenHeightDp > config.screenWidthDp && metrics.heightPixels > metrics.widthPixels
             }
             instrumentation.runOnMainSync { host.setContent {
+                val inputMode = LocalInputModeManager.current.inputMode
+                SideEffect { settingsInputMode.set(inputMode) }
                 val config = Configuration(LocalConfiguration.current).apply {
                     if (tv) uiMode = (uiMode and Configuration.UI_MODE_TYPE_MASK.inv()) or Configuration.UI_MODE_TYPE_TELEVISION
                 }
@@ -292,7 +334,11 @@ class CompactSettingsDeviceTest {
 
     private fun assertSettingsSearchEditorAboveIme() {
         val metrics = instrumentation.targetContext.resources.displayMetrics
-        val screen = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+        // Pre-Android 12 resource metrics exclude a three-button navigation bar;
+        // native accessibility bounds and IME insets use full display coordinates.
+        val display = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val screen = Rect(0, 0, display.width, display.height)
+        display.recycle()
         val maximumGap = (72 * metrics.density).toInt()
         var previous: String? = null
         var stableSamples = 0
@@ -326,9 +372,12 @@ class CompactSettingsDeviceTest {
                     // cannot establish that edge, but editor bounds stay strict.
                     val keyboardTop = imeInsetBottom?.takeIf { it > 0 }?.let { screen.bottom - it }
                     val gap = keyboardTop?.minus(editorBounds.bottom)
-                    val valid = hasViewport && !editorBounds.isEmpty && visibleRoot.contains(editorBounds) &&
+                    val headerBounds = button("Close settings search")?.let { node -> Rect().also(node::getBoundsInScreen) }
+                    val headerVisible = headerBounds != null && !headerBounds.isEmpty && screen.contains(headerBounds) &&
+                        headerBounds.bottom <= editorBounds.top
+                    val valid = hasViewport && !editorBounds.isEmpty && visibleRoot.contains(editorBounds) && headerVisible &&
                         (gap == null || gap in 0..maximumGap)
-                    geometry = "screen=$screen root=$rootBounds visible=$visibleRoot editor=$editorBounds imeRoot=$imeBounds " +
+                    geometry = "screen=$screen root=$rootBounds visible=$visibleRoot editor=$editorBounds header=$headerBounds imeRoot=$imeBounds " +
                         "imeInsetBottom=$imeInsetBottom keyboardTop=$keyboardTop gap=$gap maximumGap=$maximumGap"
                     stableSamples = if (valid && geometry == previous) stableSamples + 1 else if (valid) 1 else 0
                     previous = geometry
@@ -352,6 +401,84 @@ class CompactSettingsDeviceTest {
             try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
         }
         instrumentation.waitForIdleSync()
+    }
+
+    @Test fun touchSettingsCategoryEntryAndReturnDoNotRetainFocusFill() {
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeFalse(context.isTvLikeDevice(context.resources.configuration))
+        fixture(false, phonePortrait = true) { _, closed, destructive ->
+            org.junit.Assume.assumeTrue("Category-index navigation requires a narrow touch window",
+                context.resources.configuration.usesPhoneLayout())
+            await("The production Settings category index is visible") {
+                button("Display & controls") != null && button("Playback engine") == null
+            }
+            instrumentation.setInTouchMode(true)
+            // On older Android, setInTouchMode alone does not notify Compose's
+            // input-mode manager. A real touch on the inert heading does.
+            tapBounds(Rect().also { requireNotNull(find("Settings")).getBoundsInScreen(it) })
+            assertSettingsRowHasUnfilledSurface("Display & controls", "settings-touch-category-before-entry")
+            click("Display & controls")
+            await("Touch entry logically focuses the first Display control") {
+                focused("Modern menu search") && settingsInputMode.get() == InputMode.Touch
+            }
+            assertSettingsRowHasUnfilledSurface("Modern menu search", "settings-touch-display-after-entry")
+            click("Back")
+            await("Touch Back restores the originating category without closing Settings") {
+                button("Modern menu search") == null && focused("Display & controls") &&
+                    settingsInputMode.get() == InputMode.Touch
+            }
+            assertSettingsRowHasUnfilledSurface("Display & controls", "settings-touch-category-after-return")
+            assertFalse(closed.get())
+            assertEquals(0, destructive.get())
+        }
+    }
+
+    @Test fun touchSettingsSearchRevealDoesNotRetainFocusFill() {
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeFalse(context.isTvLikeDevice(context.resources.configuration))
+        fixture(false, phonePortrait = true) { _, closed, destructive ->
+            await("Search is reachable from the production Settings entry") { button("Search settings") != null }
+            instrumentation.setInTouchMode(true)
+            click("Search settings")
+            setSettingsSearchText("Modern menu search")
+            key(KeyEvent.KEYCODE_BACK)
+            await("The exact setting result is visible after IME dismissal") {
+                !keyboardVisible() && settingsSearchTextIs("Modern menu search") && button("Modern menu search") != null
+            }
+            // A fresh touchscreen activation establishes the mode for the
+            // revealed control, independently of how Back dismissed the IME.
+            NavigationAuditEvidence.capture("settings-touch-search-before-reveal")
+            click("Modern menu search")
+            await("Search reveals and logically focuses the exact Display control by touch") {
+                settingsSearchEditor() == null && focused("Modern menu search") &&
+                    settingsInputMode.get() == InputMode.Touch
+            }
+            assertSettingsRowHasUnfilledSurface("Modern menu search", "settings-touch-search-after-reveal")
+            assertFalse("Revealing a setting keeps Settings open", closed.get())
+            assertEquals(0, destructive.get())
+        }
+    }
+
+    @Test fun settingsSearchPortraitKeepsPageVisibleAcrossKeyboardTransitions() = settingsKeyboardTransitions(false)
+    @Test fun settingsSearchLandscapeKeepsPageVisibleAcrossKeyboardTransitions() = settingsKeyboardTransitions(true)
+
+    private fun settingsKeyboardTransitions(wide: Boolean) = fixture(false, phonePortrait = !wide, phoneLandscape = wide) { _, _, _ ->
+        click("Search settings")
+        setSettingsSearchText("menu")
+        repeat(3) { attempt ->
+            assertSettingsSearchEditorAboveIme()
+            NavigationAuditEvidence.capture("settings-keyboard-open-$wide-$attempt")
+            assertEditableFocusAcrossImeDismissal(instrumentation) {
+                key(KeyEvent.KEYCODE_BACK)
+                await("Keyboard hides without removing query/results") {
+                    !keyboardVisible() && settingsSearchTextIs("menu") && button("Modern menu search")?.isVisibleToUser == true
+                }
+            }
+            NavigationAuditEvidence.capture("settings-keyboard-hidden-$wide-$attempt")
+            tapSettingsSearchEditor()
+            await("Retained editor reopens native keyboard") { keyboardVisible() && settingsSearchEditor()?.isFocused == true }
+        }
+        assertSettingsSearchEditorAboveIme()
     }
 
     @Test fun settingsSearchPortraitTargetsTheMatchedRowAndUnwindsBack() {

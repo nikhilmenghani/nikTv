@@ -67,7 +67,7 @@ class SettingsThemeDeviceTest {
             val choice = FocusRequester()
             val inputMode = AtomicReference<InputMode>()
             try {
-                ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                ins.runOnMainSync { host.setContent { SettingsInteractionTheme(colorScheme = NikColors) {
                     val input = LocalInputModeManager.current.inputMode
                     SideEffect { inputMode.set(input) }
                     CompositionLocalProvider(LocalSamsungSettingsStyle provides true, LocalRemoteFocusColor provides Color.White) {

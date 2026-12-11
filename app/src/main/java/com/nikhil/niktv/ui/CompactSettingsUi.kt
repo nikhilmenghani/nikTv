@@ -173,7 +173,7 @@ internal fun SettingsControlRow(
 ) {
     val samsung = LocalSamsungSettingsStyle.current
     val rowId = settingsSearchId(LocalSettingsPage.current, title)
-    val highlighted = LocalSettingsHighlightedId.current == rowId
+    val highlighted = actionFocusVisible(LocalSettingsHighlightedId.current == rowId)
     val shape = NikDesign.settingsRowShape
     val rail = LocalSettingsRailFocus.current
     val tv = LocalSettingsTv.current
