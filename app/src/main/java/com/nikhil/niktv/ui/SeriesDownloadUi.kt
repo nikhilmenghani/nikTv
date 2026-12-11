@@ -128,7 +128,8 @@ internal fun SeriesDownloadQueueCard(
     val primaryFocus = remember { FocusRequester() }
     val secondaryFocus = remember { FocusRequester() }
     Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF151820), border = BorderStroke(1.dp, Color.White.copy(alpha = .08f))) {
+        color = Color(0xFF151820), contentColor = Color.White,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = .08f))) {
         Column {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

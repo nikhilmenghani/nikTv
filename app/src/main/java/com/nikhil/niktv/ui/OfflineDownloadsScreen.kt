@@ -282,7 +282,7 @@ internal fun OfflineDownloadsScreen(
             ) {
                 if (seriesJobs.isNotEmpty()) {
                     item("series-downloads-header") {
-                        Text("Series downloads", style = MaterialTheme.typography.titleLarge,
+                        Text("Series downloads", color = Color.White, style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                     }
                     items(seriesJobs, key = { "series-download:${it.id}" }) { job ->
@@ -527,7 +527,7 @@ private fun OfflineMediaCard(
         redownload?.let { action -> NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { dismissOptions(); action() }) }
         NikDropdownMenuItem(text = { Text("Remove download") }, onClick = { dismissOptions(); remove() })
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF151820),
+    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF151820), contentColor = Color.White,
         border = BorderStroke(1.dp, Color.White.copy(alpha = .08f)), modifier = Modifier.fillMaxWidth()) {
         Column {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
