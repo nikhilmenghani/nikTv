@@ -54,7 +54,7 @@ internal object AppBrightnessPreferences {
     private const val FILE = "app_display_preferences"
     private const val KEY = "app_brightness"
     private const val KEY_FOLLOW_SYSTEM = "follow_system_brightness"
-    const val MIN = 0.15f
+    const val MIN = 0.01f
     const val MAX = 1f
 
     private fun preferences(context: Context) =

@@ -214,7 +214,7 @@ class PictureEditorCompactDeviceTest {
             }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left restores the previewed Brightness") { kotlin.math.abs(preview.get().brightness - initial.brightness) < .0001f }
-            for (name in listOf("Warmth", "Coolness", "Color tint", "Dimming")) {
+            for (name in listOf("Warmth", "Coolness", "Color tint", "Dimming", "Blue light filter")) {
                 key(KeyEvent.KEYCODE_DPAD_DOWN)
                 await("Down reaches $name without skipping a slider") { focused("$name adjustment") }
             }

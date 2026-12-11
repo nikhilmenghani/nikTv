@@ -91,7 +91,7 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
 
 @Composable
 internal fun PortalPhoneHeader(content: @Composable RowScope.() -> Unit) {
-    CompositionLocalProvider(LocalMobileGlassEnabled provides true) {
+    CompositionLocalProvider(LocalMobileGlassEnabled provides true, LocalStableHeroGlass provides true) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
             content = content)

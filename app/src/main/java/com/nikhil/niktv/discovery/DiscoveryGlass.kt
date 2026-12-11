@@ -92,7 +92,10 @@ internal val LocalMobileGlassArtwork = staticCompositionLocalOf<String?> { null 
 internal fun DiscoveryMobileGlassContainer(modifier: Modifier = Modifier, focused: Boolean = false,
     artworkOpacity: Float = .68f, tint: Color = Color(0x71101520), content: @Composable () -> Unit) {
     if (LocalMobileGlassEnabled.current) CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-        val stable = LocalStableHeroGlass.current
+        // Fixed header controls outlive the scrolling hero. Sampling its moving
+        // image clips that texture through the middle of these small buttons.
+        // Neutral translucent glass stays continuous over every portal's page.
+        val stable = LocalStableHeroGlass.current || LocalDiscoveryHeaderActionSizing.current
         val detail = LocalDetailActionGlass.current
         DiscoveryGlassPanel(modifier, if (stable) null else LocalMobileGlassArtwork.current,
             if (stable) Rect.Zero else LocalMobileGlassBounds.current,

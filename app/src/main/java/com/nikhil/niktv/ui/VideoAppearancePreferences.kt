@@ -116,7 +116,8 @@ internal data class VideoAppearanceProfile(
     val warmth: Float,
     val coolness: Float,
     val tint: Float,
-    val dimming: Float
+    val dimming: Float,
+    val blueLight: Float = 0f
 )
 
 internal data class VideoAppearanceScheduleEntry(
@@ -201,30 +202,18 @@ internal fun videoAppearanceIcon(profileId: String) = when (profileId) {
 internal object VideoAppearancePreferences {
     private const val FILE = "video_appearance_profiles"
     private const val RECOMMENDED_PRESET_SCHEMA = "recommended_preset_schema"
-    private const val CURRENT_RECOMMENDED_PRESET_SCHEMA = 2
+    private const val CURRENT_RECOMMENDED_PRESET_SCHEMA = 3
     private const val ACTIVE = "active"
     private const val SCHEDULE_APPLIED_OCCURRENCE =
         "schedule_applied_occurrence_v4"
     private const val SCHEDULE_ENABLED = "schedule_enabled"
     private const val SCHEDULE_FALLBACK = "schedule_fallback_v3"
     private const val SCHEDULE_ENTRIES = "schedule_entries_v3"
-    private val defaults = listOf(
-        // DEFAULT_UNFILTERED_PICTURE_MODE_V36
-        // Hard-coded neutral values; this profile is never loaded from or
-        // written to editable preference keys.
-        VideoAppearanceProfile("default", "Default", 0f, 0f, 0f, 0f, 0f),
-        VideoAppearanceProfile("movie", "Movie", -.03f, .10f, 0f, .01f, .02f),
-        VideoAppearanceProfile("standard", "Standard", 0f, 0f, 0f, 0f, 0f),
-        VideoAppearanceProfile("natural", "Natural", -.02f, .04f, .01f, -.02f, 0f),
-        VideoAppearanceProfile("bright", "Bright room", .16f, 0f, .03f, 0f, 0f),
-        VideoAppearanceProfile("bedroom", "Bedroom", -.08f, .14f, 0f, 0f, .07f),
-        VideoAppearanceProfile("night", "Night light", -.18f, .28f, 0f, 0f, .18f),
-        VideoAppearanceProfile("custom", "Custom", 0f, 0f, 0f, 0f, 0f)
-    )
+    private val defaults = recommendedVideoAppearanceProfiles()
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val editablePreferenceSuffixes = listOf(
-        "name", "brightness", "warmth", "coolness", "tint", "dimming"
+        "name", "brightness", "warmth", "coolness", "tint", "dimming", "blue_light"
     )
 
     private fun applyRecommendedPresetMigration(context: Context) {
@@ -235,9 +224,9 @@ internal object VideoAppearancePreferences {
         ) return
 
         val editor = p.edit()
-        defaults.filterNot { it.id == "default" }.forEach { profile ->
-            editablePreferenceSuffixes.forEach { suffix ->
-                editor.remove("${profile.id}_$suffix")
+        legacyVideoAppearanceProfiles().filterNot { it.id in setOf("default", "custom") }.forEach { profile ->
+            if (isUntouchedVideoAppearancePreset(profile, p.all)) {
+                editablePreferenceSuffixes.forEach { editor.remove("${profile.id}_$it") }
             }
         }
         editor.putInt(
@@ -272,7 +261,8 @@ internal object VideoAppearancePreferences {
                 warmth = p.getInt("${preset.id}_warmth", (preset.warmth * 100).roundToInt()) / 100f,
                 coolness = p.getInt("${preset.id}_coolness", (preset.coolness * 100).roundToInt()) / 100f,
                 tint = p.getInt("${preset.id}_tint", (preset.tint * 100).roundToInt()) / 100f,
-                dimming = p.getInt("${preset.id}_dimming", (preset.dimming * 100).roundToInt()) / 100f
+                dimming = (p.getInt("${preset.id}_dimming", (preset.dimming * 100).roundToInt()) / 100f).coerceIn(0f, 1f),
+                blueLight = (p.getInt("${preset.id}_blue_light", 0) / 100f).coerceIn(0f, 1f)
             )
         }
       }
@@ -361,6 +351,7 @@ internal object VideoAppearancePreferences {
             .putInt("${profile.id}_coolness", (profile.coolness.coerceIn(0f, 1f) * 100).roundToInt())
             .putInt("${profile.id}_tint", (profile.tint.coerceIn(-1f, 1f) * 100).roundToInt())
             .putInt("${profile.id}_dimming", (profile.dimming.coerceIn(0f, 1f) * 100).roundToInt())
+            .putInt("${profile.id}_blue_light", (profile.blueLight.coerceIn(0f, 1f) * 100).roundToInt())
             .apply()
     }
     fun sharedPreferences(context: Context): SharedPreferences = prefs(context)
@@ -471,6 +462,9 @@ internal fun VideoAppearanceOverlay(profile: VideoAppearanceProfile) {
                 (if (profile.tint > 0f) Color(0xFFFF5CB8) else Color(0xFF55D68A))
                     .copy(alpha = kotlin.math.abs(profile.tint) * .18f)
             )
+        )
+        if (profile.blueLight > 0f) Box(
+            Modifier.fillMaxSize().background(Color(0xFFFFC24D).copy(alpha = profile.blueLight.coerceIn(0f, 1f) * .60f))
         )
         if (profile.dimming > 0f) Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = profile.dimming))
@@ -1700,9 +1694,10 @@ internal fun PlayerPictureModeEditor(
     var coolness by remember(selected.id) { mutableFloatStateOf(selected.coolness) }
     var tint by remember(selected.id) { mutableFloatStateOf(selected.tint) }
     var dimming by remember(selected.id) { mutableFloatStateOf(selected.dimming) }
+    var blueLight by remember(selected.id) { mutableFloatStateOf(selected.blueLight) }
     val modeWidth = (100f * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
     val profileRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val sliders = remember { List(5) { FocusRequester() } }
+    val sliders = remember { List(6) { FocusRequester() } }
     val cancel = remember { FocusRequester() }
     val save = remember { FocusRequester() }
     val entry = remember(selected.id) { profileRequesters.getOrPut(selected.id) { FocusRequester() } }
@@ -1710,8 +1705,8 @@ internal fun PlayerPictureModeEditor(
         initialFirstVisibleItemIndex = profiles.indexOfFirst { it.id == selected.id }.coerceAtLeast(0))
     val dismiss = { onPreview(selected); onDismiss() }
     val last = if (selected.id == "default") entry else sliders.last()
-    LaunchedEffect(selected, brightness, warmth, coolness, tint, dimming) {
-        onPreview(selected.copy(brightness = brightness, warmth = warmth, coolness = coolness, tint = tint, dimming = dimming))
+    LaunchedEffect(selected, brightness, warmth, coolness, tint, dimming, blueLight) {
+        onPreview(selected.copy(brightness = brightness, warmth = warmth, coolness = coolness, tint = tint, dimming = dimming, blueLight = blueLight))
     }
     PlayerPreviewOverlay(title = "Picture mode · ${selected.name}", subtitle = "Adjust while watching",
         onDismissRequest = dismiss, modifier = Modifier.initialFocusEntry(entry),
@@ -1724,7 +1719,7 @@ internal fun PlayerPictureModeEditor(
                 }
                 NikTvPrimaryActionButton({
                     VideoAppearancePreferences.update(context, selected.copy(brightness = brightness, warmth = warmth,
-                        coolness = coolness, tint = tint, dimming = dimming))
+                        coolness = coolness, tint = tint, dimming = dimming, blueLight = blueLight))
                     onSelected(selected.id); onDismiss()
                 }, Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).focusRequester(save)
                     .focusProperties { up = last; down = FocusRequester.Cancel; left = cancel; right = FocusRequester.Cancel },
@@ -1759,7 +1754,8 @@ internal fun PlayerPictureModeEditor(
                     PlayerEditorSlider("Warmth", warmth, 0f..1f, sliders[1], sliders[0], sliders[2], compact) { warmth = it }
                     PlayerEditorSlider("Coolness", coolness, 0f..1f, sliders[2], sliders[1], sliders[3], compact) { coolness = it }
                     PlayerEditorSlider("Color tint", tint, -1f..1f, sliders[3], sliders[2], sliders[4], compact) { tint = it }
-                    PlayerEditorSlider("Dimming", dimming, 0f..1f, sliders[4], sliders[3], cancel, compact) { dimming = it }
+                    PlayerEditorSlider("Dimming", dimming, 0f..1f, sliders[4], sliders[3], sliders[5], compact) { dimming = it }
+                    PlayerEditorSlider("Blue light filter", blueLight, 0f..1f, sliders[5], sliders[4], cancel, compact) { blueLight = it }
                 }
             }
         })
