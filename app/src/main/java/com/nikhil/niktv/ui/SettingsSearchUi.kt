@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -41,7 +40,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.flow.collect
 
 /** Settings search is a local label index. It never reads credential values or calls providers. */
 internal class SettingsSearchHistory(private val context: Context) {
@@ -67,14 +65,12 @@ internal fun SamsungSettingsTopBar(title: String?, back: () -> Unit, description
 }
 
 @Composable
-internal fun SettingsSearchDock(open: Boolean, query: String, change: (String) -> Unit,
+internal fun SettingsSearchDock(open: Boolean, editorState: TextFieldState,
     onOpen: () -> Unit, clear: () -> Unit, submit: () -> Unit,
     dockRequester: FocusRequester, editorRequester: FocusRequester, modifier: Modifier = Modifier,
     showKeyboardOnEntry: Boolean = true) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val editorState = remember(editorRequester) { TextFieldState(query) }
-    val currentQuery by rememberUpdatedState(query)
-    val currentChange by rememberUpdatedState(change)
+    val query = editorState.text.toString()
     val shape = RoundedCornerShape(50)
     var focused by remember { mutableStateOf(false) }
     // Entry is an explicit activation, separate from later directional focus.
@@ -84,14 +80,6 @@ internal fun SettingsSearchDock(open: Boolean, query: String, change: (String) -
     val input = LocalInputModeManager.current.inputMode
     val window = LocalWindowInfo.current.isWindowFocused
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    LaunchedEffect(query, editorState) {
-        if (editorState.text.toString() != query) editorState.setTextAndPlaceCursorAtEnd(query)
-    }
-    LaunchedEffect(editorState) {
-        snapshotFlow { editorState.text.toString() }.collect { text ->
-            if (text != currentQuery) currentChange(text)
-        }
-    }
     LaunchedEffect(open, imeVisible) {
         if (!open || imeVisible) keyboardRequested = false
     }

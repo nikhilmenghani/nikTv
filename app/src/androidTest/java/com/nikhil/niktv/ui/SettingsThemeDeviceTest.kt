@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -83,7 +84,7 @@ class SettingsThemeDeviceTest {
                                     }
                                 }
                             }
-                            SettingsSearchDock(true,"",{}, {}, {}, {}, remember { FocusRequester() },remember { FocusRequester() },showKeyboardOnEntry = false)
+                            SettingsSearchDock(true,rememberTextFieldState(), {}, {}, {}, remember { FocusRequester() },remember { FocusRequester() },showKeyboardOnEntry = false)
                         }
                     }
                 } } }

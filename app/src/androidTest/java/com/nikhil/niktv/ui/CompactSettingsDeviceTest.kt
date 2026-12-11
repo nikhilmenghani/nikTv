@@ -332,6 +332,77 @@ class CompactSettingsDeviceTest {
         await("The query update has reached the editor") { settingsSearchTextIs(value) }
     }
 
+    private fun rapidSettingsKeys(vararg codes: Int) {
+        // Native key events deliberately arrive without per-character idle waits;
+        // ACTION_SET_TEXT replaces a whole string and cannot expose echo races.
+        for (code in codes) {
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                val event = KeyEvent(down, SystemClock.uptimeMillis(), action, code, 0, 0,
+                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_KEYBOARD)
+                assertTrue("Native key $code is delivered", instrumentation.uiAutomation.injectInputEvent(event, false))
+            }
+        }
+    }
+
+    private fun settingsSelectionIs(text: String, position: Int): Boolean = activeCompose { nodes -> nodes.any {
+        it.config.getOrNull(SemanticsProperties.EditableText)?.text == text &&
+            it.config.getOrNull(SemanticsProperties.Focused) == true &&
+            it.config.getOrNull(SemanticsProperties.TextSelectionRange)?.let { range ->
+                range.start == position && range.end == position
+            } == true
+    } }
+
+    @Test fun settingsSearchPortraitKeepsRapidNativeTypingAndCursor() = settingsRapidTyping(false)
+    @Test fun settingsSearchLandscapeKeepsRapidNativeTypingAndCursor() = settingsRapidTyping(true)
+
+    private fun settingsRapidTyping(wide: Boolean) = fixture(false, phonePortrait = !wide, phoneLandscape = wide) { _, _, _ ->
+        click("Search settings")
+        await("The native keyboard and empty editor are ready for rapid typing") {
+            keyboardVisible() && settingsSearchTextIs("") && settingsSearchEditor()?.isFocused == true
+        }
+        // This shared rendered-frame monitor also covers the input updates;
+        // it samples the editor continuously and for eight frames afterwards.
+        assertEditableFocusAcrossImeDismissal(instrumentation) {
+            rapidSettingsKeys(KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_U)
+            await("Rapid typing preserves every character, the caret and the keyboard") {
+                settingsSelectionIs("menu", 4) && keyboardVisible() && button("Modern menu search") != null
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Caret can move inside the query") { settingsSelectionIs("menu", 2) }
+        rapidSettingsKeys(KeyEvent.KEYCODE_R)
+        await("A mid-query edit is not moved to the end by search updates") { settingsSelectionIs("mernu", 3) && keyboardVisible() }
+        rapidSettingsKeys(KeyEvent.KEYCODE_DEL)
+        await("Deletion preserves the editor's own selection") { settingsSelectionIs("menu", 2) && keyboardVisible() }
+        assertEditableFocusAcrossImeDismissal(instrumentation) {
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back hides only the keyboard after rapid typing") {
+                !keyboardVisible() && settingsSelectionIs("menu", 2) && button("Modern menu search") != null
+            }
+        }
+        NavigationAuditEvidence.capture("settings-rapid-typed-$wide")
+        click("Clear settings search")
+        await("Explicit clear synchronously empties the same editor without opening IME") {
+            settingsSelectionIs("", 0) && !keyboardVisible()
+        }
+        tapSettingsSearchEditor()
+        await("The cleared editor reopens the keyboard") { keyboardVisible() && settingsSearchEditor()?.isFocused == true }
+        rapidSettingsKeys(KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_U)
+        await("Typing after clear remains complete") { settingsSelectionIs("menu", 4) && keyboardVisible() }
+        click("Close settings search")
+        await("Explicit close returns to the Search trigger") { settingsSearchEditor() == null && focused("Search settings") }
+        click("Search settings")
+        await("Reopening starts with a fresh editable query") { settingsSelectionIs("", 0) && keyboardVisible() }
+        rapidSettingsKeys(KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_O,
+            KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_R)
+        await("A second rapid native query remains complete and searches locally") {
+            settingsSelectionIs("decoder", 7) && keyboardVisible() && button("Playback engine") != null
+        }
+        NavigationAuditEvidence.capture("settings-rapid-reopened-$wide")
+    }
+
     private fun assertSettingsSearchEditorAboveIme() {
         val metrics = instrumentation.targetContext.resources.displayMetrics
         // Pre-Android 12 resource metrics exclude a three-button navigation bar;

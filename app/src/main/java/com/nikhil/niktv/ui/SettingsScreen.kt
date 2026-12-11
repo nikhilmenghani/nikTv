@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
@@ -573,7 +575,10 @@ internal fun ModernSettingsScreen(
     val settingsScrollStates = remember { mutableMapOf<SettingsPage, ScrollState>() }
     val settingsFocusEntries = remember { mutableMapOf<SettingsPage, SettingsFocusEntries>() }
     var settingsSearchOpen by rememberSaveable { mutableStateOf(false) }
-    var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
+    // The editor is authoritative. Mirroring it through a String callback and
+    // copying older props back into TextFieldState can overwrite rapid IME edits.
+    val settingsSearchEditorState = rememberTextFieldState()
+    val settingsSearchQuery = settingsSearchEditorState.text.toString()
     var searchOriginPage by rememberSaveable { mutableStateOf(selectedSettingsPage) }
     var searchOriginCategories by rememberSaveable { mutableStateOf(mobileCategoriesOpen) }
     var searchDetailPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -595,9 +600,11 @@ internal fun ModernSettingsScreen(
     val searchableSettings = remember(state.savedProfile != null) { settingsSearchEntries(state.savedProfile != null, BuildConfig.DEBUG) }
     val settingsSearchResults = remember(searchableSettings, settingsSearchQuery) { searchSettings(searchableSettings, settingsSearchQuery) }
     val changeSettingsQuery: (String) -> Unit = { query ->
-        settingsSearchQuery = query
+        settingsSearchEditorState.setTextAndPlaceCursorAtEnd(query)
+    }
+    LaunchedEffect(settingsSearchQuery) {
         restoringSearchResults = false
-        scope.launch { settingsSearchScroll.scrollToItem(0) }
+        settingsSearchScroll.scrollToItem(0)
     }
     val searchHistory = remember(context) { SettingsSearchHistory(context.applicationContext) }
     var recentSettingsQueries by remember { mutableStateOf(emptyList<String>()) }
@@ -614,13 +621,13 @@ internal fun ModernSettingsScreen(
         searchHistoryUpdates.trySend(recentSettingsQueries to recentSettingsIds)
     }
     fun rememberSettingsQuery(save: Boolean = true) {
-        val query = settingsSearchQuery.trim().replace("\n", " ").take(120)
+        val query = settingsSearchEditorState.text.toString().trim().replace("\n", " ").take(120)
         if (query.isNotEmpty()) recentSettingsQueries = (listOf(query) + recentSettingsQueries.filterNot { it.equals(query, true) }).take(8)
         if (save) saveSearchHistory()
     }
     val closeSettingsSearch = {
         settingsKeyboard?.hide()
-        settingsSearchOpen = false; settingsSearchQuery = ""; searchDetailPage = null
+        settingsSearchOpen = false; settingsSearchEditorState.setTextAndPlaceCursorAtEnd(""); searchDetailPage = null
         highlightedSetting = null
         selectedSettingsPage = searchOriginPage; selectedSettingsDestination = searchOriginPage.destination
         mobileCategoriesOpen = searchOriginCategories
@@ -655,7 +662,7 @@ internal fun ModernSettingsScreen(
         val parent = settingsPageParents[current] ?: current.parent
         if (settingsSearchOpen) {
             if (settingsImeVisible) settingsKeyboard?.hide()
-            else if (settingsSearchQuery.isNotEmpty()) { searchEditorRequester.requestFocus(); changeSettingsQuery("") }
+            else if (settingsSearchEditorState.text.isNotEmpty()) { searchEditorRequester.requestFocus(); changeSettingsQuery("") }
             else closeSettingsSearch()
         } else if (searchDetailPage == current) {
             pendingSearchTarget = null; enterSettingsPage = false; returnToSettingsPage = null
@@ -733,8 +740,7 @@ internal fun ModernSettingsScreen(
             Box(Modifier.fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                SettingsSearchDock(settingsSearchOpen, settingsSearchQuery,
-                    change = changeSettingsQuery,
+                SettingsSearchDock(settingsSearchOpen, settingsSearchEditorState,
                     onOpen = openSettingsSearch, clear = { searchEditorRequester.requestFocus(); changeSettingsQuery("") },
                     submit = { rememberSettingsQuery() }, dockRequester = searchDockRequester,
                     editorRequester = searchEditorRequester,
