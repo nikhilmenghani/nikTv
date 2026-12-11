@@ -23,7 +23,7 @@ internal fun flatTileMenuActions(actions: List<TileMenuAction>): List<TileMenuAc
             val enabled = parentEnabled && action.enabled
             if (action.children.isNotEmpty()) append(action.children, enabled)
             else add(action.copy(enabled = enabled, label = when (action.id) {
-                "servers" -> "Search from another source"
+                "servers" -> "Search alternate sources"
                 "moviebox" -> "Search MovieBox"
                 "autoplay" -> "Play from another source"
                 "torrents" -> "Search torrent files"
@@ -47,7 +47,7 @@ internal fun sourceTileMenuActions(request: AlternateSourceRequest?, dismiss: ()
     val play = LocalPlayAlternateSource.current
     return buildList {
         if (request != null) {
-            search?.let { add(TileMenuAction("servers", "Search from another source", Icons.Default.ManageSearch) { dismiss(); it(request) }) }
+            search?.let { add(TileMenuAction("servers", "Search alternate sources", Icons.Default.ManageSearch) { dismiss(); it(request) }) }
             movieBox?.let { add(TileMenuAction("moviebox", "Search MovieBox", Icons.Default.Search) { dismiss(); it(request) }) }
             play?.let { add(TileMenuAction("autoplay", "Play from another source", Icons.Default.PlayArrow) { dismiss(); it(request) }) }
         }

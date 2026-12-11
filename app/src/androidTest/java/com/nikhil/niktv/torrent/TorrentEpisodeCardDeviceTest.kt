@@ -95,7 +95,7 @@ class TorrentEpisodeCardDeviceTest {
                 val down=SystemClock.uptimeMillis();ins.sendKeySync(KeyEvent(down,down,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_CENTER,0))
                 SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong()+150)
                 ins.sendKeySync(KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_CENTER,0))
-                await("Hold opens options on manual source search"){nodes().any{it.isFocused&&contains(it,"Search from another source")}}
+                await("Hold opens options on manual source search"){nodes().any{it.isFocused&&contains(it,"Search alternate sources")}}
                 assertEquals(0,plays)
                 assertEquals("Opening the flat menu does not start a search",0,manual)
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)

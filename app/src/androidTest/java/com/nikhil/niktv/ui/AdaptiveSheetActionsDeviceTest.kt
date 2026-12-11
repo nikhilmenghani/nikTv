@@ -53,7 +53,7 @@ class AdaptiveSheetActionsDeviceTest {
                 val host = ins.startActivitySync(Intent(ins.targetContext, LandscapeSearchFixtureHostActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
                 var chosen = false
-                val labels = if (family == "torrent") listOf("Search from another source", "Search torrent files", "Search MovieBox", "Play from another source", "Download for later", "Refresh TMDB info", "Reset this tile") else listOf("Play from another source", "Search alternate sources", "Search MovieBox", "Search torrent files", "Download for later", "Refresh TMDB info", "Reset this tile")
+                val labels = if (family == "torrent") listOf("Search alternate sources", "Search torrent files", "Search MovieBox", "Play from another source", "Download for later", "Refresh TMDB info", "Reset this tile") else listOf("Play from another source", "Search alternate sources", "Search MovieBox", "Search torrent files", "Download for later", "Refresh TMDB info", "Reset this tile")
                 try {
                     ins.runOnMainSync { host.setContent {
                         val configuration = Configuration(LocalConfiguration.current).apply {

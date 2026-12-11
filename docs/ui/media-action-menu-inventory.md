@@ -10,12 +10,12 @@ The grouped presentation was introduced by `a24c87c9` ("Unify series details and
 
 | Action identity | Grouped label | Restored displayed label |
 | --- | --- | --- |
-| `servers` | Alternate servers | Search from another source |
+| `servers` | Alternate servers | Search alternate sources |
 | `moviebox` | MovieBox | Search MovieBox |
 | `autoplay` | Play best available | Play from another source |
 | `torrents` | Torrent files | Search torrent files |
 
-The old flat manual-search label was "Search alternate sources"; the restored version uses **Search from another source**. These source actions remain distinct: manual server lookup, MovieBox catalogue lookup, automatic playback, and torrent lookup. Each is shown only where its callback and media context support it. Empty groups expose no actions.
+Manual server lookup keeps its previous **Search alternate sources** label. These source actions remain distinct: manual server lookup, MovieBox catalogue lookup, automatic playback, and torrent lookup. Each is shown only where its callback and media context support it. Empty groups expose no actions.
 
 ## Seven affected sheets
 
@@ -26,7 +26,7 @@ Implementation: `ModernTileActionsMenu` in `app/src/main/java/com/nikhil/niktv/d
 All actions below are conditional; an entrypoint supplies only its applicable capabilities:
 
 - Play, when direct playback is supplied.
-- Search from another source; Search MovieBox; Play from another source. These require a valid movie/series request and the corresponding enabled source callback. Live TV/radio does not receive these movie/series actions.
+- Search alternate sources; Search MovieBox; Play from another source. These require a valid movie/series request and the corresponding enabled source callback. Live TV/radio does not receive these movie/series actions.
 - Pause next-episode download / Resume next-episode download; Cancel next-episode download; Redownload next episode, for a matching prefetch task. Cancel is omitted once cancelled; Redownload requires its callback.
 - Download for later, when a download callback exists.
 - Open series; View description, when supplied.
@@ -48,7 +48,7 @@ This shared sheet is used by IPTV/TMDB Home rails, Continue Watching, New Episod
 
 Implementation: `ModernEpisodeCard` in `app/src/main/java/com/nikhil/niktv/discovery/components/DiscoverySeriesContent.kt`.
 
-- Search from another source; Search MovieBox; Play from another source, when alternate sources are enabled for the row.
+- Search alternate sources; Search MovieBox; Play from another source, when alternate sources are enabled for the row.
 - Matching next-episode Pause/Resume, Cancel and Redownload controls, with the task conditions described above.
 - Download episode, when the file is absent, failed or missing and downloading is supported. Disabled while a download request is being submitted.
 - Otherwise Delete download for a completed offline file, or Cancel download for an active offline download, when removal is supported.
@@ -60,7 +60,7 @@ Implementation: `ModernEpisodeCard` in `app/src/main/java/com/nikhil/niktv/disco
 
 Implementation: `DiscoverySeriesEpisodes` in `app/src/main/java/com/nikhil/niktv/discovery/DiscoverySeriesEpisodes.kt`.
 
-- Search from another source; Search MovieBox; Play from another source, according to available callbacks.
+- Search alternate sources; Search MovieBox; Play from another source, according to available callbacks.
 - Matching next-episode Pause/Resume, Cancel and Redownload controls.
 - Download episode.
 - View description, when the TMDB episode overview is nonblank.
@@ -69,7 +69,7 @@ Implementation: `DiscoverySeriesEpisodes` in `app/src/main/java/com/nikhil/niktv
 
 Implementation: `AlternateSourceOnlyMenu` in `app/src/main/java/com/nikhil/niktv/ui/AlternateSourceActions.kt`.
 
-- Search from another source; Search MovieBox; Play from another source, for a valid movie/series request and available callbacks.
+- Search alternate sources; Search MovieBox; Play from another source, for a valid movie/series request and available callbacks.
 - Matching next-episode Pause/Resume, Cancel and Redownload controls.
 - Reset this tile, when reset is supported.
 
@@ -79,7 +79,7 @@ Used by actor-credit tiles in `DiscoveryActorDialog.kt` and related/provider det
 
 Implementation: `TorrentEpisodeTileActions` in `app/src/main/java/com/nikhil/niktv/torrent/TorrentEpisodeTileActions.kt`, called by `TorrentPortalScreen.alternateOptions`.
 
-- Search from another source, when available.
+- Search alternate sources, when available.
 - Search torrent files.
 - Search MovieBox; Play from another source, when their callbacks exist.
 - Matching next-episode Pause/Resume, Cancel and Redownload controls.
@@ -92,7 +92,7 @@ Implementation: `TorrentEpisodeTileActions` in `app/src/main/java/com/nikhil/nik
 Implementation: `TorrentPortalScreen.sourceOptions` in `app/src/main/java/com/nikhil/niktv/torrent/TorrentPortalScreen.kt`.
 
 - Play for a media result, otherwise Choose file to play. Disabled if the result is not playable.
-- Search from another source; Search MovieBox; Play from another source, only for a media result with a usable request and available callbacks.
+- Search alternate sources; Search MovieBox; Play from another source, only for a media result with a usable request and available callbacks.
 - Download for later.
 - Copy magnet link, for a result without an addon URL.
 - Reset this tile, when a usable request and reset callback exist.
@@ -101,7 +101,7 @@ Implementation: `TorrentPortalScreen.sourceOptions` in `app/src/main/java/com/ni
 
 Implementation: `TorrentPortalScreen.libraryOptions` in `app/src/main/java/com/nikhil/niktv/torrent/TorrentPortalScreen.kt`.
 
-- Search from another source; Search MovieBox; Play from another source, according to available callbacks.
+- Search alternate sources; Search MovieBox; Play from another source, according to available callbacks.
 - Search torrent files, when the saved entry has a TMDB card.
 - Matching next-episode Pause/Resume, Cancel and Redownload controls.
 - Open details, when a TMDB card exists.

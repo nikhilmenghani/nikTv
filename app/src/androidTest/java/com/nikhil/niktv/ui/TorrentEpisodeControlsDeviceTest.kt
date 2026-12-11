@@ -83,17 +83,17 @@ class TorrentEpisodeControlsDeviceTest {
             fun openSheet() {
                 await("Episode owns focus before opening") { ownerReady() && focused("Episode 4886") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Episode sheet enters the preferred manual source search") { focused("Search from another source") }
+                await("Episode sheet enters the preferred manual source search") { focused("Search alternate sources") }
             }
             openSheet()
-            navigateSheetDpadTo("Search from another source")
-            await("Manual server search is reachable independently of Play") { focused("Search from another source") }
+            navigateSheetDpadTo("Search alternate sources")
+            await("Manual server search is reachable independently of Play") { focused("Search alternate sources") }
             assertEquals(0, manualSearch.get())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Manual search returns to its exact episode") { ownerReady() && focused("Episode 4886") && manualSearch.get() == 1 }
             openSheet()
-            navigateSheetDpadTo("Search from another source")
-            await("Manual search remains before torrent search") { focused("Search from another source") }
+            navigateSheetDpadTo("Search alternate sources")
+            await("Manual search remains before torrent search") { focused("Search alternate sources") }
             navigateSheetDpadTo("Search torrent files")
             await("Search action reachable") { focused("Search torrent files") }
             navigateSheetDpadTo("Download for later")

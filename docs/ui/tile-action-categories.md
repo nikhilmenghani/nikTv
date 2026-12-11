@@ -4,7 +4,7 @@ The visible category/submenu presentation has been reverted. Media tiles now sho
 
 `TileMenuAction` groups remain an internal way for callers to organize capabilities; `flatTileMenuActions` recursively renders only leaves. The old visible groups (Sources, Downloads, Details & discover, My List & progress and Manage tile) do not create menu pages or appear as headings. Existing portal callbacks and availability rules are preserved.
 
-The current source actions are **Search from another source**, **Search MovieBox**, **Play from another source** and **Search torrent files**, where supported. Search from another source receives initial directional focus. Entering or navigating the sheet never starts a source lookup or autoplay; selecting a leaf explicitly performs its action.
+The current source actions are **Search alternate sources**, **Search MovieBox**, **Play from another source** and **Search torrent files**, where supported. Search alternate sources receives initial directional focus. Entering or navigating the sheet never starts a source lookup or autoplay; selecting a leaf explicitly performs its action.
 
 Back and Close dismiss the sheet directly and return to the originating tile. Wide layouts use balanced adaptive columns; portrait phones use one. The bounded body scrolls without dragging, minimizing or dismissing the host, while the header stays accessible. Touch does not show remote focus chrome.
 

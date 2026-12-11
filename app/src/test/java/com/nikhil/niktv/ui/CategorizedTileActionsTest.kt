@@ -54,7 +54,7 @@ class CategorizedTileActionsTest {
             TileMenuAction("servers", "Alternate servers", Icons.Default.PlayArrow) { calls++ })
         val flat = flatTileMenuActions(actions)
         assertEquals(listOf("Play from another source", "Search torrent files", "Search MovieBox",
-            "Search from another source"), flat.map { it.label })
+            "Search alternate sources"), flat.map { it.label })
         assertEquals("servers", initialFlatTileMenuAction(flat)?.id)
         assertEquals(0, calls)
         flat.last().invoke()

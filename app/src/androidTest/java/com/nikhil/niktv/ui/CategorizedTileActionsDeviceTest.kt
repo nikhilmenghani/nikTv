@@ -72,7 +72,7 @@ class CategorizedTileActionsDeviceTest {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
                 val calls = AtomicInteger()
                 val selected = AtomicReference<String?>()
-                val labels = listOf("Play", "Search from another source", "Search torrent files", "Search MovieBox",
+                val labels = listOf("Play", "Search alternate sources", "Search torrent files", "Search MovieBox",
                     "Play from another source") + (1..24).map { "Download $it" } +
                     listOf("View description", "Add to My List", "Reset this tile")
                 try {
@@ -113,11 +113,11 @@ class CategorizedTileActionsDeviceTest {
                     } }
                     await("Origin enters") { button("Fixture tile")?.isFocused == true }
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("Manual search is the safe initial action") { button("Search from another source")?.isFocused == true }
+                    await("Manual search is the safe initial action") { button("Search alternate sources")?.isFocused == true }
                     assertFlatMenu()
                     val window = ins.uiAutomation.rootInActiveWindow.windowId
                     val first = Rect().also { button("Play")!!.getBoundsInScreen(it) }
-                    val second = Rect().also { button("Search from another source")!!.getBoundsInScreen(it) }
+                    val second = Rect().also { button("Search alternate sources")!!.getBoundsInScreen(it) }
                     assertEquals("Portrait has one column; tablet uses adaptive columns", portrait, first.top != second.top)
                     for (label in labels) {
                         navigateSheetDpadTo(label)
@@ -133,11 +133,11 @@ class CategorizedTileActionsDeviceTest {
                     assertEquals("One explicit selection invokes exactly once", 1, calls.get())
 
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("Reopening starts on manual search") { button("Search from another source")?.isFocused == true }
+                    await("Reopening starts on manual search") { button("Search alternate sources")?.isFocused == true }
                     key(KeyEvent.KEYCODE_BACK)
                     await("One Back dismisses directly to origin") { button("Fixture tile")?.isFocused == true }
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("Menu reopens") { button("Search from another source")?.isFocused == true }
+                    await("Menu reopens") { button("Search alternate sources")?.isFocused == true }
                     activate("Close tile options")
                     await("Explicit Close restores origin") { button("Fixture tile")?.isFocused == true }
                     assertEquals("Back and Close execute no action", 1, calls.get())
@@ -169,7 +169,7 @@ class CategorizedTileActionsDeviceTest {
                                 alternateSource = AlternateSourceRequest(movie, CatalogType.MOVIES), playAction = { plays.incrementAndGet(); Unit })
                         }
                     } } }
-                    await("Manual search owns initial focus") { button("Search from another source")?.isFocused == true }
+                    await("Manual search owns initial focus") { button("Search alternate sources")?.isFocused == true }
                     assertFlatMenu()
                     assertEquals(0, searches.get()); assertEquals(0, plays.get()); assertEquals(0, boxes.get())
                     activate("Search MovieBox")
