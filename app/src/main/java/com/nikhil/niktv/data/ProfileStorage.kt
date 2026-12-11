@@ -9,6 +9,7 @@ import com.nikhil.niktv.torrent.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.security.MessageDigest
 
@@ -35,7 +36,8 @@ internal data class ProfileStorageFile(
     val id: String, val title: String, val portal: String, val kind: StorageFileKind,
     val bytes: Long, val inUse: Boolean = false, val status: String? = null,
     val download: OfflineMediaDownload? = null, val jobId: String? = null,
-    val streamId: String? = null, val recording: RecordedLiveTvMedia? = null
+    val streamId: String? = null, val recording: RecordedLiveTvMedia? = null,
+    val seriesJobId: String? = null
 )
 internal data class ProfileStorageSnapshot(
     val totalBytes: Long, val availableBytes: Long, val files: List<ProfileStorageFile>,
@@ -66,7 +68,9 @@ internal object ProfileStorage {
             val info = OfflineMediaDownloads.info(context, entry.requestId, entry.downloadId)
             if (info.status == OfflineDownloadStatus.MISSING && job == null) return@forEach
             output += ProfileStorageFile("download:${entry.key}", entry.media.title, storagePortalId(entry.profileKey),
-                StorageFileKind.DOWNLOAD, job?.let { TorrentOfflineDownloads.storedBytes(context, it) } ?: info.bytesDownloaded,
+                StorageFileKind.DOWNLOAD, job?.let { TorrentOfflineDownloads.storedBytes(context, it) }
+                    ?: if (entry.requestId.startsWith(SeriesDownloadFiles.PREFIX) && info.status != OfflineDownloadStatus.COMPLETE) 0L
+                    else info.bytesDownloaded,
                 inUse = activePlayback, status = info.status.name.lowercase().replaceFirstChar(Char::uppercase),
                 download = entry, jobId = job?.id)
         }
@@ -76,6 +80,7 @@ internal object ProfileStorage {
                 TorrentOfflineDownloads.storedBytes(context, job), inUse = activePlayback && !job.genericFile,
                 status = job.state.replaceFirstChar(Char::uppercase), jobId = job.id)
         }
+        output += seriesPartialFiles(context, owner, activePlayback)
         TorrentStreamCache.entries(context, streamOwner(owner)).forEach { stream ->
             output += ProfileStorageFile("stream:${stream.id}", stream.names.firstOrNull() ?: "Torrent stream",
                 "torrents", StorageFileKind.STREAM, stream.bytes, stream.inUse,
@@ -101,6 +106,10 @@ internal object ProfileStorage {
         var protected = 0
         for (item in targets) {
             if (item.inUse) { protected++; continue }
+            if (item.seriesJobId != null) {
+                if (clearSeriesPartial(context, item.seriesJobId, owner)) removed++ else protected++
+                continue
+            }
             if (item.streamId != null) {
                 if (TorrentStreamCache.clearEntry(context, streamOwner(owner), item.streamId)) removed++ else protected++
                 continue
@@ -136,6 +145,52 @@ internal object ProfileStorage {
             }
         }
         StorageClearResult(removed, protected)
+    }
+
+    internal fun seriesPartialFiles(context: Context, owner: UserScope, playbackActive: Boolean = CatalogPlaybackActivity.playing,
+        measure: (File) -> Long = TorrentStreamCache::allocatedBytes): List<ProfileStorageFile> =
+        SeriesDownloadJobs.store(context).all(owner).mapNotNull { series ->
+            val bytes = measure(ownedSeriesPartial(context, series.id))
+            if (bytes <= 0L) null else ProfileStorageFile("series-partial:${series.id}", "Partial episodes · ${series.title}",
+                storagePortalId(series.portalKey), StorageFileKind.DOWNLOAD, bytes,
+                inUse = playbackActive || series.runnable || SeriesDownloadRuntime.execution(series.id).isLocked,
+                status = "${series.state.name.lowercase().replaceFirstChar(Char::uppercase)} · Completed episodes are kept",
+                seriesJobId = series.id)
+        }
+
+    private fun ownedSeriesPartial(context: Context, id: String): File {
+        require(java.util.UUID.fromString(id).toString() == id)
+        val root = File(context.filesDir, "series_partials").canonicalFile
+        return File(root, id).canonicalFile.also { require(it.parentFile == root) }
+    }
+
+    private fun deleteSeriesPartialTree(file: File): Boolean {
+        if (java.nio.file.Files.isSymbolicLink(file.toPath())) return file.delete()
+        if (file.isDirectory && !file.listFiles().orEmpty().map(::deleteSeriesPartialTree).all { it }) return false
+        return file.delete()
+    }
+
+    /** Only abandoned episode bytes are cleared; public completed episodes remain registered. */
+    internal suspend fun clearSeriesPartial(context: Context, id: String, owner: UserScope): Boolean = withContext(Dispatchers.IO) {
+        SeriesDownloadRuntime.control(id).withLock {
+            val execution = SeriesDownloadRuntime.execution(id)
+            if (!execution.tryLock()) return@withLock false
+            try {
+                val store = SeriesDownloadJobs.store(context)
+                val job = store.get(id) ?: return@withLock false
+                require(job.owner == owner) { "This download belongs to another profile." }
+                if (job.runnable || CatalogPlaybackActivity.playing) return@withLock false
+                val partial = ownedSeriesPartial(context, id)
+                check(!partial.exists() || deleteSeriesPartialTree(partial)) { "Could not clear the incomplete episodes." }
+                store.edit(id, owner) { old -> old.copy(generation = old.generation + 1,
+                    episodes = old.episodes.map { ep -> if (ep.state == SeriesDownloadEpisodeState.COMPLETE) ep
+                        else ep.copy(bytes = 0, totalBytes = null) }) }
+                job.episodes.forEachIndexed { index, ep ->
+                    if (ep.state != SeriesDownloadEpisodeState.COMPLETE) SeriesDownloadJobs.reportProgress(id, index, 0, null)
+                }
+                true
+            } finally { execution.unlock() }
+        }
     }
 
     suspend fun clearShared(context: Context, kind: String) = withContext(Dispatchers.IO) {

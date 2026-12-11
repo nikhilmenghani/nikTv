@@ -18,18 +18,21 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.sync.Semaphore
 import java.io.IOException
 
 /** Foreground, process-independent native download. No loopback URL is persisted. */
 class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val jobId = inputData.getString(KEY_JOB) ?: return@withContext Result.failure()
-        val job = TorrentOfflineDownloads.claim(applicationContext, jobId) ?: return@withContext Result.failure()
+        val job = TorrentOfflineDownloads.claim(applicationContext, jobId, inputData.getLong(KEY_GENERATION, 0)) ?: return@withContext Result.failure()
         var engine: TorrentStreamEngine? = null
         var discardPartial = false
         var permitAcquired = false
         try {
+            if (job.parentJobId != null && job.state != "complete") {
+                com.nikhil.niktv.data.awaitSetupRecovery(applicationContext)
+                TorrentOfflineDownloads.ensureParentActive(applicationContext, job)
+            }
             TorrentOfflineDownloads.recoverCompleted(applicationContext, job)?.let { uri ->
                 discardPartial = true
                 return@withContext Result.success(workDataOf("output_uri" to uri))
@@ -37,10 +40,11 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             // WorkManager may run many independent jobs. Waiting in foreground
             // is cancellable and creates no session or competing network stream.
             setForeground(notification(job, 0, 0, waiting = true))
-            downloadSlot.acquire()
+            TorrentDownloadSlots.slots.acquire()
             permitAcquired = true
             currentCoroutineContext().ensureActive()
-            TorrentOfflineDownloads.update(applicationContext, jobId, "downloading")
+            TorrentOfflineDownloads.ensureParentActive(applicationContext, job)
+            TorrentOfflineDownloads.update(applicationContext, jobId, "downloading", generation = job.generation)
             // Queued jobs may outlive a signed download URL. Resolve their stable
             // detail page only when the worker actually starts/retries.
             MyTorrentClubPreferences.load(applicationContext)
@@ -54,17 +58,20 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 ?: files.singleOrNull { it.name == job.fileName && it.sizeBytes == job.sizeBytes }
                 ?: error("The chosen video is no longer present in this torrent")
             coroutineScope {
+                val transferScope = this
                 val progress = launch {
                     var last = 0L
                     running.status.collect { status ->
                         if (SystemClock.elapsedRealtime() - last >= 1_000) {
+                            try { TorrentOfflineDownloads.ensureParentActive(applicationContext, job) }
+                            catch (cancelled: CancellationException) { transferScope.cancel(cancelled); throw cancelled }
                             last = SystemClock.elapsedRealtime()
                             val bytes = status.downloadedBytes.coerceIn(0, job.sizeBytes)
                             val percent = (bytes.toDouble() * 100 / job.sizeBytes).toInt().coerceIn(0, 99)
                             val seeds = status.seeds.coerceAtLeast(0)
                             val leeches = (status.peers - seeds).coerceAtLeast(0)
                             TorrentOfflineDownloads.update(applicationContext, jobId, "downloading", bytes,
-                                seeders = seeds, leechers = leeches, bytesPerSecond = status.downloadBytesPerSecond)
+                                seeders = seeds, leechers = leeches, bytesPerSecond = status.downloadBytesPerSecond, generation = job.generation)
                             setProgress(workDataOf("progress" to percent, "bytes" to bytes, "total_bytes" to job.sizeBytes,
                                 "seeders" to seeds, "leechers" to leeches, "bytes_per_second" to status.downloadBytesPerSecond))
                             setForeground(notification(job, percent, bytes, seeders = seeds, leechers = leeches,
@@ -79,19 +86,20 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     running.closeAndAwait()
                     progress.cancelAndJoin()
                     currentCoroutineContext().ensureActive()
+                    TorrentOfflineDownloads.ensureParentActive(applicationContext, job)
                     val uri = TorrentOfflineDownloads.publish(applicationContext, job, completed)
                     discardPartial = true
                     Result.success(workDataOf("output_uri" to uri, "bytes" to job.sizeBytes, "total_bytes" to job.sizeBytes))
                 } finally { progress.cancelAndJoin() }
             }
         } catch (cancelled: CancellationException) {
-            TorrentOfflineDownloads.update(applicationContext, jobId, "queued")
+            TorrentOfflineDownloads.update(applicationContext, jobId, "queued", generation = job.generation)
             throw cancelled
         } catch (failure: Exception) {
             val retry = failure is IOException && runAttemptCount < 2
-            discardPartial = !retry
+            discardPartial = false // Preserve hash-verified pieces for explicit resume after failures.
             TorrentOfflineDownloads.update(applicationContext, jobId, if (retry) "queued" else "failed",
-                engine?.status?.value?.downloadedBytes ?: 0, failure.message?.take(200) ?: "Download failed")
+                engine?.status?.value?.downloadedBytes ?: 0, "Download interrupted. Resume or choose another source.", generation = job.generation)
             if (retry) Result.retry() else Result.failure()
         } finally {
             withContext(NonCancellable) {
@@ -99,7 +107,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     engine?.closeAndAwait()
                     TorrentOfflineDownloads.release(applicationContext, jobId, discardPartial)
                 } finally {
-                    if (permitAcquired) downloadSlot.release()
+                    if (permitAcquired) TorrentDownloadSlots.slots.release()
                 }
             }
         }
@@ -126,9 +134,9 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
 
     companion object {
         const val KEY_JOB = "torrent_job_id"
+        const val KEY_GENERATION = "torrent_job_generation"
         /** Only read by the isolated debuggable regression package. */
         @Volatile internal var regressionOptions: TorrentEngineOptions? = null
-        private val downloadSlot = Semaphore(1)
         private const val CHANNEL = "niktv-torrent-downloads"
     }
 }
@@ -137,6 +145,13 @@ class TorrentDownloadCancelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val jobId = intent.getStringExtra(TorrentDownloadWorker.KEY_JOB) ?: return
         val pending = goAsync()
-        TorrentOfflineDownloads.remove(context, TorrentOfflineDownloads.PREFIX + jobId) { pending.finish() }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val job = TorrentOfflineDownloads.load(context, jobId)
+            if (job?.parentJobId != null) {
+                try { com.nikhil.niktv.data.SeriesDownloadJobs.cancel(context, job.parentJobId, job.owner) }
+                catch (_: Exception) { /* Keep notification failures out of the app's uncaught handler. */ }
+                finally { pending.finish() }
+            } else TorrentOfflineDownloads.remove(context, TorrentOfflineDownloads.PREFIX + jobId) { pending.finish() }
+        }
     }
 }

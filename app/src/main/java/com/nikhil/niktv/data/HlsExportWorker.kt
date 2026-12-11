@@ -83,64 +83,9 @@ class HlsExportWorker(context: Context, parameters: WorkerParameters) :
 
     private suspend fun exportHls(sourceUrl: String, output: File, title: String,
         headers: Map<String, String>, mimeType: String?) =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { continuation ->
-            val transformer = Transformer.Builder(applicationContext)
-                .setAssetLoaderFactory(DefaultAssetLoaderFactory(applicationContext,
-                    DefaultDecoderFactory.Builder(applicationContext).build(), Clock.DEFAULT,
-                    DefaultMediaSourceFactory(DefaultDataSource.Factory(applicationContext,
-                        DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-                            .setDefaultRequestProperties(headers))), DataSourceBitmapLoader(applicationContext)))
-                .addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-
-                    override fun onError(
-                        composition: androidx.media3.transformer.Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException
-                    ) {
-                        if (continuation.isActive) continuation.resumeWith(kotlin.Result.failure(exportException))
-                    }
-                })
-                .build()
-            continuation.invokeOnCancellation { transformer.cancel() }
-            transformer.start(
-                EditedMediaItem.Builder(MediaItem.Builder().setUri(sourceUrl).setMimeType(mimeType).build())
-                    // Directly transmuxing this provider's MPEG-TS H.264 samples into MP4
-                    // produces malformed NAL/parameter-set data (green macroblocks). A
-                    // effectively neutral GPU effect deliberately selects Transformer's
-                    // decode/encode path, yielding a standards-compliant MP4.
-                    .setEffects(
-                        Effects(
-                            emptyList(),
-                            listOf(
-                                // A mathematically exact no-op is optimized back into the
-                                // broken transmux path. This imperceptible adjustment keeps
-                                // the clean decode/encode path enabled.
-                                Contrast(0.0001f)
-                            )
-                        )
-                    )
-                    .build(),
-                output.absolutePath
-            )
-            val holder = ProgressHolder()
-            CoroutineScope(continuation.context).launch {
-                while (continuation.isActive) {
-                    if (transformer.getProgress(holder) != Transformer.PROGRESS_STATE_NOT_STARTED) {
-                        // 100% from Transformer means transcoding/remuxing is done, but the
-                        // MP4 still has to be committed to MediaStore. Reserve 100% for the
-                        // point at which the public file is actually openable.
-                        val visibleProgress = holder.progress.coerceIn(0, 99)
-                        setProgress(progressData(visibleProgress, output.length().coerceAtLeast(0L)))
-                        setForeground(createForegroundInfo(title, visibleProgress))
-                    }
-                    delay(750L)
-                }
-            }
-            }
+        OfflineHlsExporter.export(applicationContext, sourceUrl, output, headers, mimeType) { percent, bytes ->
+            setProgress(progressData(percent, bytes))
+            setForeground(createForegroundInfo(title, percent))
         }
 
     private suspend fun publishVideo(source: File, fileName: String): String = withContext(Dispatchers.IO) {

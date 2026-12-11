@@ -117,6 +117,9 @@ import com.nikhil.niktv.update.DownloadedApkCleanup
 import com.nikhil.niktv.update.formatDownloadBytes
 import com.nikhil.niktv.data.OfflineMediaDownloads
 import com.nikhil.niktv.data.OfflineDownloadStatus
+import com.nikhil.niktv.data.SeriesDownloadJob
+import com.nikhil.niktv.data.SeriesDownloadJobs
+import com.nikhil.niktv.data.SeriesDownloadState
 import com.nikhil.niktv.data.LiveTvRecorder
 import com.nikhil.niktv.data.RecordedLiveTvMedia
 import com.nikhil.niktv.data.AppStorageSnapshot
@@ -152,6 +155,53 @@ internal fun OfflineDownloadsScreen(
     val libraryKey = owner?.let { "${it.accountId}|${it.profileId}" } ?: profileKey
     val recordingOwnership = remember(context) { com.nikhil.niktv.data.RecordingOwnership(context) }
     val scope = rememberCoroutineScope()
+    var seriesJobs by remember(libraryKey) { mutableStateOf<List<SeriesDownloadJob>>(emptyList(), referentialEqualityPolicy()) }
+    var seriesJobsLoaded by remember(libraryKey) { mutableStateOf(false) }
+    var busySeriesJobs by remember(libraryKey) { mutableStateOf<Set<String>>(emptySet()) }
+    var seriesDetails by remember(libraryKey) { mutableStateOf<SeriesDownloadJob?>(null) }
+    var pendingSeriesDeletion by remember(libraryKey) { mutableStateOf<SeriesDownloadJob?>(null) }
+    var renderedSeriesIds by remember(libraryKey) { mutableStateOf<Set<String>>(emptySet()) }
+    SideEffect { renderedSeriesIds = seriesJobs.map { it.id }.toSet() }
+    var seriesSnapshotRevision by remember(libraryKey) { mutableLongStateOf(0) }
+    suspend fun refreshSeriesJobs() {
+        if (owner == null) return
+        val revision = ++seriesSnapshotRevision
+        val previous = seriesJobs
+        val next = withContext(Dispatchers.IO) {
+            // Unchanged manifests retain their object identity. Equality work
+            // stays off the UI thread even for series with thousands of episodes.
+            val previousById = previous.associateBy { it.id }
+            val rows = SeriesDownloadJobs.jobs(context, owner).map { updated ->
+                previousById[updated.id]?.takeIf { it == updated } ?: updated
+            }
+            if (rows.size == previous.size && rows.indices.all { rows[it] === previous[it] }) previous else rows
+        }
+        if (revision == seriesSnapshotRevision) seriesJobs = next
+    }
+    LaunchedEffect(libraryKey) {
+        if (owner == null) { seriesJobsLoaded = true; return@LaunchedEffect }
+        while (true) {
+            try { refreshSeriesJobs() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Keep the last durable snapshot while storage is unavailable. */ }
+            seriesJobsLoaded = true
+            delay(if (seriesJobs.any { it.runnable }) 1_000 else 3_000)
+        }
+    }
+    fun changeSeriesJob(job: SeriesDownloadJob, afterSuccess: suspend () -> Unit = {}, action: suspend () -> Unit) {
+        if (job.id in busySeriesJobs) return
+        busySeriesJobs = busySeriesJobs + job.id
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { action() }
+                refreshSeriesJobs()
+                afterSuccess()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                Toast.makeText(context, "Could not update this series download. Please try again.", Toast.LENGTH_LONG).show()
+            } finally { busySeriesJobs = busySeriesJobs - job.id }
+        }
+    }
     var unassignedRecordings by remember(libraryKey) { mutableStateOf<List<RecordedLiveTvMedia>>(emptyList()) }
     var importingRecordings by remember(libraryKey) { mutableStateOf(false) }
     val remoteNavigationActive = context.usesRemoteNavigation(LocalConfiguration.current) ||
@@ -181,9 +231,13 @@ internal fun OfflineDownloadsScreen(
             .firstNotNullOfOrNull { type -> entries.firstOrNull { it.catalogType == type }?.key }
     } else null
     val hasEntryMedia = firstRecordingUri != null || firstEntryKey != null
-    LaunchedEffect(remoteNavigationActive, recordingsLoaded, firstRecordingUri, firstEntryKey) {
-        if (!remoteNavigationActive || !recordingsLoaded || entryFocusComplete) return@LaunchedEffect
-        if (hasEntryMedia) listState.scrollToItem(1) // The media group heading comes first.
+    val firstSeriesJobId = seriesJobs.firstOrNull()?.id.takeUnless { hasEntryMedia }
+    LaunchedEffect(remoteNavigationActive, recordingsLoaded, seriesJobsLoaded, firstRecordingUri, firstEntryKey, firstSeriesJobId) {
+        if (!remoteNavigationActive || !recordingsLoaded || !seriesJobsLoaded || entryFocusComplete) return@LaunchedEffect
+        // Keep the established media entry policy when files exist; a queue-only
+        // library enters its first series control instead of the empty-state Back.
+        if (hasEntryMedia) listState.scrollToItem(if (seriesJobs.isEmpty()) 1 else seriesJobs.size + 2)
+        else if (firstSeriesJobId != null) listState.scrollToItem(1)
         repeat(6) { attempt ->
             withFrameNanos { }
             if (runCatching { entryFocusRequester.requestFocus() }.getOrDefault(false)) {
@@ -195,12 +249,16 @@ internal fun OfflineDownloadsScreen(
     }
     Column(Modifier.fillMaxSize().background(Color(0xFF090909))) {
         ModernScreenTopBar("Offline downloads", close,
-            backModifier = if (!hasEntryMedia) Modifier.focusRequester(entryFocusRequester) else Modifier)
+            backModifier = if (!hasEntryMedia && firstSeriesJobId == null) Modifier.focusRequester(entryFocusRequester) else Modifier)
         if (owner != null && unassignedRecordings.isNotEmpty()) NikTvTextActionButton(
             onClick = { importingRecordings = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("Import device recordings (${unassignedRecordings.size})", style = MaterialTheme.typography.labelMedium)
         }
-        if (entries.isEmpty() && recordings.isEmpty()) {
+        if (!recordingsLoaded || !seriesJobsLoaded) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                CircularProgressIndicator(Modifier.padding(24.dp).size(24.dp), strokeWidth = 2.dp)
+            }
+        } else if (entries.isEmpty() && recordings.isEmpty() && seriesJobs.isEmpty()) {
             Box(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter
@@ -222,6 +280,36 @@ internal fun OfflineDownloadsScreen(
                 contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (seriesJobs.isNotEmpty()) {
+                    item("series-downloads-header") {
+                        Text("Series downloads", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                    }
+                    items(seriesJobs, key = { "series-download:${it.id}" }) { job ->
+                        val firstEpisode = job.episodes.firstNotNullOfOrNull { episode ->
+                            episode.handle?.requestId?.let { request -> entries.firstOrNull { it.requestId == request } }
+                        }
+                        val returningTile = rememberReturningTile {
+                            if (firstEpisode != null) play(firstEpisode)
+                            else Toast.makeText(context, "The downloaded episodes are not available on this device.", Toast.LENGTH_LONG).show()
+                        }
+                        val presentation = remember(job) { job.cardState() }
+                        SeriesDownloadQueueCard(presentation,
+                            primary = {
+                                when {
+                                    job.state == SeriesDownloadState.COMPLETE -> returningTile.open()
+                                    job.state in setOf(SeriesDownloadState.QUEUED, SeriesDownloadState.ENUMERATING, SeriesDownloadState.DOWNLOADING) ->
+                                        changeSeriesJob(job) { SeriesDownloadJobs.pause(context, job.id, job.owner) }
+                                    else -> changeSeriesJob(job) { SeriesDownloadJobs.resume(context, job.id, job.owner) }
+                                }
+                            },
+                            cancel = { changeSeriesJob(job) { SeriesDownloadJobs.cancel(context, job.id, job.owner) } },
+                            details = { seriesDetails = job },
+                            primaryModifier = returningTile.modifier,
+                            initialFocus = entryFocusRequester.takeIf { job.id == firstSeriesJobId },
+                            busy = job.id in busySeriesJobs)
+                    }
+                }
                 if (recordings.isNotEmpty()) {
                     item("recordings-header") {
                         Text("Recordings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
@@ -294,6 +382,63 @@ internal fun OfflineDownloadsScreen(
                 }
             }
         }
+    }
+    seriesDetails?.let { job ->
+        val closeFocus = remember(job.id) { FocusRequester() }
+        NikChoiceSheet(onDismissRequest = { seriesDetails = null },
+            modifier = Modifier.initialFocusEntry(closeFocus),
+            title = { Text(job.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(job.cardState().status)
+                    Text(job.cardState().count, color = Color(0xFFBDC3CF))
+                    Text("Completed episodes stay in Offline downloads when this queue is paused or cancelled.",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFBDC3CF))
+                    job.error?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            dismissButton = { NikTvTextActionButton(onClick = {
+                seriesDetails = null
+                pendingSeriesDeletion = job
+            }) { Text("Delete series downloads", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { NikTvSecondaryActionButton(onClick = { seriesDetails = null },
+                modifier = Modifier.focusRequester(closeFocus)) { Text("Close") } })
+    }
+    pendingSeriesDeletion?.let { job ->
+        val deleting = job.id in busySeriesJobs
+        val keepFocus = remember(job.id) { FocusRequester() }
+        AlertDialog(onDismissRequest = { if (!deleting) pendingSeriesDeletion = null },
+            modifier = Modifier.initialFocusEntry(keepFocus),
+            shape = RoundedCornerShape(24.dp), containerColor = Color(0xFF1D222D),
+            titleContentColor = Color.White, textContentColor = Color(0xFFBDC3CF),
+            title = { Text("Delete series downloads?") },
+            text = { Text("Delete the downloaded episodes and partial files for “${job.title}” from this device? This also removes its download queue.") },
+            dismissButton = { NikTvSecondaryActionButton(onClick = { if (!deleting) pendingSeriesDeletion = null },
+                modifier = Modifier.widthIn(min = 112.dp).focusRequester(keepFocus)) { Text("Keep files") } },
+            confirmButton = { NikTvPrimaryActionButton(onClick = {
+                changeSeriesJob(job, afterSuccess = {
+                    // Keep the confirmation's window until the removed card is
+                    // gone, then restore a surviving target before dismissal.
+                    snapshotFlow { job.id !in renderedSeriesIds }.first { it }
+                    if (remoteNavigationActive) {
+                        if (seriesJobs.isNotEmpty() || entries.isNotEmpty() || recordings.isNotEmpty()) {
+                            val first = if (hasEntryMedia) {
+                                if (seriesJobs.isEmpty()) 1 else seriesJobs.size + 2
+                            } else 1
+                            if (listState.layoutInfo.totalItemsCount > 0)
+                                listState.scrollToItem(first.coerceAtMost(listState.layoutInfo.totalItemsCount - 1))
+                        }
+                        repeat(6) {
+                            withFrameNanos { }
+                            if (runCatching { entryFocusRequester.requestFocus() }.getOrDefault(false)) {
+                                pendingSeriesDeletion = null
+                                return@changeSeriesJob
+                            }
+                        }
+                    }
+                    pendingSeriesDeletion = null
+                }) { SeriesDownloadJobs.delete(context, job.id, job.owner) }
+            }, modifier = Modifier.widthIn(min = 112.dp)) { Text(if (deleting) "Deleting…" else "Delete files") } })
     }
     if (importingRecordings && owner != null) AlertDialog(
         onDismissRequest = { importingRecordings = false }, title = { Text("Import device recordings?") },

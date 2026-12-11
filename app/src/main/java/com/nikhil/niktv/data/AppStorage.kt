@@ -36,14 +36,17 @@ suspend fun appStorageSnapshot(
     // cachedMediaBytes(), avoiding both unrelated public files and double-counting.
     val trackedPublicBytes = offlineDownloads
         .asSequence()
-        .filter { it.downloadId >= 0L || it.requestId.startsWith("hls-export:") }
+        .filter { it.downloadId >= 0L || it.requestId.startsWith("hls-export:") ||
+            it.requestId.startsWith(SeriesDownloadFiles.PREFIX) ||
+            it.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX) }
         .distinctBy { "${it.downloadId}|${it.requestId}" }
         .sumOf { entry ->
-            OfflineMediaDownloads.info(
-                appContext,
-                entry.requestId,
-                entry.downloadId
-            ).bytesDownloaded.coerceAtLeast(0L)
+            val info = OfflineMediaDownloads.info(appContext, entry.requestId, entry.downloadId)
+            // Series HTTP partials and torrent pieces are measured physically below;
+            // only completed public outputs belong in this bucket.
+            if ((entry.requestId.startsWith(SeriesDownloadFiles.PREFIX) ||
+                    entry.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX)) &&
+                info.status != OfflineDownloadStatus.COMPLETE) 0L else info.bytesDownloaded.coerceAtLeast(0L)
         }
 
     val artworkDirectory = File(appContext.cacheDir, "artwork_cache")
@@ -53,6 +56,7 @@ suspend fun appStorageSnapshot(
     val torrentStreams = File(appContext.cacheDir, "torrent_streams")
     val torrentPartials = File(appContext.filesDir, "torrent_partial")
     val torrentDownloads = File(appContext.filesDir, "torrent_downloads")
+    val seriesPartials = File(appContext.filesDir, "series_partials")
     val retainedStreams = File(appContext.filesDir, "torrent_stream_cache")
     val namedCacheBytes = directorySize(artworkDirectory) + directorySize(sharedArtworkDirectory) + directorySize(subtitleDirectory)
     // discovery_preview is deliberately unnamed: its bounded public metadata is
@@ -66,7 +70,8 @@ suspend fun appStorageSnapshot(
         availableBytes = stats.availableBytes,
         offlineDownloadBytes = trackedPublicBytes + directorySize(torrentDownloads),
         mediaCacheBytes = OfflineMediaDownloads.cachedMediaBytes(appContext) + directorySize(hlsDirectory) +
-            TorrentStreamCache.allocatedBytes(torrentStreams) + TorrentStreamCache.allocatedBytes(torrentPartials) + TorrentStreamCache.allocatedBytes(retainedStreams),
+            TorrentStreamCache.allocatedBytes(torrentStreams) + TorrentStreamCache.allocatedBytes(torrentPartials) + TorrentStreamCache.allocatedBytes(retainedStreams) +
+            TorrentStreamCache.allocatedBytes(seriesPartials),
         artworkCacheBytes = directorySize(artworkDirectory) + directorySize(sharedArtworkDirectory),
         subtitleCacheBytes = directorySize(subtitleDirectory),
         hlsWorkingBytes = 0L,

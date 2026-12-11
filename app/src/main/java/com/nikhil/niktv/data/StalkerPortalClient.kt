@@ -32,7 +32,9 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** Clean-room Stalker/MAG portal client. The user must have permission to access the configured portal. */
-class StalkerPortalClient(private val context: Context) {
+class StalkerPortalClient(private val context: Context,
+    private val backgroundRequests: Boolean = false,
+    private val checkRequestAllowed: () -> Unit = {}) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val cookies = PortalCookieJar()
     private val http = OkHttpClient.Builder()
@@ -157,8 +159,10 @@ class StalkerPortalClient(private val context: Context) {
     }
 
     suspend fun authenticate(profile: PortalProfile): PortalSession = authMutex.withLock { withContext(Dispatchers.IO) {
+        checkRequestAllowed()
         if (profile.portalType == PortalType.XTREAM) return@withContext authenticateXtream(profile)
         val configuredProfile = RemoteCredentials.currentStalkerConnection(context, profile)
+        checkRequestAllowed()
         val normalized = normalizePortal(configuredProfile.portalUrl)
         val generatedIdentity = cast4kLegacyDeviceIdentity(context)
         val clean = configuredProfile.copy(
@@ -517,7 +521,7 @@ class StalkerPortalClient(private val context: Context) {
             error("This episode is no longer listed by the provider. Refresh the series.")
         }
         if (type == CatalogType.SERIES && series != null) {
-            return episodes(session, series).firstOrNull { it.id == item.id ||
+            return xtreamEpisodes(session, series).firstOrNull { it.id == item.id ||
                 (it.portalEpisodeId != null && it.portalEpisodeId == item.portalEpisodeId && it.episodeNumber == item.episodeNumber) }
                 ?: error("This episode is no longer listed by the provider. Refresh the series.")
         }
@@ -609,6 +613,81 @@ class StalkerPortalClient(private val context: Context) {
 
     suspend fun episodes(session: PortalSession, series: MediaItem): List<MediaItem> =
         episodeSeason(session, series, SeriesStartSeason.FIRST).episodes
+
+    /** A download manifest is complete only after every root and season page has finished.
+     * Keep raw root rows: selecting a season before pagination loses later mixed-season rows. */
+    internal suspend fun allSeriesEpisodes(session: PortalSession, series: MediaItem,
+        onPage: suspend () -> Unit = {}): List<MediaItem> = withContext(Dispatchers.IO) {
+        checkRequestAllowed()
+        if (session.profile.portalType == PortalType.XTREAM) {
+            onPage()
+            return@withContext xtreamEpisodes(session, series).also {
+                check(it.isNotEmpty()) { "This series has no downloadable episodes." }
+            }
+        }
+        val episodes = linkedMapOf<String, MediaItem>()
+        val seasons = linkedMapOf<String, Int?>()
+        suspend fun collectPages(seasonId: String?, seasonNumber: Int?) {
+            val seenRows = mutableSetOf<String>()
+            var page = 1
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                checkRequestAllowed()
+                onPage()
+                val root = seasonId == null
+                val payload = if (root && page == 1 && series.vodSeriesContainer) vodRoot(session, series)
+                    else request(session.profile, session.endpointUrl, session, authorizedParams(session, mapOf(
+                        "type" to "vod", "action" to "get_ordered_list", "movie_id" to series.id,
+                        "category" to if (root && series.vodSeriesContainer) series.portalCategoryId.orEmpty() else series.id,
+                        "season_id" to (seasonId ?: if (series.vodSeriesContainer) "" else "0"),
+                        "episode_id" to if (root && series.vodSeriesContainer) "" else "0", "p" to page.toString()
+                    ))).payload()
+                check(!portalAuthorizationRejected(payload)) { "Authorization failed" }
+                check(payload is JsonArray || payload is JsonObject &&
+                    payload.values.any { it is JsonArray || it is JsonObject }) {
+                    "The provider returned invalid episode information. The series download was not started."
+                }
+                val rows = payload.arrayFromData()
+                val implicitSeasonList = root && stalkerEpisodeItems(rows, series).isEmpty()
+                val seasonRows = if (root) rows.filter { node ->
+                    val row = node as? JsonObject ?: return@filter false
+                    // Some season-list responses omit is_season, but identify season_id.
+                    val isSeason = row.boolish("is_season") ||
+                        (!row.boolish("is_episode") && row["series"] !is JsonArray && row.string("cmd").isNullOrBlank() &&
+                            listOf("episode_number", "series_number", "episode", "episode_id").none { row.string(it) != null } &&
+                            (listOf("season_id", "season_number", "season").any { row.string(it) != null } ||
+                                implicitSeasonList && row.string("id") != null))
+                    if (isSeason) {
+                        val id = row.string("season_id") ?: row.string("id")
+                            ?: error("The provider returned a season without an identity.")
+                        if (id !in seasons) seasons[id] = row.string("season_number")?.toIntOrNull()
+                            ?: row.string("season")?.toIntOrNull()
+                    }
+                    isSeason
+                }.toSet() else emptySet()
+                stalkerEpisodeItems(rows.filterNot { it in seasonRows }, series, seasonNumber, seasonId).forEach { episode ->
+                    episodes.putIfAbsent(episode.id, episode)
+                }
+                check(episodes.size <= 100_000 && seasons.size <= 1_000) {
+                    "The provider's episode list is too large to download safely."
+                }
+                val hasMore = episodePayloadHasMore(payload, page)
+                if (rows.isEmpty()) {
+                    check(!hasMore) { "The provider returned an incomplete episode page. Retry the series download." }
+                    break
+                }
+                val advanced = rows.map { seenRows.add(it.toString()) }.any { it }
+                check(advanced || !hasMore) { "The provider repeated an episode page. Retry the series download." }
+                if (!hasMore) break
+                check(page < 2_000) { "The provider's episode pagination did not finish. Retry the series download." }
+                page++
+            }
+        }
+        collectPages(null, null)
+        seasons.entries.toList().forEachIndexed { index, (id, number) -> collectPages(id, number ?: index + 1) }
+        check(episodes.isNotEmpty()) { "This series has no downloadable episodes." }
+        episodes.values.sortedWith(compareBy<MediaItem>({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: Int.MAX_VALUE }, { it.id }))
+    }
 
     suspend fun episodeSeason(
         session: PortalSession,
@@ -771,14 +850,10 @@ class StalkerPortalClient(private val context: Context) {
     ): MediaItem = withContext(Dispatchers.IO) {
         if (item.id.isBlank()) return@withContext item
         if (session.profile.portalType == PortalType.XTREAM) {
-            val response = gatedRequest(session.profile.portalUrl,
+            val response = xtreamRequest(session.profile, "get_short_epg", streamId = item.id,
                 background = !userSelected,
                 minimumSpacingMillis = GUIDE_REQUEST_SPACING_MS,
-                onWait = onProviderWait
-            ) {
-                onRequestStarted()
-                xtreamRequest(session.profile, "get_short_epg", streamId = item.id)
-            }
+                onProviderWait = onProviderWait, onRequestStarted = onRequestStarted)
             val now = System.currentTimeMillis()
             val entries = response.xtreamEpgEntries()
             if (entries.isEmpty()) {
@@ -887,7 +962,7 @@ class StalkerPortalClient(private val context: Context) {
         pattern.find(this)?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
-    private fun authenticateXtream(profile: PortalProfile): PortalSession {
+    private suspend fun authenticateXtream(profile: PortalProfile): PortalSession {
         require(profile.username.isNotBlank()) { "Xtream username is required" }
         require(profile.password.isNotBlank()) { "Xtream password is required" }
         val clean = profile.copy(portalUrl = normalizeXtreamUrl(profile.portalUrl))
@@ -901,7 +976,7 @@ class StalkerPortalClient(private val context: Context) {
         return PortalSession(clean, "xtream", "${clean.portalUrl}/player_api.php", "", "", "")
     }
 
-    private fun xtreamCategories(session: PortalSession, type: CatalogType): List<Category> {
+    private suspend fun xtreamCategories(session: PortalSession, type: CatalogType): List<Category> {
         val action = when (type) {
             CatalogType.LIVE_TV -> "get_live_categories"
             CatalogType.MOVIES -> "get_vod_categories"
@@ -979,7 +1054,7 @@ class StalkerPortalClient(private val context: Context) {
         }.drop(offset).take(limit)
     }
 
-    private fun xtreamEpisodes(session: PortalSession, series: MediaItem): List<MediaItem> {
+    private suspend fun xtreamEpisodes(session: PortalSession, series: MediaItem): List<MediaItem> {
         val profile = session.profile
         val response = xtreamRequest(profile, action = "get_series_info", seriesId = series.id) as? JsonObject
             ?: error("Xtream server returned invalid series information")
@@ -998,6 +1073,7 @@ class StalkerPortalClient(private val context: Context) {
                 description = info?.string("plot") ?: info?.string("releasedate"),
                 seasonNumber = season,
                 episodeNumber = episode,
+                streamType = extension,
                 episodeAirDate = info?.providerEpisodeAirDate() ?: node.providerEpisodeAirDate(),
                 episodeAddedAtMillis = node.providerEpisodeAddedTime() ?: info?.providerEpisodeAddedTime()
             )
@@ -1013,7 +1089,10 @@ class StalkerPortalClient(private val context: Context) {
         else -> emptyList()
     }
 
-    private fun xtreamRequest(profile: PortalProfile, action: String? = null, categoryId: String? = null, seriesId: String? = null, streamId: String? = null): JsonElement {
+    private suspend fun xtreamRequest(profile: PortalProfile, action: String? = null, categoryId: String? = null,
+        seriesId: String? = null, streamId: String? = null, background: Boolean = backgroundRequests,
+        minimumSpacingMillis: Long = MIN_REQUEST_SPACING_MS, onProviderWait: (Long) -> Unit = {},
+        onRequestStarted: () -> Unit = {}): JsonElement {
         val url = "${profile.portalUrl}/player_api.php".toHttpUrl().newBuilder()
             .addQueryParameter("username", profile.username)
             .addQueryParameter("password", profile.password)
@@ -1021,20 +1100,38 @@ class StalkerPortalClient(private val context: Context) {
             .apply { action?.let { addQueryParameter("action", it) }; categoryId?.let { addQueryParameter("category_id", it) }; seriesId?.let { addQueryParameter("series_id", it) } }
             .build()
         val request = Request.Builder().url(url).header("User-Agent", "NikTV/0.1 Android").header("Accept", "application/json").build()
-        val initialResponse = http.newCall(request).execute()
-        val compatibilityUrl = initialResponse.priorResponse?.let {
-            xtreamInfoPortFallback(url, initialResponse.request.url, initialResponse.code)
-        }
-        val effectiveResponse = if (compatibilityUrl != null) {
-            initialResponse.close()
-            http.newCall(request.newBuilder().url(compatibilityUrl).build()).execute()
-        } else initialResponse
-        effectiveResponse.use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) error("Xtream server returned HTTP ${response.code}")
-            if (body.isBlank()) error("Xtream server returned an empty response")
-            return parsePortalResponse(body)
-        }
+        suspend fun execute(target: Request, allowCompatibility: Boolean): Pair<JsonElement?, HttpUrl?> =
+            gatedRequest(target.url.toString(), background, minimumSpacingMillis,
+                checkAllowed = { checkRequestAllowed(); checkTrafficCooldown() }, onWait = onProviderWait) {
+                checkRequestAllowed()
+                onRequestStarted()
+                http.newCall(target).readCancellable { response ->
+                    val fallback = if (allowCompatibility && response.priorResponse != null)
+                        xtreamInfoPortFallback(url, response.request.url, response.code) else null
+                    if (fallback != null) null to fallback else {
+                        val payload = response.body
+                        check((payload?.contentLength() ?: 0L) <= MAX_PORTAL_JSON_BYTES) { "Xtream episode information is too large" }
+                        val body = payload?.source()?.let { source ->
+                            source.request(MAX_PORTAL_JSON_BYTES + 1L)
+                            check(source.buffer.size <= MAX_PORTAL_JSON_BYTES) { "Xtream episode information is too large" }
+                            source.buffer.readUtf8()
+                        }.orEmpty()
+                        if (!response.isSuccessful) {
+                            val retry = providerRetryAfterSeconds(response.header("Retry-After"))
+                            if (response.code == 429) recordRateLimit(retry, profile)
+                            throw PortalHttpException(response.code, retry, "Xtream server returned HTTP ${response.code}",
+                                authorizationRejected = portalAuthorizationRejected(body))
+                        }
+                        check(body.isNotBlank()) { "Xtream server returned an empty response" }
+                        check(!portalAuthorizationRejected(body)) { "Authorization failed" }
+                        clearRateLimitStrikes()
+                        parsePortalResponse(body) to null
+                    }
+                }
+            }
+        val (result, compatibilityUrl) = execute(request, true)
+        if (result != null) return result
+        return requireNotNull(execute(request.newBuilder().url(requireNotNull(compatibilityUrl)).build(), false).first)
     }
 
     private fun normalizeXtreamUrl(value: String): String = value.trim().trimEnd('/').let {
@@ -1111,7 +1208,7 @@ class StalkerPortalClient(private val context: Context) {
         endpointUrl: String,
         session: PortalSession?,
         params: Map<String, String>,
-        background: Boolean = params["action"] in setOf("get_short_epg", "get_epg_info"),
+        background: Boolean = backgroundRequests || params["action"] in setOf("get_short_epg", "get_epg_info"),
         onProviderWait: (Long) -> Unit = {},
         onRequestStarted: () -> Unit = {},
         maximumResponseBytes: Long = MAX_PORTAL_JSON_BYTES
@@ -1122,9 +1219,10 @@ class StalkerPortalClient(private val context: Context) {
             "get_short_epg" -> GUIDE_REQUEST_SPACING_MS
             else -> if (!params["search"].isNullOrBlank()) SEARCH_REQUEST_SPACING_MS else MIN_REQUEST_SPACING_MS
         },
-        checkAllowed = ::checkTrafficCooldown,
+        checkAllowed = { checkRequestAllowed(); checkTrafficCooldown() },
         onWait = onProviderWait
     ) {
+        checkRequestAllowed()
         onRequestStarted()
         if (com.nikhil.niktv.BuildConfig.DEBUG && params["action"] in setOf("get_ordered_list", "create_link")) {
             android.util.Log.i("NikTvTransition", "portal_request action=${params["action"]} " +
@@ -1172,6 +1270,7 @@ class StalkerPortalClient(private val context: Context) {
             if (body.isBlank()) {
                 error(buildDiagnostic(endpointUrl, params, response.code, response.header("Content-Type"), body, profile, session))
             }
+            if (portalAuthorizationRejected(body)) error("Authorization failed")
             try {
                 parsePortalResponse(body).also { clearRateLimitStrikes() }
             } catch (error: Exception) {

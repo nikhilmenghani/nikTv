@@ -12,7 +12,7 @@ import java.io.File
 internal object TorrentDownloadExport {
     fun publish(context: Context, job: TorrentDownloadJob, source: File,
         pending: (String) -> Unit): String {
-        val name = job.fileName.substringAfterLast('/').substringAfterLast('\\')
+        val name = (job.publicationName ?: job.fileName).substringAfterLast('/').substringAfterLast('\\')
             .substringBeforeLast('.', job.fileName).replace(Regex("[^\\p{L}\\p{N} ._-]"), "_")
             .trim().take(100).ifBlank { "NikTV download" } + "-${job.id}.${job.extension}"
         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(job.extension)
@@ -23,7 +23,7 @@ internal object TorrentDownloadExport {
                 ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                     put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/NikTV")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/${validatedTorrentDownloadDirectory(job.destinationPath)}")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }) ?: error("Could not create Downloads/NikTV file")
             try {
@@ -39,7 +39,7 @@ internal object TorrentDownloadExport {
                 throw error
             }
         }
-        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NikTV")
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), validatedTorrentDownloadDirectory(job.destinationPath))
         check(directory.isDirectory || directory.mkdirs()) { "Could not access Downloads/NikTV" }
         val target = File(directory, name)
         pending(Uri.fromFile(target).toString())

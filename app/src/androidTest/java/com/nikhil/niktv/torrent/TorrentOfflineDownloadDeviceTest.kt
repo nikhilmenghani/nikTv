@@ -17,7 +17,6 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
-import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -114,15 +113,15 @@ class TorrentOfflineDownloadDeviceTest {
             val finishedMs = SystemClock.elapsedRealtime() - started
             TorrentDownloadWorker.regressionOptions = null
             val uri = checkNotNull(OfflineMediaDownloads.playableUri(context, requestId, ""))
-            assertTrue("Offline playback must use a persistent local file", uri.startsWith("file:"))
-            val file = File(android.net.Uri.parse(uri).path!!)
-            assertTrue(file.canonicalPath.startsWith(File(context.filesDir, "torrent_downloads").canonicalPath + File.separator))
-            assertEquals(video.sizeBytes, file.length())
+            assertTrue("Offline playback uses a local published URI", android.net.Uri.parse(uri).scheme in setOf("content", "file"))
+            if (android.os.Build.VERSION.SDK_INT >= 29) assertTrue("Scoped storage publishes a MediaStore URI", uri.startsWith("content:"))
+            assertEquals(video.sizeBytes, context.contentResolver.openAssetFileDescriptor(android.net.Uri.parse(uri), "r")!!.use { it.length })
+            assertEquals(uri, TorrentOfflineDownloads.load(context, requestId.removePrefix(TorrentOfflineDownloads.PREFIX))?.outputUri)
             await("Partial cache is removed after successful move", 5_000) {
                 !File(context.filesDir, "torrent_partial/${requestId.removePrefix(TorrentOfflineDownloads.PREFIX)}").exists()
             }
             val prefix = ByteArray(32768)
-            RandomAccessFile(file, "r").use { it.readFully(prefix) }
+            java.io.DataInputStream(context.contentResolver.openInputStream(android.net.Uri.parse(uri))!!).use { it.readFully(prefix) }
             val digest = MessageDigest.getInstance("SHA-256").digest(prefix).joinToString("") { "%02x".format(it) }
             assertEquals(args.getString("torrent_download_prefix_sha256") ?: args.getString("torrent_prefix_sha256"), digest)
             val activity = checkNotNull(host)
@@ -151,7 +150,7 @@ class TorrentOfflineDownloadDeviceTest {
                 main { ready = player?.isPlaying == true && (player?.currentPosition ?: 0) >= target - 500 }
                 ready
             }
-            File(evidence, "result.txt").writeText("PASS actualWorkManager verifiedMove persistentUri mismatchedIndexExactNameFallback offlineDecoded seekMs=${SystemClock.elapsedRealtime() - seekStart} downloadMs=$finishedMs bytes=${file.length()}\n")
+            File(evidence, "result.txt").writeText("PASS actualWorkManager verifiedMove persistentUri mismatchedIndexExactNameFallback offlineDecoded seekMs=${SystemClock.elapsedRealtime() - seekStart} downloadMs=$finishedMs bytes=${video.sizeBytes}\n")
         } catch (failure: Throwable) {
             File(evidence, "failure.txt").writeText(failure.stackTraceToString())
             throw failure
@@ -159,6 +158,204 @@ class TorrentOfflineDownloadDeviceTest {
             TorrentDownloadWorker.regressionOptions = null
             host?.let { main { it.finish() } }
             handle?.let { OfflineMediaDownloads.remove(context, it.requestId) }
+        }
+    }
+
+    @Test fun twoEpisodeWorkersPauseResumeAndPublishVerifiedSeekableFiles() = runBlocking {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val args = InstrumentationRegistry.getArguments()
+        val port = args.getString("torrent_peer_port")?.toIntOrNull()
+        val expected = args.getString("series_download_sha256")
+        assumeTrue("Generated loopback series peer and expected full hash required", port != null && expected != null)
+        val descriptors = (1..2).map { File(context.filesDir, "series-download-$it.torrent") }
+        descriptors.forEach { assertTrue("Install both generated descriptors before running this test", it.isFile) }
+        (context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
+            .setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
+        val owner = UserScope("series-native-fixture", "parallel-owner")
+        val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val settings = TorrentEngineOptions(discovery = false, peerHost = "127.0.0.1", peerPort = port!!,
+            allowLocalDescriptor = true, downloadLimitBytesPerSecond = 256 * 1024, trace = { trace.add(it) })
+        val videos = descriptors.map { descriptor ->
+            val probe = TorrentStreamEngine(context, settings)
+            try { probe.prepare(descriptor.toURI().toString()).single() }
+            finally { probe.closeAndAwait() }
+        }
+        val handles = mutableListOf<OfflineDownloadHandle>()
+        var host: PlaybackFixtureHostActivity? = null
+        val evidence = File(context.getExternalFilesDir(null), "series-torrent-offline-evidence").apply { mkdirs() }
+        try {
+            host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+            TorrentDownloadWorker.regressionOptions = settings
+            val directory = "NikTV/Fixture-owner/Torrents/Generated-series/Season 01"
+            descriptors.forEachIndexed { index, descriptor ->
+                val video = videos[index]
+                handles += TorrentOfflineDownloads.enqueue(context, "series-fixture-${index + 1}", "Fixture episode ${index + 1}",
+                    descriptor.toURI().toString(), video.index, video.name, video.sizeBytes, owner,
+                    destinationPath = directory, publicationName = "S01E0${index + 1} - Generated fixture.mp4")
+            }
+            // This condition cannot pass with the old single download permit.
+            await("Both episode transfers advance concurrently before either finishes", 60_000) {
+                handles.all { handle -> TorrentOfflineDownloads.info(context, handle.requestId).let {
+                    check(it.status != OfflineDownloadStatus.FAILED) { "An episode worker failed" }
+                    it.status == OfflineDownloadStatus.DOWNLOADING && it.bytesDownloaded >= 64 * 1024 && it.bytesDownloaded < it.totalBytes!!
+                } }
+            }
+            val firstId = handles[0].requestId.removePrefix(TorrentOfflineDownloads.PREFIX)
+            val original = requireNotNull(TorrentOfflineDownloads.load(context, firstId))
+            val secondBefore = TorrentOfflineDownloads.info(context, handles[1].requestId).bytesDownloaded
+            TorrentOfflineDownloads.pause(context, handles[0].requestId, owner)
+            val paused = requireNotNull(TorrentOfflineDownloads.load(context, firstId))
+            assertEquals("paused", paused.state)
+            assertEquals(OfflineDownloadStatus.PAUSED, TorrentOfflineDownloads.info(context, handles[0].requestId).status)
+            assertTrue("Pause preserves downloaded partial pieces", TorrentStreamCache.allocatedBytes(
+                File(context.filesDir, "torrent_partial/$firstId")) > 0)
+            assertEquals(original.source, paused.source)
+            assertTrue(paused.generation > original.generation)
+            await("The other episode continues while the first is paused", 30_000) {
+                TorrentOfflineDownloads.info(context, handles[1].requestId).let {
+                    it.status == OfflineDownloadStatus.COMPLETE || it.bytesDownloaded > secondBefore
+                }
+            }
+            TorrentOfflineDownloads.resume(context, handles[0].requestId, owner)
+            val resumed = requireNotNull(TorrentOfflineDownloads.load(context, firstId))
+            assertEquals(paused.id, resumed.id)
+            assertNotEquals("A resumed generation gets a fresh WorkManager execution", paused.workId, resumed.workId)
+            assertTrue(resumed.generation > paused.generation)
+            await("Both resumed/parallel episode files finish", 180_000) {
+                handles.all { handle -> TorrentOfflineDownloads.info(context, handle.requestId).let {
+                    check(it.status != OfflineDownloadStatus.FAILED) { "An episode download failed after resume" }
+                    it.status == OfflineDownloadStatus.COMPLETE
+                } }
+            }
+            assertTrue("Resumed native engine rechecks retained pieces instead of discarding the cache",
+                trace.any { it.contains("cache-recheck started") })
+            File(evidence, "native-trace.txt").writeText(trace.joinToString("\n"))
+            val activity = requireNotNull(host)
+            val publishedUris = mutableSetOf<String>()
+            handles.forEachIndexed { index, handle ->
+                val uri = android.net.Uri.parse(requireNotNull(TorrentOfflineDownloads.playableUri(context, handle.requestId)))
+                assertEquals("content", uri.scheme)
+                assertTrue("Each episode has its own published file", publishedUris.add(uri.toString()))
+                await("Completed episode releases its private partial", 10_000) {
+                    !File(context.filesDir, "torrent_partial/${handle.requestId.removePrefix(TorrentOfflineDownloads.PREFIX)}").exists()
+                }
+                val digest = MessageDigest.getInstance("SHA-256")
+                val count = context.contentResolver.openInputStream(uri)!!.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var bytes = 0L
+                    while (true) { val read = input.read(buffer); if (read < 0) break; digest.update(buffer, 0, read); bytes += read }
+                    bytes
+                }
+                assertEquals(videos[index].sizeBytes, count)
+                assertEquals("Pause/reopen preserves every payload byte", expected,
+                    digest.digest().joinToString("") { "%02x".format(it) })
+                context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                    android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!.use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertTrue(cursor.getString(0).contains("$directory/"))
+                    assertTrue(cursor.getString(1).startsWith("S01E0${index + 1}"))
+                }
+                main { activity.setContent { MaterialTheme(colorScheme = NikColors) { androidx.compose.runtime.key(uri) {
+                    PlayerScreen(PlayingMedia(MediaItem("offline-$index", "Verified offline episode", null, null), uri.toString(),
+                        CatalogType.SERIES, externalPlayback = true), onBack = {}, onRetry = {}, onRetryAlternateDecoder = {},
+                        onPlaybackAuthorizationFailure = {}, onPlayPrevious = {}, onPlayNext = {}, onProgress = { _, _, _ -> },
+                        playbackEngine = PlaybackEngine.MEDIA3, controlsTimeoutSeconds = 0, startFullscreen = true)
+                } } } }
+                var player: Player? = null
+                var entryCounter: androidx.media3.exoplayer.DecoderCounters? = null
+                var entryFrames = -1
+                var diagnostic = "No matching source yet"
+                fun describe(native: androidx.media3.exoplayer.ExoPlayer?, counter: androidx.media3.exoplayer.DecoderCounters?) {
+                    diagnostic = "expected=$uri actual=${native?.currentMediaItem?.localConfiguration?.uri} " +
+                        "state=${native?.playbackState} playing=${native?.isPlaying} position=${native?.currentPosition} " +
+                        "duration=${native?.duration} player=${System.identityHashCode(native)} counter=${System.identityHashCode(counter)} " +
+                        "frames=${counter?.renderedOutputBufferCount}"
+                }
+                try {
+                    await("Published episode ${index + 1} acknowledges its source and decodes fresh frames", 30_000) {
+                        var decoded = false
+                        main {
+                            val native = playerView(activity.window.decorView)?.player as? androidx.media3.exoplayer.ExoPlayer
+                            val counter = native?.videoDecoderCounters
+                            counter?.ensureUpdated()
+                            describe(native, counter)
+                            if (native?.currentMediaItem?.localConfiguration?.uri == uri && counter != null) {
+                                if (player !== native || entryCounter !== counter) {
+                                    player = native; entryCounter = counter; entryFrames = counter.renderedOutputBufferCount
+                                } else decoded = native.isPlaying && counter.renderedOutputBufferCount > entryFrames + 8
+                            }
+                        }
+                        decoded
+                    }
+                    var target = 0L
+                    var frames = 0
+                    var beforeSeekCounter: androidx.media3.exoplayer.DecoderCounters? = null
+                    main {
+                        val native = player as androidx.media3.exoplayer.ExoPlayer
+                        beforeSeekCounter = native.videoDecoderCounters
+                        beforeSeekCounter?.ensureUpdated()
+                        frames = beforeSeekCounter?.renderedOutputBufferCount ?: 0
+                        target = (native.duration * 3 / 4).coerceAtLeast(1_000)
+                        native.seekTo(target)
+                    }
+                    await("Published episode ${index + 1} renders new frames after seek", 10_000) {
+                        var decoded = false
+                        main {
+                            val native = player as? androidx.media3.exoplayer.ExoPlayer
+                            val counter = native?.videoDecoderCounters
+                            counter?.ensureUpdated()
+                            describe(native, counter)
+                            val advanced = counter != null && if (counter === beforeSeekCounter)
+                                counter.renderedOutputBufferCount > frames + 2 else counter.renderedOutputBufferCount > 2
+                            decoded = native?.currentMediaItem?.localConfiguration?.uri == uri && native.isPlaying &&
+                                native.currentPosition >= target - 500 && advanced
+                        }
+                        decoded
+                    }
+                    File(evidence, "episode-${index + 1}.txt").writeText("PASS fullHash=$expected bytes=$count seekTargetMs=$target\n$diagnostic\n")
+                } finally {
+                    ins.sendStatus(2, android.os.Bundle().apply { putString("stream", "\nEpisode ${index + 1}: $diagnostic\n") })
+                }
+            }
+            File(evidence, "result.txt").writeText("PASS twoConcurrentTransfers durablePause retainedPieces newWorkGeneration twoPublicUris twoFullHashes twoDecoded twoSeeks\n")
+        } catch (failure: Throwable) {
+            File(evidence, "failure.txt").writeText(failure.stackTraceToString())
+            throw failure
+        } finally {
+            TorrentDownloadWorker.regressionOptions = null
+            host?.let { main { it.finish() } }
+            handles.forEach { TorrentOfflineDownloads.remove(context, it.requestId) }
+        }
+    }
+
+    @Test fun rapidParallelNativeSessionStartupAndCloseRetainTheirOwners() = runBlocking {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val descriptors = (1..2).map { File(context.filesDir, "series-download-$it.torrent") }
+        assumeTrue("Generated local descriptors required", descriptors.all(File::isFile))
+        val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val settings = TorrentEngineOptions(discovery = false, allowLocalDescriptor = true,
+            trace = { trace.add(it) })
+        val gc = launch(Dispatchers.Default) {
+            while (isActive) { System.gc(); delay(30) }
+        }
+        try {
+            repeat(4) {
+                coroutineScope {
+                    descriptors.map { descriptor -> async(Dispatchers.IO) {
+                        val engine = TorrentStreamEngine(context, settings)
+                        try { assertTrue(engine.prepare(descriptor.toURI().toString()).single().sizeBytes > 0) }
+                        finally { engine.closeAndAwait() }
+                    } }.awaitAll()
+                }
+            }
+            assertEquals(8, trace.count { it.contains("native-start ready") })
+            assertEquals(8, trace.count { it.contains("native-stop finished") })
+        } finally {
+            gc.cancelAndJoin()
+            File(context.getExternalFilesDir(null), "series-native-lifecycle-trace.txt").writeText(trace.joinToString("\n"))
         }
     }
 }

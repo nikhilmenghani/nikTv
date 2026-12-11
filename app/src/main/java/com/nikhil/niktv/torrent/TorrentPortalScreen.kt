@@ -743,6 +743,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 val inList = state.library.isSaved(title)
                 val toggleSaved = { model.toggleSaved(title) }
                 val openMagnet = { manual = true }
+                val downloadEntireSeries = if (title.series) rememberSeriesDownloadAction(title.media, torrentCard = title) else null
                 var seriesExtras by remember(title.key) { mutableStateOf<String?>(null) }
                 var seriesDescriptionOpen by remember(title.key) { mutableStateOf(false) }
                 var seriesTrailerOpen by remember(title.key) { mutableStateOf(false) }
@@ -757,7 +758,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         onDescription = if (title.overview.isNullOrBlank()) null else ({ seriesDescriptionOpen = true }),
                         onWatchTrailer = if (title.adult) null else ({ seriesTrailerOpen = true }),
                         onRefreshMetadata = model::refreshEpisodeMetadata,
-                        onCast = { seriesExtras = "Cast" }, onRelated = { seriesExtras = "Related" })
+                        onCast = { seriesExtras = "Cast" }, onRelated = { seriesExtras = "Related" },
+                        onDownloadSeries = downloadEntireSeries)
                 }
                 seriesExtras?.let { kind -> TorrentSeriesExtras(title, kind, requester("series-options"),
                     close = { handoff("series-options") { seriesExtras = null } },

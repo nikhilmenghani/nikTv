@@ -62,6 +62,10 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
     private val pendingFlush = mutableSetOf<Int>()
     private var inFlightFlush: Set<Int>? = null
     private var manager: SessionManager? = null
+    // SWIG parameter/settings owners remain reachable through native teardown.
+    // Do not pass a temporary SessionParams into an asynchronously running session.
+    private var sessionParameters: SessionParams? = null
+    private var sessionSettings: SettingsPack? = null
     private var handle: TorrentHandle? = null
     private var info: TorrentInfo? = null
     private var cache: File? = null
@@ -204,7 +208,15 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                     .setString(settings_pack.string_types.outgoing_interfaces.swigValue(), "127.0.0.1")
                     .setBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue(), false)
                     .setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), false)
-                session.start(SessionParams(settings))
+                val parameters = SessionParams(settings)
+                sessionSettings = settings
+                sessionParameters = parameters
+                TorrentNativeLifecycle.serialized {
+                    ensureOpen()
+                    trace("native-start begin")
+                    session.start(parameters)
+                    trace("native-start ready")
+                }
                 if (ti != null) session.download(ti, dir, null, Priority.array(Priority.IGNORE, ti.numFiles()),
                     if (options.peerHost != null) listOf(TcpEndpoint(options.peerHost, options.peerPort)) else null, TorrentFlags.UPLOAD_MODE)
                 else session.download(source, dir, TorrentFlags.UPLOAD_MODE)
@@ -758,8 +770,22 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
         cleanupScope.launch {
             try {
                 opened?.stop()
-                val session = synchronized(nativeLock) { val old = manager; manager = null; handle = null; old }
-                runCatching { session?.stop() }
+                val owners = synchronized(nativeLock) {
+                    Triple(manager, sessionParameters, sessionSettings).also { manager = null; handle = null }
+                }
+                runCatching {
+                    TorrentNativeLifecycle.serialized {
+                        trace("native-stop begin")
+                        // These monitor roots also prevent an optimizer from treating
+                        // configuration owners as dead before the native stop returns.
+                        synchronized(owners.second ?: this@TorrentStreamEngine) {
+                            synchronized(owners.third ?: this@TorrentStreamEngine) { owners.first?.stop() }
+                        }
+                        trace("native-stop finished")
+                        // Release configuration only after stop joins native and alert workers.
+                        synchronized(nativeLock) { sessionParameters = null; sessionSettings = null }
+                    }
+                }
                 synchronized(cacheRegistryLock) { cache }?.let { dir ->
                     try {
                         val lease = streamLease

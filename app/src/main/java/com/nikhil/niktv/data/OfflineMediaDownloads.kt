@@ -158,6 +158,7 @@ object OfflineMediaDownloads {
 
     fun status(context: Context, requestId: String): OfflineDownloadStatus {
         if (requestId.isBlank()) return OfflineDownloadStatus.MISSING
+        if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) return SeriesDownloadFiles.info(context, requestId).status
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return TorrentOfflineDownloads.info(context, requestId).status
         hlsWorkInfo(context, requestId)?.let { work ->
             if (work.state == WorkInfo.State.SUCCEEDED &&
@@ -186,6 +187,7 @@ object OfflineMediaDownloads {
 
     fun info(context: Context, requestId: String): OfflineDownloadInfo {
         if (requestId.isBlank()) return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
+        if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) return SeriesDownloadFiles.info(context, requestId)
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return TorrentOfflineDownloads.info(context, requestId)
         hlsWorkInfo(context, requestId)?.let { work ->
             if (work.state == WorkInfo.State.SUCCEEDED &&
@@ -220,6 +222,7 @@ object OfflineMediaDownloads {
         if (downloadId >= 0L) systemDownloadInfo(context, downloadId) else info(context, requestId)
 
     fun playableUri(context: Context, requestId: String, sourceUrl: String, downloadId: Long = -1L): String? {
+        if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) return SeriesDownloadFiles.playableUri(context, requestId)
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return TorrentOfflineDownloads.playableUri(context, requestId)
         if (downloadId >= 0L) {
             return context.getSystemService(SystemDownloadManager::class.java)
@@ -245,6 +248,7 @@ object OfflineMediaDownloads {
         if (status(context, requestId, downloadId) != OfflineDownloadStatus.COMPLETE) return null
 
         val storedUri = when {
+            requestId.startsWith(SeriesDownloadFiles.PREFIX) -> SeriesDownloadFiles.playableUri(context, requestId)?.let(Uri::parse)
             downloadId >= 0L -> context.applicationContext
                 .getSystemService(SystemDownloadManager::class.java)
                 .getUriForDownloadedFile(downloadId)
@@ -270,6 +274,10 @@ object OfflineMediaDownloads {
     }
 
     fun remove(context: Context, requestId: String, downloadId: Long = -1L) {
+        if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) {
+            SeriesDownloadFiles.remove(context, requestId)
+            return
+        }
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) {
             TorrentOfflineDownloads.remove(context, requestId)
             return

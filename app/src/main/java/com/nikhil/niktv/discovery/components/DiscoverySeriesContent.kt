@@ -200,6 +200,8 @@ internal fun DiscoverySeriesContent(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val episodeContext = LocalContext.current
+    val downloadEntireSeries = rememberSeriesDownloadAction(series,
+        state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey())
     val episodeConfiguration = LocalConfiguration.current
     val episodeIsTv = episodeContext.isTvLikeDevice(episodeConfiguration)
     val remoteNavigationActive = episodeContext.usesRemoteNavigation(episodeConfiguration) ||
@@ -754,6 +756,11 @@ internal fun DiscoverySeriesContent(
                     NikMenuSheet(moreActionsExpanded,
                         { moreActionsExpanded = false }, title = "Series options") {
                         ProviderMetadataLookupMenuItem(series, CatalogType.SERIES) { moreActionsExpanded = false }
+                        downloadEntireSeries?.let { action ->
+                            NikDropdownMenuItem(text = { Text("Download entire series") },
+                                leadingIcon = { Icon(Icons.Default.Download, null) },
+                                onClick = { moreActionsExpanded = false; action() })
+                        }
                         NikDropdownMenuItem(text = { Text("Refresh episodes") }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
                             onClick = { moreActionsExpanded = false; refreshCatalog() })
                         NikDropdownMenuItem(text = { Text(if (state.useTmdbEpisodeMetadata) "Use IPTV episode details" else "Use TMDB episode details") },

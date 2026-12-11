@@ -23,7 +23,8 @@ internal fun TorrentSeriesDetailOptions(prefetchEnabled: Boolean, canPrefetch: B
     setPrefetch: (Boolean) -> Unit, filter: TorrentEpisodeFilter,
     setFilter: (TorrentEpisodeFilter) -> Unit, openMagnet: () -> Unit, modifier: Modifier = Modifier,
     onDescription: (() -> Unit)? = null, onWatchTrailer: (() -> Unit)? = null,
-    onRefreshMetadata: (() -> Unit)? = null, onCast: (() -> Unit)? = null, onRelated: (() -> Unit)? = null) {
+    onRefreshMetadata: (() -> Unit)? = null, onCast: (() -> Unit)? = null, onRelated: (() -> Unit)? = null,
+    onDownloadSeries: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val menuEntry = remember { FocusRequester() }
     val origin = remember { FocusRequester() }
@@ -51,6 +52,9 @@ internal fun TorrentSeriesDetailOptions(prefetchEnabled: Boolean, canPrefetch: B
                 modifier = Modifier.focusRequester(menuEntry),
                 leadingIcon = { Icon(Icons.Default.Link, null) },
                 onClick = { restoreOrigin = false; open = false; openMagnet() })
+            onDownloadSeries?.let { action -> NikDropdownMenuItem(text = { Text("Download entire series") },
+                leadingIcon = { Icon(Icons.Default.Download, null) },
+                onClick = { close(); action() }) }
             if (canPrefetch) NikDropdownMenuItem(
                 text = { Text("Prefetch next episode · ${if (prefetchEnabled) "On" else "Off"}") },
                 leadingIcon = { Icon(Icons.Default.Download, null) },
