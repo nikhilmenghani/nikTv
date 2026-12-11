@@ -941,6 +941,16 @@ fun PlayerScreen(
             return@DisposableEffect onDispose { }
         }
         val diagnostics = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onLoadStarted(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData
+            ) {
+                if (com.nikhil.niktv.data.AppDiagnosticCapture.enabled(context) && com.nikhil.niktv.data.AppDiagnosticCapture.sensitive(context))
+                    com.nikhil.niktv.data.AppDiagnosticCapture.recordSensitiveRequest(context,
+                        "PLAYER load task=${loadEventInfo.loadTaskId} type=${mediaLoadData.dataType} uri=${loadEventInfo.dataSpec.uri} headers=${media.streamRequestHeaders + loadEventInfo.dataSpec.httpRequestHeaders}")
+            }
+
             override fun onLoadCompleted(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
@@ -950,6 +960,8 @@ fun PlayerScreen(
                     mediaLoadData.mediaEndTimeMs != C.TIME_UNSET)
                     mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs else 0L
                 android.util.Log.i("NikTvStreamLoad", "type=${mediaLoadData.dataType} bytes=${loadEventInfo.bytesLoaded} elapsedMs=${loadEventInfo.loadDurationMs} mediaMs=$mediaMillis")
+                if (com.nikhil.niktv.data.AppDiagnosticCapture.enabled(context))
+                    android.util.Log.w("NikTvCapturedLoad", "type=${mediaLoadData.dataType} bytes=${loadEventInfo.bytesLoaded} elapsedMs=${loadEventInfo.loadDurationMs} mediaMs=$mediaMillis")
             }
             override fun onLoadError(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,

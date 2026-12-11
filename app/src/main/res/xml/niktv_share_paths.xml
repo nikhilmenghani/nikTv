@@ -5,4 +5,5 @@
     <external-path
         name="offline_downloads"
         path="Download/NikTV/" />
+    <cache-path name="diagnostics" path="diagnostics/" />
 </paths>

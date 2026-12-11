@@ -94,6 +94,7 @@ internal enum class SettingsPage(val destination: SettingsDestination, val title
     CATALOG_TRANSFER_PROGRESS(SettingsDestination.CATALOG, "Transfer progress", CATALOG_BACKUP),
     DEVICE_BACKUP(SettingsDestination.CATALOG, "Device backup", BACKUPS),
     BACKUP_DESTINATION(SettingsDestination.CATALOG, "Backup destination", BACKUPS),
+    DIAGNOSTICS(SettingsDestination.SYSTEM, "Diagnostics", APP),
     UPDATE_PREFERENCES(SettingsDestination.SYSTEM, "Update preferences", APP),
     RESET(SettingsDestination.SYSTEM, "Account & profile data", APP)
 }
@@ -121,6 +122,7 @@ internal fun compactSettingsPageFor(title: String): SettingsPage = when (title) 
     "Catalog backup" -> SettingsPage.CATALOG_BACKUP
     "Device backup" -> SettingsPage.DEVICE_BACKUP
     "Backup destination" -> SettingsPage.BACKUP_DESTINATION
+    "Diagnostics" -> SettingsPage.DIAGNOSTICS
     "Update preferences" -> SettingsPage.UPDATE_PREFERENCES
     "Data & reset" -> SettingsPage.RESET
     else -> SettingsPage.APP

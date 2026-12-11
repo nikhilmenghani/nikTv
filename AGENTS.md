@@ -2,6 +2,7 @@
 
 - Follow NikTV's existing visual design when adding or changing screens. Reuse `NikColors`, existing action buttons, glass surfaces, rounded shapes, and remote focus frames.
 - Keep layouts compact: restrained headings, small gaps, and controls sized for their content. Avoid oversized cards, excessive empty space, and expanding secondary actions inline.
+- Main Settings additions must use the existing SettingsSection card and SettingsPage/SettingsLinkRow navigation. SettingsControlRow has a transparent background and must not be appended as an ungrouped block on the page. Keep row descriptions brief; move feature controls to a child page when the overview would become crowded. Validate the overview and child route in portrait and landscape before installing a UI change.
 - Keep the current profile tiles visible together on ordinary phone and tablet layouts. Allow scrolling for larger profile collections and small windows.
 - Preserve the established Home artwork, hero fading, and navigation styling unless the task explicitly changes them.
 - Support touch, accessibility, keyboard, and TV remote navigation. Check relevant UI changes on phone and tablet; keep distinct actions as separate, reachable targets.

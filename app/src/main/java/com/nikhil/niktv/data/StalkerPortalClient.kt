@@ -37,6 +37,7 @@ class StalkerPortalClient(private val context: Context) {
     private val cookies = PortalCookieJar()
     private val http = OkHttpClient.Builder()
         .cookieJar(cookies)
+        .addNetworkInterceptor(DiagnosticHttpInterceptor(context))
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
         .build()

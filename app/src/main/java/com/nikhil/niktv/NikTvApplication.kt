@@ -18,6 +18,7 @@ class NikTvApplication : Application(), SingletonImageLoader.Factory {
     internal val setupReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     override fun onCreate() {
         super.onCreate()
+        com.nikhil.niktv.data.AppDiagnosticCapture.initialize(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 com.nikhil.niktv.data.ProfileStore(this@NikTvApplication).recoverPendingRestore()

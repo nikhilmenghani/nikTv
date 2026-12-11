@@ -13,6 +13,7 @@ internal fun portalDiagnosticIdentifier(value: String?): String? =
 
 /** Bounded device-local flight recorder. Only explicitly selected metadata is stored. */
 internal class PortalTrafficDiagnostics(context: Context, private val now: () -> Long = System::currentTimeMillis) {
+    private val contextForCapture = context.applicationContext
     private val prefs = context.getSharedPreferences("portal_traffic_diagnostics", Context.MODE_PRIVATE)
 
     private fun identity(profile: PortalProfile) = MessageDigest.getInstance("SHA-256")
@@ -28,6 +29,7 @@ internal class PortalTrafficDiagnostics(context: Context, private val now: () ->
             profile?.let { put("portal", it.portalType.name); put("account", identity(it)) }
             fields()
         }
+        if (AppDiagnosticCapture.enabled(contextForCapture)) android.util.Log.w("NikTvPortalTrace", event.toString())
         prefs.edit().putString("events", JsonArray((events() + event).takeLast(200)).toString()).apply()
     }
 

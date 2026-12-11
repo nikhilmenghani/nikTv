@@ -163,6 +163,7 @@ class CompactSettingsDeviceTest {
         cleanup: DownloadedApkCleanup? = null,
         parental: Boolean = false,
         phoneLandscape: Boolean = false,
+        phonePortrait: Boolean = false,
         test: (AtomicReference<PlaybackEngine>, AtomicBoolean, AtomicInteger) -> Unit,
     ) {
         val context = instrumentation.targetContext
@@ -174,11 +175,17 @@ class CompactSettingsDeviceTest {
         }
         instrumentation.setInTouchMode(false)
         val configuration = context.resources.configuration
-        val landscapeHost = phoneLandscape && !tv && configuration.smallestScreenWidthDp < 600 &&
-            !context.isTvLikeDevice(configuration)
+        val landscapeHost = tv || (phoneLandscape && configuration.smallestScreenWidthDp < 600 &&
+            !context.isTvLikeDevice(configuration))
         // These tablet-contract scenarios must own a genuine wide phone window
         // on every instrumentation launch, not inherit a prior runner's rotation.
-        val hostClass = if (landscapeHost) LandscapeSearchFixtureHostActivity::class.java else PlaybackFixtureHostActivity::class.java
+        val portraitHost = phonePortrait && !tv && configuration.smallestScreenWidthDp < 600 &&
+            !context.isTvLikeDevice(configuration)
+        val hostClass = when {
+            landscapeHost -> LandscapeSearchFixtureHostActivity::class.java
+            portraitHost -> PortraitFixtureHostActivity::class.java
+            else -> PlaybackFixtureHostActivity::class.java
+        }
         val host = instrumentation.startActivitySync(Intent(context, hostClass)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as androidx.activity.ComponentActivity
         val engine = AtomicReference(PlaybackEngine.AUTO)
@@ -195,6 +202,11 @@ class CompactSettingsDeviceTest {
                 val config = host.resources.configuration
                 val metrics = host.resources.displayMetrics
                 config.screenWidthDp > config.screenHeightDp && metrics.widthPixels > metrics.heightPixels
+            }
+            if (portraitHost) await("Phone fixture owns a genuine portrait viewport") {
+                val config = host.resources.configuration
+                val metrics = host.resources.displayMetrics
+                config.screenHeightDp > config.screenWidthDp && metrics.heightPixels > metrics.widthPixels
             }
             instrumentation.runOnMainSync { host.setContent {
                 val config = Configuration(LocalConfiguration.current).apply {
@@ -246,6 +258,147 @@ class CompactSettingsDeviceTest {
             instrumentation.runOnMainSync { host.finish() }
             AppBrightnessPreferences.setFollowsSystem(context, oldSystemBrightness)
             automation.serviceInfo = automation.serviceInfo.apply { flags = previousFlags }
+        }
+    }
+
+    private fun assertDiagnosticRowsAreCompactAndAligned() {
+        val capture = Rect().also { requireNotNull(button("Capture logs")).getBoundsInScreen(it) }
+        val sensitive = Rect().also { requireNotNull(button("Include URLs & credentials")).getBoundsInScreen(it) }
+        assertEquals("Capture options share their section card's left edge", capture.left, sensitive.left)
+        assertEquals("Capture options share their section card's right edge", capture.right, sensitive.right)
+        assertTrue("Capture options do not overlap", capture.bottom <= sensitive.top)
+        assertNotNull(find("Playback and request activity"))
+        assertNotNull(find("Unmasked links and authentication"))
+        assertNull("Overview no longer contains the old paragraph-sized row", find("Capture diagnostic logs"))
+    }
+
+    private fun assertDiagnosticReportActionsVisible() {
+        await("The native report window exposes all action targets") {
+            listOf("Close", "Clear logs", "Share report").all { button(it) != null }
+        }
+        listOf("Close", "Clear logs", "Share report").forEach { label ->
+            val node = requireNotNull(button(label)) { "Missing report action: $label" }
+            val bounds = Rect().also(node::getBoundsInScreen)
+            assertTrue("$label is visible", node.isVisibleToUser && bounds.width() > 0 && bounds.height() > 0)
+            assertTrue("$label stays above the system navigation area", bounds.top >= 0 && bounds.bottom <= safeBottom.get())
+        }
+    }
+
+    @Test fun diagnosticsViewerHasSafeRemoteEntryAndReturnsToSettings() = diagnosticsRemoteScenario(tv = false)
+
+    @Test fun diagnosticsTvUsesGroupedCardsAndRemoteReturn() = diagnosticsRemoteScenario(tv = true)
+
+    private fun diagnosticsRemoteScenario(tv: Boolean) = fixture(tv, phoneLandscape = !tv) { _, closed, destructive ->
+        val context = instrumentation.targetContext
+        com.nikhil.niktv.data.AppDiagnosticCapture.setEnabled(context, false)
+        com.nikhil.niktv.data.AppDiagnosticCapture.setSensitive(context, false)
+        com.nikhil.niktv.data.AppDiagnosticCapture.clear(context)
+        try {
+            await("Playback category owns entry focus") { focused("Playback") }
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Display & controls")
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Profiles & portals")
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Library & backup")
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "App & updates")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("App & updates has committed before entering its controls") { button("Check for updates on startup") != null }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            instrumentation.waitForIdleSync()
+            for (step in 0 until 16) {
+                if (focused("Diagnostics")) break
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                instrumentation.waitForIdleSync()
+            }
+            await("A single Diagnostics link is reachable from the App overview") { focused("Diagnostics") }
+            assertNull("Capture controls belong to the child page", button("Capture logs"))
+            NavigationAuditEvidence.capture("diagnostics-app-overview")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Diagnostics enters its first capture control") { focused("Capture logs") }
+            assertDiagnosticRowsAreCompactAndAligned()
+            NavigationAuditEvidence.capture("diagnostics-settings-compact")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Capture receives this application's own log records") {
+                android.util.Log.w("NikTvCaptureFixture", "Synthetic playback HTTP 404 fixture-diagnostic-event")
+                com.nikhil.niktv.data.AppDiagnosticCapture.report(context).contains("fixture-diagnostic-event")
+            }
+            await("Capturing does not replace the focused switch") { focused("Capture logs") }
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Include URLs & credentials")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Sensitive switch remains focused after its state changes") {
+                com.nikhil.niktv.data.AppDiagnosticCapture.sensitive(context) && focused("Include URLs & credentials")
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Sensitive capture can be turned off without leaving the row") {
+                !com.nikhil.niktv.data.AppDiagnosticCapture.sensitive(context) && focused("Include URLs & credentials")
+            }
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "View logs")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Report enters its safe Close action") { focused("Close") && find("Diagnostic logs") != null }
+            assertDiagnosticReportActionsVisible()
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Clear logs")
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Share report")
+            NavigationAuditEvidence.capture("diagnostics-viewer-compact")
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores the originating View logs row") { find("Diagnostic logs") == null && focused("View logs") }
+            move(KeyEvent.KEYCODE_DPAD_UP, "Include URLs & credentials")
+            move(KeyEvent.KEYCODE_DPAD_UP, "Capture logs")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Capture can stop") { !com.nikhil.niktv.data.AppDiagnosticCapture.enabled(context) }
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "Include URLs & credentials")
+            move(KeyEvent.KEYCODE_DPAD_DOWN, "View logs")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Report reopens on Close") { focused("Close") }
+            move(KeyEvent.KEYCODE_DPAD_RIGHT, "Clear logs")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Captured records can be cleared without losing the action") {
+                !com.nikhil.niktv.data.AppDiagnosticCapture.report(context).contains("fixture-diagnostic-event") && focused("Clear logs")
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Cleared report returns to View logs") { focused("View logs") && find("Diagnostic logs") == null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Child-page Back restores the Diagnostics overview link") { focused("Diagnostics") && button("Capture logs") == null }
+            assertFalse(closed.get()); assertEquals(0, destructive.get())
+        } finally {
+            com.nikhil.niktv.data.AppDiagnosticCapture.setEnabled(context, false)
+            com.nikhil.niktv.data.AppDiagnosticCapture.setSensitive(context, false)
+            com.nikhil.niktv.data.AppDiagnosticCapture.clear(context)
+        }
+    }
+
+    @Test fun diagnosticsPortraitUsesTheCategoryIndexAndGroupedCards() {
+        org.junit.Assume.assumeTrue(instrumentation.targetContext.resources.configuration.smallestScreenWidthDp < 600)
+        fixture(false, phonePortrait = true) { _, closed, destructive ->
+            val context = instrumentation.targetContext
+            com.nikhil.niktv.data.AppDiagnosticCapture.setEnabled(context, false)
+            com.nikhil.niktv.data.AppDiagnosticCapture.setSensitive(context, false)
+            try {
+                await("Portrait starts at the real Settings category index") { button("App & updates") != null && button("Playback engine") == null }
+                click("App & updates")
+                await("Portrait App overview exposes its Diagnostics route") { button("Diagnostics") != null }
+                assertNull("Capture paragraphs are not appended to the overview", button("Capture logs"))
+                NavigationAuditEvidence.capture("diagnostics-phone-overview")
+                click("Diagnostics")
+                await("Grouped Diagnostics controls are visible") { button("Capture logs") != null && button("View logs") != null }
+                assertDiagnosticRowsAreCompactAndAligned()
+                assertNotNull(find("Up to 4 MB · This device only"))
+                NavigationAuditEvidence.capture("diagnostics-phone-settings")
+                click("View logs")
+                await("Touch opens the report") { find("Diagnostic logs") != null }
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("First remote use enters the safe Close action") { focused("Close") }
+                assertDiagnosticReportActionsVisible()
+                move(KeyEvent.KEYCODE_DPAD_RIGHT, "Clear logs")
+                move(KeyEvent.KEYCODE_DPAD_LEFT, "Close")
+                NavigationAuditEvidence.capture("diagnostics-phone-viewer")
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Closing the report restores View logs") { focused("View logs") && find("Diagnostic logs") == null }
+                key(KeyEvent.KEYCODE_BACK)
+                await("Portrait child Back restores its originating link") { focused("Diagnostics") && button("Capture logs") == null }
+                assertFalse(closed.get()); assertEquals(0, destructive.get())
+            } finally {
+                com.nikhil.niktv.data.AppDiagnosticCapture.setEnabled(context, false)
+                com.nikhil.niktv.data.AppDiagnosticCapture.setSensitive(context, false)
+                com.nikhil.niktv.data.AppDiagnosticCapture.clear(context)
+            }
         }
     }
 

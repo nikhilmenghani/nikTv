@@ -1463,6 +1463,7 @@ internal fun ModernSettingsScreen(
                 ResponsiveSettingsOptionRow(
                     icon = Icons.Default.SystemUpdate,
                     title = "Check for updates",
+                    inlineTrailing = true,
                     subtitle = "NikTV ${BuildConfig.VERSION_NAME} · $versionStatus",
                     modifier = Modifier
                         .focusRequester(versionRequester)
@@ -1661,6 +1662,7 @@ internal fun ModernSettingsScreen(
                 ResponsiveSettingsOptionRow(
                     icon = Icons.Default.DeleteSweep,
                     title = "Delete older update APKs",
+                    inlineTrailing = true,
                     subtitle = when {
                         apkCleanupScanFailed -> "Could not check Downloads/NikTV · Select to retry"
                         olderInstallers == null -> "Checking Downloads/NikTV…"
@@ -1751,11 +1753,14 @@ internal fun ModernSettingsScreen(
                 }
             }
         }
-        if (activePage == SettingsPage.APP) {
+        SettingsSection("Tools", page = SettingsPage.APP) {
+            SettingsLinkRow(SettingsPage.DIAGNOSTICS, "Capture & share logs")
+            SettingsDivider()
             SettingsLinkRow(SettingsPage.UPDATE_PREFERENCES, "Package & enforcement")
-            SettingsLinkRow(SettingsPage.RESET, "Disconnect or delete a user profile explicitly")
-
+            SettingsDivider()
+            SettingsLinkRow(SettingsPage.RESET, "Account & profile actions")
         }
+        if (activePage == SettingsPage.DIAGNOSTICS) DiagnosticCaptureSettings()
         if (activePage == SettingsPage.TORRENT_SOURCES) {
             StremioAddonSettings()
             MyTorrentClubUrlSettings()
@@ -3235,6 +3240,7 @@ internal fun CompactSettingsOptionRow(
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    inlineTrailing: Boolean = false,
     horizontalPadding: Dp = 16.dp,
     verticalPadding: Dp = 12.dp,
     trailingContent: @Composable RowScope.() -> Unit = {},
@@ -3256,9 +3262,9 @@ internal fun CompactSettingsOptionRow(
                     if (subtitle.isNotBlank()) Text(subtitle,
                         style = MaterialTheme.typography.bodySmall, color = subtitleColor)
                 }
-                if (!narrow) trailingContent()
+                if (!narrow || inlineTrailing) trailingContent()
             }
-            if (narrow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+            if (narrow && !inlineTrailing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically, content = trailingContent)
             belowContent()
         }
@@ -3271,13 +3277,14 @@ private fun ResponsiveSettingsOptionRow(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    inlineTrailing: Boolean = false,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
     CompactSettingsOptionRow(
-        icon = icon, title = title, subtitle = subtitle, modifier = modifier,
+        icon = icon, title = title, subtitle = subtitle, modifier = modifier, inlineTrailing = inlineTrailing,
         iconTint = iconTint, titleColor = titleColor, subtitleColor = subtitleColor,
         trailingContent = trailingContent
     )
