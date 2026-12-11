@@ -132,13 +132,9 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
     val listState = rememberLazyListState()
     val focusScope = rememberCoroutineScope()
     var focusedProgrammeIndex by remember(programmes) { mutableIntStateOf(-1) }
-    LaunchedEffect(programmes) {
-        kotlinx.coroutines.delay(100L)
-        runCatching { (requesters.firstOrNull() ?: closeRequester).requestFocus() }
-    }
 
     NikChoiceSheet(onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().initialFocusEntry(requesters.firstOrNull() ?: closeRequester),
         sheetMaxWidth = actionOptionsSheetWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         title = {
@@ -176,10 +172,14 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
                             .fillMaxWidth()
                             .focusRequester(requesters[index])
                             .focusProperties {
-                                if (index > 0) up = requesters[index - 1]
-                                down = requesters.getOrNull(index + 1) ?: closeRequester
+                                // Let LazyColumn discover off-screen neighbours.
+                                // An explicit requester is unattached until its
+                                // row is composed and can swallow the key.
+                                if (index == 0) up = FocusRequester.Cancel
+                                if (index == programmes.lastIndex) down = closeRequester
                             }
                             .onFocusChanged { state ->
+                                if (!state.isFocused && focusedProgrammeIndex == index) focusedProgrammeIndex = -1
                                 if (state.isFocused) {
                                     focusedProgrammeIndex = index
                                     focusScope.launch {

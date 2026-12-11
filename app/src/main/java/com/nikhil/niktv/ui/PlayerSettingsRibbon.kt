@@ -137,7 +137,9 @@ internal fun RowScope.PlayerSettingsRibbon(
             var focused by remember { mutableStateOf(false) }
             var showHint by remember { mutableStateOf(false) }
             var hintActivity by remember { mutableIntStateOf(0) }
-            val directional = LocalInputModeManager.current.inputMode == InputMode.Keyboard || rememberPlayerTvDevice()
+            val inputMode = LocalInputModeManager.current.inputMode
+            val television = rememberPlayerTvDevice()
+            val directional = inputMode == InputMode.Keyboard || television
             val activeWindow = LocalWindowInfo.current.isWindowFocused
             LaunchedEffect(focused, directional, activeWindow, hintActivity) {
                 showHint = false
