@@ -354,7 +354,9 @@ internal fun SubtitleSelectionDialog(
                             modifier = Modifier.weight(1f))
                         if (canSearch) NikTvTextActionButton(
                             onClick = { showSearch(!searchMode) },
-                            modifier = Modifier.width(if (compact) 48.dp else 96.dp).height(48.dp).focusRequester(modeFocusRequester)
+                            modifier = Modifier.width(if (compact) 48.dp else
+                                (136f * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).dp)
+                                .height(48.dp).focusRequester(modeFocusRequester)
                                 .focusProperties {
                                     canFocus = true
                                     left = modeFocusRequester
@@ -365,8 +367,12 @@ internal fun SubtitleSelectionDialog(
                                 }
                         ) {
                             Icon(if (searchMode) Icons.Default.Subtitles else Icons.Default.Search,
-                                if (searchMode) "Show subtitle tracks" else "Find subtitles online")
-                            if (!compact) Text(if (searchMode) " Tracks" else " Online")
+                                if (searchMode) "Show subtitle tracks" else "Find subtitles online", Modifier.size(20.dp))
+                            if (!compact) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (searchMode) "Tracks" else "Online", maxLines = 1, softWrap = false,
+                                    style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                         if (!searchMode && onDeleteDownloadedSubtitle != null) IconButton(
                             onClick = {

@@ -1734,12 +1734,15 @@ internal fun PlayerPictureModeEditor(
             }
         }, content = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = ((maxWidth.value + 2f) / (modeWidth.value + 6f)).roundToInt().coerceIn(1, profiles.size.coerceAtLeast(1))
+                val fittedModeWidth = ((maxWidth - 4.dp - 6.dp * (columns - 1)) / columns).coerceAtLeast(1.dp)
                 androidx.compose.foundation.lazy.LazyRow(state = profileList, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(2.dp)) {
                     itemsIndexed(profiles, key = { _, p -> p.id }) { index, profile ->
                         val target = remember(profile.id) { profileRequesters.getOrPut(profile.id) { FocusRequester() } }
                         PlayerVisualChoiceButton(profile.name, profile.id == selected.id,
-                            Modifier.width(modeWidth).focusRequester(target).focusProperties {
+                            Modifier.width(fittedModeWidth).focusRequester(target).focusProperties {
                                 up = FocusRequester.Cancel
                                 down = if (selected.id == "default") cancel else sliders.first()
                                 // Let LazyRow compose/reveal offscreen neighbours.
@@ -1747,6 +1750,7 @@ internal fun PlayerPictureModeEditor(
                                 right = if (index == profiles.lastIndex) FocusRequester.Cancel else FocusRequester.Default
                             }, compact = true, onClick = { selected = profile })
                     }
+                }
                 }
                 if (selected.id == "default") Text("Unfiltered picture. Choose a mode to adjust it.",
                     color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
@@ -1766,7 +1770,7 @@ private fun PlayerEditorSlider(label: String, value: Float, range: ClosedFloatin
     requester: FocusRequester, upRequester: FocusRequester, downRequester: FocusRequester,
     compact: Boolean, onValue: (Float) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).focusRequester(requester)
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).focusRequester(requester)
         .focusProperties { up = upRequester; down = downRequester }
         .onFocusChanged { focused = it.isFocused }
         .onPreviewKeyEvent { event ->

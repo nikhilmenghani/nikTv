@@ -149,6 +149,12 @@ internal class CricketScoreController(
         if (returnFocus != null) returnToPlayer = returnFocus
         focusRequest++
     }
+    fun returnFocusToPlayer() {
+        // Release the overlay gate before the player requests entry. Keep the
+        // actual focus target mounted until its destination accepts ownership.
+        badgeHasFocus = false
+        returnToPlayer?.invoke()
+    }
     fun refreshTile() { readingRefreshRequested = reading != null; refresh++ }
     fun refreshFailed() { readingRefreshRequested = false }
     fun receivedScore(latest: CricketLiveScore, highlights: List<CricketScoreEvent>) {
@@ -263,7 +269,7 @@ internal fun CricketScoreOverlay(controller: CricketScoreController, visible: Bo
     }
     BackHandler(controller.moving) { controller.moving = false; controller.savePosition() }
     BackHandler(controller.reading != null && !controller.pickerOpen && !controller.moving) { controller.dismissReading() }
-    BackHandler(controller.badgeHasFocus && controller.reading == null && !controller.pickerOpen && !controller.moving) { controller.returnToPlayer?.invoke() }
+    BackHandler(controller.badgeHasFocus && controller.reading == null && !controller.pickerOpen && !controller.moving) { controller.returnFocusToPlayer() }
     if (selected != null && visible) BoxWithConstraints(Modifier.fillMaxSize().zIndex(5f)) {
         DisposableEffect(controller) { onDispose { controller.badgeHasFocus = false } }
         val inset = with(density) { 12.dp.toPx() }
@@ -287,8 +293,8 @@ internal fun CricketScoreOverlay(controller: CricketScoreController, visible: Bo
             modifier = Modifier.offset { IntOffset((inset + position.x * travelX).roundToInt(), (inset + position.y * travelY).roundToInt()) }
                 .widthIn(max = (maxWidth - 24.dp).coerceAtMost(if (reading != null) 380.dp else if (detailed) 244.dp else 300.dp))
                 .onSizeChanged { badgeSize = it }
-                .border(if (controller.moving || controller.badgeHasFocus) 2.dp else 1.dp,
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = if (badgePressed || controller.badgeHasFocus) .9f else .32f),
+                .border(if (controller.moving || bodyFocused) 2.dp else 1.dp,
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = if (badgePressed || bodyFocused) .9f else .32f),
                         accent.copy(alpha = if (badgePressed) .6f else .38f), Color.White.copy(alpha = .08f))), badgeShape)
                 .focusRequester(badgeFocus)
                 .onFocusChanged { bodyFocused = it.isFocused; controller.badgeHasFocus = it.hasFocus }
@@ -300,7 +306,7 @@ internal fun CricketScoreOverlay(controller: CricketScoreController, visible: Bo
                                 else if (detailed) controller.refreshFocus else controller.toggleFocus).requestFocus()
                             }.getOrDefault(false)
                             Key.DirectionLeft -> runCatching { controller.closeFocus.requestFocus() }.getOrDefault(false)
-                            Key.DirectionDown, Key.DirectionUp -> { controller.returnToPlayer?.invoke(); true }
+                            Key.DirectionDown, Key.DirectionUp -> { controller.returnFocusToPlayer(); true }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { controller.pickerOpen = true; true }
                             else -> false
                         }
@@ -332,6 +338,7 @@ internal fun CricketScoreOverlay(controller: CricketScoreController, visible: Bo
             shape = badgeShape, color = Color.Transparent, contentColor = Color.White,
             shadowElevation = 10.dp,
         ) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
             Column(Modifier.animateContentSize(spring(stiffness = 400f))
                 .background(Brush.linearGradient(listOf(Color(0xCF263440), Color(0xAE0C131E))))
                 .padding(horizontal = 10.dp, vertical = if (detailed) 7.dp else 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -427,6 +434,7 @@ internal fun CricketScoreOverlay(controller: CricketScoreController, visible: Bo
                 }
                 }
             }
+            }
         }
     }
     if (controller.pickerOpen && visible) CricketMatchPicker(controller)
@@ -434,7 +442,7 @@ internal fun CricketScoreOverlay(controller: CricketScoreController, visible: Bo
 
 @Composable
 private fun CricketBadgeToggle(controller: CricketScoreController, detailed: Boolean) {
-    IconButton(onClick = {
+    IconButton(shape = RoundedCornerShape(6.dp), onClick = {
         controller.updateExpanded(!detailed)
         if (detailed) { controller.dismissReading(); controller.moving = false; controller.savePosition() }
         if (controller.badgeHasFocus) controller.focusBadge()
@@ -447,7 +455,7 @@ private fun CricketBadgeToggle(controller: CricketScoreController, detailed: Boo
 
 @Composable
 private fun CricketBadgeClose(controller: CricketScoreController) {
-    IconButton(onClick = controller::stop,
+    IconButton(shape = RoundedCornerShape(6.dp), onClick = controller::stop,
         modifier = Modifier.cricketBadgeAction(controller, controller.closeFocus, controller.toggleFocus, controller.badgeFocus)) {
         Icon(Icons.Default.Close, "Dismiss live score badge", Modifier.size(16.dp), tint = Color.White.copy(alpha = .8f))
     }
@@ -462,7 +470,7 @@ private fun Modifier.cricketBadgeAction(controller: CricketScoreController, requ
         .focusProperties { this.left = left; this.right = right; up = controller.badgeFocus }
         .onPreviewKeyEvent { event ->
             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                if (down != null) runCatching { down.requestFocus() } else controller.returnToPlayer?.invoke()
+                if (down != null) runCatching { down.requestFocus() } else controller.returnFocusToPlayer()
                 true
             } else false
         }.playerDpadFocusRoutes(left = left, right = right, up = controller.badgeFocus)

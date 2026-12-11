@@ -301,6 +301,15 @@ class CricketScoreOverlayDeviceTest {
             await("Up from cricket controls enters floating badge") { focused("Live cricket score.", true) }
             key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches expansion") { focused("Expand score badge") }
+            var compactControl = requireNotNull(node("Expand score badge"))
+            while (!compactControl.isFocusable && compactControl.parent != null) compactControl = compactControl.parent
+            val compactControlBounds = Rect().also(compactControl::getBoundsInScreen)
+            // Accessibility exposes the expanded 48dp touch target, rather
+            // than the 28dp drawn frame. Inspect all four frame edges in the
+            // screenshot; the accessible action remains centred in the badge.
+            assertTrue("Collapsed action remains centred inside its badge",
+                bounds().contains(compactControlBounds.centerX(), compactControlBounds.centerY()))
+            screenshot("remote-expand-collapsed-$sports-$engine")
             key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
             await("Expansion returns focus to badge") { node("Collapse score badge") != null && focused("Live cricket score.", true) }
             key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)

@@ -9,6 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.SubtitleSearchRequest
 import com.nikhil.niktv.model.PlaybackEngine
@@ -40,6 +43,25 @@ class CompactPlayerChoiceSheetsDeviceTest {
         assertTrue(label, ready())
     }
     private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+    private fun assertHeaderLabelFits(label: String) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        val layouts = mutableListOf<TextLayoutResult>()
+        ins.runOnMainSync {
+            fun visit(view: android.view.View) {
+                if (view is ViewRootForTest && view.hasWindowFocus()) {
+                    view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).forEach { node ->
+                        if (node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label })
+                            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                    }
+                }
+                if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().forEach(::visit)
+        }
+        if (layouts.isNotEmpty()) assertTrue("$label stays on one unclipped line: ${layouts.map { "lines=${it.lineCount} size=${it.size} width=${it.multiParagraph.width} height=${it.multiParagraph.height}" }}",
+            layouts.all { it.lineCount == 1 && it.getLineLeft(0) >= 0f &&
+                it.getLineRight(0) <= it.size.width + 1f && it.multiParagraph.height <= it.size.height + 1f })
+    }
     private fun fixture(wide: Boolean, body: (ComponentActivity) -> Unit) {
         check(ins.targetContext.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
@@ -94,6 +116,10 @@ class CompactPlayerChoiceSheetsDeviceTest {
         await("Up reaches Online") { focused("Find subtitles online") }
         val online = bounds("Find subtitles online")
         val close = bounds("Close")
+        NavigationAuditEvidence.capture("compact-subtitles-online-$wide")
+        assertHeaderLabelFits("Online")
+        assertEquals("Header actions share a height", close.height(), online.height())
+        NavigationAuditEvidence.capture("compact-subtitles-online-$wide")
         assertTrue("Online and Close have a visible gap", close.left - online.right >= 6 * density)
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("Close remains horizontally reachable") { focused("Close") }
@@ -105,6 +131,7 @@ class CompactPlayerChoiceSheetsDeviceTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_UP)
         await("Online header Tracks is reachable") { focused("Show subtitle tracks") }
+        assertHeaderLabelFits("Tracks")
         assertTrue("Tracks and Close use the same gap", bounds("Close").left - bounds("Show subtitle tracks").right >= 6 * density)
         NavigationAuditEvidence.capture("compact-subtitles-$wide")
         key(KeyEvent.KEYCODE_BACK)
