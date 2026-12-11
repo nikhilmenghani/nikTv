@@ -115,7 +115,7 @@ internal fun MandatoryNikTvUpdateScreen(
                         }
                         Column(Modifier.weight(1f)) {
                             Text(if (checking) "Checking for updates…" else if (onLater != null) "Update available" else "Update required",
-                                color = Color.White, style = SettingsTypography.heading)
+                                color = Color.White, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
                             if (!checking && update != null) Text("NikTV ${update.version}", color = Color(0xFFBFC9D9),
                                 fontSize = 14.sp, lineHeight = 20.sp)
                         }

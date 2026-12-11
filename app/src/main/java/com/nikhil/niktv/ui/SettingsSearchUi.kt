@@ -109,7 +109,7 @@ internal fun SettingsSearchDock(open: Boolean, query: String, change: (String) -
             verticalAlignment = Alignment.CenterVertically) {
             TextField(state = editorState, lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = SettingsTypography.title,
-                placeholder = { Text("Search settings", maxLines = 1) },
+                placeholder = { Text("Search settings", maxLines = 1, style = SettingsTypography.title) },
                 modifier = Modifier.weight(1f).focusRequester(editorRequester)
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter) {
