@@ -44,15 +44,17 @@ internal fun RowScope.SettingsChoiceButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val samsung = LocalSamsungSettingsStyle.current
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().settingsFocusEntry(enabled)
             .semantics { role = Role.RadioButton; this.selected = selected },
         shape = shape,
-        color = if (selected) Color(0xFF35171C) else Color(0xFF1B1E24),
+        color = if (samsung) { if (selected) Color(0xFF3B3B3D) else NikDesign.samsungSettingsSurface }
+            else if (selected) Color(0xFF35171C) else Color(0xFF1B1E24),
         contentColor = if (selected) Color.White else Color(0xFFCDD1D8),
-        border = BorderStroke(1.dp, if (selected) Color(0xFFAC3945) else SettingsOutline)
+        border = if (samsung) null else BorderStroke(1.dp, if (selected) Color(0xFFAC3945) else SettingsOutline)
     ) {
         Box(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
             ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), content)
@@ -62,7 +64,9 @@ internal fun RowScope.SettingsChoiceButton(
 
 @Composable
 internal fun SettingsDivider() {
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = SettingsOutline)
+    val samsung = LocalSamsungSettingsStyle.current
+    HorizontalDivider(Modifier.padding(horizontal = if (samsung) 20.dp else 16.dp),
+        color = if (samsung) NikDesign.samsungSettingsDivider else SettingsOutline)
 }
 
 @Composable

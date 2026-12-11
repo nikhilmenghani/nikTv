@@ -16,6 +16,11 @@ internal object NikDesign {
     val popupBorder = BorderStroke(1.dp, Color.White.copy(alpha = .08f))
     val popupPadding = 16.dp
     val settingsRowShape = RoundedCornerShape(12.dp)
+    val samsungSettingsGroupShape = RoundedCornerShape(28.dp)
+    val samsungSettingsSurface = Color(0xFF1C1C1C)
+    val samsungSettingsDivider = Color(0xFF383838)
+    val samsungSettingsSwitch = Color(0xFF606064)
+    val samsungSettingsHighlight = Color(0xFF383838)
     val settingsContentWidth = 840.dp
     val settingsTabletRailWidth = 208.dp
     val settingsTvRailWidth = 188.dp

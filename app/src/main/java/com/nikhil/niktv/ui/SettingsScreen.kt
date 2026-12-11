@@ -101,6 +101,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
@@ -222,6 +224,14 @@ internal fun ModernSettingsScreen(
     )) {
     val profile = state.savedProfile
     val context = LocalContext.current
+    val settingsWindow = remember(context) { context.findActivity()?.window }
+    DisposableEffect(settingsWindow) {
+        val previousMode = settingsWindow?.attributes?.softInputMode
+        if (previousMode != null) settingsWindow?.setSoftInputMode(
+            (previousMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        onDispose { if (previousMode != null) settingsWindow?.setSoftInputMode(previousMode) }
+    }
     var appBrightness by remember(context) {
         mutableFloatStateOf(AppBrightnessPreferences.get(context))
     }
@@ -560,16 +570,98 @@ internal fun ModernSettingsScreen(
     val settingsPageRequesters = remember { SettingsPage.entries.associateWith { FocusRequester() } }
     val settingsScrollStates = remember { mutableMapOf<SettingsPage, ScrollState>() }
     val settingsFocusEntries = remember { mutableMapOf<SettingsPage, SettingsFocusEntries>() }
+    var settingsSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
+    var searchOriginPage by rememberSaveable { mutableStateOf(selectedSettingsPage) }
+    var searchOriginCategories by rememberSaveable { mutableStateOf(mobileCategoriesOpen) }
+    var searchDetailPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var selectedSearchResult by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchEntryResult by remember { mutableStateOf<String?>(null) }
+    var restoringSearchResults by remember { mutableStateOf(false) }
+    var pendingSearchTarget by remember { mutableStateOf<String?>(null) }
+    var highlightedSetting by remember { mutableStateOf<String?>(null) }
+    var restoreSearchDock by remember { mutableStateOf(false) }
+    var searchOpening by remember { mutableIntStateOf(0) }
+    val searchDockRequester = remember { FocusRequester() }
+    val searchEditorRequester = remember(searchOpening) { FocusRequester() }
+    val searchTargetEntry = remember(pendingSearchTarget, selectedSettingsPage) { InitialFocusEntry() }
+    val searchDockEntry = remember(searchOpening) { InitialFocusEntry() }
+    val searchResultRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val settingsKeyboard = LocalSoftwareKeyboardController.current
+    val settingsImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val settingsSearchScroll = rememberLazyListState()
+    val searchableSettings = remember(state.savedProfile != null) { settingsSearchEntries(state.savedProfile != null, BuildConfig.DEBUG) }
+    val settingsSearchResults = remember(searchableSettings, settingsSearchQuery) { searchSettings(searchableSettings, settingsSearchQuery) }
+    val changeSettingsQuery: (String) -> Unit = { query ->
+        settingsSearchQuery = query
+        restoringSearchResults = false
+        scope.launch { settingsSearchScroll.scrollToItem(0) }
+    }
+    val searchHistory = remember(context) { SettingsSearchHistory(context.applicationContext) }
+    var recentSettingsQueries by remember { mutableStateOf(emptyList<String>()) }
+    var recentSettingsIds by remember { mutableStateOf(emptyList<String>()) }
+    val searchHistoryUpdates = remember { kotlinx.coroutines.channels.Channel<Pair<List<String>, List<String>>>(kotlinx.coroutines.channels.Channel.CONFLATED) }
+    LaunchedEffect(searchHistory) {
+        val saved = withContext(Dispatchers.IO) { searchHistory.queries() to searchHistory.recentIds() }
+        recentSettingsQueries = saved.first; recentSettingsIds = saved.second
+    }
+    LaunchedEffect(searchHistory) {
+        for ((queries, ids) in searchHistoryUpdates) withContext(Dispatchers.IO) { searchHistory.save(queries, ids) }
+    }
+    fun saveSearchHistory() {
+        searchHistoryUpdates.trySend(recentSettingsQueries to recentSettingsIds)
+    }
+    fun rememberSettingsQuery(save: Boolean = true) {
+        val query = settingsSearchQuery.trim().replace("\n", " ").take(120)
+        if (query.isNotEmpty()) recentSettingsQueries = (listOf(query) + recentSettingsQueries.filterNot { it.equals(query, true) }).take(8)
+        if (save) saveSearchHistory()
+    }
+    val closeSettingsSearch = {
+        settingsKeyboard?.hide()
+        settingsSearchOpen = false; settingsSearchQuery = ""; searchDetailPage = null
+        highlightedSetting = null
+        selectedSettingsPage = searchOriginPage; selectedSettingsDestination = searchOriginPage.destination
+        mobileCategoriesOpen = searchOriginCategories
+        pendingSearchTarget = null; enterSettingsPage = false; returnToSettingsPage = null
+        restoreSearchDock = true
+    }
+    val openSettingsSearch: () -> Unit = {
+        searchOriginPage = selectedSettingsPage; searchOriginCategories = mobileCategoriesOpen
+        restoringSearchResults = false; searchEntryResult = null; searchOpening++; settingsSearchOpen = true
+        scope.launch { settingsSearchScroll.scrollToItem(0) }
+    }
+    val pickSetting: (SettingsSearchEntry) -> Unit = { entry ->
+        rememberSettingsQuery(save = false)
+        recentSettingsIds = (listOf(entry.id) + recentSettingsIds.filterNot { it == entry.id }).take(6)
+        saveSearchHistory()
+        settingsKeyboard?.hide(); selectedSearchResult = entry.id
+        pendingSearchTarget = entry.id.takeUnless { it.startsWith("page:") }
+        highlightedSetting = pendingSearchTarget
+        searchDetailPage = entry.page; settingsSearchOpen = false
+        returnToSettingsPage = null; enterSettingsPage = true
+        selectedSettingsDestination = entry.page.destination; selectedSettingsPage = entry.page
+        mobileCategoriesOpen = false
+    }
     val openSettingsPage: (SettingsPage) -> Unit = { page ->
+        highlightedSetting = null
         settingsPageParents[page] = selectedSettingsPage
         enterSettingsPage = true
         selectedSettingsPage = page
     }
     val settingsBack: () -> Unit = {
         val current = selectedSettingsPage
-        val parent = settingsPageParents.remove(current) ?: current.parent
-        if (compactSettingsHeader && mobileCategoriesOpen) closeSettings()
+        val parent = settingsPageParents[current] ?: current.parent
+        if (settingsSearchOpen) {
+            if (settingsImeVisible) settingsKeyboard?.hide()
+            else if (settingsSearchQuery.isNotEmpty()) { searchEditorRequester.requestFocus(); changeSettingsQuery("") }
+            else closeSettingsSearch()
+        } else if (searchDetailPage == current) {
+            pendingSearchTarget = null; enterSettingsPage = false; returnToSettingsPage = null
+            searchEntryResult = selectedSearchResult
+            restoringSearchResults = true; settingsSearchOpen = true
+        } else if (compactSettingsHeader && mobileCategoriesOpen) closeSettings()
         else if (parent != null) {
+            settingsPageParents.remove(current)
             returnToSettingsPage = current
             selectedSettingsPage = parent
         } else if (compactSettingsHeader) {
@@ -592,7 +684,7 @@ internal fun ModernSettingsScreen(
     }
     LaunchedEffect(compactSettingsHeader) {
         withFrameNanos { }
-        if (!compactSettingsHeader) {
+        if (!compactSettingsHeader && !settingsSearchOpen && pendingSearchTarget == null && !restoreSearchDock) {
             runCatching {
                 settingsRailRequesters
                     .getValue(selectedSettingsDestination)
@@ -602,6 +694,8 @@ internal fun ModernSettingsScreen(
     }
 
     CompositionLocalProvider(
+        LocalSamsungSettingsStyle provides true,
+        LocalSettingsHighlightedId provides highlightedSetting,
         LocalSettingsPage provides selectedSettingsPage,
         LocalSettingsTv provides settingsIsTv,
         LocalRemoteFocusColor provides Color.White,
@@ -609,18 +703,45 @@ internal fun ModernSettingsScreen(
         LocalRemoteFocusMargin provides 6.dp,
         LocalOpenSettingsPage provides openSettingsPage,
         LocalSettingsPageRequesters provides settingsPageRequesters,
-        LocalSettingsRailFocus provides if (compactSettingsHeader) null else settingsRailRequesters.getValue(selectedSettingsDestination)
+        LocalSettingsRailFocus provides if (compactSettingsHeader || settingsSearchOpen) null else settingsRailRequesters.getValue(selectedSettingsDestination)
     ) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        containerColor = Color(0xFF07080A),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .focusProperties {
+                onEnter = {
+                    when {
+                        restoreSearchDock -> if (!searchDockEntry.request { runCatching { searchDockRequester.requestFocus() }.getOrDefault(false) }) cancelFocusChange()
+                        pendingSearchTarget != null -> if (!searchTargetEntry.request { settingsFocusEntries[selectedSettingsPage]?.request(pendingSearchTarget!!) == true }) cancelFocusChange()
+                    }
+                }
+            }.focusGroup(),
+        containerColor = Color.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            CompactSettingsTopBar(if (compactSettingsHeader) null else LocalSelectedUserProfile.current?.name, settingsBack,
-                compact = compactSettingsHeader)
+            if (settingsSearchOpen) SamsungSettingsTopBar(null, closeSettingsSearch, "Close settings search")
+            else if (!(compactSettingsHeader && mobileCategoriesOpen))
+                SamsungSettingsTopBar(if (compactSettingsHeader) selectedSettingsPage.title else "Settings", settingsBack,
+                    profile = if (compactSettingsHeader) null else selectedUserProfile?.name)
+        },
+        bottomBar = {
+            Box(Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                SettingsSearchDock(settingsSearchOpen, settingsSearchQuery,
+                    change = changeSettingsQuery,
+                    onOpen = openSettingsSearch, clear = { searchEditorRequester.requestFocus(); changeSettingsQuery("") },
+                    submit = { rememberSettingsQuery() }, dockRequester = searchDockRequester,
+                    editorRequester = searchEditorRequester,
+                    showKeyboardOnEntry = !restoringSearchResults,
+                    modifier = Modifier.widthIn(max = if (settingsSearchOpen) 680.dp else 400.dp)
+                        .fillMaxWidth(if (settingsSearchOpen || !compactSettingsHeader) 1f else .72f)
+                        .onGloballyPositioned {
+                            if (restoreSearchDock && !settingsSearchOpen && searchDockEntry.request { runCatching { searchDockRequester.requestFocus() }.getOrDefault(false) })
+                                restoreSearchDock = false
+                        })
+            }
         }
+
     ) { padding ->
         val settingsPageContent: @Composable () -> Unit = {
         val activeDestination = LocalSettingsDestination.current ?: selectedSettingsDestination
@@ -637,23 +758,29 @@ internal fun ModernSettingsScreen(
         Modifier
             .widthIn(max = NikDesign.settingsContentWidth)
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF111318),
-                        Color(0xFF090A0C),
-                        Color(0xFF060606)
-                    )
-                )
-            )
+            .background(Color.Black)
             .padding(padding)
             .focusRequester(settingsContentEntryRequester)
+            .focusProperties {
+                onEnter = {
+                    val target = pendingSearchTarget
+                    if (target != null && !searchTargetEntry.request { pageFocusEntries.request(target) }) cancelFocusChange()
+                }
+            }
             .focusGroup()
             .onGloballyPositioned {
                 // Transfer only once the new page's targets are attached and laid out,
                 // before drawing an intermediate focus highlight on a reused row.
+                val target = pendingSearchTarget
                 val returning = returnToSettingsPage
-                if (returning != null) {
+                if (target != null) {
+                    if (!pageFocusEntries.contains(target)) {
+                        // A conditional/disabled row may disappear after indexing.
+                        // Keep its owning page usable instead of trapping entry.
+                        pendingSearchTarget = null
+                        enterSettingsPage = !pageFocusEntries.requestFirst()
+                    } else if (searchTargetEntry.request { pageFocusEntries.request(target) }) { pendingSearchTarget = null; enterSettingsPage = false }
+                } else if (returning != null) {
                     if (runCatching { settingsPageRequesters.getValue(returning).requestFocus() }.getOrDefault(false))
                         returnToSettingsPage = null
                 } else if (enterSettingsPage) {
@@ -696,7 +823,7 @@ internal fun ModernSettingsScreen(
                 Text(parentPage.title)
             }
         }
-        Text(activePage.title, style = if (shortWideSettings || activePage == SettingsPage.XTREAM_CONTENT) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+        if (!compactSettingsHeader) Text(activePage.title, style = if (shortWideSettings || activePage == SettingsPage.XTREAM_CONTENT) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold)
 
         if (activePage == SettingsPage.PROFILES) {
@@ -1780,7 +1907,20 @@ internal fun ModernSettingsScreen(
             )
         }
         } } }
-        if (compactSettingsHeader) {
+        if (settingsSearchOpen) {
+            val entry = searchEntryResult?.let { searchResultRequesters.getOrPut(it) { FocusRequester() } }
+                ?: searchEditorRequester
+            Box(Modifier.fillMaxSize().initialFocusEntry(entry)) {
+                SettingsSearchPage(settingsSearchQuery, searchableSettings, settingsSearchResults,
+                    recentSettingsQueries, recentSettingsIds, settingsSearchScroll, searchResultRequesters,
+                    pick = pickSetting,
+                    useQuery = changeSettingsQuery,
+                    removeQuery = { query -> searchEditorRequester.requestFocus(); recentSettingsQueries = recentSettingsQueries.filterNot { it == query }; saveSearchHistory() },
+                    clearQueries = { searchEditorRequester.requestFocus(); recentSettingsQueries = emptyList(); saveSearchHistory() },
+                    modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                    bottomPadding = padding.calculateBottomPadding())
+            }
+        } else if (compactSettingsHeader) {
             if (mobileCategoriesOpen) {
                 SettingsCategoryIndex(Modifier.fillMaxSize().padding(padding), mobileCategoryScrollState, settingsRailRequesters) { destination ->
                     returnToSettingsPage = null
@@ -1795,7 +1935,7 @@ internal fun ModernSettingsScreen(
             Row(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF07080A))
+                    .background(Color.Black)
             ) {
                 SettingsDestinationRail(
                     selected = selectedSettingsDestination,
@@ -3136,9 +3276,12 @@ internal fun SettingsDestinationRail(
     modifier: Modifier = Modifier,
     onEnterContent: ((SettingsDestination) -> Unit)? = null
 ) {
+    val samsung = LocalSamsungSettingsStyle.current
+    val showRemoteBorder = !samsung || LocalSettingsTv.current ||
+        androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
     Surface(
         modifier = modifier,
-        color = Color(0xFF0B0D10)
+        color = if (samsung) Color.Black else Color(0xFF0B0D10)
     ) {
         Column(
             Modifier
@@ -3165,7 +3308,7 @@ internal fun SettingsDestinationRail(
                         .focusProperties {
                             right = detailRequester
                         }
-                        .remoteFocusFrame(shape)
+                        .remoteFocusFrame(shape, drawBorder = showRemoteBorder)
                         .semantics {
                             role = Role.Tab
                             this.selected = isSelected
@@ -3173,13 +3316,13 @@ internal fun SettingsDestinationRail(
                     shape = shape,
                     color =
                         if (isSelected) {
-                            Color(0xFF3A1014)
+                            if (samsung) NikDesign.samsungSettingsSurface else Color(0xFF3A1014)
                         } else {
                             Color.Transparent
                         },
                     border =
                         if (isSelected) {
-                            BorderStroke(1.dp, Color(0xFFE50914))
+                            BorderStroke(1.dp, if (samsung) Color.Transparent else Color(0xFFE50914))
                         } else {
                             BorderStroke(1.dp, Color.Transparent)
                         }
@@ -3194,7 +3337,7 @@ internal fun SettingsDestinationRail(
                             null,
                             Modifier.size(22.dp),
                             tint =
-                                if (isSelected) {
+                                if (samsung) settingsCategoryColor(destination) else if (isSelected) {
                                     Color(0xFFFF6973)
                                 } else {
                                     Color(0xFFB4B7BF)
@@ -3247,7 +3390,12 @@ internal fun CompactSettingsOptionRow(
     belowContent: @Composable ColumnScope.() -> Unit = {}
 ) {
     val tv = LocalSettingsTv.current
-    BoxWithConstraints(modifier.fillMaxWidth().clip(NikDesign.settingsRowShape)) {
+    val samsung = LocalSamsungSettingsStyle.current
+    val rowId = settingsSearchId(LocalSettingsPage.current, title)
+    val highlighted = LocalSettingsHighlightedId.current == rowId
+    val searchTarget = if (samsung) Modifier.settingsFocusEntry(key = rowId) else Modifier
+    BoxWithConstraints(searchTarget.then(modifier).fillMaxWidth().clip(NikDesign.settingsRowShape)
+        .background(if (highlighted) NikDesign.samsungSettingsHighlight else Color.Transparent)) {
         val narrow = maxWidth < 520.dp
         Column(Modifier.fillMaxWidth().heightIn(min = if (tv) 68.dp else 60.dp)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
@@ -3313,11 +3461,10 @@ internal fun SettingsSection(
         }
         Surface(
             modifier = Modifier.fillMaxWidth().padding(4.dp),
-            shape = NikDesign.settingsRowShape,
-            color = if (danger) Color(0xFF171012) else SettingsSurface,
-            border = BorderStroke(
-                1.dp,
-                if (danger) Color(0xFF542229) else SettingsOutline
+            shape = if (LocalSamsungSettingsStyle.current) NikDesign.samsungSettingsGroupShape else NikDesign.settingsRowShape,
+            color = if (danger) Color(0xFF171012) else if (LocalSamsungSettingsStyle.current) NikDesign.samsungSettingsSurface else SettingsSurface,
+            border = if (LocalSamsungSettingsStyle.current) null else BorderStroke(
+                1.dp, if (danger) Color(0xFF542229) else SettingsOutline
             )
         ) {
             Column(

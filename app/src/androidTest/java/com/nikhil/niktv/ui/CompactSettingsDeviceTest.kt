@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nikhil.niktv.data.ParentalControls
@@ -259,6 +261,182 @@ class CompactSettingsDeviceTest {
             AppBrightnessPreferences.setFollowsSystem(context, oldSystemBrightness)
             automation.serviceInfo = automation.serviceInfo.apply { flags = previousFlags }
         }
+    }
+
+    private fun settingsSearchEditor(): AccessibilityNodeInfo? {
+        fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            node ?: return null
+            if (node.isEditable && node.isVisibleToUser) return node
+            for (index in 0 until node.childCount) walk(node.getChild(index))?.let { return it }
+            return null
+        }
+        return walk(activeRoot())
+    }
+
+    private fun settingsSearchTextIs(value: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return activeCompose { nodes -> nodes.any {
+            it.config.getOrNull(SemanticsActions.SetText) != null &&
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == value
+        } }
+        return settingsSearchEditor()?.text?.toString() == value
+    }
+
+    private fun setSettingsSearchText(value: String) {
+        await("Settings search editor and keyboard are ready") { settingsSearchEditor() != null && keyboardVisible() }
+        assertTrue("Native typing reaches the Settings query", requireNotNull(settingsSearchEditor()).performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }))
+        await("The query update has reached the editor") { settingsSearchTextIs(value) }
+    }
+
+    private fun assertSettingsSearchEditorAboveIme() {
+        val metrics = instrumentation.targetContext.resources.displayMetrics
+        val screen = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+        val maximumGap = (72 * metrics.density).toInt()
+        var previous: String? = null
+        var stableSamples = 0
+        var geometry = "No current editor/IME geometry"
+        try {
+            await("Search editor is visible above its native keyboard") {
+                val root = activeRoot()
+                val editor = settingsSearchEditor()
+                val ime = visibleImeWindowRoot(instrumentation)
+                if (root == null || editor == null || ime == null || !editor.refresh() || !editor.isFocused) {
+                    previous = null; stableSamples = 0
+                    false
+                } else {
+                    val rootBounds = Rect().also(root::getBoundsInScreen)
+                    val editorBounds = Rect().also(editor::getBoundsInScreen)
+                    val imeBounds = Rect().also(ime::getBoundsInScreen)
+                    val visibleRoot = Rect(rootBounds)
+                    val hasViewport = visibleRoot.intersect(screen)
+                    var imeInsetBottom: Int? = null
+                    if (android.os.Build.VERSION.SDK_INT >= 29) instrumentation.runOnMainSync {
+                        val decor = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                            .firstOrNull { it.isShown && it.hasWindowFocus() }
+                        val insets = decor?.let { ViewCompat.getRootWindowInsets(it) }
+                        imeInsetBottom = insets?.takeIf { it.isVisible(WindowInsetsCompat.Type.ime()) }
+                            ?.getInsets(WindowInsetsCompat.Type.ime())?.bottom
+                    }
+                    // The accessibility IME root may cover transparent space
+                    // across the entire display. The host's current native IME
+                    // inset identifies the actual docked keyboard edge instead.
+                    // Unknown/zero insets (including floating tablet keyboards)
+                    // cannot establish that edge, but editor bounds stay strict.
+                    val keyboardTop = imeInsetBottom?.takeIf { it > 0 }?.let { screen.bottom - it }
+                    val gap = keyboardTop?.minus(editorBounds.bottom)
+                    val valid = hasViewport && !editorBounds.isEmpty && visibleRoot.contains(editorBounds) &&
+                        (gap == null || gap in 0..maximumGap)
+                    geometry = "screen=$screen root=$rootBounds visible=$visibleRoot editor=$editorBounds imeRoot=$imeBounds " +
+                        "imeInsetBottom=$imeInsetBottom keyboardTop=$keyboardTop gap=$gap maximumGap=$maximumGap"
+                    stableSamples = if (valid && geometry == previous) stableSamples + 1 else if (valid) 1 else 0
+                    previous = geometry
+                    valid && stableSamples >= 2
+                }
+            }
+        } finally {
+            instrumentation.sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "\nSettings search native geometry: $geometry\n")
+            })
+        }
+    }
+
+    private fun tapSettingsSearchEditor() {
+        val bounds = Rect().also { requireNotNull(settingsSearchEditor()).getBoundsInScreen(it) }
+        val downAt = SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action,
+                bounds.centerX().toFloat(), bounds.centerY().toFloat(), 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    @Test fun settingsSearchPortraitTargetsTheMatchedRowAndUnwindsBack() {
+        org.junit.Assume.assumeTrue(instrumentation.targetContext.resources.configuration.smallestScreenWidthDp < 600)
+        fixture(false, phonePortrait = true) { _, closed, destructive ->
+            val context = instrumentation.targetContext
+            com.nikhil.niktv.data.AppDiagnosticCapture.setEnabled(context, false)
+            com.nikhil.niktv.data.AppDiagnosticCapture.setSensitive(context, false)
+            try {
+                await("Search is available on the real portrait Settings index") { button("Search settings") != null }
+                NavigationAuditEvidence.capture("samsung-settings-phone-index")
+                click("Search settings")
+                setSettingsSearchText("credentials")
+                assertSettingsSearchEditorAboveIme()
+                NavigationAuditEvidence.capture("samsung-settings-phone-search-ime")
+                assertEditableFocusAcrossImeDismissal(instrumentation) {
+                    key(KeyEvent.KEYCODE_BACK)
+                    await("First Back hides only the keyboard and retains the query") {
+                        !keyboardVisible() && settingsSearchTextIs("credentials") && settingsSearchEditor()?.isFocused == true
+                    }
+                }
+                await("Local nested-setting result is visible") { button("Include URLs & credentials") != null }
+                NavigationAuditEvidence.capture("samsung-settings-phone-search-results")
+                click("Include URLs & credentials")
+                await("Search opens the exact second control in Diagnostics") {
+                    settingsSearchEditor() == null && focused("Include URLs & credentials")
+                }
+                assertFalse("Opening a result must not toggle its switch", com.nikhil.niktv.data.AppDiagnosticCapture.sensitive(context))
+                NavigationAuditEvidence.capture("samsung-settings-phone-search-target")
+                key(KeyEvent.KEYCODE_BACK)
+                await("Back restores the query/results without reopening the keyboard") {
+                    settingsSearchTextIs("credentials") && button("Include URLs & credentials") != null && !keyboardVisible()
+                }
+                tapSettingsSearchEditor()
+                await("Returning search editor remains editable") { keyboardVisible() && settingsSearchEditor()?.isFocused == true }
+                setSettingsSearchText("capture")
+                assertSettingsSearchEditorAboveIme()
+                assertEditableFocusAcrossImeDismissal(instrumentation) {
+                    key(KeyEvent.KEYCODE_BACK)
+                    await("Revised local query remains after IME dismissal") {
+                        !keyboardVisible() && settingsSearchTextIs("capture") && button("Capture logs") != null &&
+                            settingsSearchEditor()?.isFocused == true
+                    }
+                }
+                key(KeyEvent.KEYCODE_BACK)
+                await("Next Back clears the query while keeping Settings search open") {
+                    settingsSearchEditor() != null && settingsSearchTextIs("") && !keyboardVisible()
+                }
+                key(KeyEvent.KEYCODE_BACK)
+                await("Final Back exits search and returns focus to its trigger") {
+                    settingsSearchEditor() == null && focused("Search settings")
+                }
+                assertFalse(closed.get()); assertEquals(0, destructive.get())
+            } finally {
+                com.nikhil.niktv.data.AppDiagnosticCapture.setEnabled(context, false)
+                com.nikhil.niktv.data.AppDiagnosticCapture.setSensitive(context, false)
+            }
+        }
+    }
+
+    @Test fun settingsSearchLandscapeFindsAliasesAndPreservesQuery() = fixture(false, phoneLandscape = true) { engine, closed, destructive ->
+        await("Floating search is available on the wide Settings screen") { button("Search settings") != null }
+        NavigationAuditEvidence.capture("samsung-settings-wide-index")
+        click("Search settings")
+        setSettingsSearchText("decoder")
+        assertSettingsSearchEditorAboveIme()
+        NavigationAuditEvidence.capture("samsung-settings-wide-search-ime")
+        key(KeyEvent.KEYCODE_BACK)
+        await("Landscape IME closes without discarding the query") { !keyboardVisible() && settingsSearchTextIs("decoder") }
+        await("A local alias locates the owning setting") { button("Playback engine") != null }
+        NavigationAuditEvidence.capture("samsung-settings-wide-search-results")
+        click("Playback engine")
+        await("The alias result opens its exact control") { settingsSearchEditor() == null && focused("Playback engine") }
+        assertEquals("Searching must not change the playback engine", PlaybackEngine.AUTO, engine.get())
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back restores the same alias query and result") {
+            settingsSearchTextIs("decoder") && button("Playback engine") != null && !keyboardVisible()
+        }
+        click("Clear settings search")
+        await("Clear empties the editor without reopening the keyboard") {
+            settingsSearchEditor() != null && settingsSearchTextIs("") && !keyboardVisible()
+        }
+        click("Close settings search")
+        await("Explicit close restores the Search trigger") { settingsSearchEditor() == null && focused("Search settings") }
+        assertFalse(closed.get()); assertEquals(0, destructive.get())
     }
 
     private fun assertDiagnosticRowsAreCompactAndAligned() {

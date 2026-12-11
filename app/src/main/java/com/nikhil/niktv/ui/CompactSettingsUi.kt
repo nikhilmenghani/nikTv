@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -37,6 +38,8 @@ import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
@@ -55,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.niktv.discovery.DiscoveryAction
 
+internal val LocalSamsungSettingsStyle = staticCompositionLocalOf { false }
+internal val LocalSettingsHighlightedId = staticCompositionLocalOf<String?> { null }
+
 internal val LocalSettingsPage = staticCompositionLocalOf { SettingsPage.PLAYBACK }
 internal val LocalSettingsTv = staticCompositionLocalOf { false }
 internal val LocalSettingsRailFocus = staticCompositionLocalOf<FocusRequester?> { null }
@@ -64,6 +70,8 @@ internal class SettingsFocusEntries {
     private val entries = linkedMapOf<Any, FocusRequester>()
     fun register(key: Any, requester: FocusRequester) { entries[key] = requester }
     fun remove(key: Any) { entries.remove(key) }
+    fun contains(key: Any) = entries.containsKey(key)
+    fun request(key: Any) = entries[key]?.let { runCatching { it.requestFocus() }.getOrDefault(false) } ?: false
     var revealTop: (() -> Unit)? = null
     fun focused(key: Any) { if (entries.keys.firstOrNull() == key) revealTop?.invoke() }
     fun requestFirst() = entries.values.firstOrNull()?.let { runCatching { it.requestFocus() }.getOrDefault(false) } ?: false
@@ -71,15 +79,20 @@ internal class SettingsFocusEntries {
 internal val LocalSettingsFocusEntries = staticCompositionLocalOf<SettingsFocusEntries?> { null }
 
 @Composable
-internal fun Modifier.settingsFocusEntry(enabled: Boolean = true): Modifier {
+internal fun Modifier.settingsFocusEntry(enabled: Boolean = true, key: Any? = null): Modifier {
+    val samsung = LocalSamsungSettingsStyle.current
     val entries = LocalSettingsFocusEntries.current
-    val key = remember { Any() }
+    val fallbackKey = remember { Any() }
+    val entryKey = key ?: fallbackKey
     val requester = remember { FocusRequester() }
-    DisposableEffect(entries, enabled) {
-        if (enabled) entries?.register(key, requester)
-        onDispose { entries?.remove(key) }
+    DisposableEffect(entries, enabled, entryKey) {
+        if (enabled) entries?.register(entryKey, requester)
+        onDispose { entries?.remove(entryKey) }
     }
-    return if (enabled) this.focusRequester(requester).onFocusChanged { if (it.isFocused) entries?.focused(key) } else this
+    // Search may reveal a control from touch input. Keep it logically focusable;
+    // remote chrome is independently gated by input mode on the visible row.
+    return if (enabled) this.focusRequester(requester).focusProperties { if (samsung) canFocus = true }
+        .onFocusChanged { if (it.isFocused) entries?.focused(entryKey) } else this
 }
 
 @Composable
@@ -98,22 +111,48 @@ internal fun CompactSettingsTopBar(profile: String?, back: () -> Unit, compact: 
     }
 }
 
-/** A phone uses the same category rows without reserving a permanent navigation rail. */
+/** Category groups follow the same visual roles as their child settings. */
 @Composable
 internal fun SettingsCategoryIndex(modifier: Modifier = Modifier, scrollState: ScrollState = rememberScrollState(),
     requesters: Map<SettingsDestination, FocusRequester> = emptyMap(),
     onSelect: (SettingsDestination) -> Unit) {
-    Column(modifier.verticalScroll(scrollState).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsDestination.entries.forEach { destination ->
-            Surface(shape = NikDesign.settingsRowShape, color = SettingsSurface, border = BorderStroke(1.dp, SettingsOutline)) {
-            SettingsControlRow(destination.title, description = destination.subtitle,
-                modifier = requesters[destination]?.let { Modifier.focusRequester(it) } ?: Modifier,
-                leadingIcon = destination.icon(),
-                onClick = { onSelect(destination) })
+    val samsung = LocalSamsungSettingsStyle.current
+    Column(modifier.verticalScroll(scrollState).padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (samsung) 20.dp else 8.dp)) {
+        if (samsung) {
+            Column(Modifier.fillMaxWidth().padding(top = 78.dp, bottom = 70.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Settings", color = Color.White, fontSize = 42.sp, lineHeight = 50.sp,
+                    fontWeight = FontWeight.Bold)
+            }
+        }
+        val groups = if (samsung) SettingsDestination.entries.chunked(2) else SettingsDestination.entries.map { listOf(it) }
+        groups.forEach { group ->
+            Surface(Modifier.fillMaxWidth(), shape = if (samsung) NikDesign.samsungSettingsGroupShape else NikDesign.settingsRowShape,
+                color = if (samsung) NikDesign.samsungSettingsSurface else SettingsSurface,
+                border = if (samsung) null else BorderStroke(1.dp, SettingsOutline)) {
+                Column(if (samsung) Modifier.padding(4.dp) else Modifier) {
+                    group.forEachIndexed { index, destination ->
+                        SettingsControlRow(destination.title, description = destination.subtitle.takeUnless { samsung },
+                            modifier = requesters[destination]?.let { Modifier.focusRequester(it) } ?: Modifier,
+                            leadingIcon = destination.icon(),
+                            leadingIconBackground = if (samsung) settingsCategoryColor(destination) else null,
+                            onClick = { onSelect(destination) })
+                        if (index < group.lastIndex) HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp),
+                            color = if (samsung) NikDesign.samsungSettingsDivider else SettingsOutline)
+                    }
+                }
             }
         }
     }
+}
+
+internal fun settingsCategoryColor(destination: SettingsDestination): Color = when (destination) {
+    SettingsDestination.PLAYBACK -> Color(0xFF7653FF)
+    SettingsDestination.GENERAL -> Color(0xFF94C818)
+    SettingsDestination.PROFILES -> Color(0xFF3979FF)
+    SettingsDestination.CATALOG -> Color(0xFF2997DE)
+    SettingsDestination.SYSTEM -> Color(0xFF9061EA)
 }
 
 internal val LocalCompactSettingsRows = staticCompositionLocalOf { false }
@@ -130,30 +169,40 @@ internal fun SettingsControlRow(
     onClick: (() -> Unit)? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
+    leadingIconBackground: Color? = null
 ) {
+    val samsung = LocalSamsungSettingsStyle.current
+    val rowId = settingsSearchId(LocalSettingsPage.current, title)
+    val highlighted = LocalSettingsHighlightedId.current == rowId
     val shape = NikDesign.settingsRowShape
     val rail = LocalSettingsRailFocus.current
     val tv = LocalSettingsTv.current
     val dense = LocalCompactSettingsRows.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val inputMode = LocalInputModeManager.current.inputMode
+    val showRemoteBorder = windowFocused && (!samsung || tv || inputMode == InputMode.Keyboard)
     val interaction = if (checked != null && onToggle != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
         else if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier
     Surface(modifier = modifier.fillMaxWidth()
-        .settingsFocusEntry(enabled && (onClick != null || onToggle != null))
+        .settingsFocusEntry(enabled && (onClick != null || onToggle != null), rowId)
         .focusProperties { if (rail != null) left = rail }
-        .remoteFocusFrame(shape, drawBorder = windowFocused).clip(shape).then(interaction), shape = shape,
-        color = Color.Transparent, contentColor = Color.White) {
+        .remoteFocusFrame(shape, drawBorder = showRemoteBorder).clip(shape).then(interaction), shape = shape,
+        color = if (highlighted) NikDesign.samsungSettingsHighlight else Color.Transparent, contentColor = Color.White) {
         BoxWithConstraints {
-            val stackValue = maxWidth < if (dense) 340.dp else 520.dp
-            Row(Modifier.heightIn(min = if (dense) 44.dp else if (tv) 68.dp else 60.dp)
+            val stackValue = samsung || maxWidth < if (dense) 340.dp else 520.dp
+            Row(Modifier.heightIn(min = if (dense) 44.dp else if (samsung) 66.dp else if (tv) 68.dp else 60.dp)
                 .padding(horizontal = if (dense) 10.dp else 16.dp, vertical = if (dense) 6.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                leadingIcon?.let { Icon(it, null, Modifier.size(22.dp), tint = SettingsMuted) }
+                leadingIcon?.let { icon ->
+                    if (leadingIconBackground != null) Surface(Modifier.size(30.dp), shape = CircleShape, color = leadingIconBackground) {
+                        Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(20.dp), tint = Color.White) }
+                    } else Icon(icon, null, Modifier.size(22.dp), tint = SettingsMuted)
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, color = if (danger) MaterialTheme.colorScheme.error else Color(0xFFF3F5F8),
-                        fontSize = if (dense) 14.sp else if (tv) 17.sp else 15.sp, lineHeight = if (dense) 18.sp else if (tv) 23.sp else 21.sp,
-                        fontWeight = FontWeight.Medium)
+                        fontSize = if (dense) 14.sp else if (samsung) 18.sp else if (tv) 17.sp else 15.sp, lineHeight = if (dense) 18.sp else if (samsung) 25.sp else if (tv) 23.sp else 21.sp,
+                        fontWeight = if (samsung) FontWeight.Normal else FontWeight.Medium)
                     description?.takeIf { it.isNotBlank() }?.let {
                         Text(it, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -162,14 +211,14 @@ internal fun SettingsControlRow(
                 }
                 if (checked != null) Switch(checked, onCheckedChange = null,
                     modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
-                    colors = SwitchDefaults.colors(checkedTrackColor = NikColors.primary,
-                        checkedThumbColor = Color.White, uncheckedTrackColor = SettingsOutline,
-                        uncheckedThumbColor = SettingsMuted))
+                    colors = SwitchDefaults.colors(checkedTrackColor = if (samsung) NikDesign.samsungSettingsSwitch else NikColors.primary,
+                        checkedThumbColor = Color.White, uncheckedTrackColor = if (samsung) NikDesign.samsungSettingsSwitch else SettingsOutline,
+                        uncheckedThumbColor = if (samsung) Color.White else SettingsMuted))
                 else {
                     if (!stackValue && value.isNotBlank()) Text(value, color = SettingsMuted,
                         modifier = Modifier.widthIn(max = 220.dp), textAlign = TextAlign.End,
                         maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = if (tv) 15.sp else 14.sp)
-                    if (onClick != null) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = SettingsMuted)
+                    if (onClick != null && !samsung) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = SettingsMuted)
                 }
             }
         }
@@ -194,6 +243,7 @@ internal fun <T> SettingsPickerRow(
     description: String = "",
     modifier: Modifier = Modifier
 ) {
+    val samsung = LocalSamsungSettingsStyle.current
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val tv = LocalSettingsTv.current || context.isTvLikeDevice(configuration)
@@ -241,8 +291,14 @@ internal fun <T> SettingsPickerRow(
             contentColor = Color.White) {
                             Row(Modifier.heightIn(min = 52.dp).padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
+                                if (samsung) {
+                                    RadioButton(isSelected, onClick = null,
+                                        modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
+                                        colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFCDCDD1), unselectedColor = Color(0xFF77777D)))
+                                    Spacer(Modifier.width(12.dp))
+                                }
                                 Text(label, Modifier.weight(1f), color = Color.White)
-                                if (isSelected) Icon(Icons.Default.Check, "Selected", tint = Color(0xFFFF697A))
+                                if (isSelected && !samsung) Icon(Icons.Default.Check, "Selected", tint = Color(0xFFFF697A))
                             }
                         }
                     }
