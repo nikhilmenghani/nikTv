@@ -131,7 +131,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.withTimeoutOrNull
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+// Keep the large renderer separate from the Compose defaults and restart bookkeeping
+// for its 20 callbacks. Optimized DEX failed ART verification at class load,
+// including on Torrent screens that only use ModernEpisodeCard from this file.
+@androidx.compose.runtime.NonRestartableComposable
 @Composable
 internal fun DiscoverySeriesContent(
     state: NikTvState,
@@ -157,6 +160,40 @@ internal fun DiscoverySeriesContent(
     dismissEpisodeTmdbRefresh: () -> Unit = {},
     metadataSource: com.nikhil.niktv.discovery.DiscoveryDataSource? = null,
 ) {
+    SeriesContentActions(
+        play, closeSeries, toggleFavorite, toggleSeriesWatch, loadSeriesSeason, setUseTmdbEpisodeMetadata,
+        refreshTmdbEpisodeCache, downloadForOffline, removeOfflineDownload, openSettings, refreshCatalog,
+        loadMoreEpisodes, openTmdbMovie, openTmdbSeries, goToEpisode, cancelEpisodeDestination,
+        refreshEpisodeTmdb, visibleEpisodeMetadata, dismissEpisodeTmdbRefresh, metadataSource
+    ).RenderSeriesContent(state)
+}
+
+private data class SeriesContentActions(
+    val play: (MediaItem) -> Unit,
+    val closeSeries: () -> Unit,
+    val toggleFavorite: (MediaItem) -> Unit,
+    val toggleSeriesWatch: () -> Unit,
+    val loadSeriesSeason: (Int) -> Unit,
+    val setUseTmdbEpisodeMetadata: (Boolean) -> Unit,
+    val refreshTmdbEpisodeCache: () -> Unit,
+    val downloadForOffline: (MediaItem, CatalogType, MediaItem?) -> Unit,
+    val removeOfflineDownload: (MediaItem, CatalogType) -> Unit,
+    val openSettings: () -> Unit,
+    val refreshCatalog: () -> Unit,
+    val loadMoreEpisodes: () -> Unit,
+    val openTmdbMovie: (TrendingMovie) -> Unit,
+    val openTmdbSeries: (TrendingSeries) -> Unit,
+    val goToEpisode: ((Int?) -> Unit)?,
+    val cancelEpisodeDestination: () -> Unit,
+    val refreshEpisodeTmdb: (MediaItem) -> Unit,
+    val visibleEpisodeMetadata: (List<MediaItem>) -> Unit,
+    val dismissEpisodeTmdbRefresh: () -> Unit,
+    val metadataSource: com.nikhil.niktv.discovery.DiscoveryDataSource?,
+)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
     val series = state.selectedSeries ?: return
     var episodeSortDescending by rememberSaveable(series.id) { mutableStateOf(true) }
     var searchQuery by rememberSaveable(series.id) { mutableStateOf("") }
