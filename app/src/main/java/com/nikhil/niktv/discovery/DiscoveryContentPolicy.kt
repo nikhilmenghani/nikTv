@@ -7,13 +7,12 @@ import com.nikhil.niktv.ui.XtreamContentGate
 internal fun ProviderDiscoveryState.withContentPolicy(app: NikTvState): ProviderDiscoveryState {
     val gate = XtreamContentGate(app.copy(contentPolicyCategories = app.contentPolicyCategories + categories))
     if (!gate.active) return this
-    fun allowed(item: MediaItem, type: CatalogType) = gate.allows(item, type,
-        categories[type].orEmpty().firstOrNull { it.id == item.portalCategoryId }?.title)
+    // The gate already indexes this provider's categories by type and ID.
     return copy(
         categories = categories.mapValues { (_, rows) -> rows.filter(gate::allowsCategory) },
-        items = items.mapValues { (type, rows) -> rows.filter { allowed(it, type) } },
+        items = items.mapValues { (type, rows) -> rows.filter { gate.allows(it, type) } },
         pages = pages.mapValues { (type, pages) -> pages.mapValues { (_, page) ->
-            page.copy(items = page.items.filter { allowed(it, type) })
+            page.copy(items = page.items.filter { gate.allows(it, type) })
         } })
 }
 

@@ -99,13 +99,26 @@ internal class ProviderDiscoveryRepository(private val app: Application) : Provi
         val browse = store.browseCatalog(type, profile).first()?.takeIf { it.profileKey == profile && it.type == type }
         val search = store.searchCatalog(type, profile).first()?.takeIf { it.profileKey == profile && it.type == type }
         return withContext(Dispatchers.Default) {
+            // The index can contain the entire portal. Walk it once, retaining only
+            // requested complete categories and preserving provider order within each.
+            val indexed = mutableMapOf<String, MutableList<MediaItem>>()
+            if (search != null) {
+                val complete = search.completedCategoryIds
+                val all = "*" in complete
+                for (category in categories) {
+                    if (category.id != "*" && (all || category.id in complete)) indexed[category.id] = mutableListOf()
+                }
+                if (indexed.isNotEmpty()) {
+                    for (item in search.items) indexed[item.portalCategoryId]?.add(item)
+                }
+            }
             categories.associate { category ->
                 val fromBrowse = browse?.itemsByCategory?.get(category.id)?.let { items ->
                     ProviderDiscoveryPage(items, browse.pagesByCategory[category.id] ?: 0,
                         browse.hasMoreByCategory[category.id] ?: true, browse.categoryCachedAtMillis[category.id] ?: 0)
                 }
                 val fromSearch = search?.takeIf { "*" in it.completedCategoryIds || category.id in it.completedCategoryIds }?.let { cache ->
-                    ProviderDiscoveryPage(cache.items.filter { category.id == "*" || it.portalCategoryId == category.id }, 1, false, cache.cachedAtMillis)
+                    ProviderDiscoveryPage(if (category.id == "*") cache.items else indexed.getValue(category.id), 1, false, cache.cachedAtMillis)
                 }
                 // A metadata-only search index has no artwork. Prefer real provider records when available.
                 val candidates = listOfNotNull(own[category.id], other[category.id]?.takeIf { preview || !it.truncated }, fromBrowse, fromSearch)

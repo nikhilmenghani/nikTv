@@ -184,6 +184,19 @@ class ProfileStoreDispatchTest {
         assertNotSame(collectorThread, equalityThread.get())
     }
 
+    @Test fun legacyEpisodesPreferLatestInSamePortalWithoutReplacingExplicitSelection() = runBlocking {
+        fun show(key: String) = RecentItem(FavoriteKind.SERIES, series, playedAtMillis = 1, profileKey = key)
+        fun watched(key: String, time: Long) = RecentItem(FavoriteKind.EPISODE,
+            episode.copy(id = "episode-$time"), series, playedAtMillis = time, profileKey = key)
+        val chosen = show("three").copy(lastPlayed = episode)
+        store.saveRecentlyPlayed(listOf(show("one"), show("two"), chosen, show(""), show("missing"),
+            watched("two", 7), watched("one", 2), watched("one", 4), watched("one", 3),
+            watched("three", 5), watched("", 6)))
+        val rows = store.recentlyPlayed.first()
+        assertEquals(listOf("episode-4", "episode-7", episode.id, "episode-6", null), rows.map { it.lastPlayed?.id })
+        assertEquals(listOf(4L, 7L, 1L, 6L, 1L), rows.map { it.playedAtMillis })
+    }
+
     @Test fun libraryProgressMappingsAndSeasonCachesRoundTripWithoutCrossingProfiles() = runBlocking {
         val favorites = listOf("one", "two").map { FavoriteItem(FavoriteKind.MOVIE, movie, profileKey = it) }
         val recent = listOf("one", "two").map { RecentItem(FavoriteKind.MOVIE, movie, profileKey = it) }

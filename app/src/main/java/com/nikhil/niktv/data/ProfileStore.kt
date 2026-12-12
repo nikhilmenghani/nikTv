@@ -20,6 +20,7 @@ import com.nikhil.niktv.model.PortalSession
 import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.SearchCatalogCache
 import com.nikhil.niktv.model.FavoriteItem
+import com.nikhil.niktv.model.FavoriteKind
 import com.nikhil.niktv.model.RecentItem
 import com.nikhil.niktv.model.PlaybackProgress
 import com.nikhil.niktv.model.BrowseCatalogCache
@@ -165,11 +166,22 @@ class ProfileStore @JvmOverloads constructor(
         })
     val recentlyPlayed: Flow<List<RecentItem>> = this@ProfileStore.preferences.data.decodedProfilePreference(select = { it[recentKey] }, decode = { raw ->
         val stored = raw?.let { runCatching { Json.decodeFromString<List<RecentItem>>(it) }.getOrNull() }.orEmpty()
-        stored.filterNot { it.kind == com.nikhil.niktv.model.FavoriteKind.EPISODE }.map { recent ->
-            if (recent.kind != com.nikhil.niktv.model.FavoriteKind.SERIES || recent.lastPlayed != null) recent
-            else stored.firstOrNull { it.kind == com.nikhil.niktv.model.FavoriteKind.EPISODE && it.series?.id == recent.media.id }
-                ?.let { recent.copy(lastPlayed = it.media, playedAtMillis = maxOf(recent.playedAtMillis, it.playedAtMillis)) }
-                ?: recent
+        // Older histories stored episodes separately. Series IDs are portal-local.
+        val latest = mutableMapOf<Pair<String, String>, RecentItem>()
+        for (row in stored) {
+            if (row.kind != FavoriteKind.EPISODE) continue
+            val key = row.profileKey to (row.series?.id ?: continue)
+            val previous = latest[key]
+            if (previous == null || row.playedAtMillis > previous.playedAtMillis) latest[key] = row
+        }
+        stored.mapNotNull { recent ->
+            when {
+                recent.kind == FavoriteKind.EPISODE -> null
+                recent.kind != FavoriteKind.SERIES || recent.lastPlayed != null || latest.isEmpty() -> recent
+                else -> latest[recent.profileKey to recent.media.id]?.let {
+                    recent.copy(lastPlayed = it.media, playedAtMillis = maxOf(recent.playedAtMillis, it.playedAtMillis))
+                } ?: recent
+            }
         }
     })
     private val requestedRecommendationsKey = stringPreferencesKey("requested_recommendations_v1")

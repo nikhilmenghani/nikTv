@@ -130,6 +130,96 @@ internal fun DiscoveryPreviewScreen(
     DiscoveryPreviewContent(app, surface, actions, vm, parentModalOpen, experiment, honorLandingNavigation)
 }
 
+// Separate feed collection and artwork effects from the large landing renderer.
+// Keeping these in one method can produce invalid register types after DEX optimization.
+@Composable
+private fun rememberLandingFeed(
+    app: NikTvState, vm: DiscoveryViewModel, profile: String, surface: DashboardSurface,
+    isolateNativeHero: Boolean, enteringLanding: Boolean
+): DiscoveryState {
+    val feedState = remember(vm, isolateNativeHero) {
+        vm.state.map { it.recycledFeedState(isolateNativeHero) }.distinctUntilChanged()
+    }
+    val initialFeedState = remember(vm, profile, surface, isolateNativeHero) { vm.recycledFeedSnapshot() }
+    val loadedState by if (isolateNativeHero)
+        feedState.collectAsStateWithLifecycle(initialValue = initialFeedState)
+    else vm.state.collectAsStateWithLifecycle()
+    return remember(loadedState, profile, surface, enteringLanding, app.xtreamContentPolicy, app.contentPolicyCategories,
+        app.hideSensitiveIptv, app.modernTmdbMovieMatches, app.modernTmdbSeriesMatches) {
+        val route = loadedState.takeIf { it.profile == profile && it.surface == surface } ?: DiscoveryState(profile = profile, surface = surface)
+        (if (enteringLanding) route.withoutDetails().copy(focusedEntryKey = null, focusedPresentation = null) else route).withContentPolicy(app)
+    }
+}
+
+private data class LandingArtwork(
+    val allRecents: List<RecentItem>, val recents: List<RecentItem>,
+    val continueArtwork: Map<String, String>, val providerArtwork: Map<String, String>
+)
+
+@Composable
+private fun rememberLandingArtwork(
+    app: NikTvState, profile: String, surface: DashboardSurface, detailKey: String?,
+    activityCollection: String?, tileLimit: Int, foreground: Boolean,
+    providerQueues: Pair<String, Map<String, List<MediaItem>>>
+): LandingArtwork {
+    val context = LocalContext.current
+    // Continue Watching can contain old/broken provider covers even after the
+    // detail page has resolved TMDB artwork. Reuse that local presentation first;
+    // any bounded public metadata repair runs asynchronously, without provider requests.
+    val continueArtworkCache = remember(context) { DiscoveryCache(java.io.File(context.cacheDir, "discovery_preview")) }
+    val recentArtworkRepository = remember(context, profile) { lazy { DiscoveryRepository(context, providerProfile = profile) } }
+    val recentPresentationStore = remember(context) { lazy { ProfileStore(context) } }
+    val recentPresentationOwner = com.nikhil.niktv.ui.LocalViewingOwner.current
+    val allRecents = remember(profile, surface, app.recentlyPlayed) {
+        app.recentlyPlayed.filter { row ->
+            row.profileKey == profile && !row.media.isAdult && when (row.kind) {
+                FavoriteKind.MOVIE -> surface == DashboardSurface.HOME || surface == DashboardSurface.MOVIES
+                FavoriteKind.SERIES -> surface != DashboardSurface.MOVIES
+                else -> false
+            }
+        }.distinctRecentContent()
+    }
+    val recents = remember(allRecents, activityCollection, tileLimit) {
+        if (activityCollection == "continue") allRecents else allRecents.take(tileLimit)
+    }
+    val continueArtwork by produceState<Map<String, String>>(emptyMap(), profile, recents,
+        surface, app.selectedSeries?.id, detailKey, foreground, recentPresentationOwner) {
+        // Cached covers publish immediately. Repair a bounded visible history window
+        // with public metadata only; this cannot search or open provider streams.
+        loadRecentArtwork(continueArtworkCache, recents, if (foreground) 6 else 0,
+            lookup = { item, type ->
+                val repository = withContext(Dispatchers.IO) { recentArtworkRepository.value }
+                val card = repository.providerDetails(item, type).card
+                if (recentPresentationOwner != null && publicRecentArtwork(card, item, type) != null)
+                    withContext(Dispatchers.IO) { recentPresentationStore.value }.updateRecentPresentation(recentPresentationOwner) {
+                        confirmedProviderRecents(it, profile, item, type, card)
+                    }
+                card
+            },
+            publish = { value = it })
+    }
+    // Provider image hosts can disappear while their nonempty URLs stay cached.
+    // Reuse public covers already resolved by NikTV, off-thread and bounded to
+    // the current preview window. No provider or TMDB matching is started here.
+    val providerArtworkSnapshot by produceState(profile to emptyMap<String, String>(), profile, providerQueues,
+        surface, app.selectedSeries?.id, app.providerMovieDetails?.item?.id, detailKey) {
+        val covers = if (providerQueues.first != profile || surface == DashboardSurface.HOME) emptyMap()
+        else withContext(Dispatchers.IO) { buildMap {
+            providerQueues.second.entries.asSequence().flatMap { (row, items) ->
+                val type = row.split(':').getOrNull(1)?.let { value -> CatalogType.entries.firstOrNull { it.name == value } }
+                items.asSequence().mapNotNull { item -> type?.let { it to item } }
+            }.distinctBy { (type, item) -> "$type:${item.id}" }.take(90).forEach { (type, item) ->
+                cachedProviderArtwork(continueArtworkCache, item, type)?.let { put("$type:${item.id}", it) }
+            }
+        } }
+        value = profile to covers
+    }
+    val providerArtwork = providerArtworkSnapshot.takeIf { it.first == profile }?.second.orEmpty()
+    return remember(allRecents, recents, continueArtwork, providerArtwork) {
+        LandingArtwork(allRecents, recents, continueArtwork, providerArtwork)
+    }
+}
+
 @Composable
 private fun DiscoveryPreviewContent(
     app: NikTvState, surface: DashboardSurface, actions: DiscoveryScreenActions,
@@ -202,18 +292,8 @@ private fun DiscoveryPreviewContent(
     var providerCollectionVisit by rememberSaveable(profile, surface) { mutableIntStateOf(0) }
     var providerCollectionCategory by rememberSaveable(profile, surface) { mutableStateOf<String?>(null) }
     val isolateNativeHero = discoveryIsolateHero(experiment, scrollVariant)
-    val feedState = remember(vm, isolateNativeHero) {
-        vm.state.map { it.recycledFeedState(isolateNativeHero) }.distinctUntilChanged()
-    }
-    val initialFeedState = remember(vm, profile, surface, isolateNativeHero) { vm.recycledFeedSnapshot() }
-    val loadedState by if (isolateNativeHero)
-        feedState.collectAsStateWithLifecycle(initialValue = initialFeedState)
-    else vm.state.collectAsStateWithLifecycle()
     val enteringLanding = honorLandingNavigation && vm.isNewLanding(app.discoveryNavigationId)
-    val state = remember(loadedState, profile, surface, enteringLanding, app.xtreamContentPolicy, app.contentPolicyCategories) {
-        val route = loadedState.takeIf { it.profile == profile && it.surface == surface } ?: DiscoveryState(profile = profile, surface = surface)
-        (if (enteringLanding) route.withoutDetails().copy(focusedEntryKey = null, focusedPresentation = null) else route).withContentPolicy(app)
-    }
+    val state = rememberLandingFeed(app, vm, profile, surface, isolateNativeHero, enteringLanding)
     // TV browsing prioritizes one decisive focus change over full-screen presentation work.
     // Explicit detail routes keep their artwork, metadata and actions.
     val fastTvLanding = (television || scrollVariant.tvPresentation || scrollVariant.staticArtwork) && state.detail == null
@@ -404,62 +484,15 @@ private fun DiscoveryPreviewContent(
     val providerRailModels = remember(profile, surface, windowedProviderPreview, progressLookup, scrollVariant.tileLimit) {
         linkedMapOf<String, Pair<List<Any?>, Rail>>()
     }
-    // Continue Watching can contain old/broken provider covers even after the
-    // detail page has resolved TMDB artwork. Reuse that local presentation first;
-    // any bounded public metadata repair runs asynchronously, without provider requests.
-    val continueArtworkCache = remember(context) { DiscoveryCache(java.io.File(context.cacheDir, "discovery_preview")) }
-    val recentArtworkRepository = remember(context, profile) { lazy { DiscoveryRepository(context, providerProfile = profile) } }
-    val recentPresentationStore = remember(context) { lazy { ProfileStore(context) } }
-    val recentPresentationOwner = com.nikhil.niktv.ui.LocalViewingOwner.current
-    val continueArtwork by produceState<Map<String, String>>(emptyMap(), profile, app.recentlyPlayed,
-        surface, scrollVariant.tileLimit, activityCollection, app.selectedSeries?.id, state.detail?.key, foreground, recentPresentationOwner) {
-        val recents = app.recentlyPlayed.filter { it.profileKey == profile &&
-            it.kind in setOf(FavoriteKind.MOVIE, FavoriteKind.SERIES) &&
-            (surface == DashboardSurface.HOME || it.kind == if (surface == DashboardSurface.MOVIES) FavoriteKind.MOVIE else FavoriteKind.SERIES) }
-            .filterNot { it.media.isAdult }.distinctRecentContent()
-            .take(if (activityCollection == "continue") Int.MAX_VALUE else scrollVariant.tileLimit)
-        // Cached covers publish immediately. Repair a bounded visible history window
-        // with public metadata only; this cannot search or open provider streams.
-        loadRecentArtwork(continueArtworkCache, recents, if (foreground) 6 else 0,
-            lookup = { item, type ->
-                val repository = withContext(Dispatchers.IO) { recentArtworkRepository.value }
-                val card = repository.providerDetails(item, type).card
-                if (recentPresentationOwner != null && publicRecentArtwork(card, item, type) != null)
-                    withContext(Dispatchers.IO) { recentPresentationStore.value }.updateRecentPresentation(recentPresentationOwner) {
-                        confirmedProviderRecents(it, profile, item, type, card)
-                    }
-                card
-            },
-            publish = { value = it })
-    }
-    // Provider image hosts can disappear while their nonempty URLs stay cached.
-    // Reuse public covers already resolved by NikTV, off-thread and bounded to
-    // the current preview window. No provider or TMDB matching is started here.
-    val providerArtworkSnapshot by produceState(profile to emptyMap<String, String>(), profile, providerQueues,
-        surface, app.selectedSeries?.id, app.providerMovieDetails?.item?.id, state.detail?.key) {
-        val covers = if (providerQueues.first != profile || surface == DashboardSurface.HOME) emptyMap()
-        else withContext(Dispatchers.IO) { buildMap {
-            providerQueues.second.entries.asSequence().flatMap { (row, items) ->
-                val type = row.split(':').getOrNull(1)?.let { value -> CatalogType.entries.firstOrNull { it.name == value } }
-                items.asSequence().mapNotNull { item -> type?.let { it to item } }
-            }.distinctBy { (type, item) -> "$type:${item.id}" }.take(90).forEach { (type, item) ->
-                cachedProviderArtwork(continueArtworkCache, item, type)?.let { put("$type:${item.id}", it) }
-            }
-        } }
-        value = profile to covers
-    }
-    val providerArtwork = providerArtworkSnapshot.takeIf { it.first == profile }?.second.orEmpty()
+    val (allRecents, recents, continueArtwork, providerArtwork) = rememberLandingArtwork(
+        app, profile, surface, state.detail?.key, activityCollection, scrollVariant.tileLimit, foreground, providerQueues)
     val rails = remember(profile, surface, state.detail?.key, state.feeds, state.feedHasMore, state.sections, continueArtwork, providerArtwork,
         state.collection, state.related, state.details?.collection?.title,
-        app.recentlyPlayed, app.playbackProgress, app.watchedSeries, app.historyRecommendations,
+        allRecents, app.playbackProgress, app.watchedSeries, app.historyRecommendations,
         app.discoveryMatchCounts, providerSelections, providerQueues, progressLookup, today, scrollVariant, activityCollection,
         watchProviders.providers, watchProviders.loading, watchProviders.error, genreState.providers, genreState.series, genreArtwork, displayOrder) { buildList {
         val detail = state.detail
         if (detail == null) {
-            val allRecents = app.recentlyPlayed.filter { it.profileKey == profile && it.kind in setOf(FavoriteKind.MOVIE, FavoriteKind.SERIES) && (surface == DashboardSurface.HOME ||
-                it.kind == if (surface == DashboardSurface.MOVIES) FavoriteKind.MOVIE else FavoriteKind.SERIES) }
-                .filterNot { it.media.isAdult }.distinctRecentContent()
-            val recents = allRecents.take(if (activityCollection == "continue") Int.MAX_VALUE else scrollVariant.tileLimit)
             if (recents.isNotEmpty()) add(Rail("continue", "Continue Watching", recents.map { recent ->
                 val progress = progressLookup?.recent(recent)
                 RailEntry("continue:${recent.contentIdentity()}", providerDisplayTitle(recent.media.title, if (recent.kind == FavoriteKind.SERIES) CatalogType.SERIES else CatalogType.MOVIES),

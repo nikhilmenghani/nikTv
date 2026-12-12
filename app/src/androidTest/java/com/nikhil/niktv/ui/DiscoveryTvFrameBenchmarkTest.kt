@@ -190,7 +190,7 @@ class DiscoveryTvFrameBenchmarkTest {
             awaitFrames(2)
             await("Initial Home tab focus") { focus(host)?.labels?.contains("Home") == true }
             send(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Hero Play") { focus(host)?.labels?.contains("Play") == true }
+            await("Hero Open") { focus(host)?.labels?.contains("Open") == true }
             await("First movie card is composed before entering its row") { composedCard(host, title(false, 1)) }
             awaitFrames(2) // Let the row's focus-handler registration commit outside sampling.
             send(KeyEvent.KEYCODE_DPAD_DOWN)

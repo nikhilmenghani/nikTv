@@ -454,6 +454,28 @@ class ProviderDiscoveryTest {
         assertEquals(ProviderDiscoveryViewModel.MAX_ITEMS, pages.values.sumOf { it.items.size })
         assertTrue(pages.getValue("b").items.isEmpty())
     }
+    @Test fun searchIndexPreservesOrderAndDistinguishesEmptyFromIncompletePages() = runBlocking {
+        val store = ProfileStore(app)
+        val profile = session("indexed").profile.cacheKey()
+        val repo = ProviderDiscoveryRepository(app)
+        val items = listOf(item("first"), item("foreign", category = "b"), item("last"))
+        val categories = listOf("a", "b", "empty", "*").map { category(it) }
+        suspend fun load(complete: Set<String>): Map<String, ProviderDiscoveryPage> {
+            store.saveSearchCatalog(SearchCatalogCache(profile, CatalogType.MOVIES, 200, items, complete),
+                scheduleMetadataSync = false)
+            return repo.cached(profile, CatalogType.MOVIES, categories)
+        }
+        val partial = load(setOf("a", "empty"))
+        assertEquals(listOf("first", "last"), partial.getValue("a").items.map { it.id })
+        assertTrue(partial.getValue("b").items.isEmpty())
+        assertTrue(partial.getValue("b").hasMore)
+        assertFalse(partial.getValue("empty").hasMore)
+        assertTrue(partial.getValue("*").items.isEmpty())
+        val full = load(setOf("*"))
+        assertEquals(items, full.getValue("*").items)
+        assertEquals(listOf(items[1]), full.getValue("b").items)
+    }
+
     @Test fun privateDiskCacheSeparatesProfilesTypesAndCategoriesAndRetainsProviderArtwork() = runBlocking {
         val store = ProfileStore(app)
         val profile = session("disk").profile.cacheKey()
