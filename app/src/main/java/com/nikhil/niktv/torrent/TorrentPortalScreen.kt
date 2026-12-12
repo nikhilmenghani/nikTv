@@ -395,19 +395,25 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     horizontalPadding = 0.dp,
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Switch profile: $viewerName" },
                     onClick = onProfiles)
-                TorrentTextField(state.query, model::query, if (state.advancedSearch) "Torrent websites" else when (state.surface) {
-                        DashboardSurface.MOVIES -> "Search movies"
-                        DashboardSurface.SERIES -> "Search series"
-                        else -> "Movies or series"
-                    },
-                    Modifier.weight(1f).layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        layout(placeable.width, placeable.height) {
-                            if (searchExpanded) placeable.placeRelative(0, 0)
-                        }
-                    }, keyboardType = KeyboardType.Text, activationRequest = searchActivation,
-                    editFinished = { finishSearch(collapse = false) }, editRequested = ::editSearch,
-                    activationState = searchActivationState, submit = model::search)
+                // Keep the second Back in the header while the keyboard is still detaching.
+                // A stable callback also avoids restarting the editor when the query changes.
+                val closeSearch by rememberUpdatedState { back() }
+                val closeInlineSearch = remember { { closeSearch() } }
+                CompositionLocalProvider(LocalInlineSearchClose provides if (searchExpanded) closeInlineSearch else null) {
+                    TorrentTextField(state.query, model::query, if (state.advancedSearch) "Torrent websites" else when (state.surface) {
+                            DashboardSurface.MOVIES -> "Search movies"
+                            DashboardSurface.SERIES -> "Search series"
+                            else -> "Movies or series"
+                        },
+                        Modifier.weight(1f).layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                if (searchExpanded) placeable.placeRelative(0, 0)
+                            }
+                        }, keyboardType = KeyboardType.Text, activationRequest = searchActivation,
+                        editFinished = { finishSearch(collapse = false) }, editRequested = ::editSearch,
+                        activationState = searchActivationState, submit = model::search)
+                }
                 searchButton()
                 tools(Modifier)
             } else PortalWideNavigation(profile, onProfiles, ::back,
