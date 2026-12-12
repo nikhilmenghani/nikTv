@@ -256,6 +256,24 @@ class AccountProfilesDeviceTest {
         }
     }
 
+    @Test fun largePickerKeepsSettingsReachable() {
+        val people = (1..24).map { UserProfile("fixture-$it", "Person $it") }
+        val action = AtomicReference("")
+        instrumentation.setInTouchMode(false)
+        fixture({
+            UserProfilesScreen(people, AccountSyncState(initialized = true), null, { action.set(it.id) },
+                onDelete = {}, onAccount = {}, onSync = {}, onSettings = { action.set("settings") },
+                onOfflineDownloads = {}, selectedProfileId = people.first().id)
+        }) {
+            await("Profile picker") { find("Settings") != null }
+            screenshot("large-picker.png")
+            repeat(16) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+            repeat(2) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Footer accessible") { action.get() == "settings" }
+        }
+    }
+
     @Test fun tvRemoteSelectsPersonBeforeAnyPortalAndManagementIsExplicit() {
         val selected = AtomicReference("")
         instrumentation.setInTouchMode(false)
@@ -284,8 +302,7 @@ class AccountProfilesDeviceTest {
             assertTrue("The supplied permanent person identity is announced. Native tile/parents: " +
                 tileNodes("Watch as Family").joinToString { "package=${it.packageName}, text=${it.text}, description=${it.contentDescription}, state=${it.stateDescription}, selected=${it.isSelected}, checked=${it.isChecked}, extras=${it.extras}" },
                 announcesCurrentProfile())
-            val add = find("Add user profile")!!
-            assertNull("Add is never announced as a selected person", add.stateDescription)
+            assertNull("Creation is admin only", find("Add user profile"))
             assertNull("No claims of active Kids restrictions", find("Restricted content"))
             assertNull("Portal navigation waits for a person", find("Stalker"))
             fun focused(text: String): Boolean {

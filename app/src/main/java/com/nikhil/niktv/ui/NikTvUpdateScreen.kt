@@ -148,7 +148,8 @@ internal fun MandatoryNikTvUpdateScreen(
                         }
                     }
                     if (!checking && update != null) {
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             NikTvPrimaryActionButton(onClick = {
                                 actionError = null
                                 runCatching {
@@ -159,15 +160,15 @@ internal fun MandatoryNikTvUpdateScreen(
                                         else -> if (downloadUpdate != null) downloadUpdate(update) else AppUpdates.downloadAndInstall(context, update)
                                     }
                                 }.onFailure { actionError = it.message ?: "Could not complete the update action. Try again." }
-                            }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .focusRequester(actionRequester), shape = shape) {
                                 Icon(if (downloading) Icons.Default.Close else if (ready) Icons.Default.InstallMobile else Icons.Default.Download,
                                     null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(primaryLabel, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2)
                             }
-                            NikTvSecondaryActionButton(onClick = { restoreSettings = true; settingsOpen = true },
-                                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).focusRequester(settingsRequester), shape = shape) {
+                            NikTvTextActionButton(onClick = { restoreSettings = true; settingsOpen = true },
+                                modifier = Modifier.focusRequester(settingsRequester), shape = shape) {
                                 Icon(Icons.Default.Settings, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                                 Text("Update settings", fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2)
                             }

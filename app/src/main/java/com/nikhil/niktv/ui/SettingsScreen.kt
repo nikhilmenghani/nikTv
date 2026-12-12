@@ -1925,6 +1925,7 @@ internal fun ModernSettingsScreen(
         TmdbCredentialSettingsSection()
         SettingsSection("Data & reset") {
             SettingsControlRow("User profiles", description = "Manage people or explicitly delete a user profile across devices.", onClick = openUserProfiles)
+            SettingsControlRow("Remote control", onClick = LocalOpenLanPlayback.current)
             SettingsControlRow("GitHub account", description = "Disconnect local authentication while keeping local and remote viewing data.", onClick = openAccount)
         }
         if (

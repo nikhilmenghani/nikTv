@@ -887,78 +887,85 @@ internal fun UserProfilesScreen(
     else BoxWithConstraints(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
         listOf(Color(0xFF111318), Color(0xFF090A0C), Color(0xFF060606)))).safeDrawingPadding()) {
         val shortWide = maxWidth >= 600.dp && maxHeight < 600.dp
-        val actionColumns = if (maxWidth >= 600.dp) 3 else 2
-        val tileWidth = if (shortWide) 96.dp else if (maxWidth < 600.dp) 108.dp else 128.dp
-        val gap = if (maxWidth < 600.dp) 20.dp else 28.dp
-        val columns = ((maxWidth - 32.dp + gap) / (tileWidth + gap)).toInt().coerceIn(1, 5)
-        val adminTile: UserProfile? = null
-        val entries = profiles.map<UserProfile, UserProfile?> { it } + listOfNotNull(adminTile)
-        Column(Modifier.fillMaxSize().initialFocusEntry(first, remote).verticalScroll(rememberScrollState())
-            .heightIn(min = maxHeight).padding(horizontal = 16.dp, vertical = if (shortWide) 12.dp else 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            HiddenAdminLogo(shortWide) { adminPin = true; adminError = null; adminCode = "" }
-            Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
-            Text("Who's watching?", style = if (shortWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            if (profiles.isEmpty()) Text(
-                if (allProfiles.isEmpty()) "Ask the administrator to add a profile." else "Enable a profile in Settings to show it here.",
-                style = MaterialTheme.typography.bodySmall, color = Color(0xFF9699A2), textAlign = TextAlign.Center)
-            if (updateVersion != null && onUpdate != null) {
-                Spacer(Modifier.height(8.dp))
-                NikTvPrimaryActionButton(onUpdate, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                    Icon(Icons.Default.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Update available · $updateVersion", style = MaterialTheme.typography.labelLarge)
-                }
+        val wide = maxWidth >= 600.dp
+        val gap = if (wide) 24.dp else 12.dp
+        val capacity = ((maxWidth - 32.dp + gap) / ((if (wide) 96.dp else 80.dp) + gap))
+            .toInt().coerceIn(1, if (wide) 5 else 3)
+        val count = profiles.size.coerceAtLeast(1)
+        val rows = (count + capacity - 1) / capacity
+        val columns = (count + rows - 1) / rows
+        val tileWidth = minOf((maxWidth - 32.dp + gap) / columns - gap,
+            if (shortWide) 80.dp else if (wide) 104.dp else 88.dp)
+        val compact = maxHeight < 460.dp
+        Column(Modifier.fillMaxSize().initialFocusEntry(first, remote)
+            .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HiddenAdminLogo(true) { adminPin = true; adminError = null; adminCode = "" }
+                Text("Who's watching?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(if (shortWide) 12.dp else 20.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                entries.chunked(columns).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-                        row.forEach { profile ->
-                            key(profile?.id ?: "add-person") {
-                                UserProfileTile(profile, tileWidth, selected = profile != null && profile.id == selectedProfileId,
-                                    modifier = if (profile?.id == preferred || profile?.id == "debug-admin" && profiles.isEmpty()) Modifier.focusRequester(first) else Modifier,
-                                    select = { if (profile?.id == "debug-admin") { adminPin = true; adminError = null } else profile?.let(onSelect) },
-                                    manage = { if (profile?.id == "debug-admin") { adminPin = true; adminError = null } })
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                if (profiles.isEmpty()) Text(
+                    if (allProfiles.isEmpty()) "Ask the administrator to add a profile." else "Enable a profile in Settings to show it here.",
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF9699A2), textAlign = TextAlign.Center)
+                if (updateVersion != null && onUpdate != null) {
+                    Spacer(Modifier.height(8.dp))
+                    NikTvPrimaryActionButton(onUpdate, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                        Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Update available · $updateVersion", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Spacer(Modifier.height(if (shortWide) 12.dp else 20.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    profiles.chunked(columns).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
+                            row.forEach { profile ->
+                                key(profile.id) {
+                                    UserProfileTile(profile, tileWidth, selected = profile.id == selectedProfileId,
+                                        modifier = if (profile.id == preferred) Modifier.focusRequester(first) else Modifier,
+                                        select = { onSelect(profile) },
+                                        manage = { if (profile?.id == "debug-admin") { adminPin = true; adminError = null } })
+                                }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(if (shortWide) 10.dp else 14.dp))
-            Spacer(Modifier.height(8.dp))
             val actions = buildList<Triple<String, ImageVector, () -> Unit>> {
-
-                if (profiles.isNotEmpty()) {
-                    onOfflineDownloads?.let { open -> add(Triple("Offline downloads", Icons.Default.Download) {
+                if (profiles.isNotEmpty()) onOfflineDownloads?.let { open ->
+                    add(Triple("Downloads", Icons.Default.Download) {
                         if (profiles.size == 1) open(profiles.single()) else offlinePicker = true
-                    }) }
+                    })
                 }
-                add(Triple("GitHub account", Icons.Default.AccountCircle, onAccount))
                 add(Triple(if (pullOnly) "Pull profiles" else "Sync now", Icons.Default.Sync, onSync))
-                add(Triple("Remote control", Icons.Default.SettingsRemote, LocalOpenLanPlayback.current))
-                onSettings?.let { add(Triple("Settings", Icons.Default.Settings, it)) }
+                if (onSettings != null) add(Triple("Settings", Icons.Default.Settings, onSettings))
+                else add(Triple("GitHub account", Icons.Default.AccountCircle, onAccount))
             }
-            Column(Modifier.widthIn(max = if (actionColumns == 3) 720.dp else 520.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                actions.chunked(actionColumns).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { (label, icon, action) ->
-                            ProfileChooserAction(label, icon, action, Modifier.weight(1f),
-                                enabled = label !in setOf("Sync now", "Pull profiles") || !state.syncing,
-                                compact = shortWide)
+            Row(Modifier.widthIn(max = 416.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions.forEach { (label, icon, action) ->
+                    NikTvSecondaryActionButton(action, Modifier.weight(1f).heightIn(min = 52.dp),
+                        enabled = icon != Icons.Default.Sync || !state.syncing,
+                        contentPadding = PaddingValues(4.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, null, Modifier.size(20.dp))
+                            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                         }
-                        repeat(actionColumns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            var showMessage by remember { mutableStateOf(false) }
+            LaunchedEffect(state.message, state.syncing) {
+                showMessage = !state.syncing && state.message.isNotBlank()
+                if (showMessage) { kotlinx.coroutines.delay(3500); showMessage = false }
+            }
             (error ?: state.error)?.let { Text(it, modifier = Modifier.widthIn(max = 640.dp),
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
-            Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            if (state.syncing || showMessage) Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                 if (state.syncing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                Text(if (state.syncing) state.message.ifBlank { "Syncing…" } else state.message.ifBlank { "Changes are saved on this device" },
+                Text(if (state.syncing) state.message.ifBlank { "Syncing…" } else state.message,
                     color = Color(0xFF9699A2), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
             }
         }
@@ -1102,6 +1109,8 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
             .border(if (focused || selected) 2.dp else 1.dp,
             if (focused || selected) Color.White else Color(0xFF343842), shape)
             .background(profile?.let { Color(it.color) } ?: Color(0xFF1B1E25), shape), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = .09f), Color.Black.copy(alpha = .14f))), shape))
             if (pressed) Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .08f), shape))
             Text(profile?.avatar?.ifBlank { profile.name.take(1).uppercase() } ?: "+", color = Color.White,
                 fontSize = (width.value * if (profile == null) .5f else .42f).sp, fontWeight = FontWeight.Bold,
