@@ -91,7 +91,7 @@ internal fun observedOfflineDownloadInfo(entry: OfflineMediaDownload?): OfflineD
     return androidx.compose.runtime.key(owner, entryKey) {
         val info by remember {
             OfflineDownloadSnapshots.state.map { it.forViewer(owner)[entryKey] }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(initialValue = OfflineDownloadSnapshots.state.value.forViewer(owner)[entryKey])
+        }.collectAsStateWithLifecycle(initialValue = null)
         info ?: OfflineDownloadInfo(OfflineDownloadStatus.QUEUED)
     }
 }
