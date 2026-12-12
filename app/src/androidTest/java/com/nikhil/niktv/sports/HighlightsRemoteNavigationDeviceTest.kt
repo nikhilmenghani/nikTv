@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.ui.NikColors
 import com.nikhil.niktv.ui.SportsFixtureHostActivity
+import com.nikhil.niktv.ui.navigateSheetDpadTo
 import com.nikhil.niktv.discovery.DirectPortalAction
 import com.nikhil.niktv.discovery.LocalDirectPortalActions
 import com.nikhil.niktv.discovery.LocalPortalFocusReturn
@@ -75,7 +76,7 @@ class HighlightsRemoteNavigationDeviceTest {
     private fun await(message: String, condition: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 8_000
         while (!condition() && SystemClock.uptimeMillis() < end) Thread.sleep(30)
-        assertTrue(message, condition())
+        assertTrue("$message, focus = ${focusLabels()}, recent history = ${history.takeLast(5)}", condition())
     }
     private fun find(label: String): AccessibilityNodeInfo? {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
@@ -143,6 +144,15 @@ class HighlightsRemoteNavigationDeviceTest {
         val videos = sections.flatMap { it.videos }
         val version = "Version: 6.16.04"
         val region = "Region: Canada"
+        val options = "Sports options"
+        fun openFilter(label: String, selected: String) {
+            await("Options owns focus") { focused(options) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Options sheet enters Categories") { popupFocused("Categories") }
+            navigateSheetDpadTo(label)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected choice $selected has focus") { popupFocused(selected) }
+        }
         val portalFocus = PortalFocusReturn()
         val portals = listOf(
             DirectPortalAction("Fixture Sports portal", Icons.Default.SportsCricket, selected = true, id = "sports", open = {}),
@@ -161,36 +171,43 @@ class HighlightsRemoteNavigationDeviceTest {
             await("Highlights entry is ready") { focused("Highlights") }
             history.clear()
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down enters Version") { focused(version) }
-            await("Dropdown transition emits focus evidence") { history.any { it.contains(version) } }
+            await("Down enters the first video directly") { focused("Clip 0:0") }
+            await("Entry transition emits focus evidence") { history.any { it.contains("Clip 0:0") } }
             assertFalse("No transient header destination: $history", history.any { it == "Back" || it == "Sports" || it == "Live Events" })
-            capture("highlights-${if (grid) "grid" else "rows"}-version-focus")
-            repeat(2) {
-                key(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Each menu opening focuses the selected version") { popupFocused("6.16.04") }
-                key(KeyEvent.KEYCODE_BACK)
-                await("Version popup returns to its trigger") { focused(version) }
-            }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Selected version is ready") { popupFocused("6.16.04") }
-            key(KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Changing version keeps its trigger focused") { focused("Version: 16.11.01") }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("New selected version owns popup focus") { popupFocused("16.11.01") }
-            key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Restoring version retains focus") { focused(version) }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("First video returns to Highlights") { focused("Highlights") }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Region is adjacent") { focused(region) }
+            await("Right reaches Sports options") { focused(options) }
+            repeat(2) {
+                openFilter(version, "6.16.04")
+                key(KeyEvent.KEYCODE_BACK)
+                await("Version popup returns to its trigger") { focused(options) }
+            }
+            openFilter(version, "6.16.04")
+            capture("highlights-${if (grid) "grid" else "rows"}-version-focus")
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("One Up reaches the other version") { popupFocused("16.11.01") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Region menu opens") { find("India") != null }
+            await("Changing version returns to options") { uiState.value.appVersion == "16.11.01" && focused(options) }
+            openFilter("Version: 16.11.01", "16.11.01")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("One Down reaches the original version") { popupFocused("6.16.04") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Restoring version returns to options") { uiState.value.appVersion == "6.16.04" && focused(options) }
+            openFilter(region, "Canada")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("India can be reached from Canada") { popupFocused("India") }
             // A stale portal handoff must not steal focus when the popup window closes.
             ins.runOnMainSync { portalFocus.clicked("sports") }
             history.clear()
             key(KeyEvent.KEYCODE_BACK)
-            await("Back returns directly to Region") { focused(region) }
-            assertFalse("Popup must not visit the header: $history", history.any { it in listOf("Back", "Highlights", "Sports", "Live Events", "Fixture Sports portal", "Fixture Playfy portal") })
+            await("Back returns directly to Sports options") { focused(options) && uiState.value.region == "CA" }
+            assertFalse("Filter return must not visit another header control: $history", history.any {
+                it.startsWith("Profile and portals") || it in listOf("Back", "Highlights", "Sports", "Live Events",
+                    "Fixture Sports portal", "Fixture Playfy portal")
+            })
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Region enters content") { focusLabels().any { it.startsWith("Clip ") } }
+            await("Sports options enters content") { focusLabels().any { it.startsWith("Clip ") } }
             repeat(7) {
                 val before = focusLabels()
                 key(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -201,18 +218,14 @@ class HighlightsRemoteNavigationDeviceTest {
             focus("Highlights")
             assertFalse("Header focus must preserve the scrolled viewport", composed(videos.first().title))
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Scrolled header still reaches Version") { focused(version) }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Entry works with item zero unmounted") { focusLabels().any { it.startsWith("Clip ") } }
             await("Focused tile and its border fit the viewport") { focusedTileFitsViewport() }
             capture("highlights-${if (grid) "grid" else "rows"}-scrolled-reentry")
             history.clear()
             repeat(32) { key(KeyEvent.KEYCODE_DPAD_UP); Thread.sleep(45) }
             ins.waitForIdleSync()
-            await("Fast Up returns through filters to Highlights") { focused("Highlights") }
+            await("Fast Up returns to Highlights") { focused("Highlights") }
             assertFalse("Fast scroll must not visit unrelated controls: $history", history.any { it in listOf("Back", "Live Events", "Sports") })
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Fast Up cannot trap focus in the header") { focused(version) }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Content remains reachable after fast Up") { focusLabels().any { it.startsWith("Clip ") } }
         } finally {

@@ -155,13 +155,16 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
             .map { section -> section.copy(videos = section.videos.filter { it.title.contains(query.trim(), true) }) }
             .filter { it.videos.isNotEmpty() }
     }
-    val validFocus = if (state.collectionId == null) sections.any { row -> row.videos.any { "${row.id}:${it.id}" == lastFocusKey } }
-        else visible.any { "grid:${it.id}" == lastFocusKey }
     // Choose entry once. A tile receiving focus must not schedule another initial-focus request.
     val hub = LocalSportsHub.current
     val sourceEntry = remember(hub?.selected, hub?.available) { hub?.takeIf { it.pendingFocus }?.selectedSourceTabFocus() }
     val contentUp = hub.selectedSourceTabFocus() ?: header
     val initial = sourceEntry ?: remember {
+        // Validate only the saved entry point. Scanning the entire catalogue on
+        // every D-pad movement adds work even though the result is ignored.
+        val validFocus = lastFocusKey != null && if (state.collectionId == null)
+            sections.any { row -> row.videos.any { "${row.id}:${it.id}" == lastFocusKey } }
+        else visible.any { "grid:${it.id}" == lastFocusKey }
         lastFocusKey?.takeIf { validFocus }?.let { requesters.getOrPut(it) { FocusRequester() } } ?: header
     }
     Column(Modifier.fillMaxSize().background(Color(0xFF090B10)).windowInsetsPadding(WindowInsets.safeDrawing)
@@ -182,7 +185,11 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
             menuItems = sportsMainTabs.map { tab ->
                 com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(SportsCatalogueSource.CRICFY), tab.navigationIcon, tab == SportsTab.HIGHLIGHTS,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) (hub.selectedSourceTabFocus() ?: entry).requestFocus() else false
+                        // No video row owns entry while loading or on an empty result.
+                        // Let Compose reach Retry/Import instead of throwing on an unattached requester.
+                        if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown)
+                            runCatching { (hub.selectedSourceTabFocus() ?: entry).requestFocus() }.getOrDefault(false)
+                        else false
                     }) { selectTab(tab) }
             }, query = query, setQuery = { query = it }, searchFocus = search,
             closeSearch = { searchVisible = false; query = "" }, searchPlaceholder = "Find a team or video")

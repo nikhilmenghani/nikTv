@@ -15,9 +15,12 @@ import com.nikhil.niktv.ui.*
     choose: (String) -> Unit, close: () -> Unit) {
     val entry = remember { FocusRequester() }
     val selectedIndex = choices.indexOf(selected).coerceAtLeast(0)
-    NikMenuSheet(true, close, title = title, initialFocus = entry.takeIf { choices.isNotEmpty() }) {
+    // The filter's origin owns the return. A leftover portal-switch request can
+    // otherwise move focus to the profile avatar as the parent window resumes.
+    val portalReturn = com.nikhil.niktv.discovery.LocalPortalFocusReturn.current
+    NikMenuSheet(true, { portalReturn.cancel(); close() }, title = title, initialFocus = entry.takeIf { choices.isNotEmpty() }) {
         choices.forEachIndexed { index, value -> key(value) {
-            NikDropdownMenuItem(text = { Text(value) }, onClick = { choose(value) },
+            NikDropdownMenuItem(text = { Text(value) }, onClick = { portalReturn.cancel(); choose(value) },
                 selected = value == selected,
                 trailingIcon = { if (value == selected) Icon(Icons.Default.Check, "Selected") },
                 modifier = if (index == selectedIndex) Modifier.focusRequester(entry) else Modifier)
