@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -81,12 +82,14 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     // must still never stand in for actual focus ownership on normal entry.
     val entryTarget = if (!phone && sharedHeader?.focusedTab == "Search") sharedHeader.searchRequester else phoneTab ?: tab
     var entryObservedFocus by remember(destination) { mutableStateOf(false) }
+    // The shared menu can already own focus when it moves from Live TV to My List.
+    // Observe the attached group before an entry effect can reclaim the selected tab.
     Box(Modifier.fillMaxSize().background(Color(0xFF090B10))
-        .onFocusChanged { if (it.hasFocus) entryObservedFocus = true }
+        .onFocusEvent { if (it.hasFocus) entryObservedFocus = true }
         .initialFocusEntry(entryTarget,
             enabled = atTabRoot && focusNavigationOnEntry && remote && !trialCollection && !state.searchOpen &&
                 state.modernIptvCategory == null,
-            entryHandled = entryObservedFocus)) {
+            entryHandled = entryObservedFocus, alreadyEntered = { entryObservedFocus })) {
     if (destination == DiscoveryLibraryDestination.LIVE_TV) DiscoveryBackdrop(presentation, android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
     CompositionLocalProvider(LocalDiscoveryExperiment provides (LocalDiscoveryExperiment.current || trialCollection),
         LocalLibraryArtworkCache provides artworkCache, LocalLibraryBodyEntry provides bodyEntry,

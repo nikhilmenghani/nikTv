@@ -13,7 +13,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 /** Choose the entry target before an automatic first-child focus can be painted. */
 @Composable
 internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean = true, entryHandled: Boolean = false,
-    targetReady: Boolean = true, fallback: FocusRequester? = null): Modifier = composed {
+    targetReady: Boolean = true, fallback: FocusRequester? = null,
+    alreadyEntered: (() -> Boolean)? = null): Modifier = composed {
     // Callers commonly construct this modifier before passing it to a dialog.
     // Read window/input locals where it is attached, not in the parent window
     // (which loses focus as soon as the dialog opens).
@@ -34,6 +35,8 @@ internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean
     // entry succeeds, the same one-shot guard never reclaims later navigation.
     LaunchedEffect(target, enabled, ready, inputMode) {
         if (enabled && ready) entry.request {
+            // Focus may have entered since composition, in the same layout pass.
+            if (alreadyEntered?.invoke() == true) return@request true
             runCatching { target.requestFocus() }.getOrDefault(false) ||
                 fallback?.let { runCatching { it.requestFocus() }.getOrDefault(false) } == true
         }
