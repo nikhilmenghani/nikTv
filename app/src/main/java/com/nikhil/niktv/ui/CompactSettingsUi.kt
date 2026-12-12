@@ -259,7 +259,10 @@ internal fun <T> SettingsPickerRow(
             val isSelected = value == selected
             NikDropdownMenuItem(text = { Text(label) }, onClick = { onSelect(value); dismiss() },
                 modifier = Modifier.semantics { role = Role.RadioButton }
-                    .then(if (index == initial) Modifier.focusRequester(selectedFocus) else Modifier),
+                    // Material's default button focusability can reject entry while
+                    // a touch-opened sheet still owns Android touch mode.
+                    .then(if (index == initial) Modifier.focusRequester(selectedFocus)
+                        .focusProperties { canFocus = true } else Modifier),
                 trailingIcon = if (isSelected) ({ Icon(Icons.Default.Check, "Selected") }) else null,
                 selected = isSelected)
         } }

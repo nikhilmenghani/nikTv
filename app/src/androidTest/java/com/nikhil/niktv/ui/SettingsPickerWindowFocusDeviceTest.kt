@@ -175,31 +175,42 @@ class SettingsPickerWindowFocusDeviceTest {
             if (touch) { ins.setInTouchMode(true); click("Fixture picker") }
             else ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("The new native sheet enters the actual selected choice") { choiceFocused(12) }
+            // The progressive sheet grows from a list to a grid. Check vertical
+            // movement in the actual column, including off-viewport options.
+            val options = nodes().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton }
+            var columns = 0
+            main {
+                val top = options.single { labelled(it, "Choice 12") }.positionInRoot.y
+                columns = options.count { it.positionInRoot.y == top }
+            }
+            assertTrue("Expected one to three choices per row, got $columns", columns in 1..3)
+            val above = 12 - columns
+            val twiceAbove = above - columns
             traceNative("before-first-up", host)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             traceNative("after-first-up", host)
-            await("One immediate Up reaches the adjacent choice") { choiceFocused(11) }
+            await("One immediate Up reaches Choice $above in the same column") { choiceFocused(above) }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-            await("A second Up reveals the predecessor outside the initial viewport") { choiceFocused(10) }
-            assertFocusedAcrossFrames("Choice 10", Role.RadioButton)
+            await("A second Up reaches Choice $twiceAbove") { choiceFocused(twiceAbove) }
+            assertFocusedAcrossFrames("Choice $twiceAbove", Role.RadioButton)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down returns to the real adjacent choice after revealing a predecessor") { choiceFocused(11) }
+            await("Down returns to the choice above the original selection") { choiceFocused(above) }
             NavigationAuditEvidence.capture("settings-picker-first-up-$touch")
             main { redraw.intValue++ }
-            assertFocusedAcrossFrames("Choice 11", Role.RadioButton)
+            assertFocusedAcrossFrames("Choice $above", Role.RadioButton)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("The real selected neighbour is applied") { selected.get() == 11 }
+            await("The real selected neighbour is applied") { selected.get() == above }
             await("Dismissing the child window returns to the surviving row") { focused("Fixture picker") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Reopening enters the updated selected choice") { choiceFocused(11) }
+            await("Reopening enters the updated selected choice") { choiceFocused(above) }
             traceNative("before-reopen-up", host)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             traceNative("after-reopen-up", host)
-            await("A subsequent opening still accepts one Up") { choiceFocused(10) }
-            assertFocusedAcrossFrames("Choice 10", Role.RadioButton)
+            await("A subsequent opening still accepts one Up") { choiceFocused(twiceAbove) }
+            assertFocusedAcrossFrames("Choice $twiceAbove", Role.RadioButton)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Back restores row focus after the native window closes") { focused("Fixture picker") }
-            assertEquals("Back does not select a different value", 11, selected.get())
+            assertEquals("Back does not select a different value", above, selected.get())
             assertFalse("A choice picker must never open the keyboard", ins.uiAutomation.windows.any {
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
             })
