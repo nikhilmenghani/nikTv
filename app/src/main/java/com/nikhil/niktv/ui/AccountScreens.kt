@@ -897,6 +897,9 @@ internal fun UserProfilesScreen(
         val tileWidth = minOf((maxWidth - 32.dp + gap) / columns - gap,
             if (shortWide) 80.dp else if (wide) 104.dp else 88.dp)
         val compact = maxHeight < 460.dp
+        val downloadsFocus = remember { FocusRequester() }
+        val syncFocus = remember { FocusRequester() }
+        val settingsFocus = remember { FocusRequester() }
         Column(Modifier.fillMaxSize().initialFocusEntry(first, remote)
             .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -919,14 +922,22 @@ internal fun UserProfilesScreen(
                 }
                 Spacer(Modifier.height(if (shortWide) 12.dp else 20.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    profiles.chunked(columns).forEach { row ->
+                    profiles.chunked(columns).forEachIndexed { rowIndex, row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-                            row.forEach { profile ->
+                            row.forEachIndexed { index, profile ->
                                 key(profile.id) {
+                                    // Do not let a fast Down search the scroll container
+                                    // again while the last avatar row is moving into view.
+                                    val target = when {
+                                        index * 2 < row.lastIndex && onOfflineDownloads != null -> downloadsFocus
+                                        index * 2 > row.lastIndex || state.syncing -> settingsFocus
+                                        else -> syncFocus
+                                    }
                                     UserProfileTile(profile, tileWidth, selected = profile.id == selectedProfileId,
-                                        modifier = if (profile.id == preferred) Modifier.focusRequester(first) else Modifier,
+                                        modifier = Modifier.then(if (profile.id == preferred) Modifier.focusRequester(first) else Modifier)
+                                            .then(if (rowIndex == rows - 1) Modifier.focusProperties { down = target } else Modifier),
                                         select = { onSelect(profile) },
-                                        manage = { if (profile?.id == "debug-admin") { adminPin = true; adminError = null } })
+                                        manage = { if (profile.id == "debug-admin") { adminPin = true; adminError = null } })
                                 }
                             }
                         }
@@ -944,8 +955,15 @@ internal fun UserProfilesScreen(
                 else add(Triple("GitHub account", Icons.Default.AccountCircle, onAccount))
             }
             Row(Modifier.widthIn(max = 416.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                actions.forEach { (label, icon, action) ->
-                    NikTvSecondaryActionButton(action, Modifier.weight(1f).heightIn(min = 52.dp),
+                actions.forEach { (label, icon, action) -> key(icon) {
+                    // An empty picker has no avatar to receive the first remote key.
+                    // Keep the settings/account target mounted when sync adds profiles.
+                    val entry = Modifier.focusRequester(when (icon) {
+                        Icons.Default.Download -> downloadsFocus
+                        Icons.Default.Sync -> syncFocus
+                        else -> settingsFocus
+                    }).then(if (profiles.isEmpty() && icon != Icons.Default.Sync) Modifier.focusRequester(first) else Modifier)
+                    NikTvSecondaryActionButton(action, Modifier.weight(1f).heightIn(min = 52.dp).then(entry),
                         enabled = icon != Icons.Default.Sync || !state.syncing,
                         contentPadding = PaddingValues(4.dp)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -953,7 +971,7 @@ internal fun UserProfilesScreen(
                             Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                         }
                     }
-                }
+                } }
             }
             var showMessage by remember { mutableStateOf(false) }
             LaunchedEffect(state.message, state.syncing) {

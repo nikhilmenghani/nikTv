@@ -256,6 +256,34 @@ class AccountProfilesDeviceTest {
         }
     }
 
+    @Test fun emptyPickerOffersRemoteRecoveryAndKeepsFocusAsProfilesArrive() {
+        val people = mutableStateOf(emptyList<UserProfile>())
+        val action = AtomicReference("")
+        instrumentation.setInTouchMode(false)
+        fixture({
+            UserProfilesScreen(people.value, AccountSyncState(initialized = true), null, {},
+                onDelete = {}, onAccount = {}, onSync = {}, onSettings = { action.set("settings") },
+                onOfflineDownloads = {})
+        }) {
+            fun settingsFocused(): Boolean {
+                var n = find("Settings")
+                while (n != null) {
+                    if (n.isFocused) return true
+                    n = n.parent
+                }
+                return false
+            }
+            await("D-pad entry when no profiles are enabled") { settingsFocused() }
+            screenshot("empty-picker-focus.png")
+            instrumentation.runOnMainSync { people.value = listOf(UserProfile("one", "Alice")) }
+            await("New profile is visible and Settings retains focus") {
+                find("Watch as Alice") != null && find("Downloads") != null && settingsFocused()
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("OK still opens Settings") { action.get() == "settings" }
+        }
+    }
+
     @Test fun largePickerKeepsSettingsReachable() {
         val people = (1..24).map { UserProfile("fixture-$it", "Person $it") }
         val action = AtomicReference("")
@@ -265,10 +293,32 @@ class AccountProfilesDeviceTest {
                 onDelete = {}, onAccount = {}, onSync = {}, onSettings = { action.set("settings") },
                 onOfflineDownloads = {}, selectedProfileId = people.first().id)
         }) {
-            await("Profile picker") { find("Settings") != null }
+            fun focused(label: String): Boolean {
+                var n = find(label)
+                while (n != null) {
+                    if (n.isFocused) return true
+                    n = n.parent
+                }
+                return false
+            }
+            await("Picker has initial focus") { focused("Watch as Person 1") }
             screenshot("large-picker.png")
-            repeat(16) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
-            repeat(2) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT) }
+            val visited = mutableSetOf<Int>()
+            while (!focused("Downloads")) {
+                val current = (1..24).firstOrNull { focused("Watch as Person $it") }
+                requireNotNull(current) { "Lost avatar focus after $visited" }
+                assertTrue("Repeated row $current after $visited", visited.add(current))
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Down leaves Person $current") {
+                    focused("Downloads") || (current + 1..24).any { focused("Watch as Person $it") }
+                }
+            }
+            assertTrue("Last row was visited: $visited", visited.last() >= 20)
+            screenshot("large-picker-footer.png")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Middle action") { focused("Sync now") || focused("Pull profiles") }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Settings is reachable") { focused("Settings") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Footer accessible") { action.get() == "settings" }
         }
