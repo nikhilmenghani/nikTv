@@ -14,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import com.nikhil.niktv.discovery.LocalPortalSearchTrace
 import androidx.compose.ui.focus.FocusRequester
 import com.nikhil.niktv.discovery.DiscoveryCard
 import com.nikhil.niktv.discovery.NativeDiscoveryItem
@@ -23,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.ui.NavigationAuditEvidence
 import com.nikhil.niktv.ui.NikColors
 import com.nikhil.niktv.ui.PlaybackFixtureHostActivity
+import com.nikhil.niktv.ui.isTvLikeDevice
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -30,10 +33,15 @@ class TorrentMobileSearchHeaderDeviceTest {
     @Test fun inlineSearchKeepsHeaderAndSurvivesKeyboardDismissal() {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
+        org.junit.Assume.assumeTrue("Portrait phone header", ins.targetContext.resources.configuration.let {
+            it.smallestScreenWidthDp < 600 && !ins.targetContext.isTvLikeDevice(it)
+        })
         val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val store = ViewModelStore()
         lateinit var model: TorrentPortalViewModel
+        val trace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        fun record(value: String) { trace.add("${SystemClock.uptimeMillis()} $value") }
         fun nodes(): List<AccessibilityNodeInfo> {
             ins.uiAutomation.clearCache()
             val result = mutableListOf<AccessibilityNodeInfo>()
@@ -55,6 +63,7 @@ class TorrentMobileSearchHeaderDeviceTest {
                 Thread.sleep(50L)
             }
             NavigationAuditEvidence.capture("torrent-inline-search-failure")
+            trace.forEach { android.util.Log.w("NikTvSearchAudit", it) }
             fail(label + "; visible controls=" + nodes().mapNotNull { it.contentDescription?.toString() ?: it.text?.toString() })
         }
         fun ime() = host.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
@@ -65,16 +74,18 @@ class TorrentMobileSearchHeaderDeviceTest {
             await(label) {
                 var ready = false
                 ins.runOnMainSync { ready = host.hasWindowFocus() && ime() && input.isAcceptingText }
+                record("await editor=$label window=${host.hasWindowFocus()} ime=${ime()} accepts=${input.isAcceptingText} fieldFocus=${field()?.isFocused} editable=${field()?.isEditable}")
                 ready && field()?.let { it.isFocused && it.isEditable } == true
             }
         }
         fun tap(node: AccessibilityNodeInfo) {
             val rect = bounds(node)
+            record("tap rect=$rect")
             val downTime = SystemClock.uptimeMillis()
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                 val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
                     rect.exactCenterX(), rect.exactCenterY(), 0)
-                ins.uiAutomation.injectInputEvent(event, true)
+                assertTrue("Touch event reaches the device", ins.uiAutomation.injectInputEvent(event, true))
                 event.recycle()
             }
         }
@@ -86,7 +97,9 @@ class TorrentMobileSearchHeaderDeviceTest {
                 store.put("torrent-search", model)
                 host.setContent {
                     MaterialTheme(colorScheme = NikColors) {
+                        CompositionLocalProvider(LocalPortalSearchTrace provides ::record) {
                         TorrentPortalScreen(model, "Test", onProfiles = {}, onClose = {})
+                        }
                     }
                 }
             }
@@ -126,6 +139,20 @@ class TorrentMobileSearchHeaderDeviceTest {
             await("The first key reaches the returned editor") { field()?.text?.toString()?.contains("T") == true }
             ins.sendStringSync("est")
             await("Typing changes the returned query") { field()?.text?.toString()?.contains("Test") == true }
+            val before = requireNotNull(field()?.text?.toString())
+            val caret = before.length - 2
+            assertTrue("Native selection can edit inside the query", requireNotNull(field()).performAction(
+                AccessibilityNodeInfo.ACTION_SET_SELECTION, android.os.Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
+                }))
+            ins.sendStringSync("Q")
+            val expected = before.substring(0, caret) + "Q" + before.substring(caret)
+            await("Typing preserves native caret position") { field()?.text?.toString() == expected && model.state.value.query == expected }
+            ins.runOnMainSync { model.query("") }
+            await("Clearing the query reaches the editor") { field()?.text?.toString().orEmpty().isEmpty() }
+            ins.sendStringSync("Fresh")
+            await("The cleared editor accepts a fresh query") { field()?.text?.toString() == "Fresh" && model.state.value.query == "Fresh" }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("First Back keeps the returned field") { !ime() && host.hasWindowFocus() && field() != null }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)

@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
+import com.nikhil.niktv.discovery.LocalPortalSearchTrace
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.ui.*
 import org.junit.Assert.*
@@ -31,11 +32,15 @@ class TorrentSearchFocusDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val field = FocusRequester()
         val submissions = AtomicInteger()
+        val unhandledBacks = AtomicInteger()
         val focusHistory = CopyOnWriteArrayList<String>()
+        val trace = CopyOnWriteArrayList<String>()
+        val imeAnimating = java.util.concurrent.atomic.AtomicBoolean()
         fun await(label: String, check: () -> Boolean) {
             val until = SystemClock.uptimeMillis() + 8_000
             while (SystemClock.uptimeMillis() < until) { if (check()) return; Thread.sleep(50) }
             NavigationAuditEvidence.capture("torrent-field-failure")
+            trace.forEach { android.util.Log.w("NikTvSearchAudit", it) }
             ins.sendStatus(0, android.os.Bundle().apply { putString("stream", SearchTestWindows.diagnostics(ins)) })
             fail("$label; focus events=$focusHistory")
         }
@@ -58,15 +63,39 @@ class TorrentSearchFocusDeviceTest {
         }
         fun imeInsets() = host.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
         fun ime() = imeInsets() || SearchTestWindows.keyboardVisible(ins)
+        fun keyboardReady(): Boolean {
+            var ready = false
+            ins.runOnMainSync {
+                val input = host.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ready = !imeAnimating.get() && input.isAcceptingText && (host.hasWindowFocus() || !imeInsets())
+            }
+            return ready && ime()
+        }
         try {
             ins.setInTouchMode(false)
+            ins.runOnMainSync {
+                host.window.decorView.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                    override fun onPrepare(animation: android.view.WindowInsetsAnimation) {
+                        if (animation.typeMask and WindowInsets.Type.ime() != 0) imeAnimating.set(true)
+                    }
+                    override fun onProgress(insets: WindowInsets, runningAnimations: MutableList<android.view.WindowInsetsAnimation>): WindowInsets = insets
+                    override fun onEnd(animation: android.view.WindowInsetsAnimation) {
+                        if (animation.typeMask and WindowInsets.Type.ime() != 0) imeAnimating.set(false)
+                    }
+                })
+                host.onBackPressedDispatcher.addCallback(host, object : androidx.activity.OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() { unhandledBacks.incrementAndGet() }
+                })
+            }
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalPortalSearchTrace provides { trace.add("${SystemClock.uptimeMillis()} $it") }) {
                 var value by remember { mutableStateOf("") }
                 Column(Modifier.padding(top = 48.dp)) {
                     TorrentTextField(value, { value = it }, "Search movies or series",
                         Modifier.focusRequester(field).onFocusChanged { if (it.isFocused) focusHistory += "field" },
                         { submissions.incrementAndGet() })
                     NikTvActionButton("Next control", {}, Modifier.onFocusChanged { if (it.isFocused) focusHistory += "next" })
+                }
                 }
             } } }
             ins.waitForIdleSync()
@@ -79,7 +108,7 @@ class TorrentSearchFocusDeviceTest {
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             await("Up returns to field") { focused("field") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("OK opens keyboard") { ime() }
+            await("OK opens an attached keyboard after its native animation") { keyboardReady() }
             ins.sendStringSync("Bunny")
             focusHistory.clear()
             // Deliver a real hardware pair to the editor. Raw Enter aimed at
@@ -96,12 +125,13 @@ class TorrentSearchFocusDeviceTest {
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             await("Up returns to the surviving read-only field") { focused("field") }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Second OK opens keyboard again") { ime() }
+            await("Second OK opens an attached keyboard after its native animation") { keyboardReady() }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Back returns the keyboard window to the app") { !imeInsets() && SearchTestWindows.appOwnsInput(ins) }
             assertTrue("IME dismissal retains field focus", focused("field"))
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down still navigates after second edit") { focused("next") }
+            assertEquals("Editor Back must not reach the Activity fallback", 0, unhandledBacks.get())
         } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
 }
