@@ -162,8 +162,8 @@ internal fun settingsPageFor(title: String): MobileSettingsPage = when (title) {
 }
 
 internal fun Context.isTvLikeDevice(configuration: Configuration): Boolean =
-    packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-        configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION ||
+    configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION ||
+        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
         !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
 internal val visibleSearchTypes = listOf(SearchContentType.LIVE_TV, SearchContentType.SERIES, SearchContentType.MOVIES)
 

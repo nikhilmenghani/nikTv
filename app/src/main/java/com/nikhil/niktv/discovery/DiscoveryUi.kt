@@ -1921,7 +1921,7 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
     }
     val headerSizing = LocalDiscoveryHeaderActionSizing.current
     val detailSize = detailActionSize()
-    val shortWide = LocalConfiguration.current.usesShortWideLayout(LocalContext.current.isTvLikeDevice(LocalConfiguration.current))
+    val shortWide = LocalConfiguration.current.usesShortWideLayout(television)
     // Read composition locals before focus-dependent styling. Conditional reads
     // inside Surface arguments change its sibling composition groups on focus.
     // The action's layout/focus target must survive that redraw.
