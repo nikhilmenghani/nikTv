@@ -32,7 +32,7 @@ class DownloadSnapshotRegressionTest {
             instrumentation.runOnMainSync {
                 scope.launch {
                     try {
-                        result = queryOfflineDownloadSnapshot(listOf(fixture, fixture)) {
+                        result = OfflineDownloadStatusReader().read(listOf(fixture, fixture)) {
                             calls++
                             assertNotSame(Looper.getMainLooper(), Looper.myLooper())
                             started.countDown()
@@ -58,7 +58,7 @@ class DownloadSnapshotRegressionTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(context.packageName.endsWith(".regression"))
         val fixture = entry()
-        val result = queryOfflineDownloadSnapshot(listOf(fixture)) {
+        val result = OfflineDownloadStatusReader().read(listOf(fixture)) {
             assertNotSame(Looper.getMainLooper(), Looper.myLooper())
             OfflineMediaDownloads.info(context, it.requestId, it.downloadId)
         }

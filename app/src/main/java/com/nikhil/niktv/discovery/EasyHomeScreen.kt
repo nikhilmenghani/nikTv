@@ -2,7 +2,6 @@ package com.nikhil.niktv.discovery
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,7 +42,6 @@ import com.nikhil.niktv.ui.episodeTitleWithoutIdentity
 import com.nikhil.niktv.ui.episodeIdentityLabel
 import com.nikhil.niktv.ui.initialFocusEntry
 import com.nikhil.niktv.ui.newEpisodeGroups
-import com.nikhil.niktv.ui.seriesEpisodeProgress
 import com.nikhil.niktv.ui.remoteFocusFrame
 import com.nikhil.niktv.ui.usesRemoteNavigation
 
@@ -63,9 +61,8 @@ private val easyHomeDestinations = listOf(
     EasyHomeAction.SEARCH, EasyHomeAction.SAVED
 )
 
-internal fun NikTvState.easyHomeRecents(): List<RecentItem> {
+private fun NikTvState.easyHomeRecents(gate: XtreamContentGate): List<RecentItem> {
     val portal = session?.profile?.cacheKey() ?: return emptyList()
-    val gate = XtreamContentGate(this)
     return recentlyPlayed.asSequence()
         .filter { it.profileKey == portal && it.alternateTarget == null }
         .filter { recent ->
@@ -89,8 +86,6 @@ internal enum class EasyHomeSection(val title: String, val emptyMessage: String)
 
 internal const val EASY_HOME_PREVIEW_SIZE = 10
 
-internal data class EasyHomeMedia(val entry: EasyBrowseEntry, val open: () -> Unit, val actions: List<EasyMediaAction>)
-
 internal fun EasyHomeSection.viewAllKey() = "easy-view-all:$name"
 
 @Composable
@@ -104,26 +99,30 @@ internal fun easyHomeMedia(
     removeRecent: (RecentItem) -> Unit,
     markWatched: (WatchedSeries, MediaItem) -> Unit,
     dismissEpisode: (WatchedSeries, MediaItem) -> Unit
-): Map<EasyHomeSection, List<EasyHomeMedia>> {
+): Map<EasyHomeSection, EasyBrowseRows> {
     val profile = state.session?.profile?.cacheKey() ?: return emptyMap()
     val markUnwatched = LocalMarkUnwatched.current
     val gate = XtreamContentGate(state)
+    val history = remember(state.playbackProgress) { EasyHomeProgress(state.playbackProgress) }
     val saved = remember(state.favorites) { state.favorites.mapTo(mutableSetOf(), FavoriteItem::key) }
     fun save(favorite: FavoriteItem) = easySaveAction(favorite.key in saved) { toggleFavorite(favorite) }
 
-    val newEpisodes = newEpisodeGroups(state.watchedSeries, profile).mapNotNull { group ->
+    val groups = remember(state.watchedSeries, profile) { newEpisodeGroups(state.watchedSeries, profile) }
+    val followed = groups.mapNotNull { group ->
         val watched = group.watched
         if (!watched.series.isEasyIptvTitle() || !gate.allows(watched.series, CatalogType.SERIES, watched.categoryTitle))
             return@mapNotNull null
         val episode = group.episodes.asReversed().firstOrNull { it.isEasyIptvTitle() &&
-            episodeRemainingLabel(seriesEpisodeProgress(state.playbackProgress, profile, watched.series, it)) != "Watched" }
+            episodeRemainingLabel(history.episode(profile, watched.series, it)) != "Watched" }
             ?: return@mapNotNull null
-        val key = "new:${group.key}"
+        watched to episode
+    }
+    val newEpisodes = easyBrowseRows(followed, { (watched, _) -> "new:${watched.key}" }) { (watched, episode), key ->
         val detail = listOfNotNull(episode.easyEpisodeLabel(), episode.episodeTitleWithoutIdentity().takeIf { it.isNotBlank() })
             .joinToString(" · ").ifBlank { null }
         val favorite = FavoriteItem(FavoriteKind.EPISODE, episode, watched.series, profileKey = profile,
             categoryTitle = watched.categoryTitle)
-        EasyHomeMedia(
+        EasyBrowseRow(
             EasyBrowseEntry(key, watched.series.title, Icons.Default.PlayArrow, detail, kindLabel = "Series", artwork = watched.series),
             { returnTo(key); openEpisode(watched, episode) },
             listOf(
@@ -134,20 +133,19 @@ internal fun easyHomeMedia(
             )
         )
     }
-    val recents = state.easyHomeRecents().map { recent ->
+    val recents = easyBrowseRows(state.easyHomeRecents(gate), { "recent:${it.key}" }) { recent, key ->
         val series = when (recent.kind) {
             FavoriteKind.SERIES -> recent.series ?: recent.media
             FavoriteKind.EPISODE -> recent.series
             else -> null
         }
         val progress = if (recent.kind == FavoriteKind.EPISODE && series != null)
-            seriesEpisodeProgress(state.playbackProgress, profile, series, recent.media)
-        else discoveryRecentProgress(recent, state.playbackProgress)
-        val key = "recent:${recent.key}"
+            history.episode(profile, series, recent.media)
+        else history.recent(recent)
         val episodeLabel = if (series != null) (recent.lastPlayed ?: recent.media).episodeIdentityLabel()
             ?: recent.continueWatchingSubtitle().takeIf { it.isNotBlank() } else null
         val favorite = FavoriteItem(recent.kind, recent.media, recent.series, profileKey = profile, categoryTitle = recent.categoryTitle)
-        EasyHomeMedia(
+        EasyBrowseRow(
             EasyBrowseEntry(key, series?.title ?: recent.media.title, Icons.Default.PlayArrow,
                 episodeLabel, progress = progress.easyProgressFraction(),
                 status = episodeRemainingLabel(progress), kindLabel = recent.kind.easyDestination().label,
@@ -171,17 +169,17 @@ internal fun easyHomeMedia(
 }
 
 @Composable
-internal fun EasyHomeScreen(sections: Map<EasyHomeSection, List<EasyHomeMedia>>, returnTo: EasyHomeAction,
+internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, returnTo: EasyHomeAction,
     returningKey: String?, onAction: (EasyHomeAction) -> Unit, viewAll: (EasyHomeSection) -> Unit) {
     val navigation = LocalEasyNavigation.current
     val keys = buildList {
         add("home-shortcuts")
         EasyHomeSection.entries.forEach { section ->
-            val rows = sections[section].orEmpty()
-            if (rows.isNotEmpty()) {
+            val rowKeys = sections[section]?.keys.orEmpty()
+            if (rowKeys.isNotEmpty()) {
                 add("heading:${section.name}")
-                addAll(rows.take(EASY_HOME_PREVIEW_SIZE).map { it.entry.key })
-                if (rows.size > EASY_HOME_PREVIEW_SIZE) add(section.viewAllKey())
+                addAll(rowKeys.take(EASY_HOME_PREVIEW_SIZE))
+                if (rowKeys.size > EASY_HOME_PREVIEW_SIZE) add(section.viewAllKey())
             }
         }
     }
@@ -191,7 +189,7 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, List<EasyHomeMedia>>,
     val restored = remember {
         returningKey?.takeIf { it in keys } ?: EasyHomeSection.entries
             .firstOrNull { it.viewAllKey() == returningKey }
-            ?.let { sections[it]?.take(EASY_HOME_PREVIEW_SIZE)?.lastOrNull()?.entry?.key }
+            ?.let { sections[it]?.keys?.take(EASY_HOME_PREVIEW_SIZE)?.lastOrNull() }
     }
     val initialAction = remember {
         if (returnTo == EasyHomeAction.RESUME) EasyHomeAction.LIVE else returnTo
@@ -243,12 +241,13 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, List<EasyHomeMedia>>,
                         }
                     }
                     EasyHomeSection.entries.forEach { section ->
-                        val rows = sections[section].orEmpty()
-                        if (rows.isEmpty()) return@forEach
+                        val rows = sections[section] ?: return@forEach
+                        if (rows.keys.isEmpty()) return@forEach
                         item(key = "heading:${section.name}") {
                             Text(section.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         }
-                        items(rows.take(EASY_HOME_PREVIEW_SIZE), key = { it.entry.key }) { media ->
+                        items(minOf(rows.keys.size, EASY_HOME_PREVIEW_SIZE), key = { rows.keys[it] }) { index ->
+                            val media = rows.rowAt(index)
                             val key = media.entry.key
                             val requester = remember { FocusRequester() }
                             DisposableEffect(key, requester) {
@@ -257,16 +256,16 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, List<EasyHomeMedia>>,
                             }
                             val modifier = Modifier.focusRequester(requester)
                                 .then(if (key == restored) Modifier.focusRequester(restoredRequester) else Modifier)
-                            EasyMediaTile(media.entry, media.open, media.actions, modifier) {
+                            EasyMediaTile(media.entry, media.open, media.actions.orEmpty(), modifier) {
                                 if (remote) focusEasyNeighbour(keys.filter { it in tileRequesters }, key,
                                     { tileRequesters[it]?.requestFocus() == true }) {
                                     requesters[EasyHomeAction.LIVE]?.requestFocus()
                                 }
                             }
                         }
-                        if (rows.size > EASY_HOME_PREVIEW_SIZE) item(key = section.viewAllKey()) {
+                        if (rows.keys.size > EASY_HOME_PREVIEW_SIZE) item(key = section.viewAllKey()) {
                             EasyBrowseTile(EasyBrowseEntry(section.viewAllKey(), "View All", Icons.Default.ViewList,
-                                "${rows.size} titles", opensList = true), { viewAll(section) },
+                                "${rows.keys.size} titles", opensList = true), { viewAll(section) },
                                 (if (section.viewAllKey() == restored) Modifier.focusRequester(restoredRequester)
                                 else Modifier).semantics { contentDescription = "View all ${section.title.lowercase()}" })
                         }

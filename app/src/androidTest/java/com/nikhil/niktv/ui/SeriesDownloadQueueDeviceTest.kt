@@ -18,12 +18,19 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.viewModelScope
 import com.nikhil.niktv.data.SeriesDownloadBackend
 import com.nikhil.niktv.data.SeriesDownloadJob
 import com.nikhil.niktv.data.SeriesDownloadJobs
 import com.nikhil.niktv.data.SeriesDownloadState
 import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.model.MediaItem
+import com.nikhil.niktv.torrent.TorrentDownloadJob
+import com.nikhil.niktv.torrent.TorrentPortalScreen
+import com.nikhil.niktv.torrent.TorrentPortalState
+import com.nikhil.niktv.torrent.TorrentPortalViewModel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Collections
@@ -57,6 +64,75 @@ class SeriesDownloadQueueDeviceTest {
         return node
     }
     private fun key(code: Int) = ins.sendKeyDownUpSync(code)
+    private fun focused(label: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun matches(node: AccessibilityNodeInfo?): Boolean = node != null && (
+            node.text?.toString() == label || node.contentDescription?.toString() == label ||
+                (0 until node.childCount).any { matches(node.getChild(it)) })
+        return matches(ins.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
+    }
+
+    @Test fun torrentDownloadsOpensTheSharedQueueAndReturnsToItsTrigger() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val owner = UserScope("torrent-queue-navigation", UUID.randomUUID().toString())
+        val job = SeriesDownloadJob(UUID.randomUUID().toString(), owner, SeriesDownloadBackend.TORRENT, "torrents",
+            "Queue before the first file", MediaItem("fixture", "Queue before the first file", null, null),
+            state = SeriesDownloadState.PAUSED)
+        SeriesDownloadJobs.store(context).put(job)
+        try {
+            for (wide in listOf(false, true)) {
+                ins.setInTouchMode(false)
+                val type = if (wide) LandscapeSearchFixtureHostActivity::class.java else PortraitFixtureHostActivity::class.java
+                val host = ins.startActivitySync(Intent(context, type)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
+                lateinit var portal: MutableStateFlow<TorrentPortalState>
+                try {
+                    ins.runOnMainSync {
+                        val model = TorrentPortalViewModel(host.application) { _, _, _, _ -> error("No catalogue requests") }
+                        model.viewModelScope.coroutineContext.cancelChildren()
+                        host.viewModelStore.put("fixture-torrent-downloads", model)
+                        @Suppress("UNCHECKED_CAST")
+                        val fixture = model.javaClass.getDeclaredField("mutable").apply { isAccessible = true }
+                            .get(model) as MutableStateFlow<TorrentPortalState>
+                        portal = fixture
+                        fixture.value = TorrentPortalState(home = false, downloadsOpen = true, returnFocus = "downloads-back")
+                        host.setContent { MaterialTheme(colorScheme = NikColors) {
+                            CompositionLocalProvider(LocalViewingOwner provides owner) {
+                                TorrentPortalScreen(model, "Fixture", {}, { fail("Back must stay inside Torrent downloads") },
+                                    offlineDownloads = { close ->
+                                        OfflineDownloadsScreen(NikTvState(restoring = false), {}, {}, {}, close)
+                                    })
+                            }
+                        } }
+                    }
+                    await("Torrent downloads exposes Manage queue with zero files and focuses Back") {
+                        action("Manage queue") != null && focused("Back")
+                    }
+                    val bounds = Rect().also { requireNotNull(action("Manage queue")).getBoundsInScreen(it) }
+                    val maxHeight = 52 * host.resources.displayMetrics.density
+                    assertTrue("Queue button must leave room for downloads: $bounds", bounds.height() in 1..maxHeight.toInt())
+                    key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("Right from the Torrent downloads Back button reaches the queue") { action("Manage queue")?.isFocused == true }
+                    key(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("The shared queue exposes the persisted series controls") { action("Resume")?.isFocused == true && action("Cancel") != null }
+                    NavigationAuditEvidence.capture("torrent-downloads-shared-queue-$wide")
+                    ins.runOnMainSync {
+                        val file = TorrentDownloadJob(UUID.randomUUID().toString(), "fixture-file", "Generic file fixture",
+                            "", 0, "fixture.txt", 10, owner, state = "paused", genericFile = true)
+                        portal.value = portal.value.copy(fileDownloads = listOf(file))
+                    }
+                    key(KeyEvent.KEYCODE_BACK)
+                    await("Back restores focus to Manage queue") { action("Manage queue")?.isFocused == true }
+                    await("The generic file row is visible under the restored header") { action("Generic file fixture") != null }
+                    NavigationAuditEvidence.capture("torrent-downloads-return-from-queue-$wide")
+                } finally { ins.runOnMainSync { host.finish() } }
+            }
+        } finally {
+            SeriesDownloadJobs.store(context).remove(job.id, owner)
+            ins.setInTouchMode(true)
+        }
+    }
 
     @Test fun persistedSeriesQueueIsReachableBeforeTheFirstEpisodeDownloads() {
         val context = ins.targetContext
@@ -79,7 +155,7 @@ class SeriesDownloadQueueDeviceTest {
                             OfflineDownloadsScreen(NikTvState(restoring = false),
                                 play = { fail("Rendering a queued series must not play media") },
                                 playRecording = { fail("Rendering must not play recordings") },
-                                remove = { _, _ -> fail("Rendering must not delete files") }, close = {})
+                                remove = { fail("Rendering must not delete files") }, close = {})
                         }
                     } } }
                     await("Offline downloads exposes the persisted queue without a media entry") {

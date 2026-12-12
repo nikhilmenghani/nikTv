@@ -56,7 +56,7 @@ class OfflineProfileDownloadsDeviceTest {
                         offlineDownloads = listOf(first, second), restoring = false),
                         play = { fail("Rendering metadata must not start playback") },
                         playRecording = { fail("Rendering metadata must not play recordings") },
-                        remove = { _, _ -> fail("Rendering must not remove local media") }, close = {})
+                        remove = { fail("Rendering must not remove local media") }, close = {})
                 }
             } } }
             reveal("Offline downloads")

@@ -176,7 +176,7 @@ class MovieSearchDetailsDeviceTest {
                             setUseTmdbEpisodeMetadata = { },
                             refreshTmdbEpisodeCache = { },
                             downloadForOffline = { _, _, _ -> },
-                            removeOfflineDownload = { _, _ -> },
+                            removeOfflineDownload = { _, _ -> }, removeOfflineEntry = {},
                             removeAllOfflineDownloads = { },
                             toggleSeriesWatch = { },
                             openWatchedEpisode = { _, _ -> },

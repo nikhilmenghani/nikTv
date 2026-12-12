@@ -113,4 +113,14 @@ class TorrentEpisodeQueueTest {
         assertNull(selectTorrentEpisodeFile(listOf(right, right.copy(index = 9, name = "Show.S02E03.720p.mp4")), target))
         assertNull(selectTorrentEpisodeFile(listOf(TorrentVideoFile(1, "video.mp4", 1000)), target))
     }
+
+    @Test fun addonFileHintRetainsSeasonDirectoriesInMultiSeasonPacks() {
+        val first = TorrentVideoFile(2, "Series/Season 1/03.mkv", 4000)
+        val second = TorrentVideoFile(4, "Series/Season 2/03.mkv", 3000)
+        val hint = StremioPlayback("fixture", fileName = "Season 2\\03.mkv")
+        assertEquals(second, selectStremioTorrentFile(listOf(first, second), hint, episode(2, 3)))
+        assertNull(selectStremioTorrentFile(listOf(first), hint, episode(2, 3)))
+        assertNull(selectStremioTorrentFile(listOf(first, second), hint.copy(fileName = "03.mkv")))
+        assertEquals(second, selectStremioTorrentFile(listOf(second), hint.copy(fileName = "03.mkv")))
+    }
 }

@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.nikhil.niktv.model.MediaItem
 import java.io.File
 
 /** Publication and lookup for physical IPTV files owned by a series queue. */
@@ -22,20 +21,21 @@ internal object SeriesDownloadFiles {
         require(java.util.UUID.fromString(job).toString() == job)
         return File(context.filesDir, "series_partials/$job/${requestId(job, mediaId).substringAfterLast(':')}.part")
     }
-    private fun entry(context: Context, request: String): SeriesDownloadEpisode? {
-        val parts = request.removePrefix(PREFIX).split(':')
-        if (!request.startsWith(PREFIX) || parts.size != 2) return null
-        return SeriesDownloadJobs.store(context).get(parts[0])?.episodes?.firstOrNull { it.requestId == request }
+    private fun parent(context: Context, request: String): SeriesDownloadJob? {
+        if (!request.startsWith(PREFIX)) return null
+        return SeriesDownloadJobs.store(context).get(request.removePrefix(PREFIX).substringBefore(':'))
     }
     fun info(context: Context, request: String): OfflineDownloadInfo {
-        val episode = entry(context, request) ?: return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
-        val parent = request.removePrefix(PREFIX).substringBefore(':').let { SeriesDownloadJobs.store(context).get(it) }
+        val parent = parent(context, request) ?: return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
+        val index = parent.episodeIndexesByRequest[request] ?: return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
+        val episode = SeriesDownloadJobs.liveEpisode(parent, index)
         val status = when {
-            episode.state != SeriesDownloadEpisodeState.COMPLETE && parent?.state == SeriesDownloadState.PAUSED -> OfflineDownloadStatus.PAUSED
-            episode.state != SeriesDownloadEpisodeState.COMPLETE && parent?.state == SeriesDownloadState.CANCELLED -> OfflineDownloadStatus.FAILED
-            episode.state != SeriesDownloadEpisodeState.COMPLETE && parent?.state == SeriesDownloadState.FAILED -> OfflineDownloadStatus.FAILED
+            episode.state != SeriesDownloadEpisodeState.COMPLETE && parent.state == SeriesDownloadState.PAUSED -> OfflineDownloadStatus.PAUSED
+            episode.state != SeriesDownloadEpisodeState.COMPLETE && parent.state == SeriesDownloadState.CANCELLED -> OfflineDownloadStatus.FAILED
+            episode.state != SeriesDownloadEpisodeState.COMPLETE && parent.state == SeriesDownloadState.FAILED -> OfflineDownloadStatus.FAILED
             else -> when (episode.state) {
-            SeriesDownloadEpisodeState.COMPLETE -> if (playableUri(context, request) != null) OfflineDownloadStatus.COMPLETE else OfflineDownloadStatus.MISSING
+            SeriesDownloadEpisodeState.COMPLETE -> if (episode.outputUri?.let { exists(context, it, episode.totalBytes) } == true)
+                OfflineDownloadStatus.COMPLETE else OfflineDownloadStatus.MISSING
             SeriesDownloadEpisodeState.FAILED -> OfflineDownloadStatus.FAILED
             SeriesDownloadEpisodeState.DOWNLOADING -> OfflineDownloadStatus.DOWNLOADING
             else -> OfflineDownloadStatus.QUEUED
@@ -45,7 +45,9 @@ internal object SeriesDownloadFiles {
             episode.totalBytes?.takeIf { it > 0 }?.let { (episode.bytes * 100.0 / it).toFloat().coerceIn(0f, 99f) }, episode.bytes, episode.totalBytes)
     }
     fun playableUri(context: Context, request: String): String? {
-        val episode = entry(context, request)?.takeIf { it.state == SeriesDownloadEpisodeState.COMPLETE } ?: return null
+        val parent = parent(context, request) ?: return null
+        val index = parent.episodeIndexesByRequest[request] ?: return null
+        val episode = parent.episodes[index].takeIf { it.state == SeriesDownloadEpisodeState.COMPLETE } ?: return null
         return episode.outputUri?.takeIf { exists(context, it, episode.totalBytes) }
     }
     fun exists(context: Context, value: String, expected: Long?): Boolean = runCatching {
@@ -55,14 +57,19 @@ internal object SeriesDownloadFiles {
         size > 0 && (expected == null || size == expected)
     }.getOrDefault(false)
     fun remove(context: Context, request: String) {
-        val episode = entry(context, request) ?: return
-        val parts = request.removePrefix(PREFIX).split(':')
-        SeriesDownloadJobs.store(context).edit(parts[0]) { job -> job.copy(
-            state = SeriesDownloadState.FAILED, generation = job.generation + 1,
-            error = "An episode was removed. Resume the series to download it again.",
-            episodes = job.episodes.map { old -> if (old.requestId != request) old else old.copy(
-                state = SeriesDownloadEpisodeState.FAILED, outputUri = null, bytes = 0, error = "Downloaded file was removed") }) }
-        episode.outputUri?.let { deleteUri(context, it) }
+        if (!request.startsWith(PREFIX)) return
+        SeriesDownloadJobs.store(context).edit(request.removePrefix(PREFIX).substringBefore(':')) { job ->
+            val index = job.episodeIndexesByRequest[request] ?: return@edit job
+            val episode = job.episodes[index]
+            // Serialize deletion with worker publication. If storage rejects the delete, the
+            // persisted episode still owns its URI and can be removed on the next attempt.
+            episode.outputUri?.let { deleteUri(context, it) }
+            job.copy(state = SeriesDownloadState.FAILED, generation = job.generation + 1,
+                error = "An episode was removed. Resume the series to download it again.",
+                episodes = job.episodes.map { old -> if (old.requestId != request) old else old.copy(
+                    state = SeriesDownloadEpisodeState.FAILED, outputUri = null, bytes = 0, totalBytes = null,
+                    error = "Downloaded file was removed") })
+        }
     }
     fun deleteUri(context: Context, value: String) {
         val uri = Uri.parse(value)
@@ -74,11 +81,12 @@ internal object SeriesDownloadFiles {
             check(!containsUri(context, value)) { "Could not delete the offline episode" }
         }
     }
-    fun containsUri(context: Context, value: String): Boolean = runCatching {
+    fun containsUri(context: Context, value: String): Boolean {
         val uri = Uri.parse(value)
-        if (uri.scheme == "file") File(uri.path.orEmpty()).exists()
-        else context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
-    }.getOrDefault(false)
+        if (uri.scheme == "file") return File(uri.path.orEmpty()).exists()
+        return context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() }
+            ?: error("Could not verify removal of the offline episode")
+    }
     fun verifyVideo(file: File) {
         val extractor = MediaExtractor()
         try {
@@ -118,7 +126,13 @@ internal object SeriesDownloadFiles {
         val folder = File(root, relative).canonicalFile
         require(folder.path.startsWith(root.path + File.separator))
         check(folder.isDirectory || folder.mkdirs()) { "Allow storage access to save offline episodes" }
-        val target = File(folder, name)
+        // Shared storage can contain earlier or independently owned files with the same name.
+        val target = File(folder, name).let { preferred ->
+            if (preferred.createNewFile()) preferred else {
+                File(folder, preferred.nameWithoutExtension + "-" + java.util.UUID.randomUUID() + "." + preferred.extension)
+                    .also { check(it.createNewFile()) { "Could not create the offline episode" } }
+            }
+        }
         val uri = Uri.fromFile(target).toString()
         try {
             pending(uri)

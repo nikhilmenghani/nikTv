@@ -145,16 +145,20 @@ internal fun discoveryRecentProgressPrefix(recent: RecentItem): String? {
 }
 
 internal fun discoveryRecentProgress(recent: RecentItem, progress: List<PlaybackProgress>): PlaybackProgress? {
-    discoveryRecentProviderProgressKey(recent)?.let { current ->
-        progress.firstOrNull { it.key == current }?.let { return it }
+    return discoveryRecentProgress(recent, { key -> progress.firstOrNull { it.key == key } }) { prefix ->
+        var latest: PlaybackProgress? = null
+        for (entry in progress) {
+            if (entry.key.startsWith(prefix) && (latest == null || entry.updatedAtMillis > latest.updatedAtMillis)) latest = entry
+        }
+        latest
     }
+}
+
+internal inline fun discoveryRecentProgress(recent: RecentItem, first: (String) -> PlaybackProgress?,
+    latestPrefix: (String) -> PlaybackProgress?): PlaybackProgress? {
+    discoveryRecentProviderProgressKey(recent)?.let { key -> first(key)?.let { return it } }
     val prefix = discoveryRecentProgressPrefix(recent) ?: return null
-    if (recent.alternateTarget != null) return progress.firstOrNull { it.key == prefix }
-    var latest: PlaybackProgress? = null
-    for (entry in progress) {
-        if (entry.key.startsWith(prefix) && (latest == null || entry.updatedAtMillis > latest.updatedAtMillis)) latest = entry
-    }
-    return latest
+    return if (recent.alternateTarget != null) first(prefix) else latestPrefix(prefix)
 }
 
 internal fun discoveryRecentProviderProgressKey(recent: RecentItem): String? {

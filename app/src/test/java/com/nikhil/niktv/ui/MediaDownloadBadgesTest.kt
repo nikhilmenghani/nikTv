@@ -29,6 +29,17 @@ class MediaDownloadBadgesTest {
         assertEquals("Ready to play · 8%", mediaDownloadBadgeState(8,100,ready=true).label)
         assertEquals("Paused · 8%", mediaDownloadBadgeState(8,100,paused=true).label)
     }
+    @Test fun activeAndNewestEpisodesRetainBadgesInLargeOfflineLibraries() = runBlocking {
+        val owner = UserScope("large-library", "one")
+        val entries = (300 downTo 1).map { n -> com.nikhil.niktv.model.OfflineMediaDownload(profileKey = "p",
+            catalogType = com.nikhil.niktv.model.CatalogType.SERIES, media = MediaItem("$n", "Episode $n", null, null)) }
+        val infos = entries.associate { it.key to com.nikhil.niktv.data.OfflineDownloadInfo(
+            if (it == entries.last()) com.nikhil.niktv.data.OfflineDownloadStatus.DOWNLOADING
+            else com.nikhil.niktv.data.OfflineDownloadStatus.COMPLETE, bytesDownloaded = 10, totalBytes = 100) }
+        MediaDownloadBadges.publishOffline(owner, entries, infos)
+        assertEquals("Downloaded", MediaDownloadBadges.observe(owner, entries.first().media).first()?.label)
+        assertEquals("Downloading · 10%", MediaDownloadBadges.observe(owner, entries.last().media).first()?.label)
+    }
     @Test fun sameEpisodeSharesProgressAcrossPortalsButNeverAcrossProfilesOrOtherEpisodes() = runBlocking {
         val owner = UserScope("fixture-download", "one")
         val item = MediaItem("torrent:episode:4", "Episode", null, null, externalTmdbId=42,seasonNumber=2,episodeNumber=4)

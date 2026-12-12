@@ -165,6 +165,16 @@ internal data class EasyMediaAction(
     val run: () -> Unit
 )
 
+internal data class EasyBrowseRow(val entry: EasyBrowseEntry, val open: () -> Unit, val actions: List<EasyMediaAction>?)
+internal class EasyBrowseRows(val keys: List<String>, val rowAt: (Int) -> EasyBrowseRow) {
+    companion object { val Empty = EasyBrowseRows(emptyList()) { throw IndexOutOfBoundsException() } }
+}
+
+internal fun <T> easyBrowseRows(items: List<T>, key: (T) -> String, row: (T, String) -> EasyBrowseRow): EasyBrowseRows {
+    val keys = items.map(key)
+    return EasyBrowseRows(keys) { index -> row(items[index], keys[index]) }
+}
+
 internal fun easySaveAction(isSaved: Boolean, removesTile: Boolean = false, toggle: () -> Unit) = EasyMediaAction(
     if (isSaved) "Remove from My List" else "Add to My List",
     if (isSaved) Icons.Default.HeartBroken else Icons.Default.FavoriteBorder,
@@ -344,21 +354,36 @@ internal fun EasyBrowsePage(
     actions: ((String) -> List<EasyMediaAction>)? = null,
     tools: (@Composable RowScope.() -> Unit)? = null
 ) {
+    val keys = remember(entries) { entries.map(EasyBrowseEntry::key) }
+    val rows = EasyBrowseRows(keys) { index ->
+        val entry = entries[index]
+        EasyBrowseRow(entry, { open(entry.key) }, actions?.invoke(entry.key))
+    }
+    EasyBrowsePage(title, rows, emptyMessage, home, back, loading, hasMore, loadMore, pagingScope, page,
+        pagingError, summary, summaryAction, tools)
+}
+
+@Composable
+internal fun EasyBrowsePage(
+    title: String, rows: EasyBrowseRows, emptyMessage: String, home: () -> Unit, back: (() -> Unit)? = null,
+    loading: Boolean = false, hasMore: Boolean = false, loadMore: () -> Unit = {}, pagingScope: String = title,
+    page: Int = 0, pagingError: Boolean = false, summary: String? = null,
+    summaryAction: (@Composable () -> Unit)? = null, tools: (@Composable RowScope.() -> Unit)? = null
+) {
+    val keys = rows.keys
     val homeRequester = remember { FocusRequester() }
     val listEntry = remember { FocusRequester() }
     val list = key(pagingScope) { rememberLazyListState() }
     var lastOpened by rememberSaveable(pagingScope) { mutableStateOf<String?>(null) }
     val entryKey = remember {
-        val index = entries.indexOfFirst { it.key == lastOpened }
+        val index = keys.indexOf(lastOpened)
         // A saved viewport can start partway through a long list.
-        entries.getOrNull(if (index >= list.firstVisibleItemIndex) index else list.firstVisibleItemIndex)?.key
-            ?: entries.firstOrNull()?.key
+        keys.getOrNull(if (index >= list.firstVisibleItemIndex) index else list.firstVisibleItemIndex) ?: keys.firstOrNull()
     }
     val remote = LocalContext.current.usesRemoteNavigation(LocalConfiguration.current) ||
         LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val entryRequester = if (entryKey != null) listEntry else homeRequester
     val tileRequesters = remember(pagingScope) { mutableMapOf<String, FocusRequester>() }
-    val keys = remember(entries) { entries.map(EasyBrowseEntry::key) }
     var usedPaging by rememberSaveable(pagingScope) { mutableStateOf(false) }
     var footerFocused by remember { mutableStateOf(false) }
     var previousPageKeys by remember(pagingScope) { mutableStateOf<Set<String>?>(null) }
@@ -369,10 +394,10 @@ internal fun EasyBrowsePage(
     val pageItem = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val requestMore by rememberUpdatedState(loadMore)
-    LaunchedEffect(pagingScope, page, entries.size, hasMore, loading, pagingError) {
-        if (!hasMore || loading || pagingError || page == requestedPage || entries.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(pagingScope, page, keys.size, hasMore, loading, pagingError) {
+        if (!hasMore || loading || pagingError || page == requestedPage || keys.isEmpty()) return@LaunchedEffect
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .first { it >= (entries.lastIndex - 2).coerceAtLeast(0) }
+            .first { it >= (keys.lastIndex - 2).coerceAtLeast(0) }
         requestedPage = page
         requestMore()
     }
@@ -395,7 +420,7 @@ internal fun EasyBrowsePage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             summaryAction?.invoke()
         }
-        if (entries.isEmpty() && !hasMore) {
+        if (keys.isEmpty() && !hasMore) {
             Text(emptyMessage, Modifier.padding(8.dp), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -414,22 +439,24 @@ internal fun EasyBrowsePage(
             }
         }, state = list, contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(entries, key = EasyBrowseEntry::key) { entry ->
+            items(keys.size, key = { keys[it] }) { index ->
+                val row = rows.rowAt(index)
+                val entry = row.entry
                 val openEntry = {
                     lastOpened = entry.key
-                    open(entry.key)
+                    row.open()
                 }
                 val modifier = Modifier
                     .then(if (entry.key == entryKey) Modifier.focusRequester(listEntry) else Modifier)
                     .then(if (firstAppendedKey == entry.key) Modifier.focusRequester(pageItem) else Modifier)
-                if (actions == null) EasyBrowseTile(entry, openEntry, modifier)
+                if (row.actions == null) EasyBrowseTile(entry, openEntry, modifier)
                 else {
                     val requester = remember { FocusRequester() }
                     DisposableEffect(entry.key, requester) {
                         tileRequesters[entry.key] = requester
                         onDispose { tileRequesters.remove(entry.key) }
                     }
-                    EasyMediaTile(entry, openEntry, actions(entry.key), modifier.focusRequester(requester)) {
+                    EasyMediaTile(entry, openEntry, row.actions, modifier.focusRequester(requester)) {
                         if (remote) focusEasyNeighbour(keys, entry.key, { tileRequesters[it]?.requestFocus() == true }) {
                             homeRequester.requestFocus()
                         }

@@ -73,6 +73,17 @@ private fun latestPrefixProgress(sorted: List<IndexedValue<PlaybackProgress>>, p
     return latest?.value
 }
 
+/** Easy Home resolves progress only for followed-episode eligibility and displayed tiles. */
+internal class EasyHomeProgress(private val history: List<PlaybackProgress>) {
+    private val first by lazy { history.asReversed().associateBy { it.key } }
+    private val sorted by lazy { history.withIndex().sortedBy { it.value.key } }
+    private fun latest(prefix: String) = latestPrefixProgress(sorted, prefix)
+
+    fun recent(item: RecentItem) = discoveryRecentProgress(item, first::get, ::latest)
+    fun episode(profile: String, series: MediaItem, episode: MediaItem) =
+        com.nikhil.niktv.ui.seriesEpisodeProgress(profile, series, episode, first::get, ::latest)
+}
+
 internal fun discoveryProgressFraction(progress: PlaybackProgress?): Float? = progress
     ?.takeUnless { it.action == ViewingAction.MARK_UNWATCHED }
     ?.takeIf { it.durationMillis > 0 }

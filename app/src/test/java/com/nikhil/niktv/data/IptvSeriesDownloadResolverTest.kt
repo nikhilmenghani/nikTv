@@ -118,6 +118,26 @@ class IptvSeriesDownloadResolverTest {
             assertNull(command, seriesDownloadMediaSnapshot(episode.copy(command = command)).command)
     }
 
+    @Test fun fileKeyedStalkerEpisodeUsesItsParentShowForScopedQualityFiles() = runBlocking {
+        val fixture = IptvSeriesDownloadFixture { request ->
+            val url = request.url
+            200 to when {
+                url.queryParameter("action") == "create_link" ->
+                    """{"js":{"cmd":"https://media.invalid/selected.mp4"}}"""
+                url.queryParameter("movie_id") == series.id && url.queryParameter("episode_id") == "file" ->
+                    """{"js":{"data":[{"id":"high","is_file":true,"video_id":"show","series_id":"file","name":"1080p"}]}}"""
+                else -> """{"js":{"data":[]}}"""
+            }
+        }
+        val store = prepare(fixture)
+        resolver(fixture, store).use {
+            it.resolve(episode.copy(id = "file", portalEpisodeId = "file"), series)
+        }
+        assertEquals(series.id, fixture.requests.first().url.queryParameter("movie_id"))
+        assertEquals("/media/file_high.mpg", fixture.requests.last().url.queryParameter("cmd"))
+        assertEquals(2, fixture.requests.size)
+    }
+
     @Test fun disabledAutomaticRenewalDoesNotAuthenticateAfterAnExpiredToken() = runBlocking {
         val fixture = IptvSeriesDownloadFixture { 200 to """{"js":"Authorization failed"}""" }
         val store = prepare(fixture)

@@ -143,6 +143,106 @@ class SeriesDownloadJobStoreTest {
         assertEquals(listOf("s1e1", "s1e2", "s2e1", "s2e2", "unknown"), orderedSeriesEpisodes(rows).map { it.id })
     }
 
+    @Test fun episodeUpdatesAppendSmallRecordsAndRecoverOnlyTheLastDurablePrefix() {
+        val folder = temporary.newFolder()
+        val store = SeriesDownloadJobStore(folder)
+        val saved = job().copy(manifestComplete = true, state = SeriesDownloadState.DOWNLOADING,
+            episodes = (1..1000).map { SeriesDownloadEpisode(episode("e$it", 1, it)) })
+        store.put(saved)
+        val snapshot = File(folder, "${saved.id}.json")
+        val baseline = snapshot.readBytes()
+        val records = File(folder, "${saved.id}.rows")
+        store.editEpisode(saved.id, 0, 998) { it.copy(requestId = "transfer", state = SeriesDownloadEpisodeState.DOWNLOADING) }
+        store.editEpisode(saved.id, 0, 999) { it.copy(bytes = 123, outputUri = "content://downloads/999") }
+        assertArrayEquals("Single-row writes must leave the large baseline untouched", baseline, snapshot.readBytes())
+        assertTrue(records.length() < baseline.size / 100)
+        // Crash after writing a record's length but before its entire body was written.
+        records.appendBytes(byteArrayOf(0, 0, 0, 45, 1, 2))
+        val cold = temporary.newFolder()
+        snapshot.copyTo(File(cold, snapshot.name))
+        records.copyTo(File(cold, records.name))
+        val restarted = SeriesDownloadJobStore(cold)
+        val recovered = requireNotNull(restarted.get(saved.id))
+        assertEquals("transfer", recovered.episodes[998].requestId)
+        assertEquals("content://downloads/999", recovered.episodes[999].outputUri)
+        restarted.editEpisode(saved.id, 0, 999) { it.copy(bytes = 456) }
+        val secondCold = temporary.newFolder()
+        cold.listFiles()!!.forEach { it.copyTo(File(secondCold, it.name)) }
+        assertEquals(456L, SeriesDownloadJobStore(secondCold).get(saved.id)?.episodes?.last()?.bytes)
+    }
+
+    @Test fun checkpointReplacementRejectsOldJournalEvenIfProcessDiesBeforeCleanup() {
+        val folder = temporary.newFolder()
+        val store = SeriesDownloadJobStore(folder)
+        val saved = job().copy(episodes = listOf(SeriesDownloadEpisode(episode("first", 1, 1))))
+        store.put(saved)
+        store.editEpisode(saved.id, 0, 0) { it.copy(requestId = "stale", bytes = 152) }
+        val journal = File(folder, "${saved.id}.rows")
+        val stale = journal.readBytes()
+        val replacement = saved.copy(episodes = listOf(SeriesDownloadEpisode(episode("new", 1, 1))), generation = 1)
+        store.put(replacement)
+        val cold = temporary.newFolder()
+        File(folder, "${saved.id}.json").copyTo(File(cold, "${saved.id}.json"))
+        File(cold, journal.name).writeBytes(stale)
+        val restarted = SeriesDownloadJobStore(cold)
+        assertEquals(replacement, restarted.get(saved.id))
+        assertNull(restarted.editEpisode(saved.id, 0, 0) { error("A stopped generation cannot rewrite the journal") })
+        val updated = requireNotNull(restarted.editEpisode(saved.id, 1, 0) { it.copy(bytes = 47) })
+        assertEquals("", updated.episodes.single().requestId)
+        assertEquals(47L, updated.episodes.single().bytes)
+    }
+
+    @Test fun refreshingKeepsSavedEpisodesRemovedFromTheProviderAndReuseDoesNotConferOwnership() {
+        val original = job()
+        val old = SeriesDownloadEpisode(episode("delisted", 1, 1), SeriesDownloadEpisodeState.COMPLETE,
+            requestId = SeriesDownloadFiles.requestId(original.id, "delisted"), outputUri = "content://download/1")
+        val borrowed = SeriesDownloadEpisode(episode("mine", 2, 1), SeriesDownloadEpisodeState.COMPLETE,
+            requestId = "system-download", downloadId = 232, outputUri = "content://download/232")
+        val refreshed = refreshSeriesManifest(listOf(borrowed.media, episode("new", 1, 2)), listOf(old), { true }) {
+            if (it.id == borrowed.key) borrowed else null
+        }
+        assertEquals(listOf("delisted", "new", "mine"), refreshed.map { it.key })
+        assertEquals(old, refreshed.first())
+        assertEquals(borrowed, refreshed.last())
+        assertTrue(original.ownsIptvEpisode(old))
+        assertFalse(original.ownsIptvEpisode(borrowed))
+        assertFalse(job().ownsIptvEpisode(old))
+    }
+
+    @Test fun progressCannotMoveToAnotherEpisodeAfterRestartOrManifestInsertion() {
+        val row = SeriesDownloadEpisode(episode("old", 1, 2), SeriesDownloadEpisodeState.DOWNLOADING)
+        val old = job().copy(episodes = listOf(row), generation = 5)
+        try {
+            SeriesDownloadJobs.reportProgress(old.id, 5, 0, 520, 1000)
+            assertEquals(520L, SeriesDownloadJobs.live(old).episodes.single().bytes)
+            val new = old.copy(generation = 6, episodes = listOf(row.copy(media = episode("new", 1, 1)), row))
+            assertSame(new, SeriesDownloadJobs.live(new))
+            val complete = old.copy(episodes = listOf(row.copy(state = SeriesDownloadEpisodeState.COMPLETE)))
+            assertSame(complete, SeriesDownloadJobs.live(complete))
+        } finally { SeriesDownloadJobs.clearProgress(old.id) }
+    }
+
+    @Test fun recoveringTheSchedulingWindowIsIdempotentAndHonorsStopsAndGenerationChanges() {
+        val store = SeriesDownloadJobStore(temporary.newFolder())
+        val pending = job().copy(schedulingPending = true)
+        store.put(pending)
+        var enqueues = 0
+        reconcileSeriesSchedule(store, pending, { false }, { enqueues++ })
+        assertEquals(1, enqueues)
+        assertFalse(requireNotNull(store.get(pending.id)).schedulingPending)
+        reconcileSeriesSchedule(store, pending, { error("acknowledged") }, { error("duplicate") })
+        val next = pending.copy(generation = 1)
+        store.put(next)
+        reconcileSeriesSchedule(store, pending, { error("superseded generation") }, { error("stale") })
+        // Already scheduled, with a process death before acknowledgement reached disk.
+        reconcileSeriesSchedule(store, next, { true }, { error("would replace the active matching worker") })
+        assertFalse(requireNotNull(store.get(next.id)).schedulingPending)
+        val paused = next.copy(state = SeriesDownloadState.PAUSED)
+        store.put(paused)
+        reconcileSeriesSchedule(store, next, { error("paused") }, { error("must not restart") })
+        assertEquals(paused, store.get(next.id))
+    }
+
     @Test fun generatedPathsAreStableOrganizedAndRejectTraversal() {
         val directory = SeriesDownloadPaths.relativeDirectory(owner, SeriesDownloadBackend.IPTV,
             "../A/B\\C: Series?", "show-id", 2)
@@ -157,6 +257,8 @@ class SeriesDownloadJobStoreTest {
         val name = SeriesDownloadPaths.episodeName(episode("stable-id", 2, 3).copy(title = "../Episode: title?"), "mkv")
         assertTrue(name, name.startsWith("S02E03 - "))
         assertTrue(name, name.endsWith(".mkv"))
+        val longName = SeriesDownloadPaths.episodeName(episode("long", 22, 54).copy(title = "日本語🎬".repeat(60)), "mkv")
+        assertTrue(longName.toByteArray(Charsets.UTF_8).size <= 255)
         assertEquals(name, File(name).name)
         assertFalse(name.contains('/') || name.contains('\\') || name.contains(':') || name.contains('?'))
         for (invalid in listOf("../NikTV", "/NikTV", "NikTV/../other", "NikTV/./other", "NikTV//other",

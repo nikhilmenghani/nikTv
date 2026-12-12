@@ -75,7 +75,21 @@ data class LocalPortalMapping(val accountId: String, val localKey: String, val p
 @Dao
 interface UserSyncDao {
     @Query("SELECT * FROM sync_records WHERE accountId = :accountId") suspend fun records(accountId: String): List<SyncRecord>
+    @Query("""SELECT EXISTS(SELECT 1 FROM sync_records WHERE accountId=:accountId AND profileId=:profileId
+        AND collection=:collection AND recordId=:recordId AND deleted=0)""")
+    suspend fun hasLiveRecord(accountId: String, profileId: String, collection: String, recordId: String): Boolean
     @Query("SELECT * FROM sync_records WHERE accountId = :accountId") fun observeRecords(accountId: String): Flow<List<SyncRecord>>
+    @Query("SELECT payload FROM sync_records WHERE accountId=:accountId AND collection='profile' AND deleted=0")
+    fun profilePayloads(accountId: String): Flow<List<String>>
+    @Query("SELECT payload FROM sync_records WHERE accountId=:accountId AND collection='profile' AND recordId=:recordId AND deleted=0")
+    suspend fun profilePayloadsById(accountId: String, recordId: String): List<String>
+    @Query("SELECT recordId FROM sync_records WHERE accountId=:accountId AND profileId=:profileId AND collection='portals' AND deleted=0")
+    fun observePortalIds(accountId: String, profileId: String): Flow<List<String>>
+    @Query("""SELECT m.localKey FROM portal_mappings m JOIN sync_records r
+        ON r.accountId = m.accountId AND r.recordId = m.portalId
+        WHERE m.accountId = :accountId AND r.profileId = :profileId AND r.collection = 'portals' AND r.deleted = 0
+        ORDER BY m.localKey""")
+    fun observeAssignedPortalKeys(accountId: String, profileId: String): Flow<List<String>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(record: SyncRecord)
     @Query("DELETE FROM sync_records WHERE accountId=:accountId AND profileId=:profileId") suspend fun deleteProfileRecords(accountId: String, profileId: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun enqueue(entry: SyncOutbox)
@@ -85,6 +99,8 @@ interface UserSyncDao {
     @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId") suspend fun preferences(accountId: String, profileId: String): List<UserLocalPreference>
     @Query("SELECT value FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId AND name=:name") suspend fun preferenceValue(accountId: String, profileId: String, name: String): String?
     @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId") suspend fun allPreferences(accountId: String): List<UserLocalPreference>
+    @Query("SELECT value FROM user_local_preferences WHERE name = :name AND (:accountId IS NULL OR accountId != :accountId OR profileId != :profileId)")
+    suspend fun otherProfilePreferenceValues(name: String, accountId: String?, profileId: String?): List<String>
     @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId") fun observePreferences(accountId: String, profileId: String): Flow<List<UserLocalPreference>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPreference(value: UserLocalPreference)
     @Query("DELETE FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId AND name=:name") suspend fun deletePreference(accountId: String, profileId: String, name: String)
@@ -158,9 +174,8 @@ class UserSyncStore private constructor(private val context: Context) {
     }
     val pendingChanges: Flow<Int> = account.flatMapLatest { id -> if (id == null) flowOf(0) else dao.observePendingCount(id) }.distinctUntilChanged()
     val profiles: Flow<List<UserProfile>> = account.flatMapLatest { id ->
-        if (id == null) flowOf(emptyList()) else dao.observeRecords(id).map { records ->
-            records.filter { it.collection == "profile" && !it.deleted }
-                .mapNotNull { runCatching { json.decodeFromString<UserProfile>(it.payload) }.getOrNull() }
+        if (id == null) flowOf(emptyList()) else dao.profilePayloads(id).distinctUntilChanged().map { payloads ->
+            payloads.mapNotNull { runCatching { json.decodeFromString<UserProfile>(it) }.getOrNull() }
                 .sortedWith(compareBy<UserProfile> { if (it.type == UserProfileType.GENERAL) 0 else 1 }.thenBy { it.name })
         }
     }.distinctUntilChanged()
@@ -213,8 +228,8 @@ class UserSyncStore private constructor(private val context: Context) {
     private fun portalKey(owner: UserScope) = "portal_${owner.accountId}_${owner.profileId}"
     private suspend fun isLiveProfile(owner: UserScope): Boolean =
         owner.accountId.toLongOrNull() != null && runCatching { UUID.fromString(owner.profileId) }.isSuccess &&
-            dao.records(owner.accountId).any { it.collection == "profile" && it.recordId == owner.profileId && !it.deleted &&
-                runCatching { json.decodeFromString<UserProfile>(it.payload).id == owner.profileId }.getOrDefault(false) }
+            dao.profilePayloadsById(owner.accountId, owner.profileId).any {
+                runCatching { json.decodeFromString<UserProfile>(it).id == owner.profileId }.getOrDefault(false) }
     private fun forgetViewer(owner: UserScope) {
         local.edit().apply {
             if (local.getString("profile_${owner.accountId}", null) == owner.profileId) remove("profile_${owner.accountId}")
@@ -501,7 +516,7 @@ class UserSyncStore private constructor(private val context: Context) {
     suspend fun associatePortal(owner: UserScope, profile: PortalProfile) {
         val portalId = registerPortal(owner.accountId, profile)
         db.withTransaction {
-            if (dao.records(owner.accountId).any { it.profileId == owner.profileId && it.collection == "portals" && it.recordId == portalId && !it.deleted }) return@withTransaction
+            if (dao.hasLiveRecord(owner.accountId, owner.profileId, "portals", portalId)) return@withTransaction
             mutate(owner, "portals", portalId, buildJsonObject {
                 put("id", portalId); put("type", profile.portalType.name); put("name", profile.portalType.name.lowercase().replaceFirstChar { it.uppercase() })
                 put("configuration", "device-private-configuration")
@@ -512,12 +527,11 @@ class UserSyncStore private constructor(private val context: Context) {
         val id = registerPortal(owner.accountId, profile)
         db.withTransaction { mutate(owner, "portals", id, "{}", true) }
     }
-    fun portalAssociations(owner: UserScope): Flow<Set<String>> = dao.observeRecords(owner.accountId).map { records ->
-        records.filter { it.profileId == owner.profileId && it.collection == "portals" && !it.deleted }.map { it.recordId }.toSet()
-    }.distinctUntilChanged()
+    fun portalAssociations(owner: UserScope): Flow<Set<String>> =
+        dao.observePortalIds(owner.accountId, owner.profileId).map { it.toSet() }.distinctUntilChanged()
     suspend fun hasPortalAssociation(owner: UserScope, profile: PortalProfile): Boolean {
         val id = registerPortal(owner.accountId, profile)
-        return dao.records(owner.accountId).any { it.profileId == owner.profileId && it.collection == "portals" && it.recordId == id && !it.deleted }
+        return dao.hasLiveRecord(owner.accountId, owner.profileId, "portals", id)
     }
     suspend fun mapPortal(owner: UserScope, portalId: String, profile: PortalProfile) {
         UUID.fromString(portalId)

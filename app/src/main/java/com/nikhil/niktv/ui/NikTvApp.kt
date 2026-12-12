@@ -460,7 +460,8 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     val orientationMode by rememberUiOrientationMode()
 
     val state by vm.state.collectAsStateWithLifecycle()
-    val downloadInfos by OfflineDownloadSnapshots.state.collectAsStateWithLifecycle()
+    val downloadSnapshot by OfflineDownloadSnapshots.state.collectAsStateWithLifecycle()
+    val downloadInfos = downloadSnapshot.forViewer(LocalViewingOwner.current)
     // One owner restores browsing orientation when the player closes.
     ApplyUiOrientation(orientationMode, playingVideo = state.nowPlaying != null)
     ApplyAppBrightness()
@@ -760,6 +761,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     ,dismissEpisodeTmdbRefresh = vm::dismissEpisodeTmdbRefresh
                     ,downloadForOffline = vm::downloadForOffline
                     ,removeOfflineDownload = vm::removeOfflineDownload
+                    ,removeOfflineEntry = vm::removeOfflineEntry
                     ,removeAllOfflineDownloads = vm::removeAllOfflineDownloads
                     ,toggleSeriesWatch = vm::toggleSeriesWatch
                     ,openWatchedEpisode = vm::openWatchedEpisode

@@ -102,10 +102,12 @@ internal object ProfileStorage {
         val users = UserSyncStore.get(context)
         check(users.selectedAccount.value == owner.accountId && users.profiles.first().any { it.id == owner.profileId }) { "Reopen Storage for this profile." }
         val targets = files(context, owner).filter { it.id in ids }
-        var removed = 0
+        val downloads = targets.filterNot { it.inUse }.mapNotNull { it.download }
+        var removed = ProfileStore(context).deleteOfflineFiles(downloads, owner).size
         var protected = 0
         for (item in targets) {
             if (item.inUse) { protected++; continue }
+            if (item.download != null) continue
             if (item.seriesJobId != null) {
                 if (clearSeriesPartial(context, item.seriesJobId, owner)) removed++ else protected++
                 continue
@@ -121,27 +123,11 @@ internal object ProfileStorage {
                 else error("Could not remove this recording. Check file access in Android settings.")
                 continue
             }
-            val entry = item.download
-            if (entry != null) {
-                // Older downloads can be referenced by two profiles. Remove this
-                // person's record while preserving any other person's physical file.
-                val profiles = users.profiles.first().filter { it.id != owner.profileId }
-                val shared = profiles.any { profile ->
-                    ProfileStore(context).scoped(UserScope(owner.accountId, profile.id)).offlineDownloads.first().any {
-                        if (entry.downloadId >= 0) it.downloadId == entry.downloadId
-                        else entry.requestId.isNotBlank() && it.requestId == entry.requestId
-                    }
-                }
-                if (ProfileStore(context).removeOfflineDownload(entry.key, entry.requestId, owner)) {
-                    if (!shared) OfflineMediaDownloads.remove(context, entry.requestId, entry.downloadId)
-                    if (entry.profileKey == TORRENT_OFFLINE_PROFILE) TorrentOfflineLibrary.forget(context, owner, entry)
-                    removed++
-                }
-            } else if (item.jobId != null) {
+            if (item.jobId != null) {
                 val job = TorrentOfflineDownloads.load(context, item.jobId)
                 check(job?.owner == owner) { "This download belongs to another profile." }
-                TorrentOfflineDownloads.remove(context, TorrentOfflineDownloads.PREFIX + item.jobId)
-                removed++
+                val request = TorrentOfflineDownloads.PREFIX + item.jobId
+                if (ProfileStore(context).deleteUnreferencedTransfer(request, -1, owner)) removed++ else protected++
             }
         }
         StorageClearResult(removed, protected)
@@ -185,9 +171,7 @@ internal object ProfileStorage {
                 store.edit(id, owner) { old -> old.copy(generation = old.generation + 1,
                     episodes = old.episodes.map { ep -> if (ep.state == SeriesDownloadEpisodeState.COMPLETE) ep
                         else ep.copy(bytes = 0, totalBytes = null) }) }
-                job.episodes.forEachIndexed { index, ep ->
-                    if (ep.state != SeriesDownloadEpisodeState.COMPLETE) SeriesDownloadJobs.reportProgress(id, index, 0, null)
-                }
+                SeriesDownloadJobs.clearProgress(id)
                 true
             } finally { execution.unlock() }
         }

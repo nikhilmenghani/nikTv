@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -572,6 +573,48 @@ class UserSyncStoreTest {
         assertEquals(listOf(portal), store.scoped(kids).profiles.first())
         assertTrue(users.hasPortalAssociation(kids, portal))
         assertFalse(users.hasPortalAssociation(family, portal))
+    }
+
+    @Test fun devicePortalListObservesAssignmentsAndRemappingWithoutRepublishingForViewingWrites(): Unit = runBlocking {
+        users.selectAccount("101")
+        users.initializeDefaults("101")
+        val family = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
+        val kids = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.KIDS))
+        users.selectProfile(family.profileId)
+        val store = ProfileStore(context, memoryPreferences())
+        val portal = PortalProfile("Legacy device connection", "https://legacy.invalid", "legacy-mac")
+        val second = PortalProfile("Second connection", "https://second.invalid", "second-mac")
+        store.saveConnection(portal)
+        store.scoped(kids).addProfile(second)
+        assertNull(users.dao.portalId(family.accountId, portal.cacheKey()))
+
+        val events = Channel<List<PortalProfile>>(Channel.UNLIMITED)
+        val watching = launch { store.profiles.collect { events.send(it) } }
+        suspend fun next() = withTimeout(5_000) { events.receive() }
+        try {
+            assertEquals(emptyList<PortalProfile>(), next())
+            val original = requireNotNull(users.dao.portalId(family.accountId, portal.cacheKey()))
+            users.associatePortal(family, portal)
+            assertEquals(listOf(portal), next())
+
+            val movie = MediaItem("movie-id", "Fixture movie", null, null)
+            store.saveRecentlyPlayed(listOf(RecentItem(FavoriteKind.MOVIE, movie, profileKey = portal.cacheKey())))
+            store.savePlaybackProgress(listOf(PlaybackProgress(providerProgressKey(portal.cacheKey(), movie, CatalogType.MOVIES, null), 400, 1_000)))
+            val records = users.dao.records(family.accountId)
+            assertTrue(records.any { it.collection == "history" } && records.any { it.collection == "progress" })
+            assertNull("Viewing writes cannot republish identical portal choices", withTimeoutOrNull(300) { events.receive() })
+
+            // An explicit remapping changes visibility even when no sync record changes.
+            users.mapPortal(family, java.util.UUID.randomUUID().toString(), portal)
+            assertEquals(emptyList<PortalProfile>(), next())
+            users.mapPortal(family, original, portal)
+            assertEquals(listOf(portal), next())
+            users.selectProfile(kids.profileId)
+            assertEquals(listOf(second), next())
+            assertEquals(listOf(portal), store.scoped(family).profiles.first())
+            users.removePortal(kids, second)
+            assertEquals(emptyList<PortalProfile>(), next())
+        } finally { watching.cancelAndJoin() }
     }
 
     @Test fun oldestUnscopedProgressStaysLocalWhileProviderIdentitySyncs(): Unit = runBlocking {

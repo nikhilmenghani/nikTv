@@ -37,4 +37,39 @@ class TorrentSeriesManifestTest {
         assertEquals(listOf(1, 2), manifest.keys.toList())
         assertTrue(runCatching { torrentSeriesManifest(listOf(1)) { emptyList() } }.isFailure)
     }
+
+    private fun source(label: String) = TorrentSource("", label, "", null, 0, 5, null, "fixture",
+        detailUrl = "https://fixture.invalid/$label")
+
+    @Test fun skipsUnavailableAndWrongSeasonCandidatesAndKeepsTheExactEpisode() = runBlocking {
+        val candidates = listOf(source("unavailable"), source("wrong-season"), source("matching"))
+        val resolved = candidates.last().copy(infoHash = "a".repeat(40))
+        val previousSeason = TorrentVideoFile(0, "Show.S01E03.mkv", 90_000)
+        val otherEpisode = TorrentVideoFile(1, "Show.S02E04.mkv", 60_000)
+        val requested = TorrentVideoFile(2, "Show.S02E03.mkv", 9_000)
+        val attempts = mutableListOf<TorrentSource>()
+        val choice = selectTorrentSeriesSource(candidates, episode(2, 3)) { candidate ->
+            attempts += candidate
+            when (candidate) {
+                candidates[0] -> throw IOException("No metadata")
+                candidates[1] -> TorrentSeriesSourceMetadata(candidate, listOf(previousSeason), null)
+                else -> TorrentSeriesSourceMetadata(resolved, listOf(previousSeason, otherEpisode, requested), resolved.infoHash)
+            }
+        }
+        assertEquals(candidates, attempts)
+        assertEquals(TorrentSeriesSelection(resolved, requested, resolved.infoHash), choice)
+    }
+
+    @Test fun cancellationDuringCandidatePreparationDoesNotOpenAnotherTorrent() = runBlocking {
+        val attempts = mutableListOf<TorrentSource>()
+        val first = source("first")
+        val outcome = runCatching {
+            selectTorrentSeriesSource(listOf(first, source("second")), episode(1, 1)) {
+                attempts += it
+                throw kotlinx.coroutines.CancellationException("Stopped")
+            }
+        }
+        assertTrue(outcome.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(listOf(first), attempts)
+    }
 }

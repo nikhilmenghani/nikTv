@@ -114,7 +114,11 @@ class SeriesDownloadTransferDeviceTest {
             requests += RequestRecord(path, headers["range"], headers["if-range"])
             val requestedOffset = headers["range"]?.let { Regex("bytes=(\\d+)-").matchEntire(it)?.groupValues?.get(1)?.toInt() }
             val offset = requestedOffset?.takeIf { !resource.ignoreRange && headers["if-range"] == resource.etag } ?: 0
-            check(offset in 0 until resource.bytes.size) { "Invalid fixture range $offset" }
+            if (offset >= resource.bytes.size) {
+                output.write(("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */${resource.bytes.size}\r\n" +
+                    "Content-Length: 0\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                return
+            }
             val partial = offset > 0
             val head = buildString {
                 append("HTTP/1.1 ${if (partial) "206 Partial Content" else "200 OK"}\r\n")
@@ -146,6 +150,40 @@ class SeriesDownloadTransferDeviceTest {
 
     private data class Published(val media: MediaItem, val uri: String, val directory: String,
         val name: String, val digest: String, val bytes: Long, val expectAudio: Boolean = false)
+
+    @Test fun staleRangeRestartsOnceAndPublishedEpisodeDecodesOfflineWithoutAWindow() = runBlocking {
+        check(context.packageName.endsWith(".regression"))
+        val run = UUID.randomUUID().toString()
+        val partial = File(context.cacheDir, "stale-range-$run.part")
+        val owned = mutableListOf<String>()
+        val video = ins.context.assets.open("playback-video-only.mp4").use { it.readBytes() }
+        val resource = Resource(video)
+        try {
+            partial.writeBytes(video + byteArrayOf(0))
+            File(partial.path + ".resume").writeText(org.json.JSONObject()
+                .put("validator", resource.etag).put("total", video.size + 1).toString())
+            val episode = SlowRangeServer(mapOf("/episode" to resource)).use { server ->
+                withTimeout(20_000) { SeriesHttpTransfer().download(server.baseUrl + "/episode", fixtureHeaders, partial) }
+                assertEquals(listOf("bytes=${video.size + 1}-", null), server.requests.map { it.range })
+                assertEquals(sha256(video), partial.inputStream().use(::sha256))
+                publish(partial, MediaItem("recovered", "Recovered episode", null, null, seasonNumber = 1, episodeNumber = 1), run, owned)
+            }
+            val decoder = android.media.MediaMetadataRetriever()
+            try {
+                decoder.setDataSource(context, Uri.parse(episode.uri))
+                val duration = requireNotNull(decoder.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
+                assertTrue(duration > 1_000)
+                for (timestampUs in listOf(0L, duration * 750L)) {
+                    val frame = requireNotNull(decoder.getFrameAtTime(timestampUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+                    try { assertTrue(frame.width > 0 && frame.height > 0) } finally { frame.recycle() }
+                }
+            } finally { decoder.release() }
+        } finally {
+            owned.forEach { SeriesDownloadFiles.deleteUri(context, it) }
+            partial.delete()
+            SeriesHttpTransfer.clearResumeMetadata(partial)
+        }
+    }
 
     private suspend fun await(label: String, timeout: Long = 20_000, check: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeout

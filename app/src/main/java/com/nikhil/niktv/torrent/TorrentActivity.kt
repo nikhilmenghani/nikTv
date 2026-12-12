@@ -224,7 +224,13 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                         }
                     } else if (loadedHidden != null && ProfilePortalAccess.TORRENTS !in hidden)
                         browserState.SaveableStateProvider("torrent-browser") {
-                            TorrentPortalScreen(model, viewer?.name ?: "Profile", { openMain(PortalNavigationRequests.PROFILE_CHOOSER) }, ::finish, entryFocus)
+                            TorrentPortalScreen(model, viewer?.name ?: "Profile", { openMain(PortalNavigationRequests.PROFILE_CHOOSER) }, ::finish, entryFocus,
+                                offlineDownloads = { close ->
+                                    OfflineDownloadsScreen(alternateState, play = { entry ->
+                                        if (entry.profileKey == TORRENT_OFFLINE_PROFILE) model.playDownload(entry)
+                                        else alternateModel.playOfflineDownload(entry)
+                                    }, playRecording = alternateModel::playRecording, remove = alternateModel::removeOfflineEntry, close = close)
+                                })
                         }
                     alternateState.nowPlaying?.let { playback ->
                         val offlineEntry = alternateState.offlineDownloads.firstOrNull { playerOfflineEntryMatches(it, playback) }

@@ -151,8 +151,9 @@ internal fun selectStremioTorrentFile(files: List<TorrentVideoFile>, playback: S
     if (playback.fileIndex != null) return files.singleOrNull { it.index == playback.fileIndex && it.media }
     playback.fileName?.let { name ->
         fun String.path() = replace('\\', '/')
-        return files.singleOrNull { it.media && it.name.path() == name.path() }
-            ?: files.singleOrNull { it.media && it.name.path().substringAfterLast('/') == name.path().substringAfterLast('/') }
+        val hint = name.path()
+        return files.singleOrNull { it.media && it.name.path() == hint }
+            ?: files.singleOrNull { it.media && it.name.path().endsWith("/$hint") }
     }
     if (episode != null) return selectTorrentEpisodeFile(files.filter { it.media }, episode)
     return files.filter { it.media }.maxByOrNull { it.sizeBytes }

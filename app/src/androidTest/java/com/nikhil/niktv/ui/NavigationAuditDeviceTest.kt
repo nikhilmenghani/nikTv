@@ -413,7 +413,7 @@ class NavigationAuditDeviceTest {
             }
             val closesBeforeOffline = closed.get()
             main { activity.setContent { MaterialTheme {
-                OfflineDownloadsScreen(NikTvState(savedProfile = profile, restoring = false), {}, {}, { _, _ -> }, { closed.incrementAndGet() })
+                OfflineDownloadsScreen(NikTvState(savedProfile = profile, restoring = false), {}, {}, {}, { closed.incrementAndGet() })
             } } }
             await("Offline controls appear") { find(root(), "Back") != null }
             NavigationAuditEvidence.capture("offline-empty")

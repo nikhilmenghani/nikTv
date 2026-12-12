@@ -42,7 +42,7 @@ class OfflineRedownloadMenuDeviceTest {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 CompositionLocalProvider(LocalViewingOwner provides UserScope("offline-fixture", "viewer"),
                     LocalRedownloadOffline provides { selected -> assertEquals(entry, selected); calls++ }) {
-                    OfflineDownloadsScreen(NikTvState(offlineDownloads = listOf(entry)), {}, {}, { _, _ -> }, {})
+                    OfflineDownloadsScreen(NikTvState(offlineDownloads = listOf(entry)), {}, {}, {}, {})
                 }
             } } }
             await("Missing download lands on More") { focused("More") }

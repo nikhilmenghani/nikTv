@@ -26,13 +26,17 @@ internal fun formatEpisodeAddedTime(millis: Long): String =
 
 /** Provider identity is preferred; legacy title keys remain readable on this device. */
 internal fun seriesEpisodeProgress(records: List<PlaybackProgress>, profile: String,
-    series: MediaItem, episode: MediaItem): PlaybackProgress? {
+    series: MediaItem, episode: MediaItem): PlaybackProgress? =
+    seriesEpisodeProgress(profile, series, episode, { key -> records.firstOrNull { it.key == key } },
+        { prefix -> records.asSequence().filter { it.key.startsWith(prefix) }.maxByOrNull { it.updatedAtMillis } })
+
+internal inline fun seriesEpisodeProgress(profile: String, series: MediaItem, episode: MediaItem,
+    first: (String) -> PlaybackProgress?, latestPrefix: (String) -> PlaybackProgress?): PlaybackProgress? {
+    val currentKey = com.nikhil.niktv.model.providerProgressKey(profile, episode, com.nikhil.niktv.model.CatalogType.SERIES, series)
+    first(currentKey)?.let { return it }
     val title = episode.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "-").trim('-')
     val prefix = "progress-v2|$profile|SERIES|series:${series.id}|s:${episode.seasonNumber ?: -1}|e:${episode.episodeNumber ?: -1}|$title|"
-    val currentKey = com.nikhil.niktv.model.providerProgressKey(profile, episode, com.nikhil.niktv.model.CatalogType.SERIES, series)
-    return records.firstOrNull { it.key == currentKey }
-        ?: records.filter { it.key.startsWith(prefix.take(240)) }.maxByOrNull { it.updatedAtMillis }
-        ?: records.firstOrNull { it.key == "SERIES:${episode.id}" }
+    return latestPrefix(prefix.take(240)) ?: first("SERIES:${episode.id}")
 }
 
 internal fun episodeRemainingLabel(progress: PlaybackProgress?): String? {

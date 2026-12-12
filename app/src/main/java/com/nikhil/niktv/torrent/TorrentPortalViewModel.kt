@@ -14,6 +14,7 @@ import com.nikhil.niktv.data.OfflineMediaDownloads
 import com.nikhil.niktv.discovery.*
 import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.PlaybackDownloadedData
+import com.nikhil.niktv.ui.OfflineDownloadSnapshots
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -241,21 +242,14 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 if (mutable.value.surface == surface) applyDiscoveryConfiguration(surface)
             }
         }
-        if (owner != null) viewModelScope.launch {
-            ProfileStore(app).scoped(owner).offlineDownloads.collectLatest { entries ->
-                val torrents = entries.filter { it.profileKey == TORRENT_OFFLINE_PROFILE }
-                mutable.update { it.copy(downloads = torrents) }
-                do {
-                    val information = withContext(Dispatchers.IO) { torrents.associate { entry ->
-                        entry.key to OfflineMediaDownloads.info(app, entry.requestId, entry.downloadId)
-                    } }
-                    mutable.update { it.copy(downloadInfo = information) }
-                    com.nikhil.niktv.ui.MediaDownloadBadges.publishOffline(owner, torrents, information)
-                    val pending = information.values.any { it.status in setOf(OfflineDownloadStatus.QUEUED, OfflineDownloadStatus.DOWNLOADING, OfflineDownloadStatus.PAUSED) }
-                    if (!pending) break
-                    delay(1_000)
-                } while (isActive)
-            }
+        if (owner != null) viewModelScope.launch(Dispatchers.Default) {
+            val downloads = ProfileStore(app).scoped(owner).offlineDownloads
+                .map { rows -> rows.filter { it.profileKey == TORRENT_OFFLINE_PROFILE } }.distinctUntilChanged()
+            // The shared player model already checks each physical download for this viewer.
+            downloads.combine(OfflineDownloadSnapshots.state) { rows, snapshot -> rows to snapshot.forViewer(owner) }
+                .collect { (rows, infos) ->
+                    mutable.update { it.copy(downloads = rows, downloadInfo = infos) }
+                }
         }
         viewModelScope.launch { TorrentLibraryStore.observe(app, owner).collect { library ->
             mutable.update { it.copy(library = library) }
@@ -336,10 +330,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         mutable.update { it.copy(downloadsOpen = true, title = null, sources = null, loading = null, error = null, returnFocus = "downloads-back") }
         owner?.let { captured -> viewModelScope.launch {
             withContext(Dispatchers.IO) { TorrentOfflineDownloads.migrateCompleted(getApplication(), captured) }
-            refreshDownloads(); refreshFileDownloads()
+            refreshFileDownloads()
         } }
-        refreshDownloads()
-        refreshFileDownloads()
     }
     private fun refreshFileDownloads() {
         val captured = owner ?: return
@@ -355,8 +347,14 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
     fun removeFileDownload(file: TorrentDownloadJob) {
         if (file.owner != owner || mutable.value.fileDownloads.none { it.id == file.id }) return
-        TorrentOfflineDownloads.remove(getApplication(), TorrentOfflineDownloads.PREFIX + file.id) {
-            viewModelScope.launch { refreshFileDownloads() }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val request = TorrentOfflineDownloads.PREFIX + file.id
+            try {
+                if (ProfileStore(app).deleteUnreferencedTransfer(request, -1, file.owner)) refreshFileDownloads()
+                else mutable.update { it.copy(notice = "An offline library still uses this file.") }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutable.update { it.copy(error = "Could not remove this file. Please try again.") } }
         }
     }
     fun openFileDownload(file: TorrentDownloadJob) {
@@ -427,23 +425,12 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         }
     }
 
-    private fun refreshDownloads() {
-        val entries = mutable.value.downloads
-        viewModelScope.launch {
-            val information = withContext(Dispatchers.IO) { entries.associate { entry ->
-                entry.key to OfflineMediaDownloads.info(getApplication(), entry.requestId, entry.downloadId)
-            } }
-            mutable.update { it.copy(downloadInfo = information) }
-        }
-    }
-
     fun removeDownload(entry: OfflineMediaDownload) {
         val captured = owner ?: return
         if (mutable.value.downloads.none { it.key == entry.key && it.requestId == entry.requestId }) return
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { OfflineMediaDownloads.remove(getApplication(), entry.requestId, entry.downloadId) }
-                TorrentOfflineLibrary.forget(getApplication(), captured, entry)
+                ProfileStore(getApplication()).deleteOfflineFiles(listOf(entry), captured)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { mutable.update { it.copy(error = "Could not remove this download. Please try again.") } }
         }
@@ -457,7 +444,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         launch("Opening offline video…") { token ->
             val uri = withContext(Dispatchers.IO) { OfflineMediaDownloads.playableUri(getApplication(), entry.requestId, entry.sourceUrl, entry.downloadId) }
             if (token != generation) return@launch
-            if (uri == null) { mutable.update { it.copy(error = "This download is not available yet.") }; refreshDownloads(); return@launch }
+            if (uri == null) { mutable.update { it.copy(error = "This download is not available yet.") }; return@launch }
             playDownloadInternal(entry, uri, token)
         }
     }
@@ -1084,9 +1071,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                             throw failure
                         }
                     }
-                    existing?.let { withContext(Dispatchers.IO) { OfflineMediaDownloads.remove(app, it.requestId, it.downloadId) } }
+                    existing?.let { runCatching { ProfileStore(app).deleteReplacedOfflineFile(it, captured) } }
                     mutable.update { it.copy(notice = "Server download queued. Find it in Offline downloads.") }
-                    refreshDownloads()
                 } finally { serverDownloads.unlock() }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -1376,16 +1362,20 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             committed = true
         } finally {
             if (!committed) withContext(NonCancellable + Dispatchers.IO) {
-                handle?.let { OfflineMediaDownloads.remove(app, it.requestId) }
-                registration?.let { TorrentOfflineLibrary.forget(app, captured, it) }
+                val store = ProfileStore(app)
+                val removed = registration?.let { store.deleteOfflineFiles(listOf(it), captured).isNotEmpty() } == true
+                if (!removed) handle?.let { store.deleteUnreferencedTransfer(it.requestId, it.downloadId, captured) }
             }
         }
         stopTransfer()
         downloadTarget = null
         mutable.update { it.copy(files = emptyList(), transfer = null, notice = if (file.media) "Download queued. Find it in Offline downloads." else "File queued. Find it in Torrent downloads.") }
         refreshFileDownloads()
-        if (priorFile != null) TorrentOfflineDownloads.remove(app, TorrentOfflineDownloads.PREFIX + priorFile.id)
-        if (existing != null) persistenceScope.launch { OfflineMediaDownloads.remove(app, existing.requestId, existing.downloadId) }
+        if (priorFile != null) {
+            val request = TorrentOfflineDownloads.PREFIX + priorFile.id
+            runCatching { ProfileStore(app).deleteUnreferencedTransfer(request, -1, captured) }
+        }
+        if (existing != null) persistenceScope.launch { runCatching { ProfileStore(app).deleteReplacedOfflineFile(existing, captured) } }
     }
     private suspend fun startFile(selected: TorrentStreamEngine, file: TorrentVideoFile, token: Long, position: Long = 0) {
         val url = selected.play(file.index)

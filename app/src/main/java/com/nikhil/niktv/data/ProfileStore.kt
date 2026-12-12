@@ -1,9 +1,16 @@
 package com.nikhil.niktv.data
 
 import android.content.Context
+import androidx.compose.runtime.snapshotFlow
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.NonCancellable
+import com.nikhil.niktv.torrent.TorrentOfflineDownloads
+import com.nikhil.niktv.torrent.TorrentOfflineLibrary
+import com.nikhil.niktv.torrent.TORRENT_OFFLINE_PROFILE
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -35,7 +42,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.serialization.Serializable
@@ -123,17 +132,30 @@ class ProfileStore @JvmOverloads constructor(
                 ?: legacy?.let { runCatching { Json.decodeFromString<PortalSession>(it) }.getOrNull() }
         },
     )
-    private val portalRecordChanges = users.selectedAccount.flatMapLatest { accountId ->
-        if (accountId == null) flowOf(emptyList()) else users.dao.observeRecords(accountId)
-    }.map { records -> records.filter { it.collection == "portals" } }
+    private fun savedConnections(accountId: String?): Flow<List<PortalProfile>> =
+        basePreferences.data.decodedProfilePreference(select = { raw ->
+            val account = accountId?.let { users.accountPreferences(raw, it) } ?: raw
+            account[profilesKey] to account[key]
+        }, decode = { (raw, legacy) -> decodeProfiles(raw, legacy) })
     /** Device connections are shared; profile assignment is a separate, explicit choice. */
-    val connections: Flow<List<PortalProfile>> = this@ProfileStore.preferences.data.decodedProfilePreference(
-        select = { it[profilesKey] to it[key] }, decode = { (raw, legacy) -> decodeProfiles(raw, legacy) },
-    )
-    val profiles: Flow<List<PortalProfile>> = connections.combine(users.selectedScope) { portals, selected -> portals to (fixedUserScope ?: selected) }
-    .combine(portalRecordChanges) { (portals, owner), _ ->
-        canonicalStalkerConnections(if (owner == null) portals else portals.filter { users.hasPortalAssociation(owner, it) })
-    }
+    val connections: Flow<List<PortalProfile>> =
+        (fixedUserScope?.let { flowOf(it.accountId) } ?: users.selectedAccount).flatMapLatest(::savedConnections)
+    val profiles: Flow<List<PortalProfile>> = (fixedUserScope?.let { flowOf(it) } ?: users.selectedScope).flatMapLatest { owner ->
+        if (owner == null) return@flatMapLatest connections
+        savedConnections(owner.accountId).flatMapLatest observe@ { portals ->
+            if (portals.isEmpty()) return@observe flowOf(emptyList<PortalProfile>())
+            // Legacy device connections can predate identity mapping. Registration retains
+            // the existing built-in IDs and does not grant the profile access.
+            val mapped = users.dao.mappings(owner.accountId).mapTo(HashSet()) { it.localKey }
+            portals.filterNot { it.cacheKey() in mapped }.forEach { users.registerPortal(owner.accountId, it) }
+            users.dao.observeAssignedPortalKeys(owner.accountId, owner.profileId).distinctUntilChanged().map { assigned ->
+                val keys = assigned.toHashSet()
+                portals.filter { it.cacheKey() in keys }
+            }
+        }
+    }.combine(snapshotFlow { RemoteCredentials.values }) { assigned, configuration ->
+        canonicalStalkerConnections(assigned, configuration)
+    }.distinctUntilChanged().flowOn(profileMetadataDispatcher)
     val favorites: Flow<List<FavoriteItem>> = this@ProfileStore.preferences.data.decodedProfilePreference(
         select = { it[favoritesKey] to it[combinationsKey] }, decode = { (favorites, combinations) ->
             val parser = Json { ignoreUnknownKeys = true }
@@ -533,7 +555,7 @@ class ProfileStore @JvmOverloads constructor(
     /** Queue/worker registration must merge under the captured viewer's edit
      * lock rather than replacing a list read before another job completed. */
     suspend fun upsertOfflineDownload(item: OfflineMediaDownload, scope: UserScope? = captureScope(),
-        expectedRequestId: String? = null): Boolean {
+        expectedRequestId: String? = null, expectedDownloadId: Long? = null, onlyIfAbsent: Boolean = false): Boolean {
         require(item.requestId.isNotBlank()) { "An offline download needs a request ID." }
         var changed = false
         scopedPreferences(scope).editProfileMetadata { prefs ->
@@ -542,11 +564,113 @@ class ProfileStore @JvmOverloads constructor(
                     .getOrElse { throw IllegalStateException("Could not read existing offline downloads.", it) }
             }.orEmpty()
             val previous = current.firstOrNull { it.key == item.key }
-            if (expectedRequestId != null && previous?.requestId != expectedRequestId) return@editProfileMetadata
+            if (onlyIfAbsent && previous != null ||
+                expectedRequestId != null && previous?.requestId != expectedRequestId ||
+                expectedDownloadId != null && previous?.downloadId != expectedDownloadId) return@editProfileMetadata
+            if (previous == item) {
+                changed = true
+                return@editProfileMetadata
+            }
             prefs[offlineDownloadsKey] = Json.encodeToString(listOf(item) + current.filterNot { it.key == item.key })
             changed = true
         }
         return changed
+    }
+    /** Remove only the transfer handles confirmed by the user. A worker may
+     * have registered other episodes or replaced the same title in the meantime. */
+    suspend fun removeOfflineDownloads(entries: List<OfflineMediaDownload>, scope: UserScope?): List<OfflineMediaDownload> {
+        val expected = entries.associateBy { it.key }
+        var removed = emptyList<OfflineMediaDownload>()
+        scopedPreferences(scope).editProfileMetadata { prefs ->
+            val raw = prefs[offlineDownloadsKey] ?: return@editProfileMetadata
+            val (matches, keep) = Json.decodeFromString<List<OfflineMediaDownload>>(raw).partition { saved ->
+                expected[saved.key]?.let { it.requestId == saved.requestId && it.downloadId == saved.downloadId } == true
+            }
+            if (matches.isNotEmpty()) prefs[offlineDownloadsKey] = Json.encodeToString(keep)
+            removed = matches
+        }
+        return removed
+    }
+    private fun physicalDownload(entry: OfflineMediaDownload): String? = physicalDownload(entry.requestId, entry.downloadId)
+    private fun physicalDownload(requestId: String, downloadId: Long): String? = when {
+        requestId.startsWith(SeriesDownloadFiles.PREFIX) ||
+            requestId.startsWith(TorrentOfflineDownloads.PREFIX) -> "request:$requestId"
+        downloadId >= 0 -> "system:$downloadId"
+        requestId.isNotBlank() -> "request:$requestId"
+        else -> null
+    }
+    private fun decodeDownloads(raw: String?): List<OfflineMediaDownload> =
+        raw?.let { Json.decodeFromString<List<OfflineMediaDownload>>(it) }.orEmpty()
+
+    private suspend fun protectedDownloads(owner: UserScope?, remaining: List<OfflineMediaDownload>): Set<String> {
+        val handles = remaining.mapNotNullTo(mutableSetOf(), ::physicalDownload)
+        // Platform IDs are device-wide. Older entries can belong to disabled profiles
+        // or to another account saved on this device.
+        users.dao.otherProfilePreferenceValues(offlineDownloadsKey.name, owner?.accountId, owner?.profileId).forEach { raw ->
+            decodeDownloads(raw).mapNotNullTo(handles, ::physicalDownload)
+        }
+        if (owner != null && !context.getSharedPreferences("niktv_legacy_assignment", Context.MODE_PRIVATE).getBoolean("assigned", false))
+            decodeDownloads(basePreferences.data.first()[offlineDownloadsKey]).mapNotNullTo(handles, ::physicalDownload)
+        return handles
+    }
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun deletePhysicalDownload(requestId: String, downloadId: Long, owner: UserScope?) {
+        if (requestId.startsWith(TorrentOfflineDownloads.PREFIX))
+            TorrentOfflineDownloads.removeForOwner(context, requestId, requireNotNull(owner) { "Choose the profile that owns this torrent" })
+        else OfflineMediaDownloads.remove(context, requestId, downloadId)
+    }
+
+    /** Serialize the reference check with scoped registration and concurrent clears.
+     * Keep the rows for physical deletions that failed or have not started. */
+    internal suspend fun deleteOfflineFiles(entries: List<OfflineMediaDownload>, owner: UserScope?,
+        removeFile: suspend (OfflineMediaDownload) -> Unit = { deletePhysicalDownload(it.requestId, it.downloadId, owner) }): List<OfflineMediaDownload> {
+        if (entries.isEmpty()) return emptyList()
+        awaitSetupRecovery(context)
+        return users.withEditLock {
+            if (owner == null && users.selectedAccount.value != null) return@withEditLock emptyList()
+            val current = decodeDownloads(scopedPreferences(owner).data.first()[offlineDownloadsKey])
+            val expected = entries.associateBy { it.key }
+            val (selected, remaining) = current.partition { saved ->
+                expected[saved.key]?.let { it.requestId == saved.requestId && it.downloadId == saved.downloadId } == true
+            }
+            if (selected.isEmpty()) return@withEditLock emptyList()
+            val protected = protectedDownloads(owner, remaining)
+            val removed = mutableListOf<OfflineMediaDownload>()
+            try {
+                for ((handle, rows) in selected.groupBy(::physicalDownload)) {
+                    currentCoroutineContext().ensureActive()
+                    if (handle != null && handle !in protected) removeFile(rows.first())
+                    removed += rows
+                }
+            } finally {
+                if (removed.isNotEmpty()) withContext(NonCancellable) {
+                    removeOfflineDownloads(removed, owner)
+                    if (owner != null) {
+                        val retained = remaining.mapTo(mutableSetOf()) { it.requestId }
+                        val metadata = removed.filter { it.profileKey == TORRENT_OFFLINE_PROFILE && it.requestId !in retained }
+                            .map { it.requestId }
+                        if (metadata.isNotEmpty()) TorrentOfflineLibrary.forgetMetadata(context, owner, metadata)
+                    }
+                }
+            }
+            removed
+        }
+    }
+    internal suspend fun deleteReplacedOfflineFile(entry: OfflineMediaDownload, owner: UserScope?,
+        removeFile: suspend (OfflineMediaDownload) -> Unit = { deletePhysicalDownload(it.requestId, it.downloadId, owner) }): Boolean =
+        deleteUnreferencedTransfer(entry.requestId, entry.downloadId, owner) { removeFile(entry) }
+
+    internal suspend fun deleteUnreferencedTransfer(requestId: String, downloadId: Long, owner: UserScope?,
+        removeFile: suspend () -> Unit = { deletePhysicalDownload(requestId, downloadId, owner) }): Boolean {
+        val handle = physicalDownload(requestId, downloadId) ?: return false
+        awaitSetupRecovery(context)
+        return users.withEditLock {
+            if (owner == null && users.selectedAccount.value != null) return@withEditLock false
+            val current = decodeDownloads(scopedPreferences(owner).data.first()[offlineDownloadsKey])
+            if (handle in protectedDownloads(owner, current)) return@withEditLock false
+            removeFile()
+            true
+        }
     }
     /** A stale cancelled worker cannot remove a newer request for the same title. */
     suspend fun removeOfflineDownload(key: String, requestId: String? = null,

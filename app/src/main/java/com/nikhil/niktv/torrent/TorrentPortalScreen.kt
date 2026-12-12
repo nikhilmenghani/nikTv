@@ -82,7 +82,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String, onProfiles: () -> Unit, onClose: () -> Unit,
-    portalEntryFocus: FocusRequester? = null, seriesMetadataSource: DiscoveryDataSource? = null) {
+    portalEntryFocus: FocusRequester? = null, seriesMetadataSource: DiscoveryDataSource? = null,
+    offlineDownloads: (@Composable (close: () -> Unit) -> Unit)? = null) {
     val state by model.state.collectAsState()
     val configuration = LocalConfiguration.current
     val television = LocalContext.current.isTvLikeDevice(configuration)
@@ -156,6 +157,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     var episodeFilter by rememberSaveable(state.title?.key) { mutableStateOf(TorrentEpisodeFilter.ALL) }
     val sourcesScroll = rememberLazyListState()
     val downloadsScroll = rememberLazyListState()
+    var queueOpen by rememberSaveable(state.downloadsOpen) { mutableStateOf(false) }
     val transferOpen = state.transfer != null || state.files.isNotEmpty()
     val browsingFeeds = !legacySearchPage && state.title == null && state.browsingFeeds
     val homeHeroes = remember(state.homeData.shelves, torrentCurrentDate()) { state.homeData.heroes }
@@ -223,6 +225,15 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             parking.request { runCatching { parkingRequester.requestFocus() }.getOrDefault(false) }
         }
         action()
+    }
+    if (state.downloadsOpen && queueOpen && offlineDownloads != null) {
+        val close = { handoff("download-queue") {
+            model.focusRestored()
+            queueOpen = false
+        } }
+        BackHandler(onBack = close)
+        Box(Modifier.fillMaxSize().navigationBarsPadding()) { offlineDownloads(close) }
+        return
     }
     fun finishSearch(collapse: Boolean = true) {
         searchOwnsFocus = false
@@ -462,9 +473,14 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack, Modifier.size(40.dp).then(entryModifier("downloads-back")),
                             iconOnly = true, onClick = ::back)
-                        Text("Torrent downloads", style = MaterialTheme.typography.titleMedium)
+                        Text("Torrent downloads", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        if (offlineDownloads != null) TorrentButton("Manage queue", Icons.Default.Download,
+                            Modifier.height(40.dp).then(entryModifier("download-queue")), onClick = {
+                                model.focusRestored()
+                                navigate { queueOpen = true }
+                            })
                     }
-                    if (state.downloads.isEmpty() && state.fileDownloads.isEmpty()) Text("No torrent downloads yet. Touch and hold a source to download it for later.",
+                    if (state.downloads.isEmpty() && state.fileDownloads.isEmpty()) Text("No torrent files yet. Touch and hold a source to download it for later.",
                         fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = .65f))
                     state.loading?.let { TorrentLoading(it) }
                     state.error?.let { TorrentError(it, model::openDownloads) }

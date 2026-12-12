@@ -47,14 +47,12 @@ internal class IptvSeriesDownloadResolver(
         awaitSetupRecovery(app)
         currentCoroutineContext().ensureActive()
         checkAccount()
-        val records = users.dao.records(owner.accountId)
-        if (records.none { it.collection == "profile" && it.recordId == owner.profileId && !it.deleted })
+        if (!users.dao.hasLiveRecord(owner.accountId, owner.profileId, "profile", owner.profileId))
             throw IptvSeriesDownloadAccessException("The profile that queued this series is no longer available.")
         val profile = scoped.connections.first().singleOrNull { it.cacheKey() == portalKey }
             ?: throw IptvSeriesDownloadAccessException("The IPTV connection used by this download is no longer available.")
         val mapping = users.dao.portalId(owner.accountId, portalKey)
-        if (mapping == null || records.none { it.profileId == owner.profileId && it.collection == "portals" &&
-                it.recordId == mapping && !it.deleted })
+        if (mapping == null || !users.dao.hasLiveRecord(owner.accountId, owner.profileId, "portals", mapping))
             throw IptvSeriesDownloadAccessException("This profile no longer has access to the download's IPTV connection.")
         UserProfilePreferences.warm(app, owner)
         if (!ProfilePortalAccess.allowed(app, profile, owner))
@@ -119,9 +117,8 @@ internal class IptvSeriesDownloadResolver(
                     saved.copy(command = "/media/file_$fileId.mpg")
                 }
             }
-        validateSession(active)
         client.resolvePlayback(active, current, CatalogType.SERIES,
-            preferredHeight = PortalQualityPreferences.height(app, owner))
+            preferredHeight = PortalQualityPreferences.height(app, owner), parentSeriesId = series.id)
     }
 
     fun playbackHeaders(): Map<String, String> = mapOf("User-Agent" to "NikTV/0.1 Android")

@@ -1,17 +1,27 @@
 package com.nikhil.niktv.torrent
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.MediaStore
 import com.nikhil.niktv.data.OfflineDownloadStatus
 import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.data.*
 import com.nikhil.niktv.model.MediaItem
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 import java.io.File
 import java.util.UUID
 
@@ -19,6 +29,23 @@ import java.util.UUID
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class TorrentDownloadControlTest {
     private val owner = UserScope("download-fixture-account", "download-fixture-profile")
+
+    /** A Downloads row backed by a host file, without embedding host drive letters in Android URIs. */
+    private fun exportUri(file: File): Uri {
+        val row = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "1")
+        val provider = object : ContentProvider() {
+            override fun onCreate() = true
+            override fun getType(uri: Uri) = "video/mp4"
+            override fun insert(uri: Uri, values: ContentValues?) = row
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 1
+            override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?) =
+                MatrixCursor(arrayOf(MediaStore.MediaColumns._ID)).apply { if (file.exists()) addRow(arrayOf(1)) }
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = if (file.delete()) 1 else 0
+        }
+        ShadowContentResolver.registerProviderInternal(requireNotNull(row.authority), provider)
+        shadowOf(RuntimeEnvironment.getApplication().contentResolver).registerOutputStreamSupplier(row) { file.outputStream() }
+        return row
+    }
 
     private fun saved(state: String = "downloading"): TorrentDownloadJob {
         val context = RuntimeEnvironment.getApplication()
@@ -101,6 +128,9 @@ class TorrentDownloadControlTest {
         assertFalse(torrentSeriesChildMayRun(job, parent, "another-account"))
         assertFalse(torrentSeriesChildMayRun(job, parent.copy(owner = owner.copy(profileId = "another")), owner.accountId))
         assertFalse(torrentSeriesChildMayRun(job, parent.copy(episodes = emptyList()), owner.accountId))
+        val selected = parent.copy(episodes = listOf(SeriesDownloadEpisode(media, requestId = TorrentOfflineDownloads.PREFIX + job.id)))
+        assertTrue(torrentSeriesChildMayRun(job, selected, owner.accountId))
+        assertFalse(torrentSeriesChildMayRun(job.copy(id = UUID.randomUUID().toString()), selected, owner.accountId))
     }
 
     @Test fun orphanDiscoveryRetainsStoppedAndCancelledTombstonesWithoutCrossProfileLeak() {
@@ -110,5 +140,128 @@ class TorrentDownloadControlTest {
         file.writeText(JSONObject(file.readText()).put("parentJobId", parentId).toString())
         assertEquals(listOf(old.id), TorrentOfflineDownloads.children(RuntimeEnvironment.getApplication(), parentId, owner).map { it.id })
         assertTrue(TorrentOfflineDownloads.children(RuntimeEnvironment.getApplication(), parentId, owner.copy(profileId = "other")).isEmpty())
+    }
+
+    @Test fun recoveryQueuesAMissingWorkerOnceAndKeepsItsPartial() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val job = saved("queued")
+        val partial = File(context.filesDir, "torrent_partial/${job.id}/piece").apply { parentFile!!.mkdirs(); writeText("partial") }
+        var scheduled: String? = null
+        repeat(2) {
+            TorrentOfflineDownloads.resume(context, job.id, owner, scheduled = { it == scheduled }, enqueue = { next ->
+                assertNull(scheduled)
+                assertNotEquals(job.workId, next.workId)
+                assertEquals(next, TorrentOfflineDownloads.load(context, job.id))
+                scheduled = next.workId
+            })
+        }
+        val restored = requireNotNull(TorrentOfflineDownloads.load(context, job.id))
+        assertEquals(scheduled, restored.workId)
+        assertEquals(1, restored.generation.toInt())
+        assertEquals(job.bytes, restored.bytes)
+        assertEquals("partial", partial.readText())
+        assertNull(TorrentOfflineDownloads.claim(context, job.id, job.generation))
+    }
+
+    @Test fun removalJournalsStopBeforeWaitingForWriterAndVerifiesFiles() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val parent = UUID.randomUUID().toString()
+        val child = saved()
+        val partial = File(context.filesDir, "torrent_partial/${child.id}/piece").apply { parentFile!!.mkdirs(); writeText("partial") }
+        val output = File(context.filesDir, "torrent_downloads/${child.outputName}").apply { parentFile!!.mkdirs(); writeText("private") }
+        val exported = File(context.filesDir, "${child.id}.mp4").apply { writeText("public") }
+        val journal = File(context.filesDir, "torrent_download_jobs/${child.id}.json")
+        journal.writeText(JSONObject(journal.readText()).put("parentJobId", parent)
+            .put("outputUri", exportUri(exported).toString()).toString())
+        assertNotNull(TorrentOfflineDownloads.claim(context, child.id))
+        val stopped = CompletableDeferred<Unit>()
+        val removing = async {
+            TorrentOfflineDownloads.removeSeriesChild(context, child.id, parent, owner) { _, id ->
+                assertEquals(child.workId, id)
+                assertEquals("cancelled", TorrentOfflineDownloads.load(context, child.id)?.state)
+                stopped.complete(Unit)
+            }
+        }
+        stopped.await()
+        try {
+            assertTrue(exported.exists())
+            assertTrue(output.exists())
+            assertTrue(partial.exists())
+            assertFalse(removing.isCompleted)
+        } finally { TorrentOfflineDownloads.release(context, child.id, removePartial = false) }
+        removing.await()
+        assertFalse(exported.exists())
+        assertFalse(output.exists())
+        assertFalse(partial.exists())
+        val removed = requireNotNull(TorrentOfflineDownloads.load(context, child.id))
+        assertNull(removed.outputUri)
+        assertEquals("", removed.source)
+    }
+
+    @Test fun failedDeleteKeepsOwnershipAndTheExportUriForRetry() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val child = saved("complete")
+        val sibling = saved("complete")
+        val parent = UUID.randomUUID().toString()
+        val siblingJournal = File(context.filesDir, "torrent_download_jobs/${sibling.id}.json")
+        siblingJournal.writeText(JSONObject(siblingJournal.readText()).put("parentJobId", parent).toString())
+        val journal = File(context.filesDir, "torrent_download_jobs/${child.id}.json")
+        val blocked = File(context.filesDir, "${child.id}-blocked").apply { mkdirs() }
+        val nested = File(blocked, "fixture").apply { writeText("still owned") }
+        val uri = exportUri(blocked).toString()
+        journal.writeText(JSONObject(journal.readText()).put("parentJobId", parent).put("outputUri", uri).toString())
+        assertTrue(runCatching {
+            TorrentOfflineDownloads.removeForOwner(context, TorrentOfflineDownloads.PREFIX + child.id, owner.copy(profileId = "other"))
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching {
+            TorrentOfflineDownloads.removeSeriesChild(context, child.id, parent, owner.copy(profileId = "other")) { _, _ -> error("Unrelated work") }
+        }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals("complete", TorrentOfflineDownloads.load(context, child.id)?.state)
+        TorrentOfflineDownloads.removeSeriesChild(context, sibling.id, parent, owner) { _, _ -> }
+        assertTrue(runCatching {
+            TorrentOfflineDownloads.removeSeriesChild(context, child.id, parent, owner) { _, _ -> }
+        }.isFailure)
+        val retry = TorrentOfflineDownloads.children(context, parent, owner)
+        assertEquals(setOf(child.id, sibling.id), retry.map { it.id }.toSet())
+        assertEquals(uri, retry.single { it.id == child.id }.outputUri)
+        assertTrue(TorrentOfflineDownloads.jobs(context, owner).any { it.id == child.id && it.cleanupPending })
+        assertFalse(TorrentOfflineDownloads.jobs(context, owner).any { it.id == sibling.id })
+        assertTrue(nested.delete())
+        retry.forEach { TorrentOfflineDownloads.removeSeriesChild(context, it.id, parent, owner) { _, _ -> } }
+        assertFalse(blocked.exists())
+        assertNull(TorrentOfflineDownloads.load(context, child.id)?.outputUri)
+        assertFalse(TorrentOfflineDownloads.jobs(context, owner).any { it.id == child.id })
+    }
+
+    @Test
+    fun pausingDuringPublicCopyRetainsVerifiedPrivateFileAndRemovesPartialExport() {
+        val context = RuntimeEnvironment.getApplication()
+        val child = saved("publishing")
+        val journal = File(context.filesDir, "torrent_download_jobs/${child.id}.json")
+        val size = 192 * 1024
+        journal.writeText(JSONObject(journal.readText()).put("sizeBytes", size).toString())
+        val verified = File(context.filesDir, "torrent_downloads/${child.outputName}")
+            .apply { parentFile!!.mkdirs(); writeBytes(ByteArray(size) { 42 }) }
+        var copied = 0L
+        val publicFile = File(context.filesDir, "${child.id}-export.mp4")
+        val uri = exportUri(publicFile).toString()
+        val result = runCatching {
+            TorrentOfflineDownloads.recoverCompleted(context, child) {
+                val pending = requireNotNull(TorrentOfflineDownloads.load(context, child.id)?.outputUri)
+                assertEquals(uri, pending)
+                if (publicFile.length() > 0) {
+                    copied = publicFile.length()
+                    TorrentOfflineDownloads.persistControl(context, child.id, owner, "paused")
+                    throw kotlinx.coroutines.CancellationException("Paused during export")
+                }
+            }
+        }
+        assertTrue(result.exceptionOrNull()?.stackTraceToString(), result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertTrue(copied in 1L until size.toLong())
+        assertFalse(publicFile.exists())
+        assertEquals(size.toLong(), verified.length())
+        val paused = requireNotNull(TorrentOfflineDownloads.load(context, child.id))
+        assertEquals("paused", paused.state)
+        assertNull(paused.outputUri)
     }
 }

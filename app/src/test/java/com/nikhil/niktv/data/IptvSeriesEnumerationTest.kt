@@ -82,7 +82,7 @@ class IptvSeriesEnumerationTest {
             val fixture = IptvSeriesDownloadFixture { request ->
                 val row = if (empty && request.url.queryParameter("p") == "2") "" else
                     """{"id":"same","is_episode":true,"season":1,"episode_number":1,"cmd":"private-command"}"""
-                200 to """{"js":{"data":[$row],"max_page":99}}"""
+                200 to """{"js":{"data":[$row],"max_page":2}}"""
             }
             val client = fixture.client()
             try {
@@ -92,6 +92,21 @@ class IptvSeriesEnumerationTest {
                 assertEquals(2, fixture.requests.size)
             } finally { client.close() }
         }
+    }
+
+    @Test fun firstPageTotalsSurviveLaterPagesThatOmitPaginationMetadata() = runBlocking {
+        val fixture = IptvSeriesDownloadFixture { request ->
+            val page = request.url.queryParameter("p")!!.toInt()
+            val numbers = if (page == 1) listOf(1, 2) else listOf(3)
+            val rows = numbers.joinToString(",") { """{"id":"f$it","is_episode":true,"season":1,"episode_number":$it}""" }
+            val total = if (page == 1) ""","total_items":3""" else ""
+            200 to """{"js":{"data":[$rows]$total}}"""
+        }
+        val client = fixture.client()
+        try {
+            assertEquals(listOf(1, 2, 3), client.allSeriesEpisodes(fixture.session, series).map { it.episodeNumber })
+            assertEquals(2, fixture.requests.size)
+        } finally { client.close() }
     }
 
     @Test fun paginationWithoutMetadataEndsOnlyAtAnEmptyPageAndCancellationStopsBeforeNextRequest() = runBlocking {
@@ -112,19 +127,31 @@ class IptvSeriesEnumerationTest {
     }
 
     @Test fun xtreamNestedSeasonsAreFetchedOnceAndLaterSeasonRefreshRetainsExtension() = runBlocking {
-        val fixture = IptvSeriesDownloadFixture { 200 to """{"episodes":{"2":[{"id":"two","episode_num":1,"container_extension":"mkv"}],"1":{"row":{"id":"one","episode_num":1,"container_extension":"ts"}}}}""" }
+        val fixture = IptvSeriesDownloadFixture { 200 to """{"episodes":{"2":[{"id":"two","episode_num":1,"container_extension":"mkv"}],"1":{"7":{"id":"one","episode_num":1,"container_extension":"ts"}}}}""" }
         val client = fixture.client()
         val session = fixture.session.copy(profile = fixture.profile.copy(portalType = PortalType.XTREAM,
             username = "user", password = "password"))
         try {
             val episodes = client.allSeriesEpisodes(session, series)
             assertEquals(listOf("one", "two"), episodes.map { it.id })
+            assertEquals(listOf(1, 2), episodes.map { it.seasonNumber })
             assertEquals(listOf("ts", "mkv"), episodes.map { it.streamType })
             assertEquals(1, fixture.requests.size)
             val refreshed = client.refreshPlaybackItem(session, episodes.last().copy(command = null), CatalogType.SERIES, series)
             assertEquals("two", refreshed.id)
             assertTrue(xtreamPlaybackUrl(session.profile.copy(password = "new password"), refreshed.copy(command = null), CatalogType.SERIES)
                 .endsWith("/user/new%20password/two.mkv"))
+        } finally { client.close() }
+    }
+
+    @Test fun unnumberedProviderEpisodesStillEnterTheFullSeriesManifest() = runBlocking {
+        val fixture = IptvSeriesDownloadFixture { 200 to """{"js":{"data":[
+            {"id":"known","is_episode":true,"episode_number":1},{"id":"special","name":"Bonus","is_episode":true}],"max_page":1}}""" }
+        val client = fixture.client()
+        try {
+            val episodes = client.allSeriesEpisodes(fixture.session, series)
+            assertEquals(setOf("known", "special"), episodes.map { it.portalEpisodeId }.toSet())
+            assertNull(episodes.single { it.id == "special" }.episodeNumber)
         } finally { client.close() }
     }
 }

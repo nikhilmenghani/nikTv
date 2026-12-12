@@ -2,6 +2,8 @@ package com.nikhil.niktv.discovery
 
 import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.NikTvState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Movie
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,6 +15,41 @@ class DiscoveryProgressLookupTest {
         FavoriteKind.SERIES, media(id), series = alias?.let { media(it) },
         lastPlayed = MediaItem("episode", "Episode", null, null, seasonNumber = season, episodeNumber = number),
         playedAtMillis = 1, profileKey = profile)
+
+    @Test fun easyHomeKeysAndViewAllNeverBuildOffscreenMediaActions() {
+        val built = mutableListOf<Int>()
+        val rows = easyBrowseRows((1..1000).toList(), { "recent:$it" }) { number, key ->
+            built += number
+            EasyBrowseRow(EasyBrowseEntry(key, "Movie $number", Icons.Default.Movie), {}, emptyList())
+        }
+        assertEquals((1..10).map { "recent:$it" }, rows.keys.take(EASY_HOME_PREVIEW_SIZE))
+        assertEquals(999, rows.keys.indexOf("recent:1000"))
+        assertTrue(built.isEmpty())
+        assertEquals("recent:2", rows.rowAt(1).entry.key)
+        assertEquals("Movie 1000", rows.rowAt(999).entry.title)
+        assertEquals(listOf(2, 1000), built)
+    }
+
+    @Test fun easyHomeProgressKeepsFirstExactMatchLegacyTitleTiesAndRawEpisodeFallback() {
+        val recent = movie("p", "movie")
+        val movieKey = requireNotNull(discoveryRecentProviderProgressKey(recent))
+        val series = media("show")
+        val episode = media("ep", "The Episode").copy(seasonNumber = 2, episodeNumber = 3)
+        val providerKey = providerProgressKey("p", episode, CatalogType.SERIES, series)
+        val legacy = "progress-v2|p|SERIES|series:show|s:2|e:3|the-episode|"
+        val raw = PlaybackProgress("SERIES:ep", 10, 100, 2)
+        val tie = PlaybackProgress(legacy + "z", 30, 100, 9)
+        val current = PlaybackProgress(providerKey, 20, 100, 1)
+        val targeted = listOf(PlaybackProgress(movieKey, 1, 100, 1), PlaybackProgress(movieKey, 2, 100, 2))
+        val tiers = listOf(listOf(current, current.copy(updatedAtMillis = 99), tie, raw),
+            listOf(raw, tie, tie.copy(key = legacy + "a")), listOf(raw), emptyList())
+        for (episodeRecords in tiers) {
+            val records = episodeRecords + targeted
+            val indexed = EasyHomeProgress(records)
+            assertSame(discoveryRecentProgress(recent, records), indexed.recent(recent))
+            assertSame(com.nikhil.niktv.ui.seriesEpisodeProgress(records, "p", series, episode), indexed.episode("p", series, episode))
+        }
+    }
 
     @Test fun unicodeMovieTitlesKeepExactProfilePrefixesAndOriginalOrderForTimestampTies() {
         val recent = movie("catalog|profile", "provider-id", "  ÉL NIÑO | RRR (2022) ")

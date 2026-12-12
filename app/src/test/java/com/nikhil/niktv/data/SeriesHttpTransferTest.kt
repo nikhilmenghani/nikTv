@@ -124,7 +124,7 @@ class SeriesHttpTransferTest {
         }
     }
 
-    @Test fun changedValidatorInPartialResponseClearsResumeJournalThenRestartsSafely() {
+    @Test fun changedValidatorAutomaticallyRestartsWithoutAppendingTheOldRepresentation() {
         val prefix = payload.copyOfRange(0, 100)
         val file = partial(prefix)
         val replacement = ByteArray(700) { (it % 127).toByte() }
@@ -134,15 +134,65 @@ class SeriesHttpTransferTest {
             else response(socket, replacement, headers = mapOf("ETag" to "\"v2\""))
         }) { url, requests ->
             val downloader = transfer()
-            try { downloader.download(url, emptyMap(), file); fail("Changed representation cannot be appended") }
-            catch (_: IOException) { }
-            assertArrayEquals("The existing bytes remain available until a safe replacement arrives", prefix, file.readBytes())
-            assertFalse(File(file.path + ".resume").exists())
             downloader.download(url, emptyMap(), file)
             assertEquals(2, requests.size)
             assertNull(requests[1].headers["range"])
             assertNull(requests[1].headers["if-range"])
             assertArrayEquals(replacement, file.readBytes())
+        }
+    }
+
+    @Test fun rejectedRangesAndMalformedRangeLengthsRecoverWithOneFullRequest() {
+        for (status in listOf(416, 206)) {
+            val file = partial(payload.copyOfRange(0, 100))
+            server({ request, socket ->
+                if (request.headers["range"] == null) response(socket, payload)
+                else response(socket, ByteArray(payload.size - 100) { 7 }, status,
+                    mapOf("Content-Range" to "bytes 100-200/1024", "ETag" to "\"v1\""))
+            }) { url, requests ->
+                transfer().download(url, emptyMap(), file)
+                assertEquals(listOf("bytes=100-", null), requests.map { it.headers["range"] })
+                assertArrayEquals(payload, file.readBytes())
+            }
+        }
+    }
+
+    @Test fun boundedRangeResponsesRetainIfRangeAndJoinToExactFile() {
+        val file = partial(payload.copyOfRange(0, 100))
+        server({ request, socket ->
+            val start = request.headers.getValue("range").removePrefix("bytes=").removeSuffix("-").toInt()
+            val end = minOf(start + 400, payload.size)
+            response(socket, payload.copyOfRange(start, end), 206,
+                mapOf("Content-Range" to "bytes $start-" + (end - 1) + "/" + payload.size))
+        }) { url, requests ->
+            transfer().download(url, emptyMap(), file)
+            assertEquals(listOf("bytes=100-", "bytes=500-", "bytes=900-"), requests.map { it.headers["range"] })
+            assertTrue(requests.all { it.headers["if-range"] == "\"v1\"" })
+            assertArrayEquals(payload, file.readBytes())
+        }
+    }
+
+    @Test fun inconsistentServerCanRestartOnlyOnceAndCannotPublishItsPartial() {
+        val file = partial(payload.copyOfRange(0, 100))
+        server({ request, socket ->
+            if (request.headers["range"] == null)
+                response(socket, payload.copyOfRange(0, 100), 206,
+                    mapOf("Content-Range" to "bytes 0-99/1024", "ETag" to "\"v1\""))
+            else response(socket, byteArrayOf(), 416)
+        }) { url, requests ->
+            assertTrue(runCatching { transfer().download(url, emptyMap(), file) }.exceptionOrNull() is IOException)
+            assertEquals(listOf("bytes=100-", null, "bytes=100-"), requests.map { it.headers["range"] })
+            assertFalse(File(file.path + ".resume").exists())
+        }
+    }
+
+    @Test fun serverRateLimitReachesTheQueueWithItsRetryTime() {
+        val file = partial(payload.copyOfRange(0, 100))
+        server({ _, socket -> response(socket, byteArrayOf(), 429, mapOf("Retry-After" to "73")) }) { url, requests ->
+            val failure = runCatching { transfer().download(url, emptyMap(), file) }.exceptionOrNull()
+            assertTrue(failure is PortalHttpException)
+            assertEquals(73L, portalSearchRetryAfterSeconds(failure as PortalHttpException))
+            assertEquals(1, requests.size)
         }
     }
 

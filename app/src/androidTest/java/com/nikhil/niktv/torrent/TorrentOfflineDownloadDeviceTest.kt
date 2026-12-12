@@ -161,7 +161,11 @@ class TorrentOfflineDownloadDeviceTest {
         }
     }
 
-    @Test fun twoEpisodeWorkersPauseResumeAndPublishVerifiedSeekableFiles() = runBlocking {
+    @Test fun twoEpisodeWorkersPauseResumeAndPublishVerifiedSeekableFiles() = checkEpisodeWorkers(headless = false)
+
+    @Test fun twoNativeEpisodeWorkersPublishAndDecodeWithoutAWindow() = checkEpisodeWorkers(headless = true)
+
+    private fun checkEpisodeWorkers(headless: Boolean) = runBlocking {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
         val args = InstrumentationRegistry.getArguments()
@@ -170,7 +174,7 @@ class TorrentOfflineDownloadDeviceTest {
         assumeTrue("Generated loopback series peer and expected full hash required", port != null && expected != null)
         val descriptors = (1..2).map { File(context.filesDir, "series-download-$it.torrent") }
         descriptors.forEach { assertTrue("Install both generated descriptors before running this test", it.isFile) }
-        (context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
+        if (!headless) (context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
             .setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
         val owner = UserScope("series-native-fixture", "parallel-owner")
         val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -183,9 +187,10 @@ class TorrentOfflineDownloadDeviceTest {
         }
         val handles = mutableListOf<OfflineDownloadHandle>()
         var host: PlaybackFixtureHostActivity? = null
-        val evidence = File(context.getExternalFilesDir(null), "series-torrent-offline-evidence").apply { mkdirs() }
+        val evidence = File(context.getExternalFilesDir(null),
+            if (headless) "series-torrent-headless-evidence" else "series-torrent-offline-evidence").apply { mkdirs() }
         try {
-            host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            if (!headless) host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
             TorrentDownloadWorker.regressionOptions = settings
             val directory = "NikTV/Fixture-owner/Torrents/Generated-series/Season 01"
@@ -232,7 +237,6 @@ class TorrentOfflineDownloadDeviceTest {
             assertTrue("Resumed native engine rechecks retained pieces instead of discarding the cache",
                 trace.any { it.contains("cache-recheck started") })
             File(evidence, "native-trace.txt").writeText(trace.joinToString("\n"))
-            val activity = requireNotNull(host)
             val publishedUris = mutableSetOf<String>()
             handles.forEachIndexed { index, handle ->
                 val uri = android.net.Uri.parse(requireNotNull(TorrentOfflineDownloads.playableUri(context, handle.requestId)))
@@ -257,6 +261,24 @@ class TorrentOfflineDownloadDeviceTest {
                     assertTrue(cursor.getString(0).contains("$directory/"))
                     assertTrue(cursor.getString(1).startsWith("S01E0${index + 1}"))
                 }
+                if (headless) {
+                    val decoder = android.media.MediaMetadataRetriever()
+                    try {
+                        decoder.setDataSource(context, uri)
+                        val durationMs = requireNotNull(decoder.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
+                        assertTrue("The published episode has a video timeline", durationMs > 1_000)
+                        val timeUs = durationMs * 750L
+                        val frame = requireNotNull(decoder.getFrameAtTime(timeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+                        try {
+                            assertTrue(frame.width > 0 && frame.height > 0)
+                            val result = "Episode ${index + 1} fullHash=$expected bytes=$count frameUs=$timeUs frame=${frame.width}x${frame.height}"
+                            File(evidence, "episode-${index + 1}.txt").writeText("PASS $result\n")
+                            ins.sendStatus(2, android.os.Bundle().apply { putString("stream", "\n$result\n") })
+                        } finally { frame.recycle() }
+                    } finally { decoder.release() }
+                    return@forEachIndexed
+                }
+                val activity = requireNotNull(host)
                 main { activity.setContent { MaterialTheme(colorScheme = NikColors) { androidx.compose.runtime.key(uri) {
                     PlayerScreen(PlayingMedia(MediaItem("offline-$index", "Verified offline episode", null, null), uri.toString(),
                         CatalogType.SERIES, externalPlayback = true), onBack = {}, onRetry = {}, onRetryAlternateDecoder = {},
@@ -319,7 +341,8 @@ class TorrentOfflineDownloadDeviceTest {
                     ins.sendStatus(2, android.os.Bundle().apply { putString("stream", "\nEpisode ${index + 1}: $diagnostic\n") })
                 }
             }
-            File(evidence, "result.txt").writeText("PASS twoConcurrentTransfers durablePause retainedPieces newWorkGeneration twoPublicUris twoFullHashes twoDecoded twoSeeks\n")
+            val decodeEvidence = if (headless) "twoTimestampedFrames" else "twoDecoded twoSeeks"
+            File(evidence, "result.txt").writeText("PASS twoConcurrentTransfers durablePause retainedPieces newWorkGeneration twoPublicUris twoFullHashes $decodeEvidence\n")
         } catch (failure: Throwable) {
             File(evidence, "failure.txt").writeText(failure.stackTraceToString())
             throw failure

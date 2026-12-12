@@ -18,7 +18,7 @@ internal data class TorrentDownloadJob(
     val genericFile: Boolean = false, val outputUri: String? = null,
     val seeders: Int = 0, val leechers: Int = 0, val bytesPerSecond: Long = 0,
     val generation: Long = 0, val workId: String = id, val destinationPath: String = "NikTV",
-    val publicationName: String? = null, val parentJobId: String? = null
+    val publicationName: String? = null, val parentJobId: String? = null, val cleanupPending: Boolean = false
 ) {
     val extension get() = fileName.substringAfterLast('.', if (genericFile) "bin" else "mp4").lowercase()
         .takeIf { it.matches(Regex("[a-z0-9]{1,12}")) } ?: "bin"
@@ -76,7 +76,7 @@ internal object TorrentOfflineDownloads {
         File(context.filesDir, "torrent_download_jobs").listFiles().orEmpty()
             .filter { it.extension == "json" }.sortedByDescending { it.lastModified() }
             .mapNotNull { load(context, it.nameWithoutExtension) }
-            .filter { it.owner == owner && it.state != "cancelled" }
+            .filter { it.owner == owner && (it.state != "cancelled" || it.cleanupPending) }
 
     /** Parent recovery includes paused/stopped/removal tombstones, even before onQueued journaled a handle. */
     fun children(context: Context, parentId: String, owner: UserScope): List<TorrentDownloadJob> {
@@ -123,23 +123,81 @@ internal object TorrentOfflineDownloads {
         val app = context.applicationContext
         cleanup.launch {
             try {
-                synchronized(lock) {
-                    cancelled.add(id)
-                    load(app, id)?.let {
-                        runCatching { save(app, it.copy(state = "cancelled", source = "")) }
-                        ownedOutput(app, it).delete()
-                        it.outputUri?.let { uri -> runCatching { TorrentDownloadExport.delete(app, uri) } }
-                    }
-                }
-                load(app, id)?.let { WorkManager.getInstance(app).cancelWorkById(UUID.fromString(it.workId)) }
-                synchronized(lock) { if (id !in active) deletePartial(app, id) }
+                removeOwned(app, id, parentId = null, owner = null)
             } catch (_: Exception) {
-                // Cancellation is best-effort on a full/unavailable disk, never
-                // an uncaught background-coroutine crash. The in-memory tombstone
-                // also prevents a running worker from publishing after removal.
+                // The tombstone retains the output URI for another cleanup attempt.
             } finally {
                 onComplete()
             }
+        }
+    }
+
+    /** Series deletion must report a failure before its parent gives up ownership. */
+    suspend fun removeSeriesChild(context: Context, childId: String, parentId: String, owner: UserScope,
+        cancelWork: (Context, String) -> Unit = ::cancelScheduledWork) =
+        withContext(Dispatchers.IO) { removeOwned(context, childId, parentId, owner, cancelWork) }
+
+    /** A profile library keeps its reference until the owned payload and export have been removed. */
+    suspend fun removeForOwner(context: Context, requestId: String, owner: UserScope) = withContext(Dispatchers.IO) {
+        require(requestId.startsWith(PREFIX))
+        removeOwned(context, requestId.removePrefix(PREFIX), parentId = null, owner = owner)
+    }
+
+    private fun cancelScheduledWork(context: Context, workId: String) {
+        WorkManager.getInstance(context.applicationContext).cancelWorkById(UUID.fromString(workId)).result.get(10, TimeUnit.SECONDS)
+    }
+
+    private suspend fun removeOwned(context: Context, id: String, parentId: String?, owner: UserScope?,
+        cancelWork: (Context, String) -> Unit = ::cancelScheduledWork) {
+        val control = controls.computeIfAbsent(requireNotNull(validId(id))) { kotlinx.coroutines.sync.Mutex() }
+        control.lock()
+        try {
+            val job = synchronized(lock) {
+                val current = load(context, id)
+                if (parentId != null) require(current?.parentJobId == parentId) { "This download belongs to another series" }
+                if (current == null) {
+                    // A stale reference can be removed, but an unreadable journal or
+                    // private payload still needs its ownership record recovered.
+                    val journal = File(context.filesDir, "torrent_download_jobs/$id.json")
+                    val outputs = File(context.filesDir, "torrent_downloads")
+                    check(!journal.exists() && !File(journal.path + ".bak").exists() && !File(journal.path + ".new").exists() &&
+                        !File(context.filesDir, "torrent_partial/$id").exists() &&
+                        (!outputs.exists() || outputs.list()?.none { it.startsWith("$id.") } == true)) {
+                        "Could not read the torrent download ownership record"
+                    }
+                    return
+                }
+                require(owner == null || current.owner == owner) { "This download belongs to another profile" }
+                current.copy(state = "cancelled", source = "", generation = current.generation + 1,
+                    bytesPerSecond = 0, cleanupPending = true).also {
+                    save(context, it)
+                    cancelled.add(id)
+                }
+            }
+            cancelWork(context, job.workId)
+            awaitWriter(id)
+            // A writer already inside publication can journal a failed cleanup
+            // before releasing. Read its final URI after the drain.
+            val stopped = requireNotNull(load(context, id))
+            stopped.outputUri?.let { SeriesDownloadFiles.deleteUri(context, it) }
+            val output = ownedOutput(context, job)
+            check(!output.exists() || output.delete()) { "Could not remove the offline download" }
+            deletePartial(context, id)
+            check(!File(context.filesDir, "torrent_partial/$id").exists()) { "Could not remove the partial download" }
+            synchronized(lock) {
+                save(context, stopped.copy(outputUri = null, bytes = 0, cleanupPending = false))
+                cancelled.remove(id)
+            }
+        } finally { control.unlock() }
+    }
+
+    private suspend fun awaitWriter(id: String) {
+        val drained = withTimeoutOrNull(60_000) {
+            while (synchronized(lock) { id in active }) delay(25)
+            true
+        }
+        check(drained == true) {
+            "The torrent transfer is still closing. Try again."
         }
     }
 
@@ -152,7 +210,7 @@ internal object TorrentOfflineDownloads {
         control.lock()
         try {
             val job = persistControl(context, requestId, owner, state) ?: return@withContext
-            WorkManager.getInstance(context.applicationContext).cancelWorkById(UUID.fromString(job.workId)).result.get(10, TimeUnit.SECONDS)
+            cancelScheduledWork(context, job.workId)
         } finally { control.unlock() }
     }
 
@@ -163,21 +221,34 @@ internal object TorrentOfflineDownloads {
         current.copy(state = state, generation = current.generation + 1, bytesPerSecond = 0).also { save(context, it) }
     }
 
-    suspend fun resume(context: Context, requestId: String, owner: UserScope): Unit = withContext(Dispatchers.IO) {
+    suspend fun resume(context: Context, requestId: String, owner: UserScope): Unit =
+        resume(context, requestId, owner, scheduled = { workId ->
+            val work = WorkManager.getInstance(context.applicationContext)
+                .getWorkInfoById(UUID.fromString(workId)).get(10, TimeUnit.SECONDS)
+            work != null && !work.state.isFinished
+        }, enqueue = { schedule(context, it) })
+
+    internal suspend fun resume(context: Context, requestId: String, owner: UserScope,
+        scheduled: (String) -> Boolean, enqueue: (TorrentDownloadJob) -> Unit): Unit = withContext(Dispatchers.IO) {
         val control = controls.computeIfAbsent(requireNotNull(validId(requestId.removePrefix(PREFIX)))) { kotlinx.coroutines.sync.Mutex() }
         control.lock()
         try {
-            var previous = synchronized(lock) { owned(context, requestId, owner) }
+            val previous = synchronized(lock) { owned(context, requestId, owner) }
             if (previous.state in setOf("complete", "cancelled")) return@withContext
-            if (previous.state !in setOf("paused", "stopped", "failed")) return@withContext
+            if (previous.state !in setOf("paused", "stopped", "failed")) {
+                // A crash between saving the journal and enqueueing the work leaves
+                // an apparently queued job with no worker. Keep a live attempt intact.
+                if (scheduled(previous.workId)) return@withContext
+            }
             // An old native engine must finish closing before the same cache can reopen.
-            withTimeout(60_000) { while (synchronized(lock) { previous.id in active }) delay(25) }
+            awaitWriter(previous.id)
             val next = synchronized(lock) {
-                previous = owned(context, requestId, owner)
-                previous.copy(state = "queued", generation = previous.generation + 1,
+                val current = owned(context, requestId, owner)
+                if (current.generation != previous.generation || current.state in setOf("complete", "cancelled")) return@withContext
+                current.copy(state = "queued", generation = current.generation + 1,
                     workId = UUID.randomUUID().toString(), error = null, bytesPerSecond = 0).also { save(context, it) }
             }
-            try { schedule(context, next) }
+            try { enqueue(next) }
             catch (error: Exception) {
                 synchronized(lock) { load(context, next.id)?.takeIf { it.generation == next.generation }
                     ?.let { save(context, it.copy(state = "paused", error = "Could not resume download")) } }
@@ -211,16 +282,16 @@ internal object TorrentOfflineDownloads {
         }
     }
 
-    internal fun recoverCompleted(context: Context, job: TorrentDownloadJob): String? {
+    internal fun recoverCompleted(context: Context, job: TorrentDownloadJob, checkActive: () -> Unit = {}): String? {
         val latest = load(context, job.id) ?: return null
         if (!torrentDownloadWorkerMayPublish(latest, job.generation) || synchronized(lock) { job.id in cancelled }) return null
         if (latest.state == "complete" && latest.outputUri != null) return completedUri(context, latest)
         val file = ownedOutput(context, latest)
         if (!file.isFile || file.length() != latest.sizeBytes) return null
-        return exportCompleted(context, latest, file)
+        return exportCompleted(context, latest, file, checkActive)
     }
 
-    internal fun publish(context: Context, job: TorrentDownloadJob, verified: File): String {
+    internal fun publish(context: Context, job: TorrentDownloadJob, verified: File, checkActive: () -> Unit): String {
       ensureParentActive(context, job)
       val output = synchronized(lock) {
         check(job.id !in cancelled && load(context, job.id)?.let { torrentDownloadWorkerMayUpdate(it, job.generation) } == true) { "Download paused or cancelled" }
@@ -232,20 +303,22 @@ internal object TorrentOfflineDownloads {
         save(context, job.copy(state = "publishing", bytes = job.sizeBytes, error = null))
         output
       }
-      return exportCompleted(context, job, output)
+      return exportCompleted(context, job, output, checkActive)
     }
 
     /** Keep the verified private copy until the public URI and completion record are durable. */
-    private fun exportCompleted(context: Context, job: TorrentDownloadJob, file: File): String {
-        var uri: String? = null
+    private fun exportCompleted(context: Context, job: TorrentDownloadJob, file: File, checkActive: () -> Unit): String {
+        var pendingUri = job.outputUri
         try {
-            uri = TorrentDownloadExport.publish(context, job, file) { pending -> synchronized(lock) {
+            val uri = TorrentDownloadExport.publish(context, job, file, checkActive) { pending -> synchronized(lock) {
+                pendingUri = pending
                 ensureParentActive(context, job)
                 val latest = requireNotNull(load(context, job.id))
                 check(torrentDownloadWorkerMayPublish(latest, job.generation) && job.id !in cancelled) { "Download paused or cancelled" }
                 save(context, latest.copy(state = "publishing", outputUri = pending, bytes = job.sizeBytes))
             } }
             synchronized(lock) {
+                checkActive()
                 ensureParentActive(context, job)
                 val latest = requireNotNull(load(context, job.id))
                 check(torrentDownloadWorkerMayPublish(latest, job.generation) && job.id !in cancelled) { "Download paused or cancelled" }
@@ -253,10 +326,10 @@ internal object TorrentOfflineDownloads {
                     error = null, seeders = 0, leechers = 0, bytesPerSecond = 0))
                 file.delete()
             }
-            return requireNotNull(uri)
+            return uri
         } catch (error: Throwable) {
-            uri?.let { runCatching { TorrentDownloadExport.delete(context, it) } }
-            synchronized(lock) { load(context, job.id)?.let { save(context, it.copy(outputUri = null,
+            val remaining = pendingUri?.takeUnless { runCatching { SeriesDownloadFiles.deleteUri(context, it) }.isSuccess }
+            synchronized(lock) { load(context, job.id)?.let { save(context, it.copy(outputUri = remaining,
                 state = if (job.state == "complete" && torrentDownloadWorkerMayPublish(it, job.generation)) "complete" else it.state)) } }
             throw error
         }
@@ -301,7 +374,8 @@ internal object TorrentOfflineDownloads {
                 json.optLong("generation"), json.optString("workId", id),
                 validatedTorrentDownloadDirectory(json.optString("destinationPath", "NikTV")),
                 json.optString("publicationName").takeIf(String::isNotBlank),
-                json.optString("parentJobId").takeIf(String::isNotBlank)?.let { requireNotNull(validId(it)) })
+                json.optString("parentJobId").takeIf(String::isNotBlank)?.let { requireNotNull(validId(it)) },
+                json.optBoolean("cleanupPending"))
         }.getOrNull()
     }
     private fun save(context: Context, job: TorrentDownloadJob) {
@@ -316,6 +390,7 @@ internal object TorrentOfflineDownloads {
             .put("bytesPerSecond", job.bytesPerSecond).put("generation", job.generation)
             .put("workId", job.workId).put("destinationPath", job.destinationPath)
             .put("publicationName", job.publicationName.orEmpty()).put("parentJobId", job.parentJobId.orEmpty())
+            .put("cleanupPending", job.cleanupPending)
         val output = atomic.startWrite()
         try { output.write(json.toString().toByteArray(Charsets.UTF_8)); atomic.finishWrite(output) }
         catch (error: Throwable) { atomic.failWrite(output); throw error }

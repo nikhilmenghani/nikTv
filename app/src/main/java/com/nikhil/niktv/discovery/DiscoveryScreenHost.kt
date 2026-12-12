@@ -173,6 +173,7 @@ internal fun DiscoveryScreenHost(
     dismissEpisodeTmdbRefresh: () -> Unit = {},
     downloadForOffline: (MediaItem, CatalogType, MediaItem?) -> Unit,
     removeOfflineDownload: (MediaItem, CatalogType) -> Unit,
+    removeOfflineEntry: (OfflineMediaDownload) -> Unit,
     removeAllOfflineDownloads: () -> Unit,
     toggleSeriesWatch: () -> Unit,
     openWatchedEpisode: (WatchedSeries, MediaItem) -> Unit,
@@ -418,7 +419,7 @@ internal fun DiscoveryScreenHost(
                         state = state,
                         play = playOfflineDownload,
                         playRecording = playRecording,
-                        remove = removeOfflineDownload,
+                        remove = removeOfflineEntry,
                         close = closeOfflineDownloads
                     )
                 }
@@ -653,12 +654,9 @@ internal fun DiscoveryScreenHost(
             removeRecent, markEpisodeWatched, dismissWatchedEpisode)
         val collection = easyHomeCollection
         if (collection != null) {
-            val rows = sections[collection].orEmpty()
-            val byKey = remember(rows) { rows.associateBy { it.entry.key } }
             browseStateHolder.SaveableStateProvider("easy-home-history:${state.savedProfile?.cacheKey()}:${collection.name}") {
-                EasyBrowsePage(collection.title, rows.map(EasyHomeMedia::entry), collection.emptyMessage,
-                    home = ::landingHome, back = ::closeEasyHomeCollection,
-                    open = { key -> byKey[key]?.open?.invoke() }, actions = { key -> byKey[key]?.actions.orEmpty() })
+                EasyBrowsePage(collection.title, sections[collection] ?: EasyBrowseRows.Empty, collection.emptyMessage,
+                    home = ::landingHome, back = ::closeEasyHomeCollection)
             }
         } else EasyHomeScreen(sections, easyHomeReturn, easyActivityReturn, onAction = ::selectEasyAction, viewAll = { section ->
             easyHomeReturn = EasyHomeAction.RESUME
@@ -667,7 +665,7 @@ internal fun DiscoveryScreenHost(
         })
     } else if (easyPage && easyDownloadsFromMyList && state.offlineDownloadsOpen) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            OfflineDownloadsScreen(state, playOfflineDownload, playRecording, removeOfflineDownload, close = ::returnFromEasyDownloads)
+            OfflineDownloadsScreen(state, playOfflineDownload, playRecording, removeOfflineEntry, close = ::returnFromEasyDownloads)
         }
     } else if (easyPage && state.searchOpen) {
         browseStateHolder.SaveableStateProvider("easy-search:${state.savedProfile?.cacheKey()}") {

@@ -22,7 +22,7 @@ internal suspend fun redownloadOfflineMedia(context: Context, owner: UserScope, 
     offlineRedownloadLock.withLock {
         val store = ProfileStore(context)
         val saved = store.scoped(owner).offlineDownloads.first().firstOrNull { it.key == entry.key }
-        check(saved?.requestId == entry.requestId) { "This download has already changed. Reopen its options." }
+        check(saved?.requestId == entry.requestId && saved.downloadId == entry.downloadId) { "This download has already changed. Reopen its options." }
         val target = entry.alternateTarget
         val stream = target?.let { value -> sourceLookup(value).filter(::alternateStreamDownloadable).let { sources ->
             sources.firstOrNull { it.height == value.preferredHeight } ?: sources.maxByOrNull { it.height ?: 0 }
@@ -50,13 +50,15 @@ internal suspend fun redownloadOfflineMedia(context: Context, owner: UserScope, 
                 sourceUrl = stream?.url ?: url.orEmpty(), fileType = handle.fileType, queuedAtMillis = System.currentTimeMillis())
             try {
                 if (entry.profileKey == TORRENT_OFFLINE_PROFILE) TorrentOfflineLibrary.copyMetadata(context, owner, entry, replacement)
-                check(store.upsertOfflineDownload(replacement, owner)) { "Could not save the new download." }
+                check(store.upsertOfflineDownload(replacement, owner, entry.requestId, entry.downloadId)) {
+                    "This download changed during the lookup. Reopen its options."
+                }
             } catch (failure: Exception) {
-                OfflineMediaDownloads.remove(context, handle.requestId, handle.downloadId)
+                store.deleteUnreferencedTransfer(handle.requestId, handle.downloadId, owner)
                 throw failure
             }
             // Old physical-file cleanup cannot roll back the successfully registered replacement.
-            runCatching { OfflineMediaDownloads.remove(context, entry.requestId, entry.downloadId) }
+            runCatching { store.deleteReplacedOfflineFile(entry, owner) }
             replacement
         }
     }

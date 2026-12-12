@@ -45,7 +45,8 @@ internal object TorrentOfflineLibrary {
         .joinToString("") { "%02x".format(it) }
 
     suspend fun register(context: Context, owner: UserScope, handle: OfflineDownloadHandle,
-        card: DiscoveryCard, episode: TmdbEpisode?, file: TorrentVideoFile, infoHash: String?, alternateTarget: AlternateSourceTarget? = null): OfflineMediaDownload = withContext(Dispatchers.IO) {
+        card: DiscoveryCard, episode: TmdbEpisode?, file: TorrentVideoFile, infoHash: String?, alternateTarget: AlternateSourceTarget? = null,
+        seriesChild: Boolean = false): OfflineMediaDownload = withContext(Dispatchers.IO) {
         val metadata = torrentLibraryEntry(card, episode, file, infoHash)
         val title = if (episode == null) card.title else "${card.title} · S${episode.seasonNumber}:E${episode.episodeNumber} · ${episode.name.orEmpty()}"
         val media = card.media.copy(id = torrentOfflineMediaId(card, episode), title = title,
@@ -55,9 +56,15 @@ internal object TorrentOfflineLibrary {
         val entry = OfflineMediaDownload(requestId = handle.requestId, downloadId = handle.downloadId, profileKey = TORRENT_OFFLINE_PROFILE,
             catalogType = if (card.series) CatalogType.SERIES else CatalogType.MOVIES, media = media,
             series = card.media.takeIf { card.series }, fileType = handle.fileType, alternateTarget = alternateTarget)
-        check(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
-            .putString(key(owner, handle.requestId), json.encodeToString(metadata)).commit())
-        check(ProfileStore(context).upsertOfflineDownload(entry, owner))
+        val profile = ProfileStore(context)
+        if (seriesChild) check(profile.registerSeriesEpisode(entry, owner)) { "This episode already has another download" }
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val metadataKey = key(owner, handle.requestId)
+        // A recovered child has its original durable source metadata, including the infohash.
+        if (!seriesChild || !infoHash.isNullOrBlank() || !preferences.contains(metadataKey)) {
+            check(preferences.edit().putString(metadataKey, json.encodeToString(metadata)).commit())
+        }
+        if (!seriesChild) check(profile.upsertOfflineDownload(entry, owner))
         entry
     }
     suspend fun registerRaw(context: Context, owner: UserScope, handle: OfflineDownloadHandle,
@@ -86,9 +93,10 @@ internal object TorrentOfflineLibrary {
         }
     }
 
-    suspend fun forget(context: Context, owner: UserScope, entry: OfflineMediaDownload) = withContext(Dispatchers.IO) {
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().remove(key(owner, entry.requestId)).commit()
-        ProfileStore(context).removeOfflineDownload(entry.key, entry.requestId, owner)
+    internal fun forgetMetadata(context: Context, owner: UserScope, requests: List<String>) {
+        val editor = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+        requests.forEach { editor.remove(key(owner, it)) }
+        editor.commit()
     }
 
     private fun sequenceFile(context: Context, owner: UserScope, id: Int) =

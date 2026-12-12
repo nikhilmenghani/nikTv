@@ -118,6 +118,7 @@ import com.nikhil.niktv.update.formatDownloadBytes
 import com.nikhil.niktv.data.OfflineMediaDownloads
 import com.nikhil.niktv.data.OfflineDownloadStatus
 import com.nikhil.niktv.data.SeriesDownloadJob
+import com.nikhil.niktv.data.SeriesDownloadEpisodeState
 import com.nikhil.niktv.data.SeriesDownloadJobs
 import com.nikhil.niktv.data.SeriesDownloadState
 import com.nikhil.niktv.data.LiveTvRecorder
@@ -142,7 +143,7 @@ internal fun OfflineDownloadsScreen(
     state: NikTvState,
     play: (OfflineMediaDownload) -> Unit,
     playRecording: (RecordedLiveTvMedia) -> Unit,
-    remove: (MediaItem, CatalogType) -> Unit,
+    remove: (OfflineMediaDownload) -> Unit,
     close: () -> Unit
 ) {
     val context = LocalContext.current
@@ -151,7 +152,10 @@ internal fun OfflineDownloadsScreen(
     val owner = LocalViewingOwner.current
     // The ViewModel already scopes downloads to the person. A portal is not required
     // to browse their local library, including files downloaded from another portal.
-    val entries = if (owner != null) state.offlineDownloads else state.offlineDownloads.filter { it.profileKey == profileKey }
+    val entries = remember(state.offlineDownloads, owner, profileKey) {
+        if (owner != null) state.offlineDownloads else state.offlineDownloads.filter { it.profileKey == profileKey }
+    }
+    val entriesByType = remember(entries) { entries.groupBy { it.catalogType } }
     val libraryKey = owner?.let { "${it.accountId}|${it.profileId}" } ?: profileKey
     val recordingOwnership = remember(context) { com.nikhil.niktv.data.RecordingOwnership(context) }
     val scope = rememberCoroutineScope()
@@ -180,8 +184,15 @@ internal fun OfflineDownloadsScreen(
     }
     LaunchedEffect(libraryKey) {
         if (owner == null) { seriesJobsLoaded = true; return@LaunchedEffect }
+        var checkedPending = false
         while (true) {
-            try { refreshSeriesJobs() }
+            try {
+                if (!checkedPending) {
+                    SeriesDownloadJobs.recoverPending(context, owner)
+                    checkedPending = true
+                }
+                refreshSeriesJobs()
+            }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { /* Keep the last durable snapshot while storage is unavailable. */ }
             seriesJobsLoaded = true
@@ -228,7 +239,7 @@ internal fun OfflineDownloadsScreen(
     val firstRecordingUri = recordings.firstOrNull()?.uri
     val firstEntryKey = if (recordings.isEmpty()) {
         listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES)
-            .firstNotNullOfOrNull { type -> entries.firstOrNull { it.catalogType == type }?.key }
+            .firstNotNullOfOrNull { type -> entriesByType[type]?.firstOrNull()?.key }
     } else null
     val hasEntryMedia = firstRecordingUri != null || firstEntryKey != null
     val firstSeriesJobId = seriesJobs.firstOrNull()?.id.takeUnless { hasEntryMedia }
@@ -286,10 +297,12 @@ internal fun OfflineDownloadsScreen(
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                     }
                     items(seriesJobs, key = { "series-download:${it.id}" }) { job ->
-                        val firstEpisode = job.episodes.firstNotNullOfOrNull { episode ->
-                            episode.handle?.requestId?.let { request -> entries.firstOrNull { it.requestId == request } }
-                        }
                         val returningTile = rememberReturningTile {
+                            val handles = entries.associateBy { it.requestId to it.downloadId }
+                            val firstEpisode = job.episodes.asSequence()
+                                .filter { it.state == SeriesDownloadEpisodeState.COMPLETE && (it.requestId.isNotBlank() || it.downloadId >= 0) }
+                                .mapNotNull { handles[it.requestId to it.downloadId] }
+                                .firstOrNull()
                             if (firstEpisode != null) play(firstEpisode)
                             else Toast.makeText(context, "The downloaded episodes are not available on this device.", Toast.LENGTH_LONG).show()
                         }
@@ -331,7 +344,7 @@ internal fun OfflineDownloadsScreen(
                     }
                 }
                 listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES).forEach { type ->
-                    val group = entries.filter { it.catalogType == type }
+                    val group = entriesByType[type].orEmpty()
                     if (group.isNotEmpty()) {
                         item("offline-header-${type.name}") {
                             Text(type.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
@@ -459,7 +472,7 @@ internal fun OfflineDownloadsScreen(
             title = { Text(if (observedOfflineDownloadInfo(entry)?.status == OfflineDownloadStatus.COMPLETE) "Delete download?" else "Cancel download?") },
             text = { Text("Remove “${entry.media.title}” from offline downloads?") },
             dismissButton = { NikTvTextActionButton(onClick = { pendingRemoval = null }) { Text("Keep") } },
-            confirmButton = { NikTvPrimaryActionButton(onClick = { remove(entry.media, entry.catalogType); pendingRemoval = null }) { Text("Remove") } }
+            confirmButton = { NikTvPrimaryActionButton(onClick = { remove(entry); pendingRemoval = null }) { Text("Remove") } }
         )
     }
     pendingRecordingRemoval?.let { recording ->

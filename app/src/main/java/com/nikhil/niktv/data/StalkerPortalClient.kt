@@ -544,7 +544,7 @@ class StalkerPortalClient(private val context: Context,
 
     suspend fun resolvePlayback(session: PortalSession, item: MediaItem, type: CatalogType,
         preferredHeight: Int = 0, preferredId: String? = null,
-        availableVariants: List<PortalPlaybackVariant>? = null): PortalPlaybackResolution = withContext(Dispatchers.IO) {
+        availableVariants: List<PortalPlaybackVariant>? = null, parentSeriesId: String? = null): PortalPlaybackResolution = withContext(Dispatchers.IO) {
         if (session.profile.portalType == PortalType.XTREAM) {
             return@withContext PortalPlaybackResolution(xtreamPlaybackUrl(session.profile, item, type))
         }
@@ -555,7 +555,7 @@ class StalkerPortalClient(private val context: Context,
         val playbackCommands = if (!availableVariants.isNullOrEmpty()) {
             availableVariants.map { it.command }
         } else if (type == CatalogType.SERIES) {
-            val movieId = item.id.substringBefore(':')
+            val movieId = parentSeriesId ?: item.id.substringBefore(':')
             val details = request(session.profile, session.endpointUrl, session, authorizedParams(session, mapOf(
                 "type" to "vod", "action" to "get_ordered_list", "movie_id" to movieId,
                 "season_id" to item.portalSeasonId.orEmpty(), "episode_id" to item.portalEpisodeId.orEmpty(),
@@ -630,6 +630,9 @@ class StalkerPortalClient(private val context: Context,
         suspend fun collectPages(seasonId: String?, seasonNumber: Int?) {
             val seenRows = mutableSetOf<String>()
             var page = 1
+            var advertisedPages = 0
+            var advertisedRows = 0
+            var receivedRows = 0L
             while (true) {
                 currentCoroutineContext().ensureActive()
                 checkRequestAllowed()
@@ -671,14 +674,22 @@ class StalkerPortalClient(private val context: Context,
                 check(episodes.size <= 100_000 && seasons.size <= 1_000) {
                     "The provider's episode list is too large to download safely."
                 }
-                val hasMore = episodePayloadHasMore(payload, page)
+                // Providers can put totals only on page one, and return a shorter final page.
+                val metadata = payload as? JsonObject
+                val pageCount = metadata?.string("max_page") ?: metadata?.string("total_pages")
+                val rowCount = metadata?.string("total_items") ?: metadata?.string("total")
+                advertisedPages = maxOf(advertisedPages, pageCount?.toIntOrNull() ?: 0)
+                advertisedRows = maxOf(advertisedRows, rowCount?.toIntOrNull() ?: 0)
                 if (rows.isEmpty()) {
-                    check(!hasMore) { "The provider returned an incomplete episode page. Retry the series download." }
+                    check((page > advertisedPages || page == 1 && advertisedPages <= 1) && receivedRows >= advertisedRows) {
+                        "The provider returned an incomplete episode page. Retry the series download."
+                    }
                     break
                 }
                 val advanced = rows.map { seenRows.add(it.toString()) }.any { it }
-                check(advanced || !hasMore) { "The provider repeated an episode page. Retry the series download." }
-                if (!hasMore) break
+                check(advanced) { "The provider repeated an episode page. Retry the series download." }
+                receivedRows += rows.size
+                if ((advertisedPages > 0 || advertisedRows > 0) && page >= advertisedPages && receivedRows >= advertisedRows) break
                 check(page < 2_000) { "The provider's episode pagination did not finish. Retry the series download." }
                 page++
             }
@@ -808,7 +819,7 @@ class StalkerPortalClient(private val context: Context,
             } else {
                 val episode = explicitEpisode
                 val id = item.string("id") ?: item.string("episode_id")
-                if (id != null && command != null && (episode != null || season != null)) listOf(
+                if (id != null && command != null && (episode != null || season != null || item.boolish("is_episode"))) listOf(
                     MediaItem(id, item.string("name") ?: item.string("title") ?: episodeTitle(season, episode), item.string("screenshot_uri") ?: series.logo, command, item.string("description"), season, episode,
                         portalSeasonId ?: item.string("season_id"), series.portalCategoryId, id,
                         episodeAirDate = item.providerEpisodeAirDate(), episodeAddedAtMillis = item.providerEpisodeAddedTime())
@@ -1084,7 +1095,9 @@ class StalkerPortalClient(private val context: Context,
         is JsonArray -> element.flatMap { flattenXtreamEpisodes(it, seasonHint) }
         is JsonObject -> {
             if (element.string("id") != null || element.string("episode_id") != null) listOf(seasonHint to element)
-            else element.flatMap { (key, value) -> flattenXtreamEpisodes(value, key.toIntOrNull() ?: seasonHint) }
+            // Sparse episode arrays may be encoded as objects with numeric row indexes.
+            // Once a season key is known, those indexes no longer identify a season.
+            else element.flatMap { (key, value) -> flattenXtreamEpisodes(value, seasonHint ?: key.toIntOrNull()) }
         }
         else -> emptyList()
     }

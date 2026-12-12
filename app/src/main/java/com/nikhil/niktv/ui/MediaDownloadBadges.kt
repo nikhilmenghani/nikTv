@@ -76,15 +76,22 @@ internal object MediaDownloadBadges {
     fun publishOffline(owner: UserScope?, entries: List<OfflineMediaDownload>, infos: Map<String, OfflineDownloadInfo>) {
         owner ?: return
         val refreshed = linkedMapOf<Key, MediaDownloadBadgeState>()
-        entries.forEach { entry -> infos[entry.key]?.let { info ->
-            if (info.status !in setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)) {
+        // Library order is newest first. Keep active transfers visible even if
+        // the viewer has thousands of older completed episodes.
+        for (completed in listOf(false, true)) {
+            for (entry in entries) {
+                if (refreshed.size >= 256) break
+                val info = infos[entry.key] ?: continue
+                if ((info.status == OfflineDownloadStatus.COMPLETE) != completed ||
+                    info.status == OfflineDownloadStatus.FAILED || info.status == OfflineDownloadStatus.MISSING) continue
                 val value = mediaDownloadBadgeState(info.bytesDownloaded, info.totalBytes ?: 0,
                     paused = info.status == OfflineDownloadStatus.PAUSED).copy(
                     complete = info.status == OfflineDownloadStatus.COMPLETE, offline = true)
-                refreshed[Key(owner, mediaKey(entry.media, entry.series))] = value
-                entry.sourceUrl.takeIf { it.isNotBlank() }?.let { refreshed[Key(owner, sourceKey(it))] = value }
+                refreshed.putIfAbsent(Key(owner, mediaKey(entry.media, entry.series)), value)
+                if (refreshed.size < 256 && entry.sourceUrl.isNotBlank())
+                    refreshed.putIfAbsent(Key(owner, sourceKey(entry.sourceUrl)), value)
             }
-        } }
+        }
         values.update { old -> LinkedHashMap(old.filterNot { (key, value) -> key.owner == owner && value.offline }).apply {
             putAll(refreshed)
             while (size > 256) remove(keys.first())

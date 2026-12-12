@@ -189,7 +189,11 @@ class SeriesDownloadParentDeviceTest {
         }
     }
 
-    @Test fun actualParentPausesCancelsResumesAndPublishesAllSeasonsSequentially() = runBlocking {
+    @Test fun actualParentPausesCancelsResumesAndPublishesAllSeasonsSequentially() = exerciseParent(showActivity = true)
+
+    @Test fun scheduledParentCompletesTheQueueWithoutAnOpenActivity() = exerciseParent(showActivity = false)
+
+    private fun exerciseParent(showActivity: Boolean) = runBlocking {
         check(context.packageName.endsWith(".regression"))
         awaitSetupRecovery(context)
         val clip = ins.context.assets.open("playback-video-only.mp4").use { it.readBytes() }
@@ -217,14 +221,15 @@ class SeriesDownloadParentDeviceTest {
             users.selectProfile(owner.profileId)
             marker.edit().putString("active", account).commit()
             store.scoped(owner).save(PortalSession(profile, "xtream", "${server.root}/player_api.php", "", "", ""))
-            // A real foreground Activity lets WorkManager enter its data-sync foreground service.
-            host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
-            await("The isolated fixture is resumed before starting foreground work") {
-                var resumed = false
-                ins.runOnMainSync { resumed = host?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true &&
-                    host?.window?.decorView?.hasWindowFocus() == true }
-                resumed
+            if (showActivity) {
+                host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+                await("The isolated fixture is resumed before starting foreground work") {
+                    var resumed = false
+                    ins.runOnMainSync { resumed = host?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true &&
+                        host?.window?.decorView?.hasWindowFocus() == true }
+                    resumed
+                }
             }
             val id = SeriesDownloadJobs.enqueueIptv(context, owner, profile.cacheKey(), series)
             jobId = id

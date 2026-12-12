@@ -33,7 +33,8 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 com.nikhil.niktv.data.awaitSetupRecovery(applicationContext)
                 TorrentOfflineDownloads.ensureParentActive(applicationContext, job)
             }
-            TorrentOfflineDownloads.recoverCompleted(applicationContext, job)?.let { uri ->
+            val workContext = currentCoroutineContext()
+            TorrentOfflineDownloads.recoverCompleted(applicationContext, job) { workContext.ensureActive() }?.let { uri ->
                 discardPartial = true
                 return@withContext Result.success(workDataOf("output_uri" to uri))
             }
@@ -87,7 +88,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     progress.cancelAndJoin()
                     currentCoroutineContext().ensureActive()
                     TorrentOfflineDownloads.ensureParentActive(applicationContext, job)
-                    val uri = TorrentOfflineDownloads.publish(applicationContext, job, completed)
+                    val uri = TorrentOfflineDownloads.publish(applicationContext, job, completed) { workContext.ensureActive() }
                     discardPartial = true
                     Result.success(workDataOf("output_uri" to uri, "bytes" to job.sizeBytes, "total_bytes" to job.sizeBytes))
                 } finally { progress.cancelAndJoin() }
