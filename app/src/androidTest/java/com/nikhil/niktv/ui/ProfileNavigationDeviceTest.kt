@@ -357,6 +357,38 @@ class ProfileNavigationDeviceTest {
                     }
                     instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\nTAB_NAVIGATION_RESULT=$report\n") })
                 }
+                if (InstrumentationRegistry.getArguments().getString("tabReplay") == "true") {
+                    if (!measure && !saveProfile) activate("My List")
+                    await("Replay starts on My List") { ownsTab("My List", selected = true, focused = true) }
+                    automation.setOnAccessibilityEventListener(null)
+                    lateinit var replay: TabFrameCapture
+                    instrumentation.runOnMainSync {
+                        frames?.close()
+                        frames = null
+                        replay = TabFrameCapture(activity.window)
+                    }
+                    try {
+                        // Only inject real keys while capture is active. Polling the entire
+                        // accessibility hierarchy here changes the workload on the UI thread.
+                        fun traverse(direction: Int, destinations: List<String>) {
+                            for (destination in destinations) {
+                                replay.begin(destination)
+                                key(direction)
+                                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                                replay.finish(hasUsefulContent = false)
+                            }
+                            val end = destinations.last()
+                            await("Replay reaches $end") { ownsTab(end, selected = true, focused = true) }
+                        }
+                        traverse(KeyEvent.KEYCODE_DPAD_LEFT, listOf("Live TV", "Series", "Movies", "Home"))
+                        traverse(KeyEvent.KEYCODE_DPAD_RIGHT, listOf("Movies", "Series", "Live TV", "My List"))
+                        val report = replay.report().put("requestedCadenceMs", 250)
+                            .put("endpointsVerified", true).put("pollDuringCapture", false)
+                        instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\nTAB_REPLAY_RESULT=$report\n") })
+                    } finally {
+                        instrumentation.runOnMainSync { replay.close() }
+                    }
+                }
             } finally {
                 automation.setOnAccessibilityEventListener(null)
                 automation.serviceInfo = automation.serviceInfo.apply { eventTypes = oldEventTypes }
@@ -858,6 +890,7 @@ class ProfileNavigationDeviceTest {
 
         fun begin(label: String) {
             target = label
+            selectionNs = -1L
             synchronized(lock) {
                 frames.clear()
                 dropped = 0
@@ -884,7 +917,7 @@ class ProfileNavigationDeviceTest {
                 JSONObject().apply { measuredStages.keys.forEachIndexed { index, label -> put(label, frame.stages[index] / 1_000_000.0) } }
             }
             transitions.put(JSONObject().put("tab", target)
-                .put("observedSelectionMs", selectionNs / 1_000_000.0)
+                .put("observedSelectionMs", if (selectionNs < 0L) JSONObject.NULL else selectionNs / 1_000_000.0)
                 .put("observedUsefulContentMs", if (hasUsefulContent) contentNs / 1_000_000.0 else JSONObject.NULL)
                 .put("frames", snapshot.size).put("droppedCallbacks", droppedCallbacks)
                 .put("frameTotalP95Ms", percentile(snapshot.map { it.total }))

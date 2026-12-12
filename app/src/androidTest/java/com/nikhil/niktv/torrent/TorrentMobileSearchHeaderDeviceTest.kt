@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,16 @@ class TorrentMobileSearchHeaderDeviceTest {
             fail(label + "; visible controls=" + nodes().mapNotNull { it.contentDescription?.toString() ?: it.text?.toString() })
         }
         fun ime() = host.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        fun awaitEditor(label: String) {
+            // Insets may be visible before the returning Compose editor has its
+            // input connection. Sending the first key then can drop it on Poco.
+            val input = requireNotNull(host.getSystemService(InputMethodManager::class.java))
+            await(label) {
+                var ready = false
+                ins.runOnMainSync { ready = host.hasWindowFocus() && ime() && input.isAcceptingText }
+                ready && field()?.let { it.isFocused && it.isEditable } == true
+            }
+        }
         fun tap(node: AccessibilityNodeInfo) {
             val rect = bounds(node)
             val downTime = SystemClock.uptimeMillis()
@@ -84,8 +95,9 @@ class TorrentMobileSearchHeaderDeviceTest {
             val searchBounds = bounds(requireNotNull(find("Search")))
             assertNull(field())
             tap(requireNotNull(find("Search")))
-            await("Search click opens the field and IME") { field() != null && ime() }
+            awaitEditor("Search click opens the field and IME")
             ins.sendStringSync("Interstellar")
+            await("The full query reaches the editor") { field()?.text?.toString() == "Interstellar" }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("First Back dismisses only the IME") { !ime() && host.hasWindowFocus() }
             assertNotNull("The search field remains visible", field())
@@ -94,7 +106,7 @@ class TorrentMobileSearchHeaderDeviceTest {
             assertEquals("Only one Search icon", 1, nodes().count { it.contentDescription?.toString() == "Search" })
             NavigationAuditEvidence.capture("torrent-inline-search-ime-closed")
             tap(requireNotNull(field()))
-            await("Touch reopens the retained editor") { ime() }
+            awaitEditor("Touch reopens the retained editor")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("Keyboard closes again") { !ime() && host.hasWindowFocus() }
             tap(requireNotNull(find("Search")))
@@ -109,8 +121,10 @@ class TorrentMobileSearchHeaderDeviceTest {
             await("Returning to results retains the query") { field()?.text?.toString() == "Interstellar" }
             assertFalse("Return does not open the keyboard by itself", ime())
             tap(requireNotNull(field()))
-            await("Returned query is editable by touch") { ime() }
-            ins.sendStringSync("Test")
+            awaitEditor("Returned query is editable by touch")
+            ins.sendStringSync("T")
+            await("The first key reaches the returned editor") { field()?.text?.toString()?.contains("T") == true }
+            ins.sendStringSync("est")
             await("Typing changes the returned query") { field()?.text?.toString()?.contains("Test") == true }
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             await("First Back keeps the returned field") { !ime() && host.hasWindowFocus() && field() != null }

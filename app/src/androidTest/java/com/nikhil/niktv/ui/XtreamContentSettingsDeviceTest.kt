@@ -68,14 +68,23 @@ class XtreamContentSettingsDeviceTest {
         await("Visible action: $label") { button(label) != null }
         button(label)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
         i.waitForIdleSync()
+        settledBounds(label)
+    }
+    private fun settledBounds(label: String, focused: Boolean = false): Rect {
         var last = Rect()
         var stable = 0
         await("Action settles inside the viewport: $label") {
-            val rect = Rect().also { button(label)?.getBoundsInScreen(it) }
+            val node = button(label)
+            if (node == null || (focused && (!node.refresh() || !node.isFocused))) {
+                stable = 0
+                return@await false
+            }
+            val rect = Rect().also(node::getBoundsInScreen)
             if (rect == last) stable++ else stable = 0
             last = rect
             stable >= 3 && rect.width() > 0 && rect.top >= 0 && rect.bottom <= i.targetContext.resources.displayMetrics.heightPixels
         }
+        return last
     }
     private fun click(label: String) {
         reveal(label)
@@ -150,10 +159,12 @@ class XtreamContentSettingsDeviceTest {
             i.setInTouchMode(false)
             assertTrue(button("Hindi")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("Hindi receives remote focus") { button("Hindi")?.isFocused == true }
-            val bounds = Rect().also { button("Hindi")!!.getBoundsInScreen(it) }
+            // Fire OS reports focus before the parent finishes scrolling the focused row
+            // into view. Compare stable positions without requesting any additional scroll.
+            val bounds = settledBounds("Hindi", focused = true)
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Remote OK toggles Hindi without losing focus") { button("Hindi")?.let { it.isFocused && it.isChecked } == true }
-            assertEquals(bounds, Rect().also { button("Hindi")!!.getBoundsInScreen(it) })
+            assertEquals(bounds, settledBounds("Hindi", focused = true))
             screenshot(if (tv) "xtream-filters-tv-focused.png" else "xtream-filters-focused.png")
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches English") { button("English")?.isFocused == true }
