@@ -1432,9 +1432,9 @@ internal fun TorrentOpenDialog(close: () -> Unit, browse: () -> Unit, open: (Str
     var source by remember { mutableStateOf("") }
     val browseFocus = remember { FocusRequester() }
     NikContentSheet(onDismissRequest = close,
-        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 680.dp) {
-        Surface(Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()
-            .initialFocusEntry(browseFocus),
+        properties = DialogProperties(usePlatformDefaultWidth = false), sheetMaxWidth = 920.dp) {
+        Surface(Modifier.fillMaxWidth()
+            .initialFocusEntry(browseFocus, entryHandled = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Touch),
             color = Color.Transparent,
             contentColor = Color.White) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1443,9 +1443,18 @@ internal fun TorrentOpenDialog(close: () -> Unit, browse: () -> Unit, open: (Str
                     style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .7f))
                 TorrentButton("Browse file", Icons.Default.FolderOpen,
                     Modifier.fillMaxWidth().height(44.dp).focusRequester(browseFocus), onClick = browse)
-                TorrentTextField(source, { source = it }, "Magnet or torrent URL", Modifier.fillMaxWidth(), keyboardType = KeyboardType.Uri) {
-                    if (source.isNotBlank()) open(source)
-                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = source, onValueChange = { source = it }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Magnet or torrent URL") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Uri,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = {
+                        if (source.isNotBlank()) open(source)
+                    }),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.White, unfocusedBorderColor = Color(0xFF454B58),
+                        cursorColor = Color.White, focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                    shape = RoundedCornerShape(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TorrentButton("Cancel", null, Modifier.height(42.dp), onClick = close)
                     TorrentButton("Open", Icons.Default.PlayArrow, Modifier.height(42.dp), primary = true,
