@@ -61,18 +61,35 @@ object LiveChannelSubcategories {
     fun languageScope(label: String) = "@collection:LANGUAGE:$label"
 
     fun hidden(type: LiveChannelSubcategory, source: Category?, collection: Category,
-        excluded: Map<String, Set<String>>): Boolean {
-        if (excluded.isEmpty()) return false
-        if (type.name in excluded["@collection:COLLECTIONS:All channels"].orEmpty()) return true
-        if (type.name in excluded[scope(collection)].orEmpty()) return true
-        if (source == null) return false
-        if (type.name in excluded[scope(source)].orEmpty()) return true
-        return listOf(CategoryBrowseMode.LANGUAGE, CategoryBrowseMode.REGION,
-            CategoryBrowseMode.TOPIC, CategoryBrowseMode.SERVICE, CategoryBrowseMode.QUALITY).any { mode ->
-            val labels = CategoryOrganization.labels(source, mode)
-            // Shared labels describe alternatives (e.g. Hindi + English), not
-            // additional restrictions: retain the source if either permits it.
-            labels.isNotEmpty() && labels.all { type.name in excluded["@collection:${mode.name}:$it"].orEmpty() }
+        excluded: Map<String, Set<String>>): Boolean = Visibility(excluded).hidden(type, source, collection)
+
+    /** One rule set per visibility snapshot. Thousands of channels can share the same
+     * source, so resolve its label groups once, and only for modes with actual rules. */
+    internal class Visibility(exclusions: Map<String, Set<String>>) {
+        private val excluded = exclusions.filterValues { it.isNotEmpty() }
+        val active get() = excluded.isNotEmpty()
+        private val modes = listOf(CategoryBrowseMode.LANGUAGE, CategoryBrowseMode.REGION,
+            CategoryBrowseMode.TOPIC, CategoryBrowseMode.SERVICE, CategoryBrowseMode.QUALITY)
+            .filter { mode -> excluded.keys.any { it.startsWith("@collection:${mode.name}:") } }
+        private val hiddenByTitle = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+        fun hidden(type: LiveChannelSubcategory, source: Category?, collection: Category): Boolean {
+            if (!active) return false
+            if (type.name in excluded["@collection:COLLECTIONS:All channels"].orEmpty()) return true
+            if (type.name in excluded[scope(collection)].orEmpty()) return true
+            if (source == null) return false
+            if (type.name in excluded[scope(source)].orEmpty()) return true
+            if (modes.isEmpty()) return false
+            return type.name in hiddenByTitle.getOrPut(source.title) {
+                buildSet {
+                    for (mode in modes) {
+                        // A bilingual source stays visible if either language permits it.
+                        val groups = CategoryOrganization.labels(source, mode)
+                            .map { excluded["@collection:${mode.name}:$it"].orEmpty() }
+                        groups.firstOrNull()?.forEach { name -> if (groups.all { name in it }) add(name) }
+                    }
+                }
+            }
         }
     }
 
@@ -81,6 +98,6 @@ object LiveChannelSubcategories {
             CategoryBrowseMode.TOPIC, CategoryBrowseMode.SERVICE, CategoryBrowseMode.QUALITY).flatMap { mode ->
             CategoryOrganization.organize(categories, mode)
                 .filter { mode != CategoryBrowseMode.COLLECTIONS || it.id.startsWith("@collection:COLLECTIONS:") }
-                .map { it.copy(title = "${mode.label} · ${it.title}") }
-        } + categories.map { it.copy(title = "Provider category · ${it.title}") }
+                .map { it.copy(title = "${mode.label} Â· ${it.title}") }
+        } + categories.map { it.copy(title = "Provider category Â· ${it.title}") }
 }

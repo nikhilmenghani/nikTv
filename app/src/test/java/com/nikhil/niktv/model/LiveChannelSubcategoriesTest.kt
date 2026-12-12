@@ -42,10 +42,30 @@ class LiveChannelSubcategoriesTest {
     }
     @Test fun configurationIncludesEveryProviderCategoryAndGrouping() {
         val groups = LiveChannelSubcategories.configurationGroups(listOf(english))
+        assertFalse(groups.any { '\uFFFD' in it.title })
         assertTrue(groups.any { it.id == english.id })
         assertTrue(groups.any { it.id.startsWith("@collection:LANGUAGE:") })
         assertTrue(groups.any { it.id.startsWith("@collection:REGION:") })
         assertTrue(groups.any { it.id.startsWith("@collection:TOPIC:") })
         assertEquals(groups.size, groups.map(LiveChannelSubcategories::scope).distinct().size)
+    }
+
+    @Test fun sharedLabelCacheDoesNotLeakCategoryOrCollectionRules() {
+        val sameLabel = english.copy(id = "23")
+        val anotherGroup = collection.copy(id = "@collection:QUALITY:HD:hash")
+        val visibility = LiveChannelSubcategories.Visibility(mapOf(
+            "category:22" to setOf("NEWS"),
+            "@collection:QUALITY:HD" to setOf("KIDS"),
+            "@collection:REGION:India" to setOf("MOVIES"),
+            "@collection:LANGUAGE:English" to setOf("SPORTS")
+        ))
+        assertTrue(visibility.hidden(LiveChannelSubcategory.MOVIES, english, collection))
+        assertTrue(visibility.hidden(LiveChannelSubcategory.NEWS, english, collection))
+        assertFalse(visibility.hidden(LiveChannelSubcategory.NEWS, sameLabel, collection))
+        assertTrue(visibility.hidden(LiveChannelSubcategory.SPORTS, sameLabel, anotherGroup))
+        assertTrue(visibility.hidden(LiveChannelSubcategory.KIDS, english, anotherGroup))
+        assertFalse(visibility.hidden(LiveChannelSubcategory.KIDS, english, collection))
+        assertFalse(visibility.hidden(LiveChannelSubcategory.MOVIES, english.copy(title = "US | MOVIES"), collection))
+        assertFalse(LiveChannelSubcategories.Visibility(mapOf("category:22" to emptySet())).active)
     }
 }

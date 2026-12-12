@@ -31,6 +31,21 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+/** Xtream supplies a complete category. Copy only the requested rows, so keeping a single
+ * page alive doesn't also retain the backing catalogue after eviction from the cache. */
+internal fun xtreamCatalogPage(catalog: List<MediaItem>, page: Int, pageSize: Int?): PortalCatalogPage {
+    if (pageSize == null) return PortalCatalogPage(catalog, 1, false, totalPages = 1,
+        totalItems = catalog.size, pageSize = catalog.size)
+    require(pageSize > 0)
+    val requested = page.coerceAtLeast(1)
+    val start = ((requested - 1L) * pageSize).coerceAtMost(catalog.size.toLong()).toInt()
+    val end = start + minOf(pageSize, catalog.size - start)
+    val rows = if (start == 0 && end == catalog.size) catalog else catalog.subList(start, end).toList()
+    return PortalCatalogPage(rows, requested, end < catalog.size,
+        totalPages = (catalog.size - 1).coerceAtLeast(0) / pageSize + 1,
+        totalItems = catalog.size, pageSize = pageSize)
+}
+
 /** Clean-room Stalker/MAG portal client. The user must have permission to access the configured portal. */
 class StalkerPortalClient(private val context: Context,
     private val backgroundRequests: Boolean = false,
@@ -315,22 +330,7 @@ class StalkerPortalClient(private val context: Context,
         loadedItemCount: Int? = null
     ): PortalCatalogPage = withContext(Dispatchers.IO) {
         if (session.profile.portalType == PortalType.XTREAM) {
-            if (pageSize == null) {
-                val items = xtreamCatalog(session, category)
-                return@withContext PortalCatalogPage(items, 1, false, totalPages = 1,
-                    totalItems = items.size, pageSize = items.size)
-            }
-            val requestedPage = page.coerceAtLeast(1)
-            val start = (requestedPage - 1) * pageSize
-            val window = xtreamCatalog(session, category.type, category.id, start, pageSize + 1)
-            val items = window.take(pageSize)
-            return@withContext PortalCatalogPage(
-                items = items,
-                page = requestedPage,
-                hasMore = window.size > pageSize,
-                totalPages = if (window.size <= pageSize) requestedPage else null,
-                pageSize = pageSize
-            )
+            return@withContext xtreamCatalogPage(xtreamCatalog(session, category), page, pageSize)
         }
         val action = "get_ordered_list"
         val categoryKey = if (category.type == CatalogType.LIVE_TV || category.type == CatalogType.RADIO) "genre" else "category"
@@ -1046,7 +1046,7 @@ class StalkerPortalClient(private val context: Context,
         xtreamCatalog(session, category.type, category.id)
 
     @OptIn(ExperimentalSerializationApi::class)
-    private suspend fun xtreamCatalog(session: PortalSession, type: CatalogType, categoryId: String?, offset: Int = 0, limit: Int = Int.MAX_VALUE): List<MediaItem> {
+    private suspend fun xtreamCatalog(session: PortalSession, type: CatalogType, categoryId: String?): List<MediaItem> {
         val action = when (type) {
             CatalogType.LIVE_TV -> "get_live_streams"
             CatalogType.MOVIES -> "get_vod_streams"
@@ -1103,7 +1103,7 @@ class StalkerPortalClient(private val context: Context,
             )
             }.toList()
         }
-        }.drop(offset).take(limit)
+        }
     }
 
     private suspend fun xtreamEpisodes(session: PortalSession, series: MediaItem): List<MediaItem> {

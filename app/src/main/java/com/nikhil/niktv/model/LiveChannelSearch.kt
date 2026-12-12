@@ -39,13 +39,17 @@ fun MediaItem.currentLiveProgramme(now: Long): LiveProgramme? {
     } ?: liveProgramme?.takeIf { it.isAiring() }
 }
 
-fun MediaItem.matchesLiveChannelQuery(query: String, now: Long): Boolean {
+fun MediaItem.matchesLiveChannelQuery(query: String, now: Long): Boolean =
+    liveChannelMatcher(query, now)(this)
+
+/** Reuse tokenization across all channel and programme names in one scan. */
+internal fun liveChannelMatcher(query: String, now: Long): (MediaItem) -> Boolean {
+    val matchesKeywords = titleKeywordMatcher(query)
+    val compactQuery = query.trim().lowercase().takeIf { it.length >= 3 && it.all(Char::isLetterOrDigit) }
     fun String.matches(): Boolean {
-        if (matchesTitleKeywords(query)) return true
+        if (matchesKeywords(this)) return true
         // Providers spell names such as "Shin-chan" and "Shinchan" differently.
-        val compactQuery = query.trim().lowercase()
-        return compactQuery.length >= 3 && compactQuery.all(Char::isLetterOrDigit) &&
-            lowercase().filter(Char::isLetterOrDigit).contains(compactQuery)
+        return compactQuery != null && lowercase().filter(Char::isLetterOrDigit).contains(compactQuery)
     }
-    return title.matches() || currentLiveProgramme(now)?.title?.matches() == true
+    return { item -> item.title.matches() || item.currentLiveProgramme(now)?.title?.matches() == true }
 }

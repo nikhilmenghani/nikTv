@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -82,6 +83,60 @@ class LiveCatalogNavigationAuditDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
     }
 
+    @Test fun xtreamGridRetainsTheColumnAcrossLocalPageGrowthAndReversal() {
+        val activity = host()
+        test.setInTouchMode(false)
+        val profile = PortalProfile("Xtream fixture", "https://catalogue.invalid", "", portalType = PortalType.XTREAM)
+        val category = Category("220", "ENGLISH | SPORTS", CatalogType.LIVE_TV)
+        val now = System.currentTimeMillis()
+        val channels = (1..291).map { n ->
+            MediaItem("local-$n", "Sports channel $n", null, null, portalCategoryId = category.id,
+                liveSchedule = listOf(LiveProgramme("Match $n", now - 60000, now + 1800000)))
+        }
+        val state = NikTvState(savedProfile = profile, selectedType = CatalogType.LIVE_TV, selectedCategory = category,
+            modernIptvCategory = category, categories = listOf(category), items = channels, restoring = false,
+            rawCategoriesByType = mapOf(CatalogType.LIVE_TV to listOf(category)), catalogHasMore = false)
+        val remoteLoads = AtomicInteger()
+        val start = SystemClock.elapsedRealtime()
+        try {
+            test.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    ModernIptvCollection(state, category, {}, {}, {}, { remoteLoads.incrementAndGet() }, {},
+                        { _, _ -> }, {}, {}, {}, {}, isTv = false)
+                }
+            } } }
+            await("Xtream first visible programme") { node("Match 1") != null }
+            val ready = SystemClock.elapsedRealtime() - start
+            val columns = if (activity.resources.configuration.usesPhoneLayout()) 1 else 4
+            var current = columns
+            await("First channel owns focus") { focused("Match 1") }
+            for (column in 2..columns) {
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Right reaches Match $column") { focused("Match $column") }
+            }
+            val samples = mutableListOf<Long>()
+            fun move(step: Int) {
+                current += step
+                val issued = SystemClock.elapsedRealtime()
+                key(if (step > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+                await("Xtream focus on Match $current") { focused("Match $current") }
+                samples += SystemClock.elapsedRealtime() - issued
+            }
+            while (current <= 120) move(columns)
+            repeat(3) { move(-columns) }
+            assertEquals("No server page for local results", 0, remoteLoads.get())
+            NavigationAuditEvidence.capture("xtream-local-page-$columns")
+            val ordered = samples.sorted()
+            test.sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "\nXTREAM_LOCAL rows=291 columns=$columns readyMs=$ready steps=${samples.size} " +
+                    "observedMedianMs=${ordered[ordered.size / 2]} observedP95Ms=${ordered[ordered.lastIndex * 95 / 100]}\n")
+            })
+        } finally {
+            test.runOnMainSync { activity.finish() }
+            test.setInTouchMode(true)
+        }
+    }
+
     @Test fun categoryChannelsQueueAndCachedGuideSupportRemoteNavigationAndBack() {
         val activity = host()
         test.setInTouchMode(false)
@@ -108,7 +163,7 @@ class LiveCatalogNavigationAuditDeviceTest {
                     var collection by remember { mutableStateOf(false) }
                     val saved = rememberSaveableStateHolder()
                     BackHandler { if (collection) collection = false else exits.incrementAndGet() }
-                    Surface(Modifier.fillMaxSize()) {
+                    Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
                         if (collection) ModernIptvCollection(state, category,
                             close = { collection = false },
                             openItem = { selections += Triple(it.id, emptyList(), null) },
@@ -148,7 +203,7 @@ class LiveCatalogNavigationAuditDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Category opens from feed") { node("Refresh category") != null }
             assertEquals(1, categoryVisits.get())
-            seedFocus("Audit programme 1")
+            await("Category starts on the first channel") { focused("Audit programme 1") }
             val phone = activity.resources.configuration.usesPhoneLayout()
             key(if (phone) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Category grid enters adjacent channel") { focused("Audit programme 2") }

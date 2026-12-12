@@ -271,6 +271,58 @@ class PortalSessionOwnershipTest {
         assertEquals("old", state.value.session!!.token)
     }
 
+    @Test fun xtreamChannelSearchReadsTheCachedCategoryOnceBeforeAnyGuideLookup() = runBlocking {
+        val profile = a.copy(portalType = PortalType.XTREAM, username = "fixture", password = "fixture")
+        val active = session(profile, "xtream")
+        val category = Category("220", "Sports", CatalogType.LIVE_TV)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val portal = NikTvViewModel::class.java.getDeclaredField("portal").apply { isAccessible = true }.get(vm) as StalkerPortalClient
+        val payload = (1..291).joinToString(",", "[", "]") { id ->
+            """{"stream_id":"$id","name":"Channel $id","category_id":"220"}"""
+        }
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                .body(payload.toResponseBody()).build()
+        }.build()
+        StalkerPortalClient::class.java.getDeclaredField("http").apply { isAccessible = true }.set(portal, http)
+        val page = portal.catalogPage(active, category, 1, pageSize = 14, includeEpg = false)
+        assertEquals(14, page.items.size)
+        val now = System.currentTimeMillis()
+        val programme = LiveProgramme("Final", now - 1000, now + 60000)
+        val previous = listOf(page.items.first().copy(id = "removed"),
+            page.items.first().copy(title = "Old title", liveSchedule = listOf(programme))) + page.items.drop(1)
+        state.value = state.value.copy(savedProfile = profile, session = active, selectedType = CatalogType.LIVE_TV,
+            selectedCategory = category, modernIptvCategory = category, catalogHasMore = true, catalogPage = 1,
+            items = previous, loading = false)
+        vm.findChannelsInCategory("Channel 291")
+        // Pump real IO completions without advancing the virtual 650ms guide delay.
+        val end = System.nanoTime() + 5_000_000_000L
+        while (!state.value.categoryFindCheckingGuides && System.nanoTime() < end) {
+            scheduler.runCurrent()
+            Thread.sleep(5)
+        }
+        assertEquals((1..291).map { it.toString() }, state.value.items.map { it.id })
+        assertEquals("Channel 1", state.value.items.first().title)
+        assertEquals(programme, state.value.items.first().currentLiveProgramme(now))
+        assertFalse(state.value.catalogHasMore)
+        assertEquals(1, requests.get())
+        vm.cancelCategoryFind()
+        scheduler.runCurrent()
+        assertFalse(state.value.categoryFindSearching)
+        vm.refreshCatalog()
+        val refreshEnd = System.nanoTime() + 5_000_000_000L
+        while (state.value.browseCachesByType[CatalogType.LIVE_TV] == null && System.nanoTime() < refreshEnd) {
+            scheduler.runCurrent()
+            Thread.sleep(5)
+        }
+        assertEquals(2, requests.get())
+        assertEquals(291, state.value.browseCachesByType[CatalogType.LIVE_TV]?.itemsByCategory?.get("220")?.size)
+        assertEquals("291", state.value.items.last().id)
+        assertEquals(programme, state.value.items.first().currentLiveProgramme(now))
+        assertFalse(state.value.catalogHasMore)
+    }
+
     @Test fun xtreamQueriesReuseCompleteCataloguesIncludingMissesUntilExplicitRefresh() = runBlocking {
         val profile = a.copy(portalType = PortalType.XTREAM, username = "fixture", password = "fixture")
         val active = session(profile, "xtream")

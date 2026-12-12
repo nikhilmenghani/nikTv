@@ -206,7 +206,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.nikhil.niktv.model.PortalType
 import com.nikhil.niktv.model.isMissingLiveProgrammeTitle
-import com.nikhil.niktv.model.matchesLiveChannelQuery
+import com.nikhil.niktv.model.liveChannelMatcher
 import com.nikhil.niktv.model.currentLiveProgramme
 import com.nikhil.niktv.model.OfflineMediaDownload
 import com.nikhil.niktv.model.PlaybackProgress
@@ -581,13 +581,21 @@ private fun ModernDestinationHub(
     val current = projection?.takeIf { (key, result) -> key == projectionKey && result.input == input }?.second
     val organizedCategories = if (organizeInBackground) (current ?: retained)?.categories.orEmpty() else providerCategories
     val rawBrowseCategories = state.rawCategoriesByType[browseType].orEmpty()
+    val browseVisibility = remember(browseLiveVisibility.excluded) {
+        LiveChannelSubcategories.Visibility(browseLiveVisibility.excluded)
+    }
+    val rawLiveById = remember(rawBrowseCategories, browseVisibility.active) {
+        if (browseVisibility.active) rawBrowseCategories.associateBy { it.id } else emptyMap()
+    }
     val matchingCategories = remember(organizedCategories, rawBrowseCategories, categoryQuery, pinnedLiveCategories, pinnedMovieCategories, pinnedSeriesCategories, categoryPins, browseLiveVisibility.excluded) {
         CategoryOrganization.search(organizedCategories, rawBrowseCategories, categoryQuery)
-            .filter { category -> category.type != CatalogType.LIVE_TV || LiveChannelSubcategory.entries.any { type ->
-                val members = category.sourceCategoryIds.mapNotNull { id -> rawBrowseCategories.firstOrNull { it.id == id } }
-                    .ifEmpty { listOf(category) }
-                members.any { !LiveChannelSubcategories.hidden(type, it, category, browseLiveVisibility.excluded) }
-            } }
+            .filter { category ->
+                if (category.type != CatalogType.LIVE_TV || !browseVisibility.active) return@filter true
+                val members = category.sourceCategoryIds.mapNotNull(rawLiveById::get).ifEmpty { listOf(category) }
+                members.any { source ->
+                    LiveChannelSubcategory.entries.any { !browseVisibility.hidden(it, source, category) }
+                }
+            }
             .sortedBy { category -> category.id !in when (category.type) {
                 CatalogType.LIVE_TV -> pinnedLiveCategories
                 CatalogType.MOVIES -> pinnedMovieCategories
@@ -2948,6 +2956,8 @@ internal fun ModernTmdbCollection(
     }
 }
 
+private val channelQualitySuffix = Regex("\\((4K|8K|UHD|FHD|HD)\\)\\s*$", RegexOption.IGNORE_CASE)
+
 @Composable
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun ModernIptvCollection(
@@ -3084,6 +3094,20 @@ internal fun ModernIptvCollection(
     val allChannelsFocus = remember(profileKey, category.id) { FocusRequester() }
     val pinnedChannelsFocus = remember(profileKey, category.id) { FocusRequester() }
     val channelViewFocus = if (pinnedOnly) pinnedChannelsFocus else allChannelsFocus
+    // Classification depends on channel metadata, not the editor, pin order, or EPG clock.
+    // Keep the initial scan off the main thread and reuse it while the user types.
+    val channelTypes = remember(state.items, category, sourceCategoriesById) {
+        val channels = state.items
+        lazy {
+            if (!isLiveTv) emptyMap() else channels.associate {
+                it.id to LiveChannelSubcategories.classify(it,
+                    sourceCategoriesById[it.portalCategoryId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() })
+            }
+        }
+    }
+    val channelVisibility = remember(liveVisibility.excluded) {
+        LiveChannelSubcategories.Visibility(liveVisibility.excluded)
+    }
     // A previous empty projection is not the result for newly delivered channels.
     // Otherwise the footer can be laid out first and become their scroll anchor.
     var collectionProjectionReady by remember(state.items, sourceCategoriesById, pinnedOnly, trimmedChannelQuery, sourceFilter, availabilityToken, liveVisibility.excluded, liveVisibility.ready) {
@@ -3093,24 +3117,31 @@ internal fun ModernIptvCollection(
     // projection while EPG/metadata updates run, so an open filter cannot briefly
     // lose its choices, shrink, drop focus and expand again on every guide update.
     val collectionProjection by androidx.compose.runtime.key(profileKey, category.id, pinnedOnly) {
-        produceState(
+        val initial = remember {
             (if (isLiveTv) emptyList() else providerCollectionOccurrences(emptyList(), state.items)) to
-                emptyMap<String, LiveChannelSubcategory>(),
+                emptyMap<String, LiveChannelSubcategory>()
+        }
+        produceState(
+            initial,
             state.items, sourceCategoriesById, pinsForView, pinnedChannelIds, trimmedChannelQuery, sourceFilter, availabilityToken, liveVisibility.excluded, liveVisibility.ready,
             if (trimmedChannelQuery.isEmpty() || !isLiveTv) 0L else guideClock.value
         ) {
             if (isLiveTv && !liveVisibility.ready) return@produceState
             val projection = withContext(Dispatchers.Default) {
                 val now = System.currentTimeMillis()
-                val matchesTitle = CategoryOrganization.titleMatcher(trimmedChannelQuery)
-                val types = if (!isLiveTv) emptyMap() else state.items.associate {
-                    it.id to LiveChannelSubcategories.classify(it, sourceCategoriesById[it.portalCategoryId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() })
+                val matchesQuery: (MediaItem) -> Boolean = when {
+                    trimmedChannelQuery.isEmpty() -> { _ -> true }
+                    isLiveTv -> liveChannelMatcher(trimmedChannelQuery, now)
+                    else -> CategoryOrganization.titleMatcher(trimmedChannelQuery).let { matchesTitle ->
+                        { item: MediaItem -> matchesTitle(item.title) }
+                    }
                 }
-                val hiddenBySource = if (!isLiveTv || liveVisibility.excluded.isEmpty()) emptyMap() else
+                val types = channelTypes.value
+                val hiddenBySource = if (!isLiveTv || !channelVisibility.active) emptyMap() else
                     state.items.map { it.portalCategoryId }.distinct().associateWith { sourceId ->
                         val source = sourceCategoriesById[sourceId] ?: category.takeIf { it.sourceCategoryIds.isEmpty() }
                         LiveChannelSubcategory.entries.filterTo(mutableSetOf()) {
-                            LiveChannelSubcategories.hidden(it, source, category, liveVisibility.excluded)
+                            channelVisibility.hidden(it, source, category)
                         }
                     }
                 val candidates = state.items.filter { item ->
@@ -3118,15 +3149,14 @@ internal fun ModernIptvCollection(
                         (!isLiveTv || (sourceFilter?.startsWith("@type:") != true || types[item.id]?.name == sourceFilter?.substringAfter(':'))) &&
                         (!isLiveTv || types[item.id] !in hiddenBySource[item.portalCategoryId].orEmpty()) &&
                         (!isLiveTv || availability.filter.includes(availability.flags[item.id])) &&
-                        (trimmedChannelQuery.isEmpty() || if (isLiveTv)
-                            item.matchesLiveChannelQuery(trimmedChannelQuery, now) else matchesTitle(item.title))
+                        matchesQuery(item)
                 }
                 // All keeps provider order, so pin delivery cannot change its viewport or keys.
                 val items = if (pinsForView == null) candidates else {
                     val byId = buildMap { candidates.forEach { putIfAbsent(it.id, it) } }
                     pinsForView.mapNotNull(byId::get)
                 }
-                val pinned = if (isLiveTv && !pinnedOnly) {
+                val pinned = if (isLiveTv && !pinnedOnly && pinnedChannelIds.isNotEmpty()) {
                     val byId = candidates.associateBy { it.id }
                     pinnedChannelIds.mapNotNull(byId::get)
                 } else emptyList()
@@ -3146,15 +3176,15 @@ internal fun ModernIptvCollection(
         if (localTitleSearch) matchingOccurrences.take(localVisibleCount) else matchingOccurrences
     }
     val displayedItems = remember(displayedOccurrences) { displayedOccurrences.map { it.media } }
+    val displayedIds = remember(displayedItems) { displayedItems.map { it.id } }
     val hasLocalMore = displayedItems.size < matchingItems.size
     val loadMoreVisible: () -> Unit = {
         if (hasLocalMore) localVisibleCount += 120 else loadMore()
     }
     val showQualityBadge = remember(state.items, category) {
-        if (!isLiveTv) false else if (category.sourceCategoryIds.isNotEmpty()) true else state.items.map { item ->
-            Regex("\\((4K|8K|UHD|FHD|HD)\\)\\s*$", RegexOption.IGNORE_CASE)
-                .find(item.title)?.groupValues?.get(1)?.uppercase()
-        }.distinct().size > 1
+        if (!isLiveTv) false else if (category.sourceCategoryIds.isNotEmpty()) true else state.items.asSequence().map { item ->
+            channelQualitySuffix.find(item.title)?.groupValues?.get(1)?.uppercase()
+        }.distinct().take(2).count() > 1
     }
     val columns = when {
         isLiveTv && isPhone -> 1
@@ -3229,8 +3259,9 @@ internal fun ModernIptvCollection(
             .collectLatest { lastVisible ->
                 if (lastVisible >= 0) {
                     delay(120)
+                    val start = (lastVisible + 1).coerceAtMost(displayedItems.size)
                     com.nikhil.niktv.data.prefetchArtwork(context,
-                        displayedItems.drop(lastVisible + 1).take(8), limit = 8)
+                        displayedItems.subList(start, minOf(start + 8, displayedItems.size)).toList(), limit = 8)
                 }
             }
     }
@@ -3408,7 +3439,7 @@ internal fun ModernIptvCollection(
 
     PrefetchCatalogPage(
         scope = "${state.session?.profile?.cacheKey()}:${category.type}:${category.id}",
-        ids = displayedItems.map { it.id },
+        ids = displayedIds,
         enabled = (hasLocalMore || (!pinnedOnly && trimmedChannelQuery.isEmpty() && state.catalogHasMore)) &&
             !state.loading && !state.categoryRefreshing && !state.categoryFindSearching,
         loading = state.catalogLoadingMore,
@@ -3418,7 +3449,7 @@ internal fun ModernIptvCollection(
 
     val appendPage = if (trimmedChannelQuery.isEmpty() || hasLocalMore) {
         rememberCollectionPagination(
-            displayedItems.map { it.id }, state.catalogLoadingMore, gridState,
+            displayedIds, state.catalogLoadingMore, gridState,
             itemFocusRequesters, loadMoreVisible, itemOffset = if (sectionGrid.sectioned) 2 else 0, focusKeys = focusIds
         )
     } else CollectionPagination(false) {}
@@ -3841,7 +3872,7 @@ internal fun ModernIptvCollection(
                         if (playInContext != null) playInContext(media, providerPlayerQueue(matchingItems),
                             com.nikhil.niktv.model.PlaybackQueueFilter(trimmedChannelQuery, filteredSourceIds,
                                 pinnedIds = if (pinnedOnly) emptyList() else pinnedChannelIds,
-                                selectedOrdinal = displayedItems.take(index).count { it.id == media.id },
+                                selectedOrdinal = displayedItems.subList(0, index).count { it.id == media.id },
                                 contextId = category.id,
                                 fixedIds = when {
                                     pinnedOnly -> matchingItems.mapTo(mutableSetOf()) { it.id }
@@ -3868,7 +3899,7 @@ internal fun ModernIptvCollection(
                     if (playInContext != null) playInContext(media, providerPlayerQueue(matchingItems),
                             com.nikhil.niktv.model.PlaybackQueueFilter(trimmedChannelQuery, filteredSourceIds,
                                 pinnedIds = if (trimmedChannelQuery.isBlank()) null else emptyList(),
-                                selectedOrdinal = displayedItems.take(index).count { it.id == media.id },
+                                selectedOrdinal = displayedItems.subList(0, index).count { it.id == media.id },
                                 contextId = category.id))
                         else openItem(media)
                 },

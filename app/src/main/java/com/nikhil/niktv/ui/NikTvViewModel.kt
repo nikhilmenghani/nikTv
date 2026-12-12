@@ -17,6 +17,7 @@ import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.data.UserSyncStore
 import com.nikhil.niktv.data.AccountSyncManager
 import com.nikhil.niktv.data.StalkerPortalClient
+import com.nikhil.niktv.data.retainChannelGuides
 import com.nikhil.niktv.data.PortalPlaybackCommandRejectedException
 import com.nikhil.niktv.data.portalSearchRetryAfterSeconds
 import com.nikhil.niktv.data.isTransientPortalSearchFailure
@@ -1992,33 +1993,18 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     ?: BrowseCatalogCache(profileKey, category.type, System.currentTimeMillis(),
                         _state.value.rawCategoriesByType[category.type].orEmpty().ifEmpty { listOf(category) }, emptyMap())
                 val refreshedAt = System.currentTimeMillis()
-                val cachedItems = currentCache.itemsByCategory[category.id].orEmpty()
+                val cachedItems = currentCache.itemsByCategory[category.id] ?: _state.value.takeIf {
+                    it.selectedType == category.type && it.selectedCategory?.id == category.id
+                }?.items.orEmpty()
                 val cachedPage = currentCache.pagesByCategory[category.id] ?: 1
-                // A background refresh only fetches the provider's first page.
-                // Keep the pages the user already loaded instead of silently
-                // collapsing the category back to page one when its cache ages.
-                val refreshedWindow = com.nikhil.niktv.data.refreshedCategoryWindow(
-                    cachedItems, cachedPage, currentCache.hasMoreByCategory[category.id], page, userRequested)
-                val pageItems = refreshedWindow.items
-                val cachedById = if (category.type == CatalogType.LIVE_TV) {
-                    cachedItems.associateBy { it.id }
-                } else emptyMap()
-                val refreshedItems = pageItems.map { fresh ->
-                    val previous = cachedById[fresh.id]
-                    if (previous != null &&
-                        previous.liveSchedule.size > fresh.liveSchedule.size &&
-                        previous.liveSchedule.any {
-                            !isMissingLiveProgrammeTitle(it.title) &&
-                                (it.endTimeMillis ?: 0L) > refreshedAt
-                        }) {
-                        // The first-page response often has only a generic
-                        // channel row. Keep its separately fetched guide.
-                        fresh.copy(
-                            liveProgramme = previous.liveProgramme,
-                            liveSchedule = previous.liveSchedule
-                        )
-                    } else fresh
-                }
+                // Xtream refreshes the whole category in one response. Only paged
+                // providers need later cached pages stitched onto a background refresh.
+                val refreshedWindow = if (session.profile.portalType == PortalType.XTREAM) page else
+                    com.nikhil.niktv.data.refreshedCategoryWindow(cachedItems, cachedPage,
+                        currentCache.hasMoreByCategory[category.id], page, userRequested)
+                val refreshedItems = if (category.type != CatalogType.LIVE_TV) refreshedWindow.items else
+                    withContext(Dispatchers.Default) { refreshedWindow.items.retainChannelGuides(cachedItems, refreshedAt) }
+                if (_state.value.session?.profile?.cacheKey() != profileKey) return@launch
                 val refreshedPage = refreshedWindow.page
                 val refreshedHasMore = refreshedWindow.hasMore
                 val updated = currentCache.copy(
@@ -2328,18 +2314,16 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         current.session?.profile?.cacheKey() != profileKey ||
                         current.modernIptvCategory?.id != category.id ||
                         !current.catalogHasMore) break
-                    // Fetch channel pages first; current programme text may
-                    // already be included. Fill missing guides in a second pass.
-                    delay(650L)
-                    val nextPage = current.catalogPage + 1
+                    // Xtream returns a whole category. Reuse that response once instead
+                    // of pacing every local 14-row slice like a remote Stalker page.
+                    val wholeCategory = session.profile.portalType == PortalType.XTREAM
+                    if (!wholeCategory) delay(650L)
                     val result = withAutomaticSessionRetry(session) { activeSession ->
                         portal.catalogPage(
                             session = activeSession,
                             category = category,
-                            page = nextPage,
-                            pageSize = current.initialCatalogItems.takeIf {
-                                activeSession.profile.portalType == PortalType.XTREAM
-                            },
+                            page = if (wholeCategory) 1 else current.catalogPage + 1,
+                            pageSize = null,
                             includeEpg = false,
                             loadedItemCount = current.items.size
                         )
@@ -2349,7 +2333,13 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     if (generation != categoryFindGeneration ||
                         latest.session?.profile?.cacheKey() != profileKey ||
                         latest.modernIptvCategory?.id != category.id) break
-                    val merged = (latest.items + result.items).distinctBy { it.id }
+                    val merged = withContext(Dispatchers.Default) {
+                        if (wholeCategory) result.items.distinctBy { it.id }
+                            .retainChannelGuides(latest.items, System.currentTimeMillis())
+                        else (latest.items + result.items).distinctBy { it.id }
+                    }
+                    if (generation != categoryFindGeneration || _state.value.modernIptvCategory?.id != category.id ||
+                        _state.value.session?.profile?.cacheKey() != profileKey) break
                     repeatedPages = if (merged.size == latest.items.size) repeatedPages + 1 else 0
                     val hasMore = result.hasMore
                     val cache = latest.browseCachesByType[CatalogType.LIVE_TV]
@@ -2438,7 +2428,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
         val items = _state.value.items
         _state.update { it.copy(categoryFindCheckingGuides = true, categoryFindGuideTotal = items.size) }
-        if (items.any { it.currentLiveProgramme(System.currentTimeMillis()) == null }) {
+        if (session.profile.portalType == PortalType.STALKER &&
+            items.any { it.currentLiveProgramme(System.currentTimeMillis()) == null }) {
             val enriched = withAutomaticSessionRetry(session) { portal.categoryChannelSchedules(it, items) }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (!isCurrent()) return ""
@@ -2454,9 +2445,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             var enriched = channel
             val now = System.currentTimeMillis()
             val key = "$profileKey|${category.id}|${channel.id}"
-            if (channel.currentLiveProgramme(now) == null &&
+            val checkGuide = channel.currentLiveProgramme(now) == null &&
                 now >= liveGuideRetryPolicy.retryAt(profileKey, channel.id) &&
-                now - (liveGuideAttemptedAt[key] ?: 0L) >= 2 * 60_000L) {
+                now - (liveGuideAttemptedAt[key] ?: 0L) >= 2 * 60_000L
+            if (checkGuide) {
                 try {
                     delay(650L)
                     enriched = withAutomaticSessionRetry(session) { portal.playingChannelSchedule(it, channel) }
@@ -2476,7 +2468,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 }
             }
             if (enriched.currentLiveProgramme(System.currentTimeMillis()) == null) unavailable++
-            _state.update { it.copy(categoryFindGuideChecked = index + 1) }
+            // Cached guides can advance thousands of rows without suspending.
+            // Publish those in batches, but report individual remote checks immediately.
+            if (index == channels.lastIndex || (index + 1) % 64 == 0 || checkGuide)
+                _state.update { it.copy(categoryFindGuideChecked = index + 1) }
         }
         return "Programme guides checked. $unavailable channels have no current programme information." +
             if (failed > 0) " $failed guide requests failed; press Search to retry." else ""
@@ -3165,8 +3160,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
         // Xtream already returns the entire category in one response. Publish it
         // once so local filtering can search every title, not just the first UI page.
-        if (session.profile.portalType == PortalType.XTREAM && category.type != CatalogType.LIVE_TV) {
-            return portal.catalogPage(session, category, 1)
+        if (session.profile.portalType == PortalType.XTREAM && (category.type != CatalogType.LIVE_TV || forceRefresh)) {
+            return portal.catalogPage(session, category, 1, includeEpg = false)
         }
         val target = _state.value.initialCatalogItems
         val firstPage = portal.catalogPage(

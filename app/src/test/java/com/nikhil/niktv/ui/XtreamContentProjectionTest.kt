@@ -144,6 +144,23 @@ class XtreamContentProjectionTest {
             assertEquals(listOf(english), flow.value.rawCategoriesByType[CatalogType.MOVIES])
         }
     }
+    @Test fun largeCatalogIsSharedUntilItsSourceOrPolicyChanges() {
+        val projection = XtreamContentProjection()
+        val all = (1..300).map { english.copy(id = it.toString()) }
+        val cache = BrowseCatalogCache(portal.cacheKey(), CatalogType.MOVIES, 1, all,
+            all.associate { it.id to listOf(allowed.copy(portalCategoryId = it.id), hidden.copy(isAdult = true)) })
+        val raw = NikTvState(savedProfile = portal, hideSensitiveIptv = true, browseCache = cache,
+            browseCachesByType = mapOf(cache.type to cache))
+        val first = projection.project(raw)
+        assertSame(first.browseCache, first.browseCachesByType[cache.type])
+        assertTrue(first.browseCache!!.itemsByCategory.values.all { it.size == 1 })
+        val second = projection.project(raw.copy(categoryFindGuideChecked = 100))
+        assertSame(first.browseCache, second.browseCache)
+        val updated = cache.copy(itemsByCategory = emptyMap())
+        assertTrue(projection.project(raw.copy(browseCache = updated)).browseCache!!.itemsByCategory.isEmpty())
+        assertEquals(2, projection.project(raw.copy(hideSensitiveIptv = false)).browseCache!!.itemsByCategory.getValue("1").size)
+    }
+
     @Test fun progressOnlyUpdatesReuseFilteredListInstances() {
         val projection = XtreamContentProjection()
         val raw = snapshot()

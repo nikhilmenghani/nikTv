@@ -32,6 +32,7 @@ internal class XtreamContentProjection {
         val sensitive: Boolean, val excluded: Map<String, Set<String>>)
     private var identity: Identity? = null
     private var cachedGate: XtreamContentGate? = null
+    private var browse = IdentityHashMap<BrowseCatalogCache, BrowseCatalogCache>()
     private val lists = IdentityHashMap<List<*>, MutableMap<String, List<*>>>()
     @Synchronized fun project(state: NikTvState): NikTvState {
         if (state === previous) return projected ?: state
@@ -46,7 +47,7 @@ internal class XtreamContentProjection {
             state.selectedType != previous?.selectedType || state.rawCategoriesByType !== previous?.rawCategoriesByType ||
             state.categories !== previous?.categories || state.searchCategories !== previous?.searchCategories ||
             state.browseCachesByType.mapValues { it.value.categories } != previous?.browseCachesByType?.mapValues { it.value.categories }) {
-            lists.clear(); identity = nextIdentity; cachedGate = null
+            lists.clear(); browse.clear(); identity = nextIdentity; cachedGate = null
         }
         if (lists.size > 256) lists.clear()
         val gate = cachedGate?.takeIf { state.selectedType == previous?.selectedType } ?: XtreamContentGate(state).also { cachedGate = it }
@@ -72,9 +73,18 @@ internal class XtreamContentProjection {
         }
         fun media(items: List<MediaItem>, type: CatalogType, parent: MediaItem? = null, title: String? = null) =
             filtered(items, "${type.name}:${parent?.id}:$title") { gate.allows(parent ?: it, type, title) }
-        fun cache(cache: BrowseCatalogCache) = cache.copy(categories = categories(cache.categories, applyVisibility = false),
-            itemsByCategory = cache.itemsByCategory.mapValues { (id, items) -> media(items, cache.type,
-                title = cache.categories.firstOrNull { it.id == id }?.title) })
+        // A progress or focus update often retains the same immutable catalogues.
+        // Share the active category cache with its type entry and retain only this snapshot.
+        val currentBrowse = IdentityHashMap<BrowseCatalogCache, BrowseCatalogCache>()
+        fun cache(raw: BrowseCatalogCache): BrowseCatalogCache = currentBrowse.getOrPut(raw) {
+            browse[raw] ?: run {
+                val titles = raw.categories.associate { it.id to it.title }
+                raw.copy(categories = categories(raw.categories, applyVisibility = false),
+                    itemsByCategory = raw.itemsByCategory.mapValues { (id, items) ->
+                        media(items, raw.type, title = titles[id])
+                    })
+            }
+        }
         fun kind(kind: FavoriteKind) = when (kind) {
             FavoriteKind.CHANNEL -> CatalogType.LIVE_TV
             FavoriteKind.MOVIE -> CatalogType.MOVIES
@@ -128,6 +138,7 @@ internal class XtreamContentProjection {
             browseCachesByType = state.browseCachesByType.mapValues { cache(it.value) },
             nowPlaying = filteredPlaying
         )
+        browse = currentBrowse
         previous = state; projected = result
         return result
     }
@@ -138,27 +149,32 @@ internal class XtreamContentGate(private val state: NikTvState) {
     private val profile = state.session?.profile ?: state.savedProfile
     private val filter = profile?.takeIf { it.portalType == PortalType.XTREAM && state.xtreamContentPolicy.enabled }
         ?.let { XtreamContentFilter(state.xtreamContentPolicy, ProfilePortalAccess.key(it)) }
-    private val excluded = state.liveChannelExclusions.takeIf { state.liveChannelExclusionsConnection == profile?.cacheKey() }.orEmpty()
+    private val channelVisibility = state.liveChannelExclusions.takeIf {
+        it.isNotEmpty() && state.liveChannelExclusionsConnection == profile?.cacheKey()
+    }?.let { LiveChannelSubcategories.Visibility(it) }?.takeIf { it.active }
     private val searchSelections by lazy {
         val connection = profile?.cacheKey()
         CatalogType.entries.mapNotNull { type -> state.categoryFilters["$connection|${type.name}"]?.let { type to it.toSet() } }.toMap()
     }
-    val active = filter != null || state.hideSensitiveIptv || excluded.isNotEmpty()
-    private val categories = buildMap<Pair<CatalogType, String>, Category> {
-        state.searchCategories.forEach { put(it.type to it.id, it) }
-        state.contentPolicyCategories.forEach { (type, cats) -> cats.forEach { put(type to it.id, it) } }
-        state.browseCachesByType.forEach { (type, cache) -> cache.categories.forEach { put(type to it.id, it) } }
-        state.rawCategoriesByType.forEach { (type, cats) -> cats.forEach { put(type to it.id, it) } }
-        state.categories.forEach { put(it.type to it.id, it) }
+    val active = filter != null || state.hideSensitiveIptv || channelVisibility != null
+    // Public shelves and unfiltered portals often never consult provider categories.
+    private val categories by lazy {
+        buildMap<Pair<CatalogType, String>, Category> {
+            state.searchCategories.forEach { put(it.type to it.id, it) }
+            state.contentPolicyCategories.forEach { (type, cats) -> cats.forEach { put(type to it.id, it) } }
+            state.browseCachesByType.forEach { (type, cache) -> cache.categories.forEach { put(type to it.id, it) } }
+            state.rawCategoriesByType.forEach { (type, cats) -> cats.forEach { put(type to it.id, it) } }
+            state.categories.forEach { put(it.type to it.id, it) }
+        }
     }
     fun baseAllowsCategory(category: Category) =
         (!state.hideSensitiveIptv || !category.isSensitiveIptvCategory()) && filter?.allowsCategory(category) != false
     fun allowsCategory(category: Category): Boolean {
         if (!baseAllowsCategory(category)) return false
-        if (category.type != CatalogType.LIVE_TV || excluded.isEmpty()) return true
+        if (category.type != CatalogType.LIVE_TV || channelVisibility == null) return true
         val members = if (category.sourceCategoryIds.isEmpty()) listOf(category) else
             category.sourceCategoryIds.mapNotNull { categories[CatalogType.LIVE_TV to it] }.ifEmpty { listOf(category) }
-        return members.any { source -> LiveChannelSubcategory.entries.any { !LiveChannelSubcategories.hidden(it, source, category, excluded) } }
+        return members.any { source -> LiveChannelSubcategory.entries.any { !channelVisibility.hidden(it, source, category) } }
     }
     fun allowsSearch(item: MediaItem, fallback: SearchContentType, categoryId: String = "*"): Boolean {
         val type = when (item.searchResultType ?: fallback) {
@@ -179,9 +195,9 @@ internal class XtreamContentGate(private val state: NikTvState) {
             ?: categoryTitle?.let { Category(item.portalCategoryId.orEmpty(), it, type) }
         if (state.hideSensitiveIptv && !item.id.startsWith("tmdb-") &&
             (item.isAdult || category?.isSensitiveIptvCategory() == true || adultContentLabel(item.title))) return false
-        if (type == CatalogType.LIVE_TV && excluded.isNotEmpty() && LiveChannelSubcategories.hidden(
+        if (type == CatalogType.LIVE_TV && channelVisibility != null && channelVisibility.hidden(
                 LiveChannelSubcategories.classify(item, category), category,
-                category ?: Category("", "", CatalogType.LIVE_TV), excluded)) return false
+                category ?: Category("", "", CatalogType.LIVE_TV))) return false
         return filter?.allows(item, type, category) != false
     }
     fun inferType(item: MediaItem): CatalogType = when {
