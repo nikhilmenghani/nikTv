@@ -61,11 +61,18 @@ internal object ProfileSetupStore {
             .distinctBy { it.portal.cacheKey() }
     }
 
-    suspend fun load(context: Context, profile: UserProfile?): ProfileSetupDraft = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, profile: UserProfile?, settingsAlreadyLoaded: Boolean = false): ProfileSetupDraft = withContext(Dispatchers.IO) {
         val users = UserSyncStore.get(context)
         val account = users.selectedAccount.value
         val owner = if (profile != null && account != null) UserScope(account, profile.id) else null
-        if (owner != null) UserProfilePreferences.warm(context, owner)
+        val current = owner?.let {
+            if (!settingsAlreadyLoaded && it.profileId !in users.enabledProfileIds(it.accountId))
+                AccountSyncManager.get(context).refreshManagedProfileIfDisabled(it)
+            check(users.selectedAccount.value == account) { "The account changed. Reopen profile setup." }
+            UserProfilePreferences.warm(context, it)
+            users.profiles.first().firstOrNull { entry -> entry.id == it.profileId }
+                ?: error("This profile is no longer available.")
+        }
         val portals = choices(context)
         val hidden = ProfilePortalAccess.hidden(context, owner)
         val selected = if (owner == null) emptySet() else portals.filter {
@@ -85,7 +92,7 @@ internal object ProfileSetupStore {
             ViewerDestinationKind.FLIXQUEST_LIVE -> ProfilePortalAccess.FLIXQUEST_LIVE
             else -> portals.firstOrNull { it.portal.cacheKey() == destination?.portalKey }?.key
         }
-        ProfileSetupDraft(profile ?: UserProfile(UUID.randomUUID().toString(), "", 0xFFE50914, "", UserProfileType.GENERAL),
+        ProfileSetupDraft(current ?: profile ?: UserProfile(UUID.randomUUID().toString(), "", 0xFFE50914, "", UserProfileType.GENERAL),
             account, profile != null, owner?.let { it.profileId in users.enabledProfileIds(it.accountId) } ?: true,
             ProfileBrowsePreferences.layout(context, owner), portals, selected, start,
             XtreamContentPreferences.read(context, owner), owner?.let { ParentalControls.policy(context, it) } ?: ProfileParentalPolicy(),

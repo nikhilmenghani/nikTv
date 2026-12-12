@@ -32,7 +32,8 @@ data class AccountDocument(
 
 data class SyncIdentity(val accountId: String, val login: String)
 data class SyncRepository(val owner: String, val branch: String, val url: String)
-data class RemoteAccount(val document: AccountDocument, val sha: String?, val needsUpgrade: Boolean = false)
+data class RemoteAccount(val document: AccountDocument, val sha: String?, val needsUpgrade: Boolean = false,
+    val emptyAccount: Boolean = document.records.isEmpty() && document.profileFiles.isEmpty())
 
 /** Bounded, account-isolated in-memory cache. Hashes are checked against the index
  * from a pinned commit on every run; process death simply causes a cold download. */
@@ -65,7 +66,7 @@ class SyncFailure(
 /** Only the explicitly entered account token reaches this transport. Never logs response bodies. */
 internal class GitHubSyncTransport(
     private val token: String,
-    private val http: OkHttpClient = OkHttpClient.Builder().callTimeout(40, TimeUnit.SECONDS).build(),
+    private val http: OkHttpClient = sharedHttpClient,
     private val pauseWrites: Boolean = true,
     commitMessage: String = DEFAULT_SYNC_COMMIT_MESSAGE,
     private val profileCache: ProfileSyncCache = ProfileSyncCache(),
@@ -77,6 +78,8 @@ internal class GitHubSyncTransport(
     private var fetchedHead: String? = null
     private var fetchedIndex: AccountDocument? = null
     private var fetchedProfiles: Map<String, AccountDocument> = emptyMap()
+    private var fetchedSelection: Set<String>? = null
+    private var fetchedRepository: SyncRepository? = null
 
     suspend fun identity(): SyncIdentity = withContext(Dispatchers.IO) {
         val user = call("GET", "/user")!!
@@ -86,7 +89,6 @@ internal class GitHubSyncTransport(
     suspend fun bootstrap(identity: SyncIdentity): SyncRepository = withContext(Dispatchers.IO) {
         val base = "/repos/${identity.login}/niktv-data"
         var repo = call("GET", base, missing = true)
-        val created = repo == null
         require(!readOnly || repo != null) { "No remote NikTV account exists yet. Use normal sync to set it up first." }
         if (repo == null) {
             repo = try {
@@ -94,7 +96,7 @@ internal class GitHubSyncTransport(
                     .put("auto_init", true).put("description", BOOTSTRAP_MARKER))!!
             } catch (failure: SyncFailure) {
                 // Another device can create it after our GET. Revalidate instead of claiming ownership.
-                if (failure.reconnect) throw failure
+                if (!failure.conflict) throw failure
                 call("GET", base, missing = true) ?: throw failure
             }
         }
@@ -107,10 +109,10 @@ internal class GitHubSyncTransport(
             require(!readOnly) { "The remote NikTV manifest is missing. Pull cancelled; local data is preserved." }
             val root = call("GET", "$base/git/trees/${encode(repository.branch)}", missing = true)
             val tree = root?.optJSONArray("tree")
-            val empty = tree == null || tree.length() == 0
+            val empty = tree?.length() == 0 || root == null && repo.optLong("size", -1) == 0L
             val resumable = repo.optString("description") == BOOTSTRAP_MARKER &&
                 tree != null && (0 until tree.length()).all { tree.getJSONObject(it).optString("path") == "README.md" }
-            require(created || empty || resumable) {
+            require(empty || resumable) {
                 "Existing niktv-data has no NikTV application marker. Rename that repository or choose a token for the correct account. Its contents were preserved."
             }
             val marker = JSONObject().put("application", "niktv").put("schemaVersion", 2)
@@ -143,31 +145,35 @@ internal class GitHubSyncTransport(
     private suspend fun fetchAccountAccessRecords(repository: SyncRepository, accountId: String): List<SyncRecord> {
         val head = call("GET", base(repository) + "/git/ref/heads/${encode(repository.branch)}")!!
             .getJSONObject("object").getString("sha")
-        val manifest = file(repository, "manifest.json", head)
+        return verifiedIndex(repository, accountId, head)?.records
             ?: throw SyncFailure("Could not verify the remote profiles. Retry after checking GitHub.")
-        validateManifest(JSONObject(manifest.first), accountId)
-        val content = file(repository, "account.json", head)
-            ?: throw SyncFailure("Could not verify the remote profiles. Retry after checking GitHub.")
-        val index = decodeDocument(content.first, accountId)
-        require(index.profileId == null && (index.schemaVersion == 1 ||
-            index.records.all { it.profileId.isBlank() || it.collection == "profile" })) { "Invalid account index." }
-        return index.records
     }
 
-    suspend fun fetch(repository: SyncRepository, accountId: String): RemoteAccount {
-        val head = call("GET", base(repository) + "/git/ref/heads/${encode(repository.branch)}")!!
-            .getJSONObject("object").getString("sha")
+    // The index and the manifest are immutable at the verified head. A different
+    // head (including a force push) requires both files to be checked again.
+    private suspend fun verifiedIndex(repository: SyncRepository, accountId: String, head: String): AccountDocument? {
+        profileCache.get(accountId, "account.json", head)?.let { return it }
         val manifest = file(repository, "manifest.json", head) ?: throw SyncFailure("NikTV manifest is missing. Reconnect after restoring it in GitHub.")
         validateManifest(JSONObject(manifest.first), accountId)
-        val content = file(repository, "account.json", head)
-        val index = content?.let { decodeDocument(it.first, accountId) } ?: AccountDocument(accountId = accountId)
+        val content = file(repository, "account.json", head)?.first ?: return null
+        val index = decodeDocument(content, accountId)
+        require(index.profileId == null && (index.schemaVersion == 1 ||
+            index.records.all { it.profileId.isBlank() || it.collection == "profile" })) { "Invalid account index." }
+        profileCache.put(accountId, "account.json", head, index, content.toByteArray(Charsets.UTF_8).size)
+        return index
+    }
+
+    suspend fun fetch(repository: SyncRepository, accountId: String, profileIds: Set<String>? = null): RemoteAccount {
+        fetchedHead = null
+        val selection = profileIds?.toSet()
+        val head = call("GET", base(repository) + "/git/ref/heads/${encode(repository.branch)}")!!
+            .getJSONObject("object").getString("sha")
+        val index = verifiedIndex(repository, accountId, head) ?: AccountDocument(accountId = accountId)
         val profiles = mutableMapOf<String, AccountDocument>()
         if (index.schemaVersion == 2) {
-            require(index.profileId == null && index.records.all { it.profileId.isBlank() || it.collection == "profile" }) {
-                "Invalid account index. Remote data was not overwritten."
-            }
             for ((id, sha) in index.profileFiles) {
                 require(UUID.fromString(id).toString() == id && SHA_PATTERN.matches(sha)) { "Invalid profile file identity." }
+                if (selection != null && id !in selection) continue
                 val document = profileCache.get(accountId, id, sha) ?: run {
                     val data = file(repository, "profiles/$id/account.json", head)
                         ?: throw SyncFailure("A profile data file is missing. Restore it in GitHub before retrying; local data is preserved.")
@@ -181,29 +187,51 @@ internal class GitHubSyncTransport(
                 profiles[id] = document
             }
         }
-        fetchedHead = head; fetchedIndex = index; fetchedProfiles = profiles
-        return RemoteAccount(index.copy(records = index.records + profiles.values.flatMap { it.records }), head,
-            needsUpgrade = content == null || index.schemaVersion == 1)
+        fetchedIndex = index; fetchedProfiles = profiles; fetchedSelection = selection; fetchedRepository = repository; fetchedHead = head
+        val records = if (index.schemaVersion == 2 || selection == null) index.records else index.records.filter {
+            it.profileId.isBlank() || it.collection == "profile" || it.profileId in selection
+        }
+        return RemoteAccount(index.copy(records = records + profiles.values.flatMap { it.records }), head,
+            needsUpgrade = index.schemaVersion == 1, emptyAccount = index.records.isEmpty() && index.profileFiles.isEmpty())
     }
 
     suspend fun upload(repository: SyncRepository, document: AccountDocument, sha: String?) {
         val head = fetchedHead
-        require(head != null && head == sha && fetchedIndex?.accountId == document.accountId) { "Fetch account data before uploading." }
+        val baseIndex = fetchedIndex
+        require(head != null && head == sha && baseIndex != null && baseIndex.accountId == document.accountId && fetchedRepository == repository) {
+            "Fetch this account and repository before uploading."
+        }
+        val selection = fetchedSelection
         val changes = JSONArray()
-        val files = mutableMapOf<String, String>()
+        // A skipped profile's index entry is already verified at the base head.
+        // Keep its blob untouched, even if this device knows none of its records.
+        val files = baseIndex.profileFiles.filterKeys { selection != null && it !in selection }.toMutableMap()
         val uploaded = mutableMapOf<String, Pair<AccountDocument, String>>()
         require(document.records.all { it.accountId == document.accountId }) { "Local records belong to another account." }
-        val grouped = document.records.filter { it.profileId.isNotBlank() && it.collection != "profile" }.groupBy { it.profileId }
-        val profileIds = (grouped.keys + document.records.filter { it.collection == "profile" }.map { it.recordId }).toSortedSet()
+        val localData = document.records.filter { it.profileId.isNotBlank() && it.collection != "profile" }
+        require(selection == null || localData.all { it.profileId in selection }) { "A changed profile was not fetched. Refresh it before retrying." }
+        val metadata = document.records.filter { it.profileId.isBlank() || it.collection == "profile" }
+        val roster = metadata.filter { it.collection == "profile" }.associateBy { it.recordId }
+        val untouchedRoster = baseIndex.records.filter {
+            selection != null && it.collection == "profile" && it.recordId !in selection && it.recordId !in roster
+        }
+        // V1 has no separate blobs. Preserve excluded records from the pinned
+        // monolith during its one-time migration without importing them locally.
+        val legacy = if (selection != null && baseIndex.schemaVersion == 1) baseIndex.records.filter {
+            it.profileId.isNotBlank() && it.collection != "profile" && it.profileId !in selection
+        } else emptyList()
+        val grouped = (localData + legacy).groupBy { it.profileId }
+        val profileIds = (grouped.keys + roster.keys + untouchedRoster.map { it.recordId }).toSortedSet()
         profileIds.forEach { id ->
+                if (id in files) return@forEach
                 val records = grouped[id].orEmpty()
                 require(UUID.fromString(id).toString() == id) { "Invalid profile UUID. Nothing was overwritten." }
-                val profile = AccountDocument(schemaVersion = 2, accountId = document.accountId,
-                    records = records.sortedWith(RECORD_ORDER), profileId = id)
                 val old = fetchedProfiles[id]
                 if (old != null && old.records.toSet() == records.toSet()) {
-                    files[id] = fetchedIndex!!.profileFiles.getValue(id)
+                    files[id] = baseIndex.profileFiles.getValue(id)
                 } else {
+                    val profile = AccountDocument(schemaVersion = 2, accountId = document.accountId,
+                        records = records.sortedWith(RECORD_ORDER), profileId = id)
                     val content = encodeDocument(profile)
                     files[id] = gitBlobSha(content)
                     changes.put(treeContent("profiles/$id/account.json", content))
@@ -213,17 +241,18 @@ internal class GitHubSyncTransport(
         // Profile identities/deletions live in the small index so the chooser never
         // needs to download viewing data just to learn who exists.
         val index = AccountDocument(schemaVersion = 2, accountId = document.accountId,
-            records = document.records.filter { it.profileId.isBlank() || it.collection == "profile" }.sortedWith(RECORD_ORDER),
+            records = (metadata + untouchedRoster).sortedWith(RECORD_ORDER),
             profileFiles = files)
-        changes.put(treeContent("account.json", encodeDocument(index)))
+        val indexContent = encodeDocument(index)
+        changes.put(treeContent("account.json", indexContent))
         val marker = JSONObject().put("application", "niktv").put("schemaVersion", 2)
             .put("accountId", document.accountId).put("dataFile", "account.json").put("profileLayout", "profiles/<uuid>/account.json")
-        if (fetchedIndex!!.schemaVersion == 1) changes.put(treeContent("manifest.json", marker.toString(2)))
+        if (baseIndex.schemaVersion == 1) changes.put(treeContent("manifest.json", marker.toString(2)))
         val commit = call("GET", base(repository) + "/git/commits/$head")!!
         val tree = call("POST", base(repository) + "/git/trees", JSONObject()
             .put("base_tree", commit.getJSONObject("tree").getString("sha")).put("tree", changes))!!
-        val previousIdentities = fetchedIndex!!.records.filter { it.collection == "profile" }.associateBy { it.recordId }
-        val identities = document.records.filter { it.collection == "profile" }.associateBy { it.recordId }
+        val previousIdentities = baseIndex.records.filter { it.collection == "profile" }.associateBy { it.recordId }
+        val identities = index.records.filter { it.collection == "profile" }.associateBy { it.recordId }
         val changedProfiles = uploaded.keys + (previousIdentities.keys + identities.keys).filter {
             previousIdentities[it] != identities[it]
         }
@@ -238,6 +267,7 @@ internal class GitHubSyncTransport(
         // fetch/merge retry. Until this succeeds none of these files are visible.
         call("PATCH", base(repository) + "/git/refs/heads/${encode(repository.branch)}",
             JSONObject().put("sha", created.getString("sha")).put("force", false))
+        profileCache.put(document.accountId, "account.json", created.getString("sha"), index, indexContent.toByteArray(Charsets.UTF_8).size)
         uploaded.forEach { (id, value) -> profileCache.put(document.accountId, id, files.getValue(id),
             value.first, value.second.toByteArray(Charsets.UTF_8).size) }
     }
@@ -319,7 +349,7 @@ internal class GitHubSyncTransport(
                 ?: reset?.toLongOrNull()?.times(1_000)?.minus(System.currentTimeMillis()) ?: 60_000
             return SyncFailure("GitHub rate limit reached. Sync will retry after the limit resets.", retryable = true, retryAfterMillis = wait.coerceAtLeast(60_000))
         }
-        if (code == 409 || code == 422 && (path.contains("/contents/") || path.contains("/git/refs/"))) return SyncFailure("Another device updated the account. Fetching and merging again.", conflict = true, retryable = true)
+        if (code == 409 || code == 422 && (path == "/user/repos" || path.contains("/contents/") || path.contains("/git/refs/"))) return SyncFailure("Another device updated the account. Fetching and merging again.", conflict = true, retryable = true)
         if (code == 403 || code == 404) {
             val capability = if (path == "/user/repos") "private repository creation (classic repo scope, or fine-grained Administration / Repository creation write)"
                 else "Contents read and write for your private niktv-data repository (and repository access for this token)"
@@ -341,6 +371,8 @@ internal class GitHubSyncTransport(
     }
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     companion object {
+        // Connections can be reused across syncs. Authorization belongs to each request.
+        private val sharedHttpClient by lazy { OkHttpClient.Builder().callTimeout(40, TimeUnit.SECONDS).build() }
         private val RECORD_ORDER = compareBy<SyncRecord>({ it.profileId }, { it.collection }, { it.recordId })
         private val SHA_PATTERN = Regex("[a-f0-9]{40}")
         private const val BOOTSTRAP_MARKER = "NikTV application data (niktv-sync-v1)"

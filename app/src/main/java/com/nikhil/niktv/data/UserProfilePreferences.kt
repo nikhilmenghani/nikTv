@@ -27,6 +27,7 @@ internal object UserProfilePreferences {
     private val snapshots = ConcurrentHashMap<String, OwnerSnapshot>()
     private const val PORTABLE = "portable_preferences"
     private const val LOCAL = "local_user_preferences"
+    private val mapNames = listOf(PORTABLE, LOCAL)
 
     private fun ownerKey(context: Context, owner: UserScope) = "${context.applicationContext.filesDir}|${owner.accountId}|${owner.profileId}"
     private fun snapshot(context: Context, owner: UserScope): OwnerSnapshot {
@@ -47,7 +48,7 @@ internal object UserProfilePreferences {
         val namespace = context.applicationContext.filesDir.absolutePath
         val registered = snapshots.values.filter { it.namespace == namespace }
         val live = registered.map { it.owner.accountId }.distinct().associateWith { accountId ->
-            users.dao.records(accountId).filter { it.collection == "profile" && !it.deleted }.map { it.recordId }.toSet()
+            users.dao.liveProfileIds(accountId).toSet()
         }
         registered.forEach { it.refresh(users, it.owner.profileId in live[it.owner.accountId].orEmpty()) }
     }
@@ -78,8 +79,8 @@ internal object UserProfilePreferences {
         private var previousRaw: Map<String, String> = emptyMap()
         init {
             observers.launch {
-                users.dao.observePreferences(owner.accountId, owner.profileId)
-                    .map { rows -> rows.filter { it.name == PORTABLE || it.name == LOCAL }.associate { it.name to it.value } }
+                users.dao.observePreferenceRows(owner.accountId, owner.profileId, mapNames)
+                    .map { rows -> rows.associate { it.name to it.value } }
                     .distinctUntilChanged().collect {
                         // Treat emissions only as invalidations. An old queued query must
                         // never roll the cache back after a newer local commit.
@@ -88,8 +89,8 @@ internal object UserProfilePreferences {
             }
         }
         suspend fun refresh(users: UserSyncStore, profileExists: Boolean) {
-            val raw = if (profileExists) users.dao.preferences(owner.accountId, owner.profileId)
-                .filter { it.name == PORTABLE || it.name == LOCAL }.associate { it.name to it.value } else emptyMap()
+            val raw = if (profileExists) users.dao.preferenceRows(owner.accountId, owner.profileId, mapNames)
+                .associate { it.name to it.value } else emptyMap()
             if (raw == previousRaw) return
             val next = raw.mapValues { (_, value) -> decodeMap(value).mapValues { (_, entry) ->
                 runCatching { storedValue(entry as? JsonObject) }.getOrNull()
@@ -142,7 +143,7 @@ internal object UserProfilePreferences {
         snapshot(context, owner)
         users.withEditLock { users.db.withTransaction {
             editProfile()
-            val rows = users.dao.preferences(owner.accountId, owner.profileId)
+            val rows = users.dao.preferenceRows(owner.accountId, owner.profileId, mapNames)
             val before = mutablePreferencesOf()
             val after = mutablePreferencesOf()
             changes.groupBy { if (it.portable) PORTABLE else LOCAL }.forEach { (name, edits) ->
@@ -185,8 +186,8 @@ internal object UserProfilePreferences {
             portable["sports_favorites_v2|favorite|${channel.key}"] = encoded(json.encodeToString(channel.copy(image = "", formats = emptyList(), direct = null, playlist = null)))
         }
         users.withEditLock { users.db.withTransaction {
-            if (users.dao.records(owner.accountId).any { it.collection == "account" && it.recordId == migrationId }) return@withTransaction
-            val rows = users.dao.preferences(owner.accountId, owner.profileId)
+            if (users.dao.record(owner.accountId, "", "account", migrationId) != null) return@withTransaction
+            val rows = users.dao.preferenceRows(owner.accountId, owner.profileId, mapNames)
             val before = mutablePreferencesOf()
             val after = mutablePreferencesOf()
             for ((name, values) in listOf("portable_preferences" to portable, "local_user_preferences" to local)) {
@@ -224,7 +225,7 @@ internal object UserProfilePreferences {
                 }
             }
         }
-        private suspend fun values(): Map<String, JsonElement> = decodeMap(users.dao.preferences(owner.accountId, owner.profileId).firstOrNull { it.name == name }?.value)
+        private suspend fun values(): Map<String, JsonElement> = decodeMap(users.dao.preferenceValue(owner.accountId, owner.profileId, name))
         private fun read(key: String): Any? = cached.current[name]?.get(prefix + key)
         override fun getAll(): MutableMap<String, *> = cached.current[name].orEmpty()
             .filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }

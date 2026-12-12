@@ -853,6 +853,9 @@ internal fun ModernSettingsScreen(
         if (!compactSettingsHeader) Text(activePage.title, style = if (shortWideSettings || activePage == SettingsPage.XTREAM_CONTENT) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold)
 
+        if (managedViewerId != null && (activePage == SettingsPage.VIEWER_PORTALS || activePage == SettingsPage.XTREAM_CONTENT) &&
+            !managedSettingsReady(managedViewerId!!)) return@Column
+
         if (activePage == SettingsPage.PROFILES) {
             SettingsSection("Account & sync", page = SettingsPage.PROFILES) {
                 SettingsLinkRow(SettingsPage.PROFILE_SYNC, "Sync this device with your GitHub profile")
@@ -2057,6 +2060,31 @@ internal fun ModernSettingsScreen(
 }
 
 @Composable
+private fun managedSettingsReady(profileId: String): Boolean {
+    val context = LocalContext.current
+    val users = remember(context) { com.nikhil.niktv.data.UserSyncStore.get(context) }
+    val account by users.selectedAccount.collectAsStateWithLifecycle()
+    val owner = account?.let { com.nikhil.niktv.data.UserScope(it, profileId) } ?: return false
+    return key(owner) {
+        var ready by remember { mutableStateOf(profileId in users.enabledProfileIds(owner.accountId)) }
+        var failure by remember { mutableStateOf<String?>(null) }
+        var attempt by remember { mutableIntStateOf(0) }
+        LaunchedEffect(attempt) {
+            if (!ready) try {
+                com.nikhil.niktv.data.AccountSyncManager.get(context).refreshManagedProfileIfDisabled(owner)
+                ready = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { failure = error.message ?: "Could not load profile settings." }
+        }
+        if (!ready) {
+            Text(failure ?: "Loading profile settings…", style = MaterialTheme.typography.bodyMedium)
+            if (failure != null) NikTvSecondaryActionButton({ failure = null; attempt++ }) { Text("Retry") }
+        }
+        ready
+    }
+}
+
+@Composable
 internal fun DeviceProfileSettings(manage: (String) -> Unit) {
     val context = LocalContext.current
     val store = remember(context) { com.nikhil.niktv.data.UserSyncStore.get(context) }
@@ -2184,7 +2212,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
             if (opensDashboard && draft.canOpen) openConfiguredViewer.invoke(saved)
             editingProfile = false
         }, onDelete = null, openAfterSave = opensDashboard,
-            load = { com.nikhil.niktv.data.ProfileSetupStore.load(context, profile) })
+            load = { com.nikhil.niktv.data.ProfileSetupStore.load(context, profile, settingsAlreadyLoaded = true) })
     }
     setupConnection?.let { connection -> androidx.compose.ui.window.Dialog(
         onDismissRequest = { setupConnection = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {

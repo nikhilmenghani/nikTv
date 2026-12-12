@@ -70,11 +70,19 @@ profiles/<profile-uuid>/account.json
 | `deviceId`, `mutationId` | Random installation ID and unique mutation ID used for deterministic ordering and exact acknowledgments |
 | `deleted` | Retained deletion record |
 
-Sync pins reads to one Git commit, reads the small index, and downloads only profile files whose indexed SHA is absent from the account-isolated in-memory cache. The cache is bounded to 8 MiB; process death/eviction causes a cold download. Records still merge individually in Room. Only changed profile files are uploaded, together with the updated index. Git tree creation, commit creation and a fast-forward-only ref update publish all files atomically in one visible commit, preserving unrelated repository files. A stale branch head causes bounded fetch/merge/retry; an interrupted pre-publication upload cannot expose partial files. This saves transfer bytes for larger accounts, but adds Git API requests (three writes per normal publication), so a cold/small-account sync is not guaranteed faster.
+Under **Settings → Profiles & portals**, choose a person and turn on **Show and sync on this device**. The account index carries the roster and the Git SHA of each profile file. Routine sync downloads viewing data for enabled people. A device with no enabled people can load the roster without downloading anyone’s history. Enabling another person includes them on the next sync.
+
+Explicitly managing a disabled person can read that person’s file to retrieve their configuration. Pending portal or managed preference changes include that file in the next merge, preserving its cloud viewing data. A rename or PIN change lives in the roster. A pending profile deletion includes the target file so cloud-only records can be marked deleted. An explicit Dev pull from the chooser reads the roster, while a pull from a selected profile reads that person’s data.
+
+Reads use one Git commit. The account-isolated 8 MiB in-memory cache can reuse a verified index at the same commit and profile files with unchanged SHAs. A cold sync downloads only its requested partitions. If a selected person’s file changes, its next transfer still contains their whole file. Each upload keeps the existing Git SHA for skipped profiles. Changed files and the updated index become visible in one fast-forward commit. If another device publishes first, NikTV fetches the new head and merges again.
+
+In the three-profile fixture in `ProfilePartitionSyncTest`, fetching all three profile files transferred 18,201 response-body bytes. Selecting one transferred 6,067 bytes. Repeating the same selection at an unchanged commit transferred zero profile-file bytes. These counts exclude the account index, HTTP headers and connection setup.
 
 Version 1 account snapshots are read and migrated without changing UUIDs or record identities. The manifest, small index and per-profile files switch to version 2 in the same commit; interruption leaves version 1 readable. Earlier apps reject the version 2 manifest and preserve their queued local changes until upgraded. Upgrade all devices before allowing a new build to migrate the repository. Payload entries retain legacy preference names. Unknown properties are tolerated in a supported schema; newer schemas block all writes. Each file is limited to 16 MiB with an actionable error, never truncation.
 
 ## Merge, durability, deletion, and retry
+
+Overlapping launch, playback and profile-save requests for the same account share a sync job. A change arriving during an active pass schedules a follow-up to pick up late edits. A GitHub retry delay sets the earliest retry time. Permanent data errors leave changes queued for repair.
 
 Room stores records, local projections, local portal mappings, and an outbox. A viewing change and its queued mutation commit in the same transaction. Writes are local first. Sync fetches remote data, merges per record, and uploads only when the resulting document differs. A SHA conflict causes a fresh fetch/merge and at most four upload attempts. An interrupted successful upload is safe to retry because mutation IDs and per-record ordering are idempotent.
 

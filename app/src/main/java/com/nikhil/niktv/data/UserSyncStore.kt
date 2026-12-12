@@ -75,6 +75,20 @@ data class LocalPortalMapping(val accountId: String, val localKey: String, val p
 @Dao
 interface UserSyncDao {
     @Query("SELECT * FROM sync_records WHERE accountId = :accountId") suspend fun records(accountId: String): List<SyncRecord>
+    @Query("SELECT * FROM sync_records WHERE accountId=:accountId AND profileId=:profileId AND collection=:collection AND recordId=:recordId")
+    suspend fun record(accountId: String, profileId: String, collection: String, recordId: String): SyncRecord?
+    @Query("SELECT COALESCE(MAX(revision), 0) FROM sync_records WHERE accountId=:accountId")
+    suspend fun maxRevision(accountId: String): Long
+    @Query("SELECT * FROM sync_records WHERE accountId=:accountId AND profileId=:profileId")
+    suspend fun profileRecords(accountId: String, profileId: String): List<SyncRecord>
+    @Query("SELECT * FROM sync_records WHERE accountId=:accountId AND (profileId='' OR collection='profile')")
+    suspend fun rosterRecords(accountId: String): List<SyncRecord>
+    @Query("SELECT recordId FROM sync_records WHERE accountId=:accountId AND collection='profile' AND deleted=1")
+    suspend fun deletedProfileIds(accountId: String): List<String>
+    @Query("SELECT * FROM sync_records WHERE accountId=:accountId AND profileId IN (:profileIds) AND profileId!='' AND collection!='profile'")
+    suspend fun profileContents(accountId: String, profileIds: List<String>): List<SyncRecord>
+    @Query("SELECT recordId FROM sync_records WHERE accountId=:accountId AND collection='profile' AND deleted=0")
+    suspend fun liveProfileIds(accountId: String): List<String>
     @Query("""SELECT EXISTS(SELECT 1 FROM sync_records WHERE accountId=:accountId AND profileId=:profileId
         AND collection=:collection AND recordId=:recordId AND deleted=0)""")
     suspend fun hasLiveRecord(accountId: String, profileId: String, collection: String, recordId: String): Boolean
@@ -98,6 +112,10 @@ interface UserSyncDao {
     @Query("DELETE FROM sync_outbox WHERE accountId = :accountId AND mutationId IN (:ids)") suspend fun acknowledge(accountId: String, ids: List<String>)
     @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId") suspend fun preferences(accountId: String, profileId: String): List<UserLocalPreference>
     @Query("SELECT value FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId AND name=:name") suspend fun preferenceValue(accountId: String, profileId: String, name: String): String?
+    @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId AND name IN (:names)")
+    suspend fun preferenceRows(accountId: String, profileId: String, names: List<String>): List<UserLocalPreference>
+    @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId AND profileId=:profileId AND name IN (:names)")
+    fun observePreferenceRows(accountId: String, profileId: String, names: List<String>): Flow<List<UserLocalPreference>>
     @Query("SELECT * FROM user_local_preferences WHERE accountId=:accountId") suspend fun allPreferences(accountId: String): List<UserLocalPreference>
     @Query("SELECT value FROM user_local_preferences WHERE name = :name AND (:accountId IS NULL OR accountId != :accountId OR profileId != :profileId)")
     suspend fun otherProfilePreferenceValues(name: String, accountId: String?, profileId: String?): List<String>
@@ -230,11 +248,15 @@ class UserSyncStore private constructor(private val context: Context) {
         owner.accountId.toLongOrNull() != null && runCatching { UUID.fromString(owner.profileId) }.isSuccess &&
             dao.profilePayloadsById(owner.accountId, owner.profileId).any {
                 runCatching { json.decodeFromString<UserProfile>(it).id == owner.profileId }.getOrDefault(false) }
-    private fun forgetViewer(owner: UserScope) {
+    private fun forgetViewer(owner: UserScope, deleted: Boolean = false) {
+        val enabled = if (deleted) enabledProfileIds(owner.accountId) else emptySet()
+        val removeFromSync = owner.profileId in enabled
         local.edit().apply {
             if (local.getString("profile_${owner.accountId}", null) == owner.profileId) remove("profile_${owner.accountId}")
+            if (removeFromSync) putStringSet("enabled_profiles_${owner.accountId}", enabled - owner.profileId)
             remove(destinationKey(owner)); remove(portalKey(owner))
         }.commit()
+        if (removeFromSync) enabledRevision.value += 1
         if (scope.value == owner) scope.value = null
     }
     fun clearSelection() { scope.value = null }
@@ -260,9 +282,9 @@ class UserSyncStore private constructor(private val context: Context) {
         UUID.fromString(profile.id)
         val accountId = requireNotNull(account.value)
         db.withTransaction {
-            require(dao.records(accountId).none { it.collection == "profile" && it.recordId == profile.id && it.deleted }) { "This profile was deleted on another device. Create a new profile to continue." }
-            val existing = dao.records(accountId).firstOrNull { it.collection == "profile" && it.recordId == profile.id && !it.deleted }
-                ?.let { json.decodeFromString<UserProfile>(it.payload) }
+            val row = dao.record(accountId, profile.id, "profile", profile.id)
+            require(row?.deleted != true) { "This profile was deleted on another device. Create a new profile to continue." }
+            val existing = row?.let { json.decodeFromString<UserProfile>(it.payload) }
             // Ordinary profile edits must not overwrite a newer PIN from another screen/device.
             mutate(UserScope(accountId, profile.id), "profile", profile.id,
                 json.encodeToString(profile.copy(name = profile.name.trim(),
@@ -276,7 +298,7 @@ class UserSyncStore private constructor(private val context: Context) {
         require(adminPinValue == null || ProfilePin.matchesStored(verifier, adminPinValue)) { "PIN copy does not match its verifier." }
         val accountId = requireNotNull(account.value)
         db.withTransaction {
-            val row = dao.records(accountId).first { it.collection == "profile" && it.recordId == profileId && !it.deleted }
+            val row = requireNotNull(dao.record(accountId, profileId, "profile", profileId)?.takeUnless { it.deleted }) { "This profile is no longer available." }
             val current = json.decodeFromString<UserProfile>(row.payload)
             check(!onlyIfUnset || current.pinVerifier == null) { "This profile's password has changed. Reopen the profile." }
             val updated = current.copy(pinVerifier = verifier, adminPinValue = adminPinValue)
@@ -287,19 +309,30 @@ class UserSyncStore private constructor(private val context: Context) {
     suspend fun deleteProfile(profileId: String) = withEditLock {
         val accountId = requireNotNull(account.value)
         db.withTransaction {
-            dao.records(accountId).filter { it.profileId == profileId && !it.deleted }.forEach {
+            dao.profileRecords(accountId, profileId).filterNot { it.deleted }.forEach {
                 mutate(UserScope(accountId, profileId), it.collection, it.recordId, it.payload, deleted = true)
             }
         }
-        forgetViewer(UserScope(accountId, profileId))
+        forgetViewer(UserScope(accountId, profileId), deleted = true)
     }
-    suspend fun snapshot(accountId: String): List<SyncRecord> = withEditLock { db.withTransaction {
-        val maps = dao.mappings(accountId)
-        dao.records(accountId).map { it.profileId }.filter { it.isNotBlank() }.distinct().forEach { id ->
-            val owner = UserScope(accountId, id)
-            redactPrivateViewing(owner, maps, privateViewingKeys(owner, maps))
+    private suspend fun scopedRecords(accountId: String, profileIds: Set<String>?, roster: List<SyncRecord>? = null): List<SyncRecord> {
+        if (profileIds == null) return dao.records(accountId)
+        return buildList {
+            addAll(roster ?: dao.rosterRecords(accountId))
+            profileIds.chunked(400).forEach { addAll(dao.profileContents(accountId, it)) }
         }
-        dao.records(accountId)
+    }
+
+    suspend fun snapshot(accountId: String, profileIds: Set<String>? = null): List<SyncRecord> = withEditLock { db.withTransaction {
+        val records = scopedRecords(accountId, profileIds)
+        val maps = dao.mappings(accountId)
+        var redacted = false
+        records.groupBy { it.profileId }.forEach { (id, owned) ->
+            if (id.isBlank() || profileIds != null && id !in profileIds) return@forEach
+            val owner = UserScope(accountId, id)
+            if (redactPrivateViewing(owner, maps, privateViewingKeys(owner, maps), owned)) redacted = true
+        }
+        if (redacted) scopedRecords(accountId, profileIds) else records
     } }
     suspend fun backupLocalPreferences(accountId: String): List<UserLocalPreference> = withEditLock { db.withTransaction {
         dao.allPreferences(accountId).filter { it.name !in setOf("offline_media_downloads", "private_viewing_keys") }.map { row ->
@@ -340,7 +373,7 @@ class UserSyncStore private constructor(private val context: Context) {
     suspend fun restoreBackupRecords(accountId: String, records: List<SyncRecord>) = withEditLock { db.withTransaction {
         require(records.all { it.accountId == accountId }) { "This backup belongs to another account." }
         records.forEach { item -> mutate(UserScope(accountId, item.profileId), item.collection, item.recordId, item.payload, item.deleted) }
-        records.map { it.profileId }.distinct().filter { it.isNotBlank() }.forEach { rebuildPreferences(UserScope(accountId, it), dao.records(accountId)) }
+        records.map { it.profileId }.distinct().filter { it.isNotBlank() }.forEach { rebuildPreferences(UserScope(accountId, it), dao.profileRecords(accountId, it)) }
     } }
     suspend fun pending(accountId: String): List<SyncRecord> = dao.pending(accountId).map { json.decodeFromString(it.record) }
     suspend fun acknowledge(accountId: String, mutationIds: Collection<String>) {
@@ -359,30 +392,43 @@ class UserSyncStore private constructor(private val context: Context) {
         require(incoming.all { it.revision >= 0 && it.generation >= 0 && it.payload.length <= 1_000_000 }) { "Invalid sync record." }
         val maps = dao.mappings(owner.accountId)
         val privateKeys = privateViewingKeys(owner, maps, incoming)
+        val deletedProfile = incoming.any { it.collection == "profile" && it.recordId == owner.profileId && it.deleted }
         val queued = pending(owner.accountId).filter { it.profileId == owner.profileId }.map { it.mutationId }
         dao.deleteProfileRecords(owner.accountId, owner.profileId)
         incoming.forEach { record ->
             // A read-only pull must never enqueue privacy cleanup for a later upload.
-            dao.put(if (!record.deleted && privateViewingRecord(record, maps, privateKeys))
+            dao.put(if (!record.deleted && (deletedProfile && record.collection != "profile" || privateViewingRecord(record, maps, privateKeys)))
                 record.copy(payload = "{}", deleted = true) else record)
         }
         acknowledge(owner.accountId, queued)
-        rebuildPreferences(owner, dao.records(owner.accountId), preserveDeviceOnly = false)
-        if (incoming.any { it.collection == "profile" && it.deleted }) forgetViewer(owner)
+        rebuildPreferences(owner, dao.profileRecords(owner.accountId, owner.profileId), preserveDeviceOnly = false)
+        if (deletedProfile) forgetViewer(owner, deleted = true)
     } }
     suspend fun merge(accountId: String, records: List<SyncRecord>) = withEditLock { db.withTransaction {
         require(records.all { it.accountId == accountId }) { "Remote data belongs to another account." }
-        val current = dao.records(accountId).associateBy { Triple(it.profileId, it.collection, it.recordId) }.toMutableMap()
-        val pendingIds = pending(accountId).mapTo(mutableSetOf()) { it.mutationId }
-        var revision = maxOf(current.values.maxOfOrNull { it.revision } ?: 0L,
-            records.maxOfOrNull { it.revision } ?: 0L)
+        val roster = dao.rosterRecords(accountId)
+        val contentOwners = buildSet {
+            roster.filter { it.collection == "profile" && it.deleted }.forEach { add(it.recordId) }
+            records.filter { it.profileId.isNotBlank() && (it.collection != "profile" || it.deleted) }.forEach { add(it.profileId) }
+        }
+        val current = scopedRecords(accountId, contentOwners, roster)
+            .associateBy { Triple(it.profileId, it.collection, it.recordId) }.toMutableMap()
+        val queuedBeforeMerge = pending(accountId)
+        val pendingIds = queuedBeforeMerge.mapTo(mutableSetOf()) { it.mutationId }
+        var revision = maxOf(dao.maxRevision(accountId), records.maxOfOrNull { it.revision } ?: 0L)
         val affected = mutableSetOf<UserScope>()
+        val remoteWinners = mutableMapOf<Triple<String, String, String>, SyncRecord>()
         val maps = dao.mappings(accountId)
-        val privateKeys = records.map { it.profileId }.distinct().associateWith { profileId ->
-            privateViewingKeys(UserScope(accountId, profileId), maps, records.filter { it.profileId == profileId })
+        val privateKeys = records.filter { it.profileId in contentOwners }.groupBy { it.profileId }.mapValues { (profileId, incoming) ->
+            privateViewingKeys(UserScope(accountId, profileId), maps, incoming)
         }
         records.forEach { incoming ->
+            require(incoming.revision >= 0 && incoming.generation >= 0 && incoming.payload.length <= 1_000_000) { "Invalid sync record." }
+            val key = Triple(incoming.profileId, incoming.collection, incoming.recordId)
+            if (remoteWinners[key]?.newerThan(incoming) != true) remoteWinners[key] = incoming
+            val old = current[key]
             val remote = if (!incoming.deleted && privateViewingRecord(incoming, maps, privateKeys[incoming.profileId].orEmpty())) {
+                if (old?.deleted == true && old.payload == "{}" && old.newerThan(incoming)) return@forEach
                 // Never import another device's private viewing. Publish only an empty
                 // deletion marker to remove an entry uploaded by an older app version.
                 incoming.copy(payload = "{}", deleted = true, generation = incoming.generation + 1,
@@ -390,9 +436,6 @@ class UserSyncStore private constructor(private val context: Context) {
                     dao.enqueue(SyncOutbox(it.mutationId, accountId, json.encodeToString(it)))
                 }
             } else incoming
-            require(remote.revision >= 0 && remote.generation >= 0 && remote.payload.length <= 1_000_000) { "Invalid sync record." }
-            val key = Triple(remote.profileId, remote.collection, remote.recordId)
-            val old = current[key]
             if (old != null && old.collection == "profile" && !old.deleted && !remote.deleted) {
                 val winner = if (remote.newerThan(old)) remote else old
                 val other = if (winner === remote) old else remote
@@ -429,6 +472,7 @@ class UserSyncStore private constructor(private val context: Context) {
                 dao.put(rebased)
                 dao.enqueue(SyncOutbox(rebased.mutationId, accountId, json.encodeToString(rebased)))
                 current[key] = rebased
+                if (rebased.payload != old.payload) affected += UserScope(accountId, old.profileId)
                 return@forEach
             }
             if (old != null && !old.deleted && !remote.deleted && (old.collection in setOf("history", "favorites", "series") ||
@@ -452,19 +496,34 @@ class UserSyncStore private constructor(private val context: Context) {
                 affected += UserScope(accountId, remote.profileId)
             }
         }
+        val deletedProfiles = current.values.filter { it.collection == "profile" && it.deleted }.mapTo(mutableSetOf()) { it.recordId }
+        // Another device can create a completely new child before seeing the profile deletion.
+        // Apply the winning parent after the batch, regardless of the order of its records.
+        if (deletedProfiles.isNotEmpty()) {
+            current.entries.forEach { entry ->
+                val child = entry.value
+                if (child.profileId in deletedProfiles && child.collection != "profile" && !child.deleted) {
+                    val removed = child.copy(payload = "{}", deleted = true, generation = child.generation + 1,
+                        revision = ++revision, deviceId = deviceId, mutationId = UUID.randomUUID().toString())
+                    dao.put(removed)
+                    dao.enqueue(SyncOutbox(removed.mutationId, accountId, json.encodeToString(removed)))
+                    entry.setValue(removed)
+                    affected += UserScope(accountId, child.profileId)
+                }
+            }
+        }
         // A validated remote winner proves older queued mutations for that same record are
         // superseded. Do not discard unrelated mutations or anything newer than the download.
-        val remoteWinners = records.associateBy { Triple(it.profileId, it.collection, it.recordId) }
-        val superseded = dao.pending(accountId).mapNotNull { queued ->
-            val pending = json.decodeFromString<SyncRecord>(queued.record)
+        val superseded = queuedBeforeMerge.mapNotNull { pending ->
             val downloaded = remoteWinners[Triple(pending.profileId, pending.collection, pending.recordId)]
-            if (downloaded != null && (downloaded.mutationId == pending.mutationId || downloaded.newerThan(pending))) queued.mutationId else null
+            if (downloaded != null && (downloaded.mutationId == pending.mutationId || downloaded.newerThan(pending))) pending.mutationId else null
         }
         superseded.chunked(400).forEach { dao.acknowledge(accountId, it) }
-        affected.filter { it.profileId.isNotBlank() }.forEach { rebuildPreferences(it, current.values.toList()) }
-        current.values.filter { it.collection == "profile" && it.deleted }.forEach {
-            forgetViewer(UserScope(accountId, it.recordId))
+        if (affected.isNotEmpty()) {
+            val byProfile = current.values.groupBy { it.profileId }
+            affected.filter { it.profileId in contentOwners }.forEach { rebuildPreferences(it, byProfile[it.profileId].orEmpty()) }
         }
+        deletedProfiles.forEach { forgetViewer(UserScope(accountId, it), deleted = true) }
     } }
 
     fun observeAdminVerifier(accountId: String) = dao.observeRecords(accountId).map { rows ->
@@ -478,9 +537,8 @@ class UserSyncStore private constructor(private val context: Context) {
     } }
 
     internal suspend fun mutate(owner: UserScope, collection: String, recordId: String, payload: String, deleted: Boolean = false) {
-        val records = dao.records(owner.accountId)
-        val revision = (records.maxOfOrNull { it.revision } ?: 0L) + 1L
-        val prior = records.firstOrNull { it.profileId == owner.profileId && it.collection == collection && it.recordId == recordId }
+        val revision = dao.maxRevision(owner.accountId) + 1L
+        val prior = dao.record(owner.accountId, owner.profileId, collection, recordId)
         val generation = (prior?.generation ?: 0L) + if (prior != null && prior.deleted != deleted) 1L else 0L
         val record = SyncRecord(owner.accountId, owner.profileId, collection, recordId, payload, revision, deviceId, UUID.randomUUID().toString(), deleted, generation)
         dao.put(record)
@@ -516,6 +574,7 @@ class UserSyncStore private constructor(private val context: Context) {
     suspend fun associatePortal(owner: UserScope, profile: PortalProfile) {
         val portalId = registerPortal(owner.accountId, profile)
         db.withTransaction {
+            if (dao.record(owner.accountId, owner.profileId, "profile", owner.profileId)?.deleted == true) return@withTransaction
             if (dao.hasLiveRecord(owner.accountId, owner.profileId, "portals", portalId)) return@withTransaction
             mutate(owner, "portals", portalId, buildJsonObject {
                 put("id", portalId); put("type", profile.portalType.name); put("name", profile.portalType.name.lowercase().replaceFirstChar { it.uppercase() })
@@ -537,7 +596,7 @@ class UserSyncStore private constructor(private val context: Context) {
         UUID.fromString(portalId)
         withEditLock { db.withTransaction {
             dao.putMapping(LocalPortalMapping(owner.accountId, profile.cacheKey(), portalId))
-            rebuildPreferences(owner, dao.records(owner.accountId))
+            rebuildPreferences(owner, dao.profileRecords(owner.accountId, owner.profileId))
         } }
     }
     internal suspend fun project(base: Preferences, owner: UserScope): Preferences = project(accountPreferences(base, owner.accountId), dao.preferences(owner.accountId, owner.profileId))
@@ -556,7 +615,7 @@ class UserSyncStore private constructor(private val context: Context) {
     internal suspend fun persist(owner: UserScope, before: Preferences, after: Preferences) = db.withTransaction {
         // Late playback callbacks can still hold a removed profile's immutable scope. Keep the
         // deletion authoritative and discard those writes instead of resurrecting child rows.
-        if (dao.records(owner.accountId).any { it.collection == "profile" && it.recordId == owner.profileId && it.deleted }) return@withTransaction
+        if (dao.record(owner.accountId, owner.profileId, "profile", owner.profileId)?.deleted == true) return@withTransaction
         val maps = dao.mappings(owner.accountId)
         val privateKeys = privateViewingKeys(owner, maps, history = listOfNotNull(
             before[stringPreferencesKey("recently_played")], after[stringPreferencesKey("recently_played")]))
@@ -577,10 +636,11 @@ class UserSyncStore private constructor(private val context: Context) {
             }
         }
         redactPrivateViewing(owner, maps, privateKeys)
+        Unit
     }
 
     internal suspend fun importPreferences(owner: UserScope, source: Preferences, migrationId: String) = withEditLock { db.withTransaction {
-        if (dao.records(owner.accountId).any { it.collection == "account" && it.recordId == migrationId }) return@withTransaction
+        if (dao.record(owner.accountId, "", "account", migrationId) != null) return@withTransaction
         val before = project(source, emptyList())
         val after = before.toMutablePreferences().apply {
             SCOPED_KEYS.forEach { name -> source[stringPreferencesKey(name)]?.let { this[stringPreferencesKey(name)] = it } }
@@ -647,7 +707,7 @@ class UserSyncStore private constructor(private val context: Context) {
     /** Deny-list is device/profile-local and survives history clearing and category refresh. */
     private suspend fun privateViewingKeys(owner: UserScope, maps: List<LocalPortalMapping>,
         records: List<SyncRecord> = emptyList(), history: List<String> = emptyList()): Set<String> {
-        val preferences = dao.preferences(owner.accountId, owner.profileId).associate { it.name to it.value }
+        val preferences = dao.preferenceRows(owner.accountId, owner.profileId, listOf("private_viewing_keys", "recently_played")).associate { it.name to it.value }
         val keys = runCatching { json.decodeFromString<Set<String>>(preferences["private_viewing_keys"].orEmpty()) }.getOrDefault(emptySet()).toMutableSet()
         val entries = (history + listOfNotNull(preferences["recently_played"]))
             .flatMap { runCatching { json.parseToJsonElement(it).jsonArray.toList() }.getOrDefault(emptyList()) } +
@@ -681,9 +741,12 @@ class UserSyncStore private constructor(private val context: Context) {
             (entry as? JsonObject)?.get("key")?.jsonPrimitive?.content?.let { it in keys } == true
     }
 
-    private suspend fun redactPrivateViewing(owner: UserScope, maps: List<LocalPortalMapping>, keys: Set<String>) {
-        dao.records(owner.accountId).filter { it.profileId == owner.profileId && !it.deleted && privateViewingRecord(it, maps, keys) }
-            .forEach { mutate(owner, it.collection, it.recordId, "{}", deleted = true) }
+    private suspend fun redactPrivateViewing(owner: UserScope, maps: List<LocalPortalMapping>, keys: Set<String>,
+        records: List<SyncRecord>? = null): Boolean {
+        val owned = records ?: dao.profileRecords(owner.accountId, owner.profileId)
+        val protectedRecords = owned.filter { !it.deleted && privateViewingRecord(it, maps, keys) }
+        protectedRecords.forEach { mutate(owner, it.collection, it.recordId, "{}", deleted = true) }
+        return protectedRecords.isNotEmpty()
     }
 
     private fun privateViewingEntry(name: String, item: JsonElement, maps: List<LocalPortalMapping>, keys: Set<String>): Boolean =

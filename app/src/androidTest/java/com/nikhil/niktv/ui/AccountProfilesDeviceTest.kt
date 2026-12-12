@@ -108,16 +108,16 @@ class AccountProfilesDeviceTest {
         val first = store.createProfile("Opt-in fixture")
         val settingsVisible = mutableStateOf(true)
         try {
+            ProfileAdministration.lock()
             assertFalse(store.enabledProfileIds("999910011").contains(first.id))
             fixture({
                 if (settingsVisible.value) CompositionLocalProvider(LocalSettingsPage provides SettingsPage.PROFILES) { DeviceProfileSettings(manage = {}) }
                 else UserProfilesScreen(emptyList(), AccountSyncState(initialized = true), null,
                     {}, { _, _, _, _, _ -> }, {}, {}, {}, onSettings = {})
             }) {
-                await("Regular settings cannot manage other profiles") { find("Profile settings are managed by the administrator in NikTV Dev.") != null }
-                assertNull(find(first.name))
-                assertTrue(ProfileAdministration.unlock("999910011", "2564"))
-                await("Admin sees disabled profiles in Settings") { find(first.name) != null }
+                await("Regular settings list the disabled profile for opt-in") { find(first.name) != null }
+                assertNull(find("Add profile"))
+                assertNull(find("Delete profile"))
                 screenshot("profile-opt-in-settings.png")
                 kotlinx.coroutines.runBlocking { store.setProfileEnabled(first.id, true) }
                 assertTrue(store.enabledProfileIds("999910011").contains(first.id))

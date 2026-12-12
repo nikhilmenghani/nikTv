@@ -269,6 +269,32 @@ class UserSyncStoreTest {
         assertEquals(media.logo, restored.logo)
         assertEquals(media.command, restored.command)
     }
+    @Test fun pendingLocalViewingImmediatelyShowsNewRemoteArtworkWithoutRewinding(): Unit = runBlocking {
+        users.selectAccount("101")
+        users.initializeDefaults("101")
+        val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
+        users.selectProfile(owner.profileId)
+        val portal = PortalProfile("Fixture", "https://provider.invalid", "")
+        users.associatePortal(owner, portal)
+        val store = ProfileStore(context, memoryPreferences())
+        val movie = MediaItem("movie", "Fixture", null, "/media/movie")
+        store.saveRecentlyPlayed(listOf(RecentItem(FavoriteKind.MOVIE, movie, playedAtMillis = 5000, profileKey = portal.cacheKey())))
+        val local = users.pending("101").single { it.collection == "history" }
+        val payload = Json.parseToJsonElement(local.payload).jsonObject
+        val entry = payload.getValue("entry").jsonObject
+        val poster = "https://image.tmdb.org/t/p/w342/remote.jpg"
+        val media = JsonObject(entry.getValue("media").jsonObject + mapOf(
+            "externalTmdbId" to JsonPrimitive(1001), "logo" to JsonPrimitive(poster)))
+        val olderViewing = JsonObject(entry + mapOf("media" to media, "playedAtMillis" to JsonPrimitive(1000)))
+        users.merge("101", listOf(local.copy(payload = JsonObject(payload + ("entry" to olderViewing)).toString(),
+            revision = local.revision + 10, deviceId = "other", mutationId = "matched-on-other-device")))
+
+        val visible = store.recentlyPlayed.first().single()
+        assertEquals(5000L, visible.playedAtMillis)
+        assertEquals(poster, visible.media.logo)
+        assertEquals(1001, visible.media.externalTmdbId)
+        assertEquals(movie.command, visible.media.command)
+    }
     @Test fun changedConfirmedMovieIdentityDoesNotReuseThePreviousMoviesArtwork(): Unit = runBlocking {
         users.selectAccount("101"); users.initializeDefaults("101")
         val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
@@ -338,8 +364,10 @@ class UserSyncStoreTest {
         assertEquals("{}", redacted.payload)
         assertTrue(redacted.generation > old.generation)
         assertTrue(ProfileStore(context, memoryPreferences()).recentlyPlayed.first().isEmpty())
+        val outstanding = users.pending("101")
         users.merge("101", listOf(old))
-        assertTrue(users.snapshot("101").single { it.recordId == old.recordId }.deleted)
+        assertEquals(redacted, users.snapshot("101").single { it.recordId == old.recordId })
+        assertEquals(outstanding, users.pending("101"))
     }
 
     @Test fun pendingViewingWinsConcurrentUploadButCachedViewingAndDeletesDoNot(): Unit = runBlocking {
@@ -369,6 +397,61 @@ class UserSyncStoreTest {
         users.disconnect()
         context.getSharedPreferences("niktv_legacy_assignment", 0).edit().clear().commit()
         Unit
+    }
+
+    @Test fun scopedSnapshotIncludesTheFullRosterAndOnlyRequestedViewingData(): Unit = runBlocking {
+        users.selectAccount("101")
+        users.initializeDefaults("101")
+        val profiles = users.profiles.first()
+        users.db.withTransaction {
+            profiles.forEach { users.mutate(UserScope("101", it.id), "progress", "fixture", "{}") }
+            users.mutate(UserScope("202", profiles.first().id), "progress", "different-account", "{}")
+        }
+        val roster = users.snapshot("101", emptySet())
+        assertEquals(profiles.map { it.id }.toSet(), roster.filter { it.collection == "profile" }.map { it.recordId }.toSet())
+        assertTrue(roster.any { it.collection == "account" })
+        assertFalse(roster.any { it.collection == "progress" })
+        val selected = users.snapshot("101", setOf(profiles.first().id))
+        assertEquals(roster.toSet(), selected.filterNot { it.collection == "progress" }.toSet())
+        assertEquals(profiles.first().id, selected.single { it.collection == "progress" }.profileId)
+        assertEquals(2, users.snapshot("101").count { it.collection == "progress" })
+        assertTrue(selected.all { it.accountId == "101" })
+    }
+
+    @Test fun remoteRosterRenameKeepsTheViewersExistingLibrary(): Unit = runBlocking {
+        users.selectAccount("101")
+        users.initializeDefaults("101")
+        val person = users.profiles.first().first()
+        users.selectProfile(person.id)
+        val store = ProfileStore(context, memoryPreferences())
+        val movie = MediaItem("m1", "Fixture", null, null)
+        store.saveRecentlyPlayed(listOf(RecentItem(FavoriteKind.MOVIE, movie)))
+        val personRecord = users.snapshot("101", emptySet()).single { it.recordId == person.id }
+        val renamed = personRecord.copy(payload = Json.encodeToString(person.copy(name = "Renamed")),
+            revision = personRecord.revision + 10, deviceId = "other", mutationId = "rename")
+        users.merge("101", listOf(renamed))
+        assertEquals("Renamed", users.profiles.first().single { it.id == person.id }.name)
+        assertEquals(movie.id, store.recentlyPlayed.first().single().media.id)
+    }
+
+    @Test fun aPreviouslyUnknownChildFromADeletedProfileCannotReturnOnTheNextSync(): Unit = runBlocking {
+        users.selectAccount("101")
+        users.initializeDefaults("101")
+        val deleted = UserScope("101", users.profiles.first().first().id)
+        users.deleteProfile(deleted.profileId)
+        val portal = PortalProfile("Fixture", "https://provider.invalid", "")
+        users.associatePortal(deleted, portal)
+        assertFalse(users.hasPortalAssociation(deleted, portal))
+        val unseen = SyncRecord("101", deleted.profileId, "progress", "new-on-another-device", "{}", 100, "other", "new-item")
+        users.merge("101", listOf(unseen))
+        val removed = users.snapshot("101").single { it.recordId == unseen.recordId }
+        assertTrue(removed.deleted)
+        assertTrue(removed.newerThan(unseen))
+        val queued = users.pending("101")
+        assertTrue(queued.any { it.mutationId == removed.mutationId })
+        users.merge("101", listOf(unseen))
+        assertEquals(removed, users.snapshot("101").single { it.recordId == unseen.recordId })
+        assertEquals(queued, users.pending("101"))
     }
 
     @Test fun defaultsAreStableAndDeletedDefaultsAreNeverRecreated(): Unit = runBlocking {
@@ -784,11 +867,18 @@ class UserSyncStoreTest {
         users.selectAccount("101"); users.initializeDefaults("101")
         val family = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
         val kids = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.KIDS))
+        users.setProfileEnabled(family.profileId, true)
+        users.setProfileEnabled(kids.profileId, true)
+        val enabledBeforeDeletion = users.enabledProfileIds("101")
+        val deletedOptIn = async(start = CoroutineStart.UNDISPATCHED) {
+            users.enabledProfiles.first { family.profileId !in it && kids.profileId in it }
+        }
         users.selectProfile(family.profileId)
         users.rememberDestination(family, ViewerDestination(ViewerDestinationKind.PORTAL, "deleted-portal"))
         users.selectProfile(kids.profileId)
         users.rememberDestination(kids, ViewerDestination(ViewerDestinationKind.OFFLINE))
         users.deleteProfile(family.profileId)
+        assertEquals(enabledBeforeDeletion - family.profileId, withTimeout(5_000) { deletedOptIn.await() })
         assertEquals(kids.profileId, users.rememberedProfileId("101"))
         assertEquals(kids, users.selectedScope.value)
         assertEquals(ViewerDestinationKind.OFFLINE, users.rememberedDestination(kids)?.kind)
@@ -798,6 +888,7 @@ class UserSyncStoreTest {
         users.merge("101", listOf(live.copy(deleted = true, generation = live.generation + 1,
             revision = live.revision + 1, deviceId = "other-device", mutationId = "remote-profile-removal")))
         assertNull(users.selectedScope.value)
+        assertEquals(enabledBeforeDeletion - family.profileId - kids.profileId, users.enabledProfileIds("101"))
         assertNull(users.rememberedProfileId("101"))
         users.rememberDestination(kids, ViewerDestination(ViewerDestinationKind.PORTAL, "late-connect-callback"))
         assertNull(users.rememberedDestination(kids))

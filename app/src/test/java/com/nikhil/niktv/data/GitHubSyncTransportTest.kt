@@ -99,6 +99,40 @@ class GitHubSyncTransportTest {
         catch (error: IllegalArgumentException) { assertTrue(error.message!!.contains("private")) }
     }
 
+    @Test fun creationRateLimitDoesNotTriggerAnImmediateSecondRead() = runBlocking {
+        val methods = mutableListOf<String>()
+        val api = transport { method, _ ->
+            methods += method
+            if (method == "GET") 404 to "{}" else 429 to "{}"
+        }
+        try { api.bootstrap(identity); fail("Rate limit ignored") }
+        catch (error: SyncFailure) { assertTrue(error.retryable); assertTrue(error.retryAfterMillis > 0) }
+        assertEquals(listOf("GET", "POST"), methods)
+    }
+
+    @Test fun aRepositoryCreatedByAnotherClientDuringBootstrapMustHaveTheCorrectMarker() = runBlocking {
+        var seen = false
+        val api = transport { method, path ->
+            when {
+                method == "POST" && path == "/user/repos" -> 422 to "{}"
+                method != "GET" -> error("Attempted to write to an unrelated repository")
+                path.endsWith("/niktv-data") && !seen -> { seen = true; 404 to "{}" }
+                path.endsWith("/niktv-data") -> 200 to """{"private":true,"default_branch":"main","html_url":"fixture"}"""
+                path.endsWith("manifest.json") -> 404 to "{}"
+                else -> 200 to """{"tree":[{"path":"personal.txt"}]}"""
+            }
+        }
+        try { api.bootstrap(identity); fail("Unrelated repository accepted") }
+        catch (error: IllegalArgumentException) { assertTrue(error.message!!.contains("preserved")) }
+    }
+
+    @Test fun permanentFailuresStayQueuedWithoutSchedulingAnEndlessBackgroundRetry() {
+        assertFalse(isRetryableSyncError(SyncFailure("Invalid remote document")))
+        assertFalse(isRetryableSyncError(SyncFailure("Expired credentials", reconnect = true)))
+        assertTrue(isRetryableSyncError(SyncFailure("Rate limit", retryable = true)))
+        assertTrue(isRetryableSyncError(java.net.SocketTimeoutException("timeout")))
+    }
+
     @Test fun unrelatedPrivateRepositoryIsNeverClaimed() = runBlocking {
         val api = transport { method, path ->
             assertEquals("GET", method)

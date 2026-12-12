@@ -34,6 +34,7 @@ class ProfilePartitionSyncTest {
         private val trees = mutableMapOf<String, Map<String, String>>()
         private val commits = mutableMapOf<String, Pair<String, Map<String, String>>>()
         val reads = mutableListOf<String>()
+        var profileReadBytes = 0
         val changedPaths = mutableListOf<List<String>>()
         var rejectNextPublish = false
         var publications = 0
@@ -83,6 +84,7 @@ class ProfilePartitionSyncTest {
                 }
                 else -> error("Unexpected ${request.method} $path")
             }
+            if (request.method == "GET" && path.startsWith("/contents/profiles/")) profileReadBytes += response.toString().toByteArray().size
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("fixture")
                 .body(response.toString().toResponseBody()).build()
         }.build()
@@ -153,6 +155,94 @@ class ProfilePartitionSyncTest {
         val refreshed = b.fetch(repository, "77")
         b.upload(repository, refreshed.document.copy(records = listOf(record(first, 2), record(second, 2))), refreshed.sha)
         assertEquals(setOf(record(first, 2), record(second, 2)), server.transport().fetch(repository, "77").document.records.toSet())
+    }
+
+    @Test fun scopedColdFetchReadsOnlyEnabledFilesAndWarmHeadDoesNotDownloadDocumentsAgain() = runBlocking {
+        val third = "00000000-0000-0000-0000-000000000003"
+        val ids = listOf(first, second, third)
+        val identities = ids.map { id -> SyncRecord("77", id, "profile", id, "{}", 1, "device", "profile:$id") }
+        val rows = ids.map { record(it).copy(payload = "x".repeat(4096)) }
+        val server = Server(AccountDocument(accountId = "77", records = identities + rows))
+        val setup = server.transport()
+        val legacy = setup.fetch(repository, "77")
+        setup.upload(repository, legacy.document, legacy.sha)
+        server.reads.clear()
+        server.transport().fetch(repository, "77")
+        val allBytes = server.profileReadBytes
+        assertEquals(3, server.reads.count { it.startsWith("profiles/") })
+
+        val cache = ProfileSyncCache()
+        val scoped = server.transport(cache)
+        server.reads.clear(); server.profileReadBytes = 0
+        val received = scoped.fetch(repository, "77", setOf(second))
+        assertEquals(setOf(rows[1]) + identities, received.document.records.toSet())
+        assertEquals(listOf("profiles/$second/account.json"), server.reads.filter { it.startsWith("profiles/") })
+        val scopedBytes = server.profileReadBytes
+        assertEquals(allBytes, scopedBytes * 3)
+        assertTrue(scopedBytes >= 4096)
+        server.reads.clear(); server.profileReadBytes = 0
+        server.transport(cache).fetch(repository, "77", setOf(second))
+        assertTrue("Only the branch-head check remains", server.reads.isEmpty())
+        assertEquals(0, server.profileReadBytes)
+        println("Scoped sync fixture: 3 profiles = $allBytes response bytes, 1 profile = $scopedBytes, warm = 0")
+
+        val rosterOnly = server.transport().fetch(repository, "77", emptySet())
+        assertEquals(identities.toSet(), rosterOnly.document.records.toSet())
+        assertFalse(rosterOnly.emptyAccount)
+        assertEquals(0, server.profileReadBytes)
+    }
+
+    @Test fun staleScopedWriterRefetchesAndPreservesAnotherDevicesUnloadedPartitionAndRoster() = runBlocking {
+        val identities = listOf(first, second).map { id -> SyncRecord("77", id, "profile", id, "{}", 1, "device", "profile:$id") }
+        val server = Server(AccountDocument(accountId = "77", records = identities + listOf(record(first), record(second))))
+        val migrate = server.transport()
+        val v1 = migrate.fetch(repository, "77", setOf(first))
+        assertFalse(record(second) in v1.document.records)
+        migrate.upload(repository, v1.document, v1.sha)
+        val a = server.transport(); val b = server.transport()
+        val stale = a.fetch(repository, "77", setOf(first))
+        val bRead = b.fetch(repository, "77", setOf(second))
+        val updatedSecond = bRead.document.copy(records = identities + record(second, 2))
+        b.upload(repository, updatedSecond, bRead.sha)
+        val secondFile = server.files.getValue("profiles/$second/account.json")
+        val updatedFirst = stale.document.copy(records = listOf(identities[0], record(first, 2)))
+        try { a.upload(repository, updatedFirst, stale.sha); fail("Stale head accepted") }
+        catch (error: SyncFailure) { assertTrue(error.conflict) }
+        server.reads.clear()
+        val current = a.fetch(repository, "77", setOf(first))
+        try { a.upload(repository, current.document.copy(records = current.document.records + record(second)), current.sha)
+            fail("Unmerged out-of-scope local changes accepted") }
+        catch (_: IllegalArgumentException) { }
+        a.upload(repository, updatedFirst, current.sha)
+        assertFalse(server.reads.any { it == "profiles/$second/account.json" })
+        assertEquals(secondFile, server.files.getValue("profiles/$second/account.json"))
+        assertEquals(setOf("account.json", "profiles/$first/account.json"), server.changedPaths.last().toSet())
+        assertEquals((identities + listOf(record(first, 2), record(second, 2))).toSet(),
+            server.transport().fetch(repository, "77").document.records.toSet())
+    }
+
+    @Test fun skippedLegacyHistoryCannotBeMistakenForAnEmptyAccount() = runBlocking {
+        val server = Server(AccountDocument(accountId = "77", records = listOf(record(first))))
+        val api = server.transport()
+        val received = api.fetch(repository, "77", emptySet())
+        assertTrue(received.document.records.isEmpty())
+        assertFalse(received.emptyAccount)
+        api.upload(repository, received.document, received.sha)
+        assertEquals(listOf(record(first)), server.transport().fetch(repository, "77").document.records)
+    }
+
+    @Test fun switchingRepositoryOrFailingToFetchInvalidatesTheScopedWriteBase() = runBlocking {
+        val server = Server(AccountDocument(accountId = "77", records = listOf(record(first))))
+        val api = server.transport()
+        val previous = api.fetch(repository, "77", setOf(first))
+        try { api.upload(repository.copy(branch = "other"), previous.document, previous.sha); fail("Changed repository accepted") }
+        catch (_: IllegalArgumentException) { }
+        server.externalEdit { files -> files.remove("manifest.json") }
+        try { api.fetch(repository, "77", emptySet()); fail("Missing manifest accepted") }
+        catch (_: SyncFailure) { }
+        try { api.upload(repository, previous.document, previous.sha); fail("Reused base after failed fetch") }
+        catch (_: IllegalArgumentException) { }
+        assertEquals(0, server.publications)
     }
 
     @Test fun cacheNeverCrossesAccountBoundariesAndEvictsOversizedEntries() {

@@ -46,6 +46,13 @@ class AccountSyncManager private constructor(context: Context) {
     private val store = UserSyncStore.get(context)
     private val mutex = Mutex()
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncRequests = AccountSyncRequests(syncScope) { accountId ->
+        try { syncForAccount(accountId, requireRetry = false) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { mutex.withLock {
+            if (prefs.getString("accountId", null) == accountId) failed(error)
+        } }
+    }
     private val mutableState = MutableStateFlow(AccountSyncState())
     val state: StateFlow<AccountSyncState> = mutableState.asStateFlow()
     private val profileSyncCache = ProfileSyncCache()
@@ -66,9 +73,9 @@ class AccountSyncManager private constructor(context: Context) {
 
     private fun automaticSyncAllowed() = !manualPullOnly.value && automaticAccountSyncEnabled()
 
-    private fun githubTransport(token: String) = GitHubSyncTransport(token,
+    private fun githubTransport(token: String, readOnly: Boolean = manualPullOnly.value) = GitHubSyncTransport(token,
         commitMessage = currentDeviceSyncCommitMessage(context), profileCache = profileSyncCache,
-        readOnly = manualPullOnly.value)
+        readOnly = readOnly)
 
     /** Restore the last successful local account without waiting for a network request. */
     suspend fun restoreCachedAccount(): AccountSyncState {
@@ -167,13 +174,56 @@ class AccountSyncManager private constructor(context: Context) {
     /** Password changes are durable before uploading; Dev pull-only behavior is preserved. */
     fun requestProfileSync(accountId: String): Job? = requestAutomaticSync(accountId)
 
+    /** Opening a disabled person's editor reads only that person's managed settings. */
+    internal suspend fun refreshManagedProfileIfDisabled(owner: UserScope, read: suspend () -> RemoteAccount = {
+        val token = vault.token().ifBlank { throw IOException("Reconnect GitHub to load profile settings.") }
+        val transport = githubTransport(token, readOnly = true)
+        val identity = transport.identity()
+        require(identity.accountId == owner.accountId) { "Reconnect the correct GitHub account." }
+        transport.fetch(transport.bootstrap(identity), owner.accountId, setOf(owner.profileId))
+    }) = withContext(Dispatchers.IO) {
+        check(store.selectedAccount.value == owner.accountId) { "The account changed. Reopen profile settings." }
+        if (owner.profileId in store.enabledProfileIds(owner.accountId)) return@withContext
+        mutex.withLock {
+            val accountId = owner.accountId
+            fun checkOwner() = check(store.selectedAccount.value == accountId &&
+                prefs.getString("accountId", null) == accountId) { "The account changed. Reopen profile settings." }
+            if (prefs.getString("accountId", null) == null) return@withLock // local-only setup
+            checkOwner()
+            if (owner.profileId in store.enabledProfileIds(accountId)) return@withLock
+            val cacheMarker = "managed-settings:$accountId:${owner.profileId}"
+            val remote = try {
+                if (prefs.getLong("retryAfter:$accountId", 0) > System.currentTimeMillis())
+                    throw IOException("GitHub requested a pause.")
+                read().document
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: IOException) {
+                checkOwner()
+                val cached = prefs.getBoolean(cacheMarker, false) ||
+                    store.dao.profileRecords(accountId, owner.profileId).any { it.isManagedProfileConfiguration() } ||
+                    store.pending(accountId).any { it.collection == "profile" && it.profileId == owner.profileId && !it.deleted }
+                if (cached) return@withLock
+                throw IOException("This device needs to download this profile's settings. Check the GitHub connection and retry.", error)
+            }
+            require(remote.accountId == accountId && remote.records.all { it.accountId == accountId })
+            val rows = remote.records.filter { it.profileId == owner.profileId &&
+                (it.isManagedProfileConfiguration() || it.collection == "profile" && it.recordId == owner.profileId) }
+            store.withEditLock {
+                checkOwner()
+                if (rows.isNotEmpty()) store.merge(accountId, rows)
+                check(store.dao.hasLiveRecord(accountId, owner.profileId, "profile", owner.profileId)) { "This profile is no longer available." }
+                prefs.edit().putBoolean(cacheMarker, true).apply()
+            }
+        }
+    }
+
     /** A missing cache must not let a second Dev device overwrite an existing Admin PIN. */
     suspend fun adminVerifierForUnlock(accountId: String): String? = mutex.withLock { withContext(Dispatchers.IO) {
         require(store.selectedAccount.value == accountId && prefs.getString("accountId", null) == accountId)
         store.observeAdminVerifier(accountId).first()?.let { return@withContext it }
         val token = vault.token()
         require(token.isNotBlank()) { "Connect GitHub in Dev to verify Admin setup." }
-        val transport = GitHubSyncTransport(token, readOnly = true)
+        val transport = githubTransport(token, readOnly = true)
         val identity = transport.identity()
         require(identity.accountId == accountId)
         val records = transport.fetchAdminAccess(transport.bootstrap(identity), accountId)
@@ -191,7 +241,7 @@ class AccountSyncManager private constructor(context: Context) {
                 if (token.isBlank()) { failed(IllegalStateException("Reconnect GitHub to upload Admin changes.")); return@withContext }
                 mutableState.value = mutableState.value.copy(syncing = true, error = null, message = "Syncing profile settings...")
                 try {
-                    val transport = GitHubSyncTransport(token, readOnly = false)
+                    val transport = githubTransport(token, readOnly = false)
                     val identity = transport.identity()
                     require(identity.accountId == accountId) { "Reconnect the correct GitHub account." }
                     val repository = transport.bootstrap(identity)
@@ -213,7 +263,7 @@ class AccountSyncManager private constructor(context: Context) {
             if (local.pinVerifier != null) return@withContext local
             val token = vault.token()
             require(token.isNotBlank()) { "Reconnect GitHub to check this profile's password." }
-            val transport = GitHubSyncTransport(token, readOnly = true)
+            val transport = githubTransport(token, readOnly = true)
             val identity = transport.identity()
             require(identity.accountId == accountId) { "Reconnect the correct GitHub account." }
             val repository = transport.bootstrap(identity)
@@ -242,13 +292,7 @@ class AccountSyncManager private constructor(context: Context) {
         val capturedAccountId = prefs.getString("accountId", null)
             ?.takeIf { it.toLongOrNull()?.let { id -> id > 0 } == true } ?: return null
         if (expectedAccountId != null && expectedAccountId != capturedAccountId) return null
-        return syncScope.launch {
-            try { syncForAccount(capturedAccountId, requireRetry = false) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { mutex.withLock {
-                if (prefs.getString("accountId", null) == capturedAccountId) failed(error)
-            } }
-        }
+        return syncRequests.request(capturedAccountId)
     }
 
     internal suspend fun syncForAccount(expectedAccountId: String?, requireRetry: Boolean = expectedAccountId != null) = mutex.withLock {
@@ -295,7 +339,7 @@ class AccountSyncManager private constructor(context: Context) {
 
     private suspend fun pullCaptured(transport: GitHubSyncTransport, repository: SyncRepository,
         accountId: String, owner: UserScope?): String {
-        val downloaded = transport.fetch(repository, accountId)
+        val downloaded = transport.fetch(repository, accountId, setOfNotNull(owner?.profileId))
         require(downloaded.document.accountId == accountId && downloaded.document.records.all { it.accountId == accountId }) {
             "Remote records belong to another account. Local data is preserved."
         }
@@ -333,25 +377,33 @@ class AccountSyncManager private constructor(context: Context) {
     private suspend fun syncCaptured(transport: GitHubSyncTransport, repository: SyncRepository, accountId: String, managementOnly: Boolean = false) {
         if (managementOnly) require(store.selectedAccount.value == accountId)
         else if (store.selectedAccount.value != accountId) store.selectAccount(accountId)
-        synchronizeAccount(accountId, EnabledProfileReplica(object : SyncLocalReplica {
-            override suspend fun merge(records: List<SyncRecord>) = store.merge(accountId, records)
-            override suspend fun prepare(emptyRemoteAccount: Boolean) {
-                if (managementOnly) return
-                if (emptyRemoteAccount) store.initializeDefaults(accountId)
-                ProfileStore(context).migrateLegacy(accountId, assignToFamily = emptyRemoteAccount)
-                ProfileStore(context).migrateLegacyPlaybackTiming(accountId)
-                syncConfigurationReference(accountId, repository.owner)
+        fun replicas(files: Set<String>): Pair<SyncLocalReplica, SyncRemoteReplica> {
+            val local = object : SyncLocalReplica {
+                override suspend fun merge(records: List<SyncRecord>) = store.merge(accountId, records)
+                override suspend fun prepare(emptyRemoteAccount: Boolean) {
+                    if (managementOnly) return
+                    if (emptyRemoteAccount) store.initializeDefaults(accountId)
+                    ProfileStore(context).migrateLegacy(accountId, assignToFamily = emptyRemoteAccount)
+                    ProfileStore(context).migrateLegacyPlaybackTiming(accountId)
+                    syncConfigurationReference(accountId, repository.owner)
+                }
+                override suspend fun snapshot() = store.snapshot(accountId, files)
+                override suspend fun pending() = store.pending(accountId)
+                override suspend fun acknowledge(ids: Collection<String>) = store.acknowledge(accountId, ids)
             }
-            override suspend fun snapshot() = store.snapshot(accountId)
-            override suspend fun pending() = store.pending(accountId)
-            override suspend fun acknowledge(ids: Collection<String>) = store.acknowledge(accountId, ids)
-        }, if (managementOnly) emptySet() else store.enabledProfileIds(accountId)), object : SyncRemoteReplica {
-            override suspend fun fetch() = transport.fetch(repository, accountId)
-            override suspend fun upload(document: AccountDocument, sha: String?) = transport.upload(repository, document, sha)
+            val remote = object : SyncRemoteReplica {
+                override suspend fun fetch() = transport.fetch(repository, accountId, files)
+                override suspend fun upload(document: AccountDocument, sha: String?) = transport.upload(repository, document, sha)
+            }
+            return local to remote
+        }
+        synchronizeAccount(accountId, replicas = {
+            scopedSyncReplicas({ if (managementOnly) emptySet() else store.enabledProfileIds(accountId) },
+                { store.pending(accountId) }, { store.dao.deletedProfileIds(accountId).toSet() }, ::replicas)
         }) { message -> mutableState.value = mutableState.value.copy(message = message) }
     }
     private suspend fun syncConfigurationReference(accountId: String, login: String) {
-        val existing = store.snapshot(accountId).firstOrNull { it.collection == "account" && it.recordId == "configuration-reference" && !it.deleted }
+        val existing = store.dao.record(accountId, "", "account", "configuration-reference")?.takeUnless { it.deleted }
         if (existing == null && RemoteCredentials.configured(context) && RemoteCredentials.owner(context).equals(login, ignoreCase = true)) {
             val reference = JSONObject().put("owner", RemoteCredentials.owner(context))
                 .put("repository", RemoteCredentials.repository(context)).put("path", RemoteCredentials.filePath(context)).toString()
@@ -387,7 +439,7 @@ class AccountSyncManager private constructor(context: Context) {
         val failure = error as? SyncFailure
         val accountId = prefs.getString("accountId", null)
         val reconnect = failure?.reconnect == true
-        val retryable = !reconnect && (failure?.retryable == true || error is IOException)
+        val retryable = isRetryableSyncError(error)
         if (accountId != null && reconnect) prefs.edit().putBoolean("reconnect:$accountId", true).commit()
         if (accountId != null) prefs.edit().putBoolean("retryNeeded:$accountId", retryable).commit()
         if (accountId != null && failure?.retryAfterMillis != null && failure.retryAfterMillis > 0) {
@@ -426,7 +478,7 @@ class AccountSyncManager private constructor(context: Context) {
         val request = OneTimeWorkRequestBuilder<AccountSyncWorker>()
             .setInputData(workDataOf("accountId" to accountId, "trigger" to "retry")).addTag(tag(accountId))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInitialDelay(30, TimeUnit.SECONDS)
+            .setInitialDelay(accountSyncRetryDelay(prefs.getLong("retryAfter:$accountId", 0), System.currentTimeMillis()), TimeUnit.MILLISECONDS)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(context).enqueueUniqueWork("niktv-sync-retry:$accountId", ExistingWorkPolicy.KEEP, request)
     }
@@ -482,6 +534,14 @@ internal fun automaticAccountSyncEnabled(applicationId: String = com.nikhil.nikt
     applicationId == "com.nikhil.niktv" || (diagnosticOptIn && applicationId == "com.nikhil.niktv.debug")
 
 internal fun allowsScheduledSync(reason: String): Boolean = reason == "retry"
+
+internal fun accountSyncRetryDelay(deadline: Long, now: Long): Long = maxOf(30_000L, deadline - now)
+
+internal fun isRetryableSyncError(error: Exception): Boolean = when (error) {
+    is SyncFailure -> error.retryable && !error.reconnect
+    is IOException -> true
+    else -> false
+}
 
 internal fun debugPullOnlyEnabled(debug: Boolean = com.nikhil.niktv.BuildConfig.DEBUG, stored: Boolean): Boolean = debug && stored
 
