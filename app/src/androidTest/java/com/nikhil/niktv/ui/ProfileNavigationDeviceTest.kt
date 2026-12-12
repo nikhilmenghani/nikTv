@@ -367,7 +367,14 @@ class ProfileNavigationDeviceTest {
                         frames = null
                         replay = TabFrameCapture(activity.window)
                     }
+                    val sampleTrace = InstrumentationRegistry.getArguments().getString("tabSampleTrace") == "true"
+                    val sampleFile = File(context.cacheDir, "tab-replay.trace")
+                    var samplingStarted = false
                     try {
+                        if (sampleTrace) {
+                            android.os.Debug.startMethodTracingSampling(sampleFile.absolutePath, 8 * 1024 * 1024, 1000)
+                            samplingStarted = true
+                        }
                         // Only inject real keys while capture is active. Polling the entire
                         // accessibility hierarchy here changes the workload on the UI thread.
                         fun traverse(direction: Int, destinations: List<String>) {
@@ -386,6 +393,12 @@ class ProfileNavigationDeviceTest {
                             .put("endpointsVerified", true).put("pollDuringCapture", false)
                         instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\nTAB_REPLAY_RESULT=$report\n") })
                     } finally {
+                        if (samplingStarted) {
+                            android.os.Debug.stopMethodTracing()
+                            android.util.Base64.encodeToString(sampleFile.readBytes(), android.util.Base64.NO_WRAP).chunked(32_000).forEach { chunk ->
+                                instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\nTAB_SAMPLE_TRACE=$chunk\n") })
+                            }
+                        }
                         instrumentation.runOnMainSync { replay.close() }
                     }
                 }
