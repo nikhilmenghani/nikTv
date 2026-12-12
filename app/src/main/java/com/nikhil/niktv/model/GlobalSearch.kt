@@ -17,32 +17,46 @@ fun SearchResultCache.validItems(): List<MediaItem> =
     if (type == SearchContentType.ALL) items.mapIndexedNotNull { index, item ->
         (item.searchResultType ?: resultTypes.getOrNull(index))?.takeIf { it in globalSearchTypes }
             ?.let { item.copy(searchResultType = it) }
-    } else items
+    } else if (categoryId == "*") items else items.map { it.withSearchCategory(categoryId) }
 
 data class SearchIndexCoverage(val items: Int, val scannedCategories: Int, val cachedAtMillis: Long)
 
 fun MediaItem.searchIdentity(fallback: SearchContentType): String = "${searchResultType ?: fallback}:$id"
 
+/** A real category returned later is stronger evidence than an unattributed wildcard hit. */
+internal fun MutableMap<String, MediaItem>.retainSearchResult(key: String, item: MediaItem): Boolean {
+    val previous = get(key)
+    if (previous != null && (previous.hasSearchCategory || !item.hasSearchCategory)) return false
+    put(key, item)
+    return true
+}
+
+internal fun Sequence<MediaItem>.distinctSearchResults(fallback: SearchContentType): List<MediaItem> {
+    val unique = LinkedHashMap<String, MediaItem>()
+    for (item in this) unique.retainSearchResult(item.searchIdentity(fallback), item)
+    return unique.values.toList()
+}
+
 /** Reuse downloaded search rows without borrowing another query's page cursor. */
 fun List<SearchResultCache>.cachedSearchItems(
-    profileKey: String?, type: SearchContentType, categoryId: String
+    profileKey: String?, type: SearchContentType, categoryId: String, allow: (MediaItem) -> Boolean = { true }
 ): List<MediaItem> = asSequence()
     .filter { it.profileKey == profileKey && it.type == type }
     .sortedByDescending { it.cachedAtMillis }
     .flatMap { cache ->
-        cache.items.asSequence().filter { item ->
-            categoryId == "*" || item.portalCategoryId == categoryId ||
-                (item.portalCategoryId.isNullOrBlank() && cache.categoryId == categoryId)
-        }
+        cache.items.asSequence().map { it.withSearchCategory(cache.categoryId) }
+            .filter { (categoryId == "*" || it.portalCategoryId == categoryId) && allow(it) }
     }
-    .distinctBy { it.id }
-    .toList()
+    .distinctSearchResults(type)
 
 /** Provider IDs are only unique within a media type. Exact titles win within each group. */
-fun List<MediaItem>.rankSearchResults(query: String, fallback: SearchContentType): List<MediaItem> =
-    distinctBy { it.searchIdentity(fallback) }.sortedWith(
-        compareByDescending<MediaItem> { it.title.normalizedSearchQuery() == query.normalizedSearchQuery() }
-            .thenByDescending { it.title.titleKeywordScore(query) }
-            .thenBy { it.title.lowercase() }
-            .thenBy { it.searchIdentity(fallback) }
-    )
+fun List<MediaItem>.rankSearchResults(query: String, fallback: SearchContentType): List<MediaItem> {
+    data class Ranked(val item: MediaItem, val identity: String, val exact: Boolean, val score: Int, val title: String)
+    val exactQuery = query.normalizedSearchQuery()
+    val score = titleKeywordScorer(query)
+    return asSequence().distinctSearchResults(fallback).map { item ->
+        Ranked(item, item.searchIdentity(fallback), item.title.normalizedSearchQuery() == exactQuery,
+            score(item.title), item.title.lowercase())
+    }.sortedWith(compareByDescending<Ranked> { it.exact }.thenByDescending { it.score }
+        .thenBy { it.title }.thenBy { it.identity }).map { it.item }
+}

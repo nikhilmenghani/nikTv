@@ -697,7 +697,6 @@ fun PlayerScreen(
 
     var isPlaying by remember(media.progressKey) { mutableStateOf(false) }
     var playbackState by remember(media.progressKey) { mutableIntStateOf(Player.STATE_IDLE) }
-    var playbackHasBeenReady by remember(media.progressKey) { mutableStateOf(false) }
     var bufferingIndicatorVisible by remember(media.progressKey) { mutableStateOf(true) }
     var position by remember(media.progressKey) { mutableLongStateOf(0L) }
     var duration by remember(media.progressKey) { mutableLongStateOf(0L) }
@@ -807,6 +806,10 @@ fun PlayerScreen(
     var castSessionActive by remember(castPlayer) {
         mutableStateOf(castPlayer?.isCastSessionAvailable == true)
     }
+    // A replacement decoder or link for the same channel must pass its own startup deadline.
+    val attemptReadiness = remember(media.progressKey, playbackDomain, effectiveEngine, videoDecoderMode, activeDecoderSession,
+        media.url, media.playbackAttemptId, castSessionActive) { mutableStateOf(false) }
+    var playbackHasBeenReady by attemptReadiness
     var pendingCastStartPosition by remember(media.progressKey) {
         mutableStateOf<Long?>(null)
     }
@@ -911,16 +914,7 @@ fun PlayerScreen(
      * replacement ExoPlayer and Cast playback does not create an unused local
      * player behind the scenes.
      */
-    val localLease = remember(
-        media.progressKey,
-        playbackDomain,
-        effectiveEngine,
-        videoDecoderMode,
-        activeDecoderSession,
-        media.url,
-        media.playbackAttemptId,
-        castSessionActive
-    ) {
+    val localLease = remember(attemptReadiness) {
         if (castSessionActive) {
             null
         } else {
@@ -1183,7 +1177,7 @@ fun PlayerScreen(
             }
         }
     }
-    DisposableEffect(player, media.progressKey) {
+    DisposableEffect(player, attemptReadiness) {
 
         val retryScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
 
@@ -1626,11 +1620,12 @@ fun PlayerScreen(
             }
         }
     }
-    LaunchedEffect(player, media.url) {
+    LaunchedEffect(player, attemptReadiness) {
         val deadline = PlaybackStartupDeadline()
         while (!playbackHasBeenReady && playbackError == null) {
             if (deadline.expired(android.os.SystemClock.elapsedRealtime(),
-                    playbackRequested && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                    playbackRequested && playbackLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
                     playbackState == Player.STATE_READY)) {
                 startupTimedOut = true
                 controlsVisible = true

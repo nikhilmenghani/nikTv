@@ -86,14 +86,20 @@ internal fun normalizedTitleKeywordMatcher(query: String): (String) -> Boolean {
     return { title -> words.isNotEmpty() && words.all(title::contains) }
 }
 
-fun String.titleKeywordScore(query: String): Int {
-    if (!matchesTitleKeywords(query)) return Int.MIN_VALUE
-    val titleTokens = titleSearchTokens()
+internal fun titleKeywordScorer(query: String): (String) -> Int {
     val queryTokens = query.titleSearchTokens()
-    val exactWords = queryTokens.count { it in titleTokens }
-    val orderedPhrase = queryTokens.joinToString(" ") in titleTokens.joinToString(" ")
-    return (if (orderedPhrase) 1_000 else 0) + exactWords * 100 - (titleTokens.size - queryTokens.size).coerceAtLeast(0)
+    val phrase = queryTokens.joinToString(" ")
+    return score@ { title ->
+        val titleTokens = title.titleSearchTokens()
+        if (queryTokens.isEmpty() || !queryTokens.all { key -> titleTokens.any { word -> word.contains(key) } })
+            return@score Int.MIN_VALUE
+        val exactWords = queryTokens.count { it in titleTokens }
+        val orderedPhrase = phrase in titleTokens.joinToString(" ")
+        (if (orderedPhrase) 1_000 else 0) + exactWords * 100 - (titleTokens.size - queryTokens.size).coerceAtLeast(0)
+    }
 }
+
+fun String.titleKeywordScore(query: String): Int = titleKeywordScorer(query)(this)
 
 fun List<RecentSearch>.deduplicatedRecentSearches(maxItems: Int = 20): List<RecentSearch> =
     sortedByDescending { it.searchedAtMillis }.distinctBy { it.key }.take(maxItems)
@@ -112,8 +118,9 @@ data class SearchResultCache(
     /** Media routing is transient on MediaItem; global search persists its own row types. */
     val resultTypes: List<SearchContentType?> = emptyList(),
     val coverageScope: String? = null,
-    val globalCheckpoint: GlobalSearchCheckpoint? = null
-) { val key: String get() = "${profileKey}|${type.name}|$categoryId|${query.trim().lowercase()}" }
+    val globalCheckpoint: GlobalSearchCheckpoint? = null,
+    val categoryCoverage: Map<String, CategorySearchCoverage> = emptyMap()
+) { val key: String get() = "${profileKey}|${type.name}|$categoryId|${query.normalizedSearchQuery()}" }
 
 data class PortalSearchPage(
     val items: List<MediaItem>,

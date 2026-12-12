@@ -96,6 +96,58 @@ class StalkerSearchReadReuseTest {
         assertEquals(4, requests.get())
     }
 
+    @Test fun anErrorEnvelopeCannotFinishSearchOrHideTheNextSuccessfulRead() = runBlocking {
+        for (error in listOf("""{"error":{"message":"busy"}}""", """{"warnings":[]}""",
+                """{"error":{"id":42,"message":"busy"}}""", """{"data":{"error":{"message":"busy"}}}""")) {
+            respond = { 200 to """{"js":$error}""" }
+            assertTrue(runCatching { client.search(session, SearchContentType.MOVIES, "Old", 1) }.isFailure)
+        }
+        respond = { 200 to """{"js":{"data":{"items":[{"id":"1","name":"Old movie","category_id":"*"}]},"total_items":1}}""" }
+        val page = client.search(session, SearchContentType.MOVIES, "Old", 1, "enabled")
+        assertEquals("enabled", page.items.single().portalCategoryId)
+        assertFalse("All raw rows fit on this page; no empty tail request is needed", page.hasMore)
+        respond = { 200 to """{"js":{"data":[]}}""" }
+        val empty = client.search(session, SearchContentType.MOVIES, "Old", 1)
+        assertFalse(empty.hasMore)
+        assertTrue(empty.items.isEmpty())
+        assertEquals(6, requests.get())
+    }
+
+    @Test fun reusedVodIdsAcrossKindsDoNotHideLaterSearchPages() = runBlocking {
+        respond = { params ->
+            val row = when (params["p"]) {
+                "1" -> """{"id":"7","name":"Old movie"}"""
+                "2" -> """{"id":"7","name":"Old show","is_series":1}"""
+                else -> """{"id":"9","name":"Old movie 2"}"""
+            }
+            200 to """{"js":{"data":[$row],"max_page":3}}"""
+        }
+        val progress = SearchPageProgress()
+        assertTrue(progress.hasNext(client.search(session, SearchContentType.MOVIES, "Old", 1)))
+        val middle = client.search(session, SearchContentType.MOVIES, "Old", 2)
+        assertTrue(middle.items.isEmpty())
+        assertTrue(progress.hasNext(middle))
+        val last = client.search(session, SearchContentType.MOVIES, "Old", 3)
+        assertEquals("Old movie 2", last.items.single().title)
+        assertFalse(progress.hasNext(last))
+    }
+
+    @Test fun unknownSizeAndZeroPageHintsDoNotHideMatches() = runBlocking {
+        respond = { 200 to """{"js":{"data":[{"id":"1","name":"Old movie"}],"max_page":0,"total_items":3,"items_per_page":0}}""" }
+        assertTrue(client.search(session, SearchContentType.MOVIES, "Old", 1).hasMore)
+        respond = { 200 to """{"js":{"data":[],"max_page":15}}""" }
+        assertFalse(client.search(session, SearchContentType.MOVIES, "Old", 2).hasMore)
+    }
+
+    @Test fun aWildcardPageKeepsDistinctMembershipsUntilTheProfileFilterRuns() = runBlocking {
+        respond = { 200 to """{"js":{"entries":[
+            {"id":"42","name":"Old film"},{"id":"42","name":"Old film","category_id":"disabled"},
+            {"id":"42","name":"Old film","category_id":"enabled"},{"id":"42","name":"Old film","category_id":"enabled"}]}}""" }
+        val result = client.search(session, SearchContentType.MOVIES, "Old", 1)
+        assertEquals(listOf("*", "disabled", "enabled"), result.items.map { it.portalCategoryId })
+        assertEquals(1, requests.get())
+    }
+
     @Test fun lateSuccessCannotEraseAnotherClientsActiveServerCooldown() {
         val app = RuntimeEnvironment.getApplication()
         val other = StalkerPortalClient(app)

@@ -17,6 +17,7 @@ import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.data.UserSyncStore
 import com.nikhil.niktv.data.AccountSyncManager
 import com.nikhil.niktv.data.StalkerPortalClient
+import com.nikhil.niktv.data.PortalPlaybackCommandRejectedException
 import com.nikhil.niktv.data.portalSearchRetryAfterSeconds
 import com.nikhil.niktv.data.isTransientPortalSearchFailure
 import com.nikhil.niktv.data.TmdbClient
@@ -5759,7 +5760,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     ) {
         searchPreviewJob?.cancel()
 
-        val normalizedQuery = query.trim()
+        val normalizedQuery = query.canonicalSearchQuery()
         if (searchInputEditing) return
         if (normalizedQuery.isBlank()) {
             _state.update {
@@ -5784,25 +5785,29 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         searchPreviewJob = launchForViewer launch@ {
             delay(SEARCH_PREVIEW_DEBOUNCE_MS)
 
+            val savedPages = store.pagedSearches.first()
             val saved =
-                store.pagedSearches.first().firstOrNull {
+                savedPages.firstOrNull {
                     it.profileKey == profileKey &&
                         it.type == type &&
                         it.categoryId == categoryId &&
-                        it.query.equals(normalizedQuery, true) && it.freshCoverage(searchCoverageScope())
+                        it.query.canonicalSearchQuery().equals(normalizedQuery, true) && it.freshCoverage(searchCoverageScope())
                 }
 
-            val local =
+            val local = withContext(Dispatchers.Default) {
+                val searchGate = XtreamContentGate(_state.value)
                 (
                     localSearch(
                         type = type,
                         query = normalizedQuery,
                         categoryId = categoryId,
+                        savedPages = savedPages,
                         onPartial = { partial -> publishLocalSearchPartial(profileKey, type, normalizedQuery, categoryId, partial) }
                     ) +
                         saved?.validItems().orEmpty()
                     )
-                    .rankSearchResults(normalizedQuery, type)
+                    .filter { searchGate.allowsSearch(it, type, categoryId) }.rankSearchResults(normalizedQuery, type)
+            }
 
             _state.update { current ->
                 val stillCurrent =
@@ -5810,7 +5815,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                         current.session?.profile?.cacheKey() == profileKey &&
                         current.searchType == type &&
                         current.searchCategoryId == categoryId &&
-                        current.searchQuery.trim() == normalizedQuery
+                        current.searchQuery.canonicalSearchQuery() == normalizedQuery
 
                 if (!stillCurrent) {
                     current
@@ -5827,14 +5832,16 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 }
             }
             // Avoid a provider call for each keystroke; query/scope changes cancel this job.
-            if (_state.value.automaticProviderSearch && ((local.isEmpty() && saved?.completeCoverage(searchCoverageScope()) != true) ||
-                    requiresCategorySearch(_state.value.session!!.profile.portalType, type, categoryId,
-                        saved?.completeCoverage(searchCoverageScope()) == true)) && normalizedQuery.length >= 2) {
+            val active = _state.value
+            val portalType = active.session?.profile?.takeIf { it.cacheKey() == profileKey }?.portalType ?: return@launch
+            val complete = saved?.completeCoverage(searchCoverageScope()) == true
+            if (active.automaticProviderSearch && ((local.isEmpty() && !complete) ||
+                    requiresCategorySearch(portalType, type, categoryId, complete)) && normalizedQuery.length >= 2) {
                 delay(SEARCH_PROVIDER_FALLBACK_DELAY_MS)
                 val current = _state.value
                 if (current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
                     current.searchType == type && current.searchCategoryId == categoryId &&
-                    current.searchQuery.trim() == normalizedQuery) {
+                    current.searchQuery.canonicalSearchQuery() == normalizedQuery) {
                     if (!current.automaticProviderSearch) {
                         _state.update { it.copy(searchLocalLoading = false) }
                         return@launch
@@ -5844,7 +5851,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     searchServerJob = launchForViewer launch@ {
                         rememberSearch(normalizedQuery, type)
                         if (type == SearchContentType.ALL) fetchGlobalSearch(normalizedQuery, profileKey, local)
-                        else fetchSearchPage(normalizedQuery, type, categoryId, 1, local)
+                        else fetchSearchPage(normalizedQuery, type, categoryId, saved?.takeIf { it.hasMore }?.lastPage?.plus(1) ?: 1, local)
                     }
                 }
             }
@@ -5862,7 +5869,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     fun search(forceServer: Boolean = false) {
         val snapshot = _state.value
-        val query = snapshot.searchQuery.trim()
+        val query = snapshot.searchQuery.canonicalSearchQuery()
         val profileKey = snapshot.session?.profile?.cacheKey() ?: return
 
         if (query.isBlank() || snapshot.searchServerLoading) return
@@ -5881,31 +5888,36 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         searchServerJob = launchForViewer launch@ {
             rememberSearch(query, snapshot.searchType)
 
+            val savedPages = store.pagedSearches.first()
             val saved =
-                store.pagedSearches.first().firstOrNull {
+                savedPages.firstOrNull {
                     it.profileKey == profileKey &&
                         it.type == snapshot.searchType &&
                         it.categoryId == snapshot.searchCategoryId &&
-                        it.query.equals(query, true) && it.freshCoverage(searchCoverageScope())
+                        it.query.canonicalSearchQuery().equals(query, true) && it.freshCoverage(searchCoverageScope())
                 }
 
             cacheFirstSearch(
                 complete = saved?.completeCoverage(searchCoverageScope()) == true,
                 forceProvider = forceServer || (!snapshot.automaticProviderSearch && saved?.completeCoverage(searchCoverageScope()) != true) || requiresCategorySearch(snapshot.session!!.profile.portalType,
                     snapshot.searchType, snapshot.searchCategoryId, saved?.completeCoverage(searchCoverageScope()) == true),
-                cached = {
+                cached = { withContext(Dispatchers.Default) {
+                    val searchGate = XtreamContentGate(snapshot)
                     (localSearch(
                         type = snapshot.searchType,
                         query = query,
                         categoryId = snapshot.searchCategoryId,
+                        savedPages = savedPages,
                         onPartial = { partial -> publishLocalSearchPartial(profileKey, snapshot.searchType, query, snapshot.searchCategoryId, partial) }
-                    ) + saved?.validItems().orEmpty()).rankSearchResults(query, snapshot.searchType)
-                },
+                    ) + saved?.validItems().orEmpty()).filter {
+                        searchGate.allowsSearch(it, snapshot.searchType, snapshot.searchCategoryId)
+                    }.rankSearchResults(query, snapshot.searchType)
+                } },
                 publish = { available ->
                     val current = _state.value
                     if (!current.searchOpen || current.session?.profile?.cacheKey() != profileKey ||
                         current.searchType != snapshot.searchType || current.searchCategoryId != snapshot.searchCategoryId ||
-                        current.searchQuery.trim() != query) throw kotlinx.coroutines.CancellationException("Search changed")
+                        current.searchQuery.canonicalSearchQuery() != query) throw kotlinx.coroutines.CancellationException("Search changed")
                     _state.update { it.copy(
                         searchResults = available,
                         searchLocalLoading = false,
@@ -5920,7 +5932,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     if (snapshot.searchType == SearchContentType.ALL) {
                         fetchGlobalSearch(query, profileKey, available, refreshComplete = forceServer)
                     } else {
-                        fetchSearchPage(query, snapshot.searchType, snapshot.searchCategoryId, 1, available)
+                        val next = saved?.takeIf { it.hasMore }?.lastPage?.plus(1) ?: 1
+                        fetchSearchPage(query, snapshot.searchType, snapshot.searchCategoryId, next, available)
                     }
                 }
             )
@@ -5954,11 +5967,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
              */
             try {
                 if (current.searchType == SearchContentType.ALL) {
-                    fetchGlobalSearch(current.searchQuery.trim(), current.session?.profile?.cacheKey() ?: return@launch,
+                    fetchGlobalSearch(current.searchQuery.canonicalSearchQuery(), current.session?.profile?.cacheKey() ?: return@launch,
                         current.searchResults, append = true)
                 } else {
                     fetchSearchPage(
-                        query = current.searchQuery.trim(),
+                        query = current.searchQuery.canonicalSearchQuery(),
                         type = current.searchType,
                         categoryId = current.searchCategoryId,
                         page = current.searchPage + 1,
@@ -5984,12 +5997,14 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val snapshot = _state.value
         val owner = store.captureScope()
         val filters = snapshot.categoryFilters.toSortedMap().mapValues { it.value.sorted() }
+        val subcategories = snapshot.liveChannelExclusions.takeIf { snapshot.liveChannelExclusionsConnection == snapshot.session?.profile?.cacheKey() }
+            .orEmpty().toSortedMap().mapValues { it.value.sorted() }
         val policy = com.nikhil.niktv.data.XtreamContentPreferences.read(getApplication(), owner)
-        return searchCoverageFingerprint("$owner|${snapshot.session?.profile}|$filters|$policy|${sensitiveIptvHidden(owner)}")
+        return searchCoverageFingerprint("$owner|${snapshot.session?.profile}|$filters|$subcategories|$policy|${sensitiveIptvHidden(owner)}")
     }
 
     private fun globalSearchKey(profileKey: String, query: String) =
-        "$profileKey|${query.trim().lowercase(java.util.Locale.ROOT)}|${searchCoverageScope()}"
+        "$profileKey|${query.normalizedSearchQuery()}|${searchCoverageScope()}"
 
     private fun hasGlobalSearchSession(profileKey: String, query: String) =
         globalSearchPager != null && globalSearchPagerKey == globalSearchKey(profileKey, query) &&
@@ -6026,18 +6041,29 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     internal suspend fun searchProviderPage(
         session: PortalSession, type: SearchContentType, query: String, page: Int, categoryId: String
     ): PortalSearchPage {
-        if (session.profile.portalType != PortalType.XTREAM || type == SearchContentType.EPISODES) {
-            return recoverSearchRequest("${type.title} · Checking provider page $page") {
+        val snapshot = _state.value
+        val enabled = snapshot.categoryFilters[filterKey(session.profile.cacheKey(), catalogTypeForSearch(type))]
+        if (enabled != null && (enabled.isEmpty() || categoryId != "*" && categoryId !in enabled))
+            return PortalSearchPage(emptyList(), page, false)
+        val result = if (session.profile.portalType != PortalType.XTREAM || type == SearchContentType.EPISODES) {
+            recoverSearchRequest("${type.title} · Checking provider page $page") {
                 portal.search(session, type, query, page, categoryId)
             }
+        } else {
+            val catalog = collectionCatalog(session, catalogTypeForSearch(type), force = false)
+            withContext(Dispatchers.Default) {
+                val matchesTitle = titleKeywordMatcher(query)
+                val matches = catalog.items.filter {
+                    (categoryId == "*" || it.portalCategoryId == categoryId) && matchesTitle(it.title)
+                }
+                PortalSearchPage(matches, 1, false)
+            }
         }
-        val catalog = collectionCatalog(session, catalogTypeForSearch(type), force = false)
         return withContext(Dispatchers.Default) {
-            val matchesTitle = titleKeywordMatcher(query)
-            val matches = catalog.items.filter {
-                (categoryId == "*" || it.portalCategoryId == categoryId) && matchesTitle(it.title)
-            }.rankSearchResults(query, type)
-            PortalSearchPage(matches, 1, false)
+            val gate = XtreamContentGate(snapshot)
+            val eligible = result.items.filter { gate.allowsSearch(it, type, categoryId) }
+            result.copy(items = if (session.profile.portalType == PortalType.XTREAM)
+                eligible.rankSearchResults(query, type) else eligible)
         }
     }
 
@@ -6050,10 +6076,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val key = globalSearchKey(profileKey, query)
         if (!hasGlobalSearchSession(profileKey, query) || (!append && refreshComplete && globalSearchPager?.hasMore != true)) {
             val saved = store.pagedSearches.first().firstOrNull { it.profileKey == profileKey &&
-                it.type == SearchContentType.ALL && it.query.equals(query, true) && it.freshCoverage(scope) }
+                it.type == SearchContentType.ALL && it.query.canonicalSearchQuery().equals(query, true) && it.freshCoverage(scope) }
+            val gate = XtreamContentGate(_state.value)
             globalSearchPager = GlobalSearchPager(exhaustiveCategories = session.profile.portalType == PortalType.STALKER,
                 checkpoint = saved?.globalCheckpoint?.takeUnless { refreshComplete && it.pending.isEmpty() },
-                initialItems = saved?.validItems().orEmpty())
+                initialItems = saved?.validItems().orEmpty().filter { gate.allowsSearch(it, SearchContentType.ALL) })
             if (refreshComplete && saved?.hasMore != true) portal.invalidateSearch(session.profile)
             globalSearchPagerKey = key
             globalSearchPagerUpdatedAt = System.currentTimeMillis()
@@ -6062,13 +6089,23 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val recovery = SearchAuthenticationRecovery()
         val owner = store.captureScope()
         val ownedStore = owner?.let(store::scoped) ?: store
-        var results = (existing.filter { it.searchResultType in globalSearchTypes } + pager.knownItems)
-            .rankSearchResults(query, SearchContentType.ALL)
+        var results = withContext(Dispatchers.Default) {
+            val gate = XtreamContentGate(_state.value)
+            (existing.filter { it.searchResultType in globalSearchTypes } + pager.knownItems)
+                .filter { gate.allowsSearch(it, SearchContentType.ALL) }
+                .rankSearchResults(query, SearchContentType.ALL)
+        }
+        var savedCheckpoint: GlobalSearchCheckpoint? = null
+        var savedResults: List<MediaItem>? = null
         suspend fun saveCheckpoint() {
+            val checkpoint = pager.snapshot()
+            if (checkpoint == savedCheckpoint && results === savedResults) return
             if (globalSearchPager === pager) globalSearchPagerUpdatedAt = System.currentTimeMillis()
             ownedStore.savePagedSearch(SearchResultCache(profileKey, SearchContentType.ALL, query, "*", 1,
                 pager.hasMore, results, allCategoriesComplete = !pager.hasMore && pager.failedPages == 0,
-                resultTypes = results.map { it.searchResultType }, coverageScope = scope, globalCheckpoint = pager.snapshot()))
+                resultTypes = results.map { it.searchResultType }, coverageScope = scope, globalCheckpoint = checkpoint))
+            savedCheckpoint = checkpoint
+            savedResults = results
         }
         val categoryNames = mutableMapOf<CatalogType, Map<String, String>>()
         fun searchCategoryName(type: SearchContentType, category: String): String? {
@@ -6083,7 +6120,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val searchJob = kotlinx.coroutines.currentCoroutineContext()[Job]
         fun current() = searchJob?.isActive != false && _state.value.let {
             it.searchOpen && it.session?.profile?.cacheKey() == profileKey &&
-                it.searchType == SearchContentType.ALL && it.searchQuery.trim() == query && searchCoverageScope() == scope
+                it.searchType == SearchContentType.ALL && it.searchQuery.canonicalSearchQuery() == query && searchCoverageScope() == scope
         }
         _state.update { it.copy(searchServerLoading = true, searchLocalLoading = false, searchProviderMessage = null,
             searchResults = results,
@@ -6102,7 +6139,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (!current()) throw kotlinx.coroutines.CancellationException("Search changed")
                     val previous = ownedStore.pagedSearches.first().firstOrNull {
-                        it.profileKey == profileKey && it.type == type && it.query.equals(query, true) && it.categoryId == category
+                        it.profileKey == profileKey && it.type == type && it.query.canonicalSearchQuery().equals(query, true) && it.categoryId == category
                     }
                     ownedStore.savePagedSearch(SearchResultCache(profileKey, type, query, category, page, result.hasMore,
                         ((if (page > 1) previous?.items.orEmpty() else emptyList()) + result.items).distinctBy { it.id }))
@@ -6111,6 +6148,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 categories = { type ->
                     if (session.profile.portalType == PortalType.XTREAM) emptyList() else {
                     val catalogType = catalogTypeForSearch(type)
+                    if (_state.value.categoryFilters[filterKey(profileKey, catalogType)]?.isEmpty() == true) return@next emptyList()
                     val raw = store.browseCatalog(catalogType, profileKey).first()?.categories
                         .orEmpty().ifEmpty {
                             withAutomaticSessionRetry(session, searchRecovery = recovery) { activeSession ->
@@ -6123,7 +6161,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     }
                 },
                 onItems = { items ->
-                    results = (results + items).rankSearchResults(query, SearchContentType.ALL)
+                    results = withContext(Dispatchers.Default) { (results + items).rankSearchResults(query, SearchContentType.ALL) }
                     if (current()) _state.update { latest -> latest.copy(
                         searchResults = results
                     ) }
@@ -6161,7 +6199,33 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         page: Int,
         existing: List<MediaItem>
     ) {
+        val origin = _state.value
+        val session = origin.session ?: return
+        val owner = store.captureScope()
+        val ownedStore = owner?.let(store::scoped) ?: store
+        val scope = searchCoverageScope()
+        val queryKey = query.normalizedSearchQuery()
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
+        fun sameRoute(state: NikTvState): Boolean = state.searchOpen &&
+            state.searchType == type && state.searchCategoryId == categoryId && state.searchQuery.normalizedSearchQuery() == queryKey &&
+            state.session?.profile == session.profile && store.captureScope() == owner
+        fun isCurrent(state: NikTvState): Boolean = job?.isActive != false && sameRoute(state) &&
+            state.categoryFilters == origin.categoryFilters && state.xtreamContentPolicy == origin.xtreamContentPolicy &&
+            state.hideSensitiveIptv == origin.hideSensitiveIptv && state.liveChannelExclusions == origin.liveChannelExclusions &&
+            state.liveChannelExclusionsConnection == origin.liveChannelExclusionsConnection
+        fun searchChanged(): Nothing {
+            if (job?.isActive == true) _state.update { state ->
+                if (job === searchServerJob && sameRoute(state)) state.copy(searchServerLoading = false, searchLocalLoading = false,
+                    searchActivityTitle = null, searchActivityDetail = null, searchActivityProgress = null) else state
+            }
+            throw kotlinx.coroutines.CancellationException("Search changed")
+        }
+        fun requireCurrent() {
+            if (!isCurrent(_state.value)) searchChanged()
+        }
+        requireCurrent()
         _state.update {
+            if (!isCurrent(it)) return@update it
             it.copy(
                 searchServerLoading = true,
                 searchLocalLoading = false,
@@ -6172,11 +6236,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             )
         }
 
-        val session = requireNotNull(_state.value.session)
         val recovery = SearchAuthenticationRecovery()
-        val scope = searchCoverageScope()
         val profileKey = session.profile.cacheKey()
-        val progressKey = "$profileKey|$type|$categoryId|$query|$scope"
+        val progressKey = "$profileKey|$type|$categoryId|$queryKey|$scope"
         if (page == 1 || scopedSearchProgressKey != progressKey) {
             scopedSearchProgressKey = progressKey
             scopedSearchProgress = SearchPageProgress()
@@ -6194,45 +6256,53 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
         val categorySearch = session.profile.portalType == PortalType.STALKER && categoryId == "*"
         var categoryFailures = 0
+        var categoryCoverage = emptyMap<String, CategorySearchCoverage>()
         runCatching {
             if (!categorySearch) {
-                withAutomaticSessionRetry(session, searchRecovery = recovery) { active -> searchProviderPage(active, type, query, page, categoryId) }
+                withAutomaticSessionRetry(session, searchRecovery = recovery) { active ->
+                    requireCurrent()
+                    searchProviderPage(active, type, query, page, categoryId)
+                }
             } else {
                 val catalogType = catalogTypeForSearch(type)
-                val categories = _state.value.searchCategories.ifEmpty {
-                    val raw = store.browseCatalog(catalogType, profileKey).first()?.categories.orEmpty().ifEmpty {
+                val categories = if (_state.value.categoryFilters[filterKey(profileKey, catalogType)]?.isEmpty() == true)
+                    emptyList() else _state.value.searchCategories.ifEmpty {
+                    val raw = ownedStore.browseCatalog(catalogType, profileKey).first()?.categories.orEmpty().ifEmpty {
+                        requireCurrent()
                         recoverSearchRequest("${type.title} · Loading categories") {
                             withAutomaticSessionRetry(session, searchRecovery = recovery) { portal.categories(it, catalogType) }
                         }
                     }
                     filterCategories(raw, profileKey, catalogType, _state.value.categoryFilters)
                 }.filter { it.id != "*" }
+                if (page > 1) categoryCoverage = ownedStore.pagedSearches.first().firstOrNull {
+                    it.profileKey == profileKey && it.type == type && it.categoryId == categoryId &&
+                        it.query.normalizedSearchQuery() == queryKey && it.lastPage == page - 1 && it.freshCoverage(scope)
+                }?.categoryCoverage.orEmpty()
                 val result = searchAllCategoryPage(page, categories.map { it.id },
                     search = { category -> withAutomaticSessionRetry(session, searchRecovery = recovery) { active ->
-                        recoverSearchRequest("${type.title} · Checking provider page $page") {
-                            portal.search(active, type, query, page, category)
-                        }
+                        requireCurrent()
+                        searchProviderPage(active, type, query, page, category)
                     } },
-                    progress = { scanned, total -> _state.update { current -> current.copy(
+                    progress = { scanned, total -> _state.update { state -> if (!isCurrent(state)) state else state.copy(
                         searchActivityTitle = "Searching IPTV categories",
                         searchActivityDetail = "${type.title} · $scanned of $total categories checked",
                         searchActivityProgress = scanned.toFloat() / total.coerceAtLeast(1)) } },
-                    publish = { discovered -> _state.update { current ->
-                        if (current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
-                            current.searchType == type && current.searchCategoryId == categoryId &&
-                            current.searchQuery.trim().equals(query, true)) current.copy(
-                            searchResults = (existing + discovered).rankSearchResults(query, type), searchUsedServer = true)
-                        else current
-                    } }, completed = completedCategories)
+                    publish = { discovered ->
+                        val ranked = withContext(Dispatchers.Default) { (existing + discovered).rankSearchResults(query, type) }
+                        _state.update { state -> if (isCurrent(state)) state.copy(searchResults = ranked, searchUsedServer = true) else state }
+                    }, completed = completedCategories, previousCoverage = categoryCoverage)
                 categoryFailures = result.failedCategories
+                if (categoryFailures == 0) categoryCoverage = result.coverage
                 result.page
             }
         }.onSuccess { result ->
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val combined =
-                (existing + result.items).rankSearchResults(query, type)
+            requireCurrent()
+            val combined = withContext(Dispatchers.Default) { (existing + result.items).rankSearchResults(query, type) }
+            requireCurrent()
+            if (searchCoverageScope() != scope) searchChanged()
 
-            val hasMore = categoryFailures > 0 || pageProgress.hasNext(result)
+            val hasMore = categoryFailures > 0 || if (categorySearch) result.hasMore else pageProgress.hasNext(result)
             if (!hasMore) scopedCompletedAtMillis = 0L // An explicit repeat must fetch a fresh completed page.
             val completedPage = if (categoryFailures > 0) (result.page - 1).coerceAtLeast(0) else result.page
 
@@ -6246,19 +6316,14 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     hasMore,
                     combined,
                     allCategoriesComplete = !hasMore && categoryFailures == 0,
-                    coverageScope = scope
+                    coverageScope = scope,
+                    categoryCoverage = categoryCoverage
                 )
 
-            store.savePagedSearch(cache)
+            ownedStore.savePagedSearch(cache)
 
             _state.update { current ->
-                val stillCurrent =
-                    current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
-                        current.searchType == type &&
-                        current.searchCategoryId == categoryId &&
-                        current.searchQuery.trim().equals(query, true)
-
-                if (!stillCurrent) {
+                if (!isCurrent(current)) {
                     current
                 } else {
                     current.copy(
@@ -6277,14 +6342,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             }
         }.onFailure { error ->
             if (error is kotlinx.coroutines.CancellationException) throw error
+            requireCurrent()
             _state.update { current ->
-                val stillCurrent =
-                    current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
-                        current.searchType == type &&
-                        current.searchCategoryId == categoryId &&
-                        current.searchQuery.trim().equals(query, true)
-
-                if (!stillCurrent) {
+                if (!isCurrent(current)) {
                     current
                 } else {
                     current.copy(
@@ -6304,7 +6364,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     ) {
         _state.update { current ->
             if (current.searchOpen && current.session?.profile?.cacheKey() == profileKey &&
-                current.searchType == type && current.searchQuery.trim() == query && current.searchCategoryId == categoryId) {
+                current.searchType == type && current.searchQuery.canonicalSearchQuery() == query && current.searchCategoryId == categoryId) {
                 current.copy(searchResults = items)
             } else current
         }
@@ -6314,20 +6374,18 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         type: SearchContentType,
         query: String,
         categoryId: String,
+        savedPages: List<SearchResultCache>,
         onPartial: (List<MediaItem>) -> Unit = {}
     ): List<MediaItem> = withContext(Dispatchers.Default) {
         val selectedProfile = _state.value
+        val gate = XtreamContentGate(selectedProfile)
         if (selectedProfile.savedProfile?.cacheKey() != selectedProfile.session?.profile?.cacheKey()) {
             throw kotlinx.coroutines.CancellationException("Profile is changing")
         }
         if (type == SearchContentType.ALL) {
-            val profileKey = _state.value.session?.profile?.cacheKey()
-            val saved = store.pagedSearches.first().filter {
-                it.profileKey == profileKey && it.query.equals(query, true)
-            }
             val found = mutableListOf<MediaItem>()
             for (child in globalSearchTypes) {
-                found += (localSearch(child, query, "*") + saved.filter { it.type == child }.flatMap { it.items })
+                found += localSearch(child, query, "*", savedPages)
                     .map { it.copy(searchResultType = child) }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 onPartial(found.rankSearchResults(query, type))
@@ -6349,16 +6407,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val matchesTitle = titleKeywordMatcher(query)
         // A previously watched/saved provider title is also a local cache hit,
         // even when its catalogue page has not been loaded on this device.
-        val knownItems = knownPortalSearchItems(profileKey, type, snapshot.recentlyPlayed, snapshot.favorites)
-            .filter { (categoryId == "*" || it.portalCategoryId == categoryId) &&
-                (snapshot.categoryFilters[filterKey(profileKey.orEmpty(), catalogType)]?.let { enabled ->
-                    it.portalCategoryId in enabled } ?: true) }
+        val knownItems = knownPortalSearchItems(profileKey, type, snapshot.recentlyPlayed, snapshot.favorites) {
+            gate.allowsSearch(it, type, categoryId)
+        }
         // Already-loaded matches are usable immediately while the larger saved
         // index is read. Continue below so partial caches never hide other matches.
         val earlyCandidates = (memoryBrowse + knownItems + snapshot.items.takeIf {
             snapshot.selectedType == catalogType && snapshot.selectedSeries == null
-        }.orEmpty().filter { categoryId == "*" || it.portalCategoryId == categoryId })
-            .distinctBy { it.id }
+        }.orEmpty())
+            .asSequence().filter { gate.allowsSearch(it, type, categoryId) }.distinctSearchResults(type)
         val early = if (type == SearchContentType.EPISODES) emptyList() else
             (catalogueTitleIndex?.takeIf { it.isScopedTo(profileKey, catalogType) }?.findCandidates(earlyCandidates, query)
                 ?: earlyCandidates.filter { matchesTitle(it.title) }).rankSearchResults(query, type)
@@ -6375,8 +6432,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         } else {
             emptyList()
         }
-        val previousSearchItems = store.pagedSearches.first()
-            .cachedSearchItems(profileKey, type, categoryId)
+        val previousSearchItems = savedPages.cachedSearchItems(profileKey, type, categoryId) {
+            gate.allowsSearch(it, type, categoryId)
+        }
         val indexed = indexCache?.items.orEmpty()
         val titleIndex = catalogueTitleIndex?.takeIf { it.isFor(indexed) } ?: if (
             indexed.isNotEmpty() && indexed.sumOf { it.title.length.toLong() } <= Runtime.getRuntime().maxMemory() / 64
@@ -6403,18 +6461,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             if (type == SearchContentType.EPISODES) {
                 (
                     snapshot.favorites
-                        .filter { it.kind == FavoriteKind.EPISODE }
-                        .map { it.media } +
+                        .filter { it.kind == FavoriteKind.EPISODE && it.profileKey == profileKey && it.source == FavoriteSource.IPTV }
+                        .map { it.media.withSearchCategory(it.series?.portalCategoryId.orEmpty()) } +
                         snapshot.recentlyPlayed
-                            .filter { it.kind == FavoriteKind.EPISODE }
-                            .map { it.media } +
-                        snapshot.items
+                            .filter { it.kind == FavoriteKind.EPISODE && it.profileKey == profileKey }
+                            .map { it.media.withSearchCategory(it.series?.portalCategoryId.orEmpty()) } +
+                        snapshot.items.takeIf { snapshot.selectedType == CatalogType.SERIES }.orEmpty()
                             .filter { it.episodeNumber != null }
+                            .map { it.withSearchCategory(snapshot.selectedSeries?.portalCategoryId.orEmpty()) }
                     )
-                    .filter {
-                        categoryId == "*" ||
-                            it.portalCategoryId == categoryId
-                    }
             } else {
                 emptyList()
             }
@@ -6431,7 +6486,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             }
 
         val results = source
-            .distinctBy { it.id }
+            .filter { gate.allowsSearch(it, type, categoryId) }
             .filter { matchesTitle(it.title) }
             .rankSearchResults(query, type)
         Log.i("NikTvSearchTiming", "$type local: memory=${memoryBrowse.size}, index=${indexed.size}, cache=${cacheReadyAt - startedAt}ms, match=${SystemClock.elapsedRealtime() - cacheReadyAt}ms, results=${results.size}")
@@ -7732,27 +7787,24 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val ownsPortal = sessionOwner(session.profile)
         val remoteTarget = if (lanPlaybackDelegate.isInitialized()) lanPlayback.state.value.target else null
         val playbackStartedAt = SystemClock.elapsedRealtime()
-        if (com.nikhil.niktv.BuildConfig.DEBUG) Log.i("NikTvTransition", "preparation_started freshMetadata=$forceFreshUrl commandPresent=${!requestedItem.command.isNullOrBlank()}")
+        if (com.nikhil.niktv.BuildConfig.DEBUG) Log.i("NikTvTransition", "preparation_started freshLink=$forceFreshUrl commandPresent=${!requestedItem.command.isNullOrBlank()}")
         val logicalPortalId = userScope?.let { userSyncStore.registerPortal(it.accountId, session.profile) }.orEmpty()
         val identityResolvedAt = SystemClock.elapsedRealtime()
-        val offlineEntry = _state.value.offlineDownloads
-            .firstOrNull { it.key == "${session.profile.cacheKey()}:${type.name}:${requestedItem.id}" }
-        val offlineUrl = withContext(Dispatchers.IO) { offlineEntry
-            ?.let { OfflineMediaDownloads.playableUri(getApplication(), it.requestId, it.sourceUrl, it.downloadId) } }
-        // Browse tiles and loaded pages already contain the provider command.
-        // Do not search the provider again before every play; create_link is
-        // the validation step for Stalker. Xtream builds its URL from the stream
-        // ID/current credentials even if a restored queue has no embedded command.
-        // Only rebuild metadata after a failure or when Stalker's command is absent.
-        var item = if (offlineUrl != null) requestedItem else if (forceFreshUrl) {
-            portal.refreshPlaybackItem(session, requestedItem, type, series)
-        } else {
-            requestedItem.takeIf { offlineUrl != null || !it.command.isNullOrBlank() ||
-                (session.profile.portalType == PortalType.STALKER && type == CatalogType.MOVIES &&
-                    it.id.toLongOrNull()?.let { id -> id > 0 } == true) ||
-                (session.profile.portalType == PortalType.XTREAM && it.id.isNotBlank()) }
-                ?: portal.refreshPlaybackItem(session, requestedItem, type, series)
+        val profileKey = session.profile.cacheKey()
+        val offlineEntry = _state.value.offlineDownloads.firstOrNull {
+            it.profileKey == profileKey && it.catalogType == type && it.media.id == requestedItem.id
         }
+        val offlineUrl = offlineEntry?.let {
+            withContext(Dispatchers.IO) { OfflineMediaDownloads.playableUri(getApplication(), it.requestId, it.sourceUrl, it.downloadId) }
+        }
+        val channel = type == CatalogType.LIVE_TV || type == CatalogType.RADIO
+        val hasPlaybackReference = !requestedItem.command.isNullOrBlank() ||
+            (session.profile.portalType == PortalType.XTREAM && requestedItem.id.isNotBlank()) ||
+            (session.profile.portalType == PortalType.STALKER && type == CatalogType.MOVIES &&
+                requestedItem.id.toLongOrNull()?.let { it > 0 } == true)
+        // A channel reconnect resolves a fresh Stalker link or rebuilds the Xtream URL from its ID.
+        val refreshedMetadata = offlineUrl == null && (!hasPlaybackReference || (forceFreshUrl && !channel))
+        var item = if (refreshedMetadata) portal.refreshPlaybackItem(session, requestedItem, type, series) else requestedItem
         val metadataResolvedAt = SystemClock.elapsedRealtime()
         // Xtream URLs are cheaply built from current credentials. Stalker links are session-bound.
         // Offline downloads never require a provider request, even when provider-first is selected.
@@ -7764,8 +7816,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         catch (failure: Exception) {
             // Retrying catalogue calls with the same rejected token cannot repair
             // authorization and hides the original failure behind another lookup.
-            if (forceFreshUrl || failure.isAuthenticationFailure()) throw failure
-            item = portal.refreshPlaybackItem(session, item, type, series)
+            if (refreshedMetadata || failure.isAuthenticationFailure()) throw failure
+            if (channel && failure !is PortalPlaybackCommandRejectedException) throw failure
+            val refreshed = portal.refreshPlaybackItem(session, item, type, series)
+            if (channel && (refreshed.command.isNullOrBlank() || refreshed.command == item.command)) throw failure
+            item = refreshed
             portal.resolvePlayback(session, item, type, preferredHeight)
         }
         val url = resolution.url

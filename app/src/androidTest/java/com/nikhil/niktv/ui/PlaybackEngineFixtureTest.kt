@@ -1910,6 +1910,45 @@ class PlaybackEngineFixtureTest {
             }
         } finally { main { activity.finish() } }
     }
+    @Test fun retryingTheSameChannelShowsConnectingUntilTheReplacementPlayerRenders() {
+        for (sports in listOf(false, true)) FixtureServer(videoOnly = true).use { server ->
+            val activity = host()
+            val frames = AtomicInteger()
+            val retries = AtomicInteger()
+            val held = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            val media = mutableStateOf(PlayingMedia(NikItem("42", "Fixture channel", null, null),
+                "${server.base}/movie.mp4", CatalogType.LIVE_TV, playbackFormat = "MP4", progressKey = "fixture-channel"))
+            try {
+                main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
+                    if (sports) com.nikhil.niktv.sports.player.PlayerScreen(media.value, onBack = {},
+                        onRetry = { retries.incrementAndGet() }, onRetryAlternateDecoder = { retries.incrementAndGet() },
+                        onPlaybackAuthorizationFailure = { retries.incrementAndGet() }, onPlayPrevious = {}, onPlayNext = {},
+                        onProgress = { _, _, _ -> }, startFullscreen = true, onVideoFrameRendered = { frames.incrementAndGet() })
+                    else PlayerScreen(media.value, onBack = {},
+                        onRetry = { retries.incrementAndGet() }, onRetryAlternateDecoder = { retries.incrementAndGet() },
+                        onPlaybackAuthorizationFailure = { retries.incrementAndGet() }, onPlayPrevious = {}, onPlayNext = {},
+                        onProgress = { _, _, _ -> }, startFullscreen = true, onVideoFrameRendered = { frames.incrementAndGet() })
+                } } }
+                await("Original channel renders") { frames.get() > 0 }
+                val before = frames.get()
+                server.beforeResponse = {
+                    held.countDown()
+                    release.await(12, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                main { media.value = media.value.copy(playbackAttemptId = "new-attempt") }
+                assertTrue("New player contacted the fixture", held.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                await("Replacement gets its own startup state", 5_000L) { control("Connecting to stream…") != null }
+                release.countDown()
+                await("Replacement renders the same channel") { frames.get() > before }
+                assertEquals(0, retries.get())
+            } finally {
+                release.countDown()
+                main { activity.finish() }
+            }
+        }
+    }
+
     @Test fun vlcHangingStartupShowsRetryWithoutInventingAuthorizationFailure() {
         check(context.packageName.endsWith(".regression"))
         FixtureServer().use { server ->

@@ -12,6 +12,12 @@ Settings → Library & backup → Search, cache & initial load → **Automatic p
 - Pressing Search checks IPTV when cached coverage is incomplete, even if cached matches already exist. A complete cached search can be reused; Search provider again explicitly forces a fresh lookup.
 - After submission, the existing enabled-category coverage, provider pagination, recovery, and rate-limit handling remain in use. All still covers every enabled content category.
 
+### How Stalker searches all enabled categories
+
+For a search such as **Age of Ultron** across Movies, NikTV checks the provider’s wildcard results and each enabled movie category. Some portals omit titles from the wildcard response. Subsequent pages query only categories that still have more results. A failed category remains eligible for retry, and an unchanged page of provider IDs ends pagination for that category. Items filtered out on one page do not hide matches on a later page.
+
+NikTV saves category progress with the query, profile and filter settings. A change to the category or parental settings invalidates the old coverage. Searches that differ only in case or extra spaces can share progress. In an offline fixture with 20 single-page categories, one five-page category and a single-page wildcard, this reduced page requests from 110 to 26 while retaining every result. Actual savings depend on the provider’s page lengths.
+
 ## Automatic mode
 
 Enabling the switch restores the previous cache-first behavior: local preview while typing, followed by the existing 900 ms delayed provider fallback when needed. Disabling automatic search while that fallback is waiting prevents the pending request and clears its local loading indicator.

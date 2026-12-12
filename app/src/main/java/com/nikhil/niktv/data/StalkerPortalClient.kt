@@ -75,10 +75,11 @@ class StalkerPortalClient(private val context: Context,
     }
     private data class ReadKey(val profile: PortalProfile, val endpoint: String, val token: String,
         val metrics: String, val hardware: String, val params: Map<String, String>)
+    private data class CatalogueRead(val rows: JsonArray, val metadata: JsonObject?)
     // Movies and Series are local projections of the same VOD response. Keep raw rows,
     // including rows filtered out of either projection, and never cache auth or links.
-    private val searchReads = CatalogResponseCache<ReadKey, JsonElement>(maxEntries = 128,
-        maxRecords = 2 * 1024 * 1024, recordCount = { rows -> rows.sumOf { it.toString().length } })
+    private val searchReads = CatalogResponseCache<ReadKey, CatalogueRead>(maxEntries = 128,
+        maxRecords = 2 * 1024 * 1024, recordCount = { reads -> reads.sumOf { (it.metadata ?: it.rows).toString().length } })
     private val networkMutex = Mutex()
     private suspend fun <T> gatedRequest(endpoint: String, background: Boolean, minimumSpacingMillis: Long,
         checkAllowed: () -> Unit = {}, onWait: (Long) -> Unit = {}, block: suspend () -> T): T =
@@ -86,19 +87,38 @@ class StalkerPortalClient(private val context: Context,
         REQUEST_GATES.forEndpoint(endpoint).run(background, minimumSpacingMillis, checkAllowed, onWait,
             requestMutex = networkMutex, block = block)
 
-    private suspend fun searchRead(session: PortalSession, params: Map<String, String>, background: Boolean): JsonElement {
+    private suspend fun searchRead(session: PortalSession, params: Map<String, String>, background: Boolean): CatalogueRead {
         val key = ReadKey(session.profile, session.endpointUrl, session.token, session.metrics, session.hardwareVersion2, params)
         return searchReads.get(key) {
             val response = request(session.profile, session.endpointUrl, session, authorizedParams(session, params), background = background)
             val payload = response.payload()
             if (portalAuthorizationRejected(response)) error("Authorization failed")
-            check(payload is JsonArray || payload is JsonObject &&
-                payload.values.any { it is JsonArray || it is JsonObject }) {
+            val rows = payload.catalogueRows()
+            check(rows != null && (rows.isEmpty() || rows.any { it.catalogueId() != null })) {
                 "The provider returned an invalid catalogue response. Search coverage remains incomplete."
             }
             // Bound retained JSON to two million characters (roughly 4 MiB of text).
-            listOf(response)
+            listOf(CatalogueRead(rows, payload as? JsonObject))
         }.single()
+    }
+    private fun JsonElement.catalogueId(): String? = (this as? JsonObject)?.let {
+        (it.string("id") ?: it.string("movie_id") ?: it.string("category_id"))?.takeIf(String::isNotBlank)
+    }
+
+    private fun JsonElement.catalogueRows(): JsonArray? {
+        val container = (this as? JsonObject)?.get("data") ?: this
+        if (container is JsonArray) return container
+        if (container !is JsonObject) return null
+        // A provider can wrap its array, or key actual rows by ID. Do not
+        // mistake an error/metadata object or empty warning list for no results.
+        return listOf("items", "categories", "genres", "channels", "list", "rows").firstNotNullOfOrNull { container[it] as? JsonArray }
+            ?: container.values.filterIsInstance<JsonArray>().firstOrNull { rows -> rows.any { row ->
+                row.catalogueId() != null && (row.string("title") ?: row.string("name")) != null
+            } }
+            ?: if (container.isNotEmpty() && container.all { (key, value) ->
+                    val id = value.catalogueId()
+                    id != null && (key == id || key.toIntOrNull() != null)
+                }) JsonArray(container.values.toList()) else null
     }
     // Xtream search downloads a complete media type in one response. Retain it
     // for the session so subsequent searches filter memory instead of
@@ -263,7 +283,7 @@ class StalkerPortalClient(private val context: Context,
         }
         val requestType = if (type == CatalogType.MOVIES || type == CatalogType.SERIES) "vod" else type.apiType
         val categoryNodes = searchRead(session, mapOf("type" to requestType, "action" to action), background)
-            .payload().array()
+            .rows
         val portalCategories = categoryNodes.mapNotNull { node ->
                 val o = node as? JsonObject ?: return@mapNotNull null
                 val id = o.string("id") ?: o.string("category_id") ?: return@mapNotNull null
@@ -419,33 +439,49 @@ class StalkerPortalClient(private val context: Context,
 
     /** One bounded server operation used by the dedicated search screen. */
     suspend fun search(session: PortalSession, type: SearchContentType, query: String, page: Int, categoryId: String = "*", background: Boolean = false, movieLookup: Boolean = false): PortalSearchPage = withContext(Dispatchers.IO) {
+        val score = titleKeywordScorer(query)
         if (session.profile.portalType == PortalType.XTREAM) {
             val catalogType = when (type) {
                 SearchContentType.LIVE_TV -> CatalogType.LIVE_TV
                 SearchContentType.SERIES -> CatalogType.SERIES
                 else -> CatalogType.MOVIES
             }
-            val matches = xtreamCatalog(session, catalogType, null).filter { it.title.matchesTitleKeywords(query) }
-                .sortedByDescending { it.title.titleKeywordScore(query) }
+            val matches = xtreamCatalog(session, catalogType, null).mapNotNull { item ->
+                val rank = score(item.title)
+                if (rank == Int.MIN_VALUE) null else item to rank
+            }.sortedByDescending { it.second }.map { it.first }
             return@withContext PortalSearchPage(matches, 1, false)
         }
         val live = type == SearchContentType.LIVE_TV
+        val requestedPage = page.coerceAtLeast(1)
         val response = searchRead(session, mapOf(
             "type" to if (live) "itv" else "vod", "action" to "get_ordered_list",
             (if (live) "genre" else "category") to categoryId,
-            "search" to query.trim(), "p" to page.coerceAtLeast(1).toString(), "fav" to "0", "sortby" to "added",
+            "search" to query.trim(), "p" to requestedPage.toString(), "fav" to "0", "sortby" to "added",
             "hd" to "0", "ended" to "0",
             "movie_id" to "0", "season_id" to "0", "episode_id" to "0"
         ), background)
-        val payload = response.payload()
-        val data = payload.arrayFromData()
+        val data = response.rows
         val movieReviewCandidates = mutableListOf<MediaItem>()
+        val providerIds = ArrayList<String>(data.size)
         val items = data.mapNotNull { node ->
-            val item = node as? JsonObject ?: return@mapNotNull null
-            val id = item.string("id") ?: item.string("movie_id") ?: return@mapNotNull null
+            val item = node as? JsonObject
+            val id = item?.string("id") ?: item?.string("movie_id")
+            if (item == null || id == null) {
+                providerIds += "row:${node.hashCode()}"
+                return@mapNotNull null
+            }
             val series = item.boolish("is_series") || item.string("series") == "1" ||
                 item.string("type").equals("series", ignoreCase = true)
             val episode = isPortalEpisodeRow(item.boolish("is_episode"), item.string("episode_id"))
+            // Page progress follows the unfiltered wire response. Movie and
+            // series IDs are separate namespaces, even on the shared VOD route.
+            providerIds += when {
+                live -> "live:$id"
+                episode -> "episode:$id:${item.string("season_id").orEmpty()}:${item.string("episode_id").orEmpty()}"
+                series -> "series:$id"
+                else -> "movie:$id"
+            }
             val matchesType = when (type) {
                 SearchContentType.ALL -> error("Search each provider media type separately")
                 SearchContentType.LIVE_TV -> true
@@ -453,39 +489,44 @@ class StalkerPortalClient(private val context: Context,
                 SearchContentType.MOVIES -> !series && !episode
                 SearchContentType.EPISODES -> episode
             }
-            val media = MediaItem(id, item.string("name") ?: item.string("title") ?: "Untitled",
+            val review = type == SearchContentType.MOVIES && !episode && series && item.boolish("is_movie")
+            if (!matchesType && !review) return@mapNotNull null
+            val title = item.string("name") ?: item.string("title") ?: "Untitled"
+            val rank = score(title)
+            if (rank == Int.MIN_VALUE && !(movieLookup && type == SearchContentType.MOVIES)) return@mapNotNull null
+            val category = item.string("category_id")?.takeUnless { it.isBlank() || it == "*" }
+                ?: item.string("genre_id")?.takeUnless { it.isBlank() || it == "*" } ?: categoryId
+            val media = MediaItem(id, title,
                 portalAssetUrl(session, item.string("logo") ?: item.string("screenshot_uri") ?: item.string("pic")),
                 item.string("cmd"), item.string("description") ?: item.string("genres_str"),
                 item.string("season_number")?.toIntOrNull(), item.string("episode")?.toIntOrNull(),
-                item.string("season_id"), item.string("category_id") ?: item.string("genre_id") ?: categoryId, item.string("episode_id"),
+                item.string("season_id"), category, item.string("episode_id"),
                 isAdult = item.boolish("is_adult") || item.boolish("adult"),
                 externalTmdbId = item.string("tmdb_id")?.toIntOrNull()?.takeIf { it > 0 })
             if (!matchesType) {
                 // Ministra can mark the same container as both movie and series. Keep it
                 // available for explicit review instead of treating the contradictory row as absent.
-                if (type == SearchContentType.MOVIES && !episode && series && item.boolish("is_movie") &&
-                    (movieLookup || media.title.matchesTitleKeywords(query))) movieReviewCandidates += media
+                movieReviewCandidates += media
                 return@mapNotNull null
             }
-            media
-        }.filter { movieLookup && type == SearchContentType.MOVIES || it.title.matchesTitleKeywords(query) }.distinctBy { it.id }
-            .sortedByDescending { it.title.titleKeywordScore(query) }
-        val metadata = payload as? JsonObject
-        val maxPage = metadata?.string("max_page")?.toIntOrNull()
-            ?: metadata?.string("total_pages")?.toIntOrNull()
-        val total = metadata?.string("total_items")?.toIntOrNull()
-            ?: metadata?.string("total")?.toIntOrNull()
-        val pageSize = metadata?.string("items_per_page")?.toIntOrNull()
-            ?: metadata?.string("per_page")?.toIntOrNull()
+            media to rank
+        }.distinctBy { it.first.id to it.first.portalCategoryId }.sortedByDescending { it.second }.map { it.first }
+        val metadata = response.metadata
+        val maxPage = metadata?.string("max_page")?.toIntOrNull()?.takeIf { it > 0 }
+            ?: metadata?.string("total_pages")?.toIntOrNull()?.takeIf { it > 0 }
+        val total = metadata?.string("total_items")?.toLongOrNull()?.takeIf { it > 0 }
+            ?: metadata?.string("total")?.toLongOrNull()?.takeIf { it > 0 }
+        val pageSize = metadata?.string("items_per_page")?.toIntOrNull()?.takeIf { it > 0 }
+            ?: metadata?.string("per_page")?.toIntOrNull()?.takeIf { it > 0 }
         val hasMore = when {
-            maxPage != null -> page < maxPage
-            total != null && pageSize != null -> page * pageSize < total
-            else -> data.isNotEmpty()
+            data.isEmpty() -> false
+            maxPage != null -> requestedPage < maxPage
+            total != null && pageSize != null -> requestedPage.toLong() * pageSize < total
+            // Some Stalker servers supply only the total. A complete first
+            // page already proves coverage even when rows of this type are absent.
+            else -> !(requestedPage == 1 && total != null && total == data.size.toLong())
         }
-        PortalSearchPage(items, page, hasMore, providerItemIds = data.map { node ->
-            (node as? JsonObject)?.let { it.string("id") ?: it.string("movie_id") }
-                ?: "row:${node.hashCode()}"
-        }, movieReviewCandidates = movieReviewCandidates.distinctBy { it.id })
+        PortalSearchPage(items, requestedPage, hasMore, providerItemIds = providerIds, movieReviewCandidates = movieReviewCandidates.distinctBy { it.id })
     }
 
     suspend fun refreshPlaybackItem(session: PortalSession, item: MediaItem, type: CatalogType, series: MediaItem? = null): MediaItem {
@@ -604,11 +645,11 @@ class StalkerPortalClient(private val context: Context,
                 variants.firstOrNull { it.command == playbackCommand }?.id, preferredHeight)
             lastPortalError = payload.string("error")?.takeIf { it.isNotBlank() && it != "0" }
         }
-        error(when (lastPortalError) {
-            "nothing_to_play" -> "Wio rejected ${playbackCommands.distinct().size} playback command variant(s) for IPTV ID ${item.id}. Please try another matching result."
-            null -> "The IPTV portal returned an empty playback link"
-            else -> "The IPTV portal could not create a playback link: $lastPortalError"
-        })
+        when (lastPortalError) {
+            "nothing_to_play" -> throw PortalPlaybackCommandRejectedException("Wio rejected ${playbackCommands.distinct().size} playback command variant(s) for IPTV ID ${item.id}. Please try another matching result.")
+            null -> throw PortalPlaybackCommandRejectedException("The IPTV portal returned an empty playback link")
+            else -> error("The IPTV portal could not create a playback link: $lastPortalError")
+        }
     }
 
     suspend fun episodes(session: PortalSession, series: MediaItem): List<MediaItem> =
@@ -1727,6 +1768,8 @@ private fun String.vodIdentityTokens(): Set<String> = lowercase()
     .replace(Regex("\\b(?:4k|uhd|hdr|2160p|1080p|720p|bluray|webrip|web.?dl|x26[45]|h26[45]|hevc|aac|atmos)\\b"), " ")
     .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
     .trim().split(Regex("\\s+")).filter(String::isNotBlank).toSet()
+
+internal class PortalPlaybackCommandRejectedException(message: String) : IllegalStateException(message)
 
 internal class PortalHttpException(
     val statusCode: Int,

@@ -14,7 +14,7 @@ data class GlobalSearchCheckpoint(val pending: List<SearchCursorCheckpoint>, val
 class GlobalSearchPager(private val exhaustiveCategories: Boolean = false, checkpoint: GlobalSearchCheckpoint? = null,
     initialItems: List<MediaItem> = emptyList()) {
     private data class Cursor(val type: SearchContentType, val category: String, var page: Int = 1,
-        val seen: MutableSet<String> = mutableSetOf(), val progress: SearchPageProgress = SearchPageProgress(),
+        val progress: SearchPageProgress = SearchPageProgress(),
         var retry: Boolean = false, val discoveryOnly: Boolean = false)
     private val pending = ArrayDeque<Cursor>().apply {
         if (checkpoint == null) globalSearchTypes.forEach { add(Cursor(it, "*")) }
@@ -25,7 +25,9 @@ class GlobalSearchPager(private val exhaustiveCategories: Boolean = false, check
     val failedPages: Int get() = pending.count { it.retry }
     val hasInitialPages: Boolean get() = pending.any { it.page == 1 && !it.retry }
     private val expanded = checkpoint?.expanded.orEmpty().toMutableSet()
-    private val discoveredItems = initialItems.associateBy { it.searchIdentity(SearchContentType.ALL) }.toMutableMap()
+    private val discoveredItems = linkedMapOf<String, MediaItem>().apply {
+        for (item in initialItems) retainSearchResult(item.searchIdentity(SearchContentType.ALL), item)
+    }
     val knownItems: List<MediaItem> get() = discoveredItems.values.toList()
 
     fun snapshot() = GlobalSearchCheckpoint(pending.map {
@@ -55,9 +57,10 @@ class GlobalSearchPager(private val exhaustiveCategories: Boolean = false, check
                 failures++
             }
             result?.let { page ->
-                val fresh = page.items.filter { cursor.seen.add(it.id) }
-                discovered = fresh.map { it.copy(searchResultType = cursor.type) }
-                discovered.forEach { discoveredItems.putIfAbsent(it.searchIdentity(SearchContentType.ALL), it) }
+                discovered = page.items.mapNotNull { row ->
+                    val item = row.withSearchCategory(cursor.category).copy(searchResultType = cursor.type)
+                    item.takeIf { discoveredItems.retainSearchResult(it.searchIdentity(cursor.type), it) }
+                }
                 items += discovered
                 if (cursor.progress.hasNext(page)) {
                     pending.addLast(cursor.copy(page = cursor.page + 1, retry = false))

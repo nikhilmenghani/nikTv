@@ -25,6 +25,19 @@ class GlobalSearchPagerTest {
     }
     private fun media(id: String) = MediaItem(id, "Title $id", null, null)
 
+    @Test fun concreteCategoryImprovesAnUnattributedWildcardHitAcrossCheckpoint() = runBlocking {
+        val first = GlobalSearchPager(exhaustiveCategories = true)
+        val search: suspend (SearchContentType, String, Int) -> PortalSearchPage = { _, _, page ->
+            PortalSearchPage(listOf(media("42")), page, false)
+        }
+        first.next(search) { listOf("enabled") }
+        val resumed = GlobalSearchPager(true, first.snapshot(), first.knownItems)
+        val batch = resumed.next(search) { error("Already discovered the categories") }
+        assertEquals(3, batch.items.size)
+        assertEquals(3, resumed.knownItems.size)
+        assertTrue(resumed.knownItems.all { it.portalCategoryId == "enabled" })
+    }
+
     @Test fun publishesEachPageBeforeRequestingTheNextType() = runBlocking {
         val pager = GlobalSearchPager()
         val events = mutableListOf<String>()

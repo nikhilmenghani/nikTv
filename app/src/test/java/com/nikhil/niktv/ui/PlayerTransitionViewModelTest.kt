@@ -128,6 +128,65 @@ class PlayerTransitionViewModelTest {
         assertNull(mutable.value.error)
     }
 
+    private fun retryLiveChannel(type: PortalType): PlayingMedia {
+        val previous = start(type)
+        val now = System.currentTimeMillis()
+        val channel = MediaItem("42", "Fixture channel", null,
+            if (type == PortalType.STALKER) "/live/original" else null, portalCategoryId = "1",
+            liveProgramme = LiveProgramme("Fixture programme", now - 60_000, now + 60_000))
+        val playing = previous.copy(media = channel, catalogType = CatalogType.LIVE_TV, series = null,
+            nextEpisode = null, episodeQueue = listOf(channel),
+            progressKey = providerProgressKey(previous.profileKey, channel, CatalogType.LIVE_TV, null))
+        mutable.value = mutable.value.copy(nowPlaying = playing, selectedType = CatalogType.LIVE_TV,
+            selectedSeries = null, selectedCategory = Category("1", "Fixture", CatalogType.LIVE_TV),
+            catalogHasMore = false, items = listOf(channel))
+        vm.retryPlayback(0L, playing)
+        await {
+            scheduler.advanceTimeBy(125)
+            mutable.value.nowPlaying?.playbackAttemptId != playing.playbackAttemptId || mutable.value.error != null
+        }
+        return requireNotNull(mutable.value.nowPlaying)
+    }
+
+    @Test fun xtreamLiveRetryRebuildsUrlWithoutDownloadingTheCatalogue() {
+        assertEquals("$root/live/fixture/fixture/42.ts", retryLiveChannel(PortalType.XTREAM).url)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun stalkerLiveRetryOnlyRequestsAFreshLinkForTheKnownChannel() {
+        assertEquals("https://media.invalid/fresh.m3u8", retryLiveChannel(PortalType.STALKER).url)
+        assertTrue(requests.single(), "action=create_link" in requests.single())
+    }
+
+    @Test fun stalkerLiveRetryCanRepairAChangedProviderCommand() {
+        responseOverride = { request -> when {
+            "action=get_ordered_list" in request -> """{"js":{"data":[{"id":"42","name":"Fixture channel","cmd":"/live/replacement"}],"total_items":1}}"""
+            "cmd=/live/replacement" in request -> """{"js":{"cmd":"ffmpeg https://media.invalid/repaired.m3u8"}}"""
+            else -> """{"js":{"error":"nothing_to_play"}}"""
+        } }
+        assertEquals("https://media.invalid/repaired.m3u8", retryLiveChannel(PortalType.STALKER).url)
+        assertEquals(3, requests.size)
+        assertTrue("action=create_link" in requests[0] && "action=get_ordered_list" in requests[1] &&
+            "action=create_link" in requests[2])
+    }
+
+    @Test fun stalkerLiveRetryDoesNotRepeatAnUnchangedRejectedCommand() {
+        responseOverride = { request -> if ("action=create_link" in request) """{"js":{"error":"nothing_to_play"}}"""
+            else """{"js":{"data":[{"id":"42","name":"Fixture channel","cmd":"/live/original"}],"total_items":1}}"""
+        }
+        retryLiveChannel(PortalType.STALKER)
+        assertTrue(mutable.value.error.orEmpty(), mutable.value.error.orEmpty().contains("rejected"))
+        assertEquals(1, requests.count { "action=create_link" in it })
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun stalkerServiceFailureDoesNotTriggerACatalogueSearch() {
+        responseOverride = { """{"js":{"error":"service_unavailable"}}""" }
+        retryLiveChannel(PortalType.STALKER)
+        assertTrue(mutable.value.error.orEmpty(), mutable.value.error.orEmpty().contains("service_unavailable"))
+        assertTrue(requests.single(), "action=create_link" in requests.single())
+    }
+
     @Test fun offlineRetryKeepsTheLocalSourceWithoutAConnectedPortal() {
         val offline = start(PortalType.STALKER).copy(url = "content://downloads/fixture",
             offlinePlayback = true, resumePositionMillis = 12_000L)

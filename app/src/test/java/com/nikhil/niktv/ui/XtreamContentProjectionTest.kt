@@ -44,6 +44,48 @@ class XtreamContentProjectionTest {
     private val arabic = Category("2", "ARABIC | MOVIES", CatalogType.MOVIES)
     private val allowed = MediaItem("a", "Allowed", null, null, portalCategoryId = "1")
     private val hidden = MediaItem("b", "Hidden", null, null, portalCategoryId = "2")
+
+    @Test fun searchUsesThisConnectionsEnabledCategoriesPerTypeBeforeMergingCachedDuplicates() {
+        for (provider in PortalType.entries) {
+            val connection = portal.copy(portalType = provider)
+            val profile = connection.cacheKey()
+            val movie = allowed.copy(searchResultType = SearchContentType.MOVIES)
+            val unknown = movie.copy(portalCategoryId = "*")
+            val disabled = movie.copy(portalCategoryId = "disabled")
+            val series = movie.copy(searchResultType = SearchContentType.SERIES, portalCategoryId = "shows")
+            val hiddenSeries = series.copy(portalCategoryId = movie.portalCategoryId)
+            val live = movie.copy(searchResultType = SearchContentType.LIVE_TV, portalCategoryId = null)
+            val rows = listOf(unknown, disabled, movie, series, hiddenSeries, live)
+            val raw = NikTvState(savedProfile = connection, hideSensitiveIptv = false, searchResults = rows,
+                fullSearchItems = rows, categoryFilters = mapOf("$profile|MOVIES" to listOf("1"), "$profile|SERIES" to listOf("shows")))
+            val projection = XtreamContentProjection()
+            val result = projection.project(raw)
+            assertEquals(listOf(movie, series, live), result.searchResults)
+            assertEquals(result.searchResults, result.fullSearchItems)
+            assertSame(rows, raw.searchResults)
+            val reconfigured = raw.copy(categoryFilters = mapOf("$profile|MOVIES" to emptyList()))
+            assertEquals(listOf(series, hiddenSeries, live), projection.project(reconfigured).searchResults)
+            assertEquals(rows, projection.project(raw.copy(categoryFilters = mapOf("other|MOVIES" to emptyList()))).searchResults)
+
+            val cache = SearchResultCache(profile, SearchContentType.MOVIES, "film", "*", 1, false,
+                listOf(unknown, disabled), cachedAtMillis = 2)
+            val scoped = cache.copy(categoryId = "1", items = listOf(unknown), cachedAtMillis = 1)
+            val gate = XtreamContentGate(raw)
+            assertEquals(listOf(movie), listOf(cache, scoped).cachedSearchItems(profile, SearchContentType.MOVIES, "*") {
+                gate.allowsSearch(it, SearchContentType.MOVIES)
+            })
+        }
+    }
+
+    @Test fun categoriesFirstLoadedBySearchStillEnforceParentalRestrictions() {
+        val restricted = Category("1", "Restricted", CatalogType.MOVIES, isAdult = true)
+        val raw = NikTvState(savedProfile = portal, selectedType = CatalogType.MOVIES, hideSensitiveIptv = true,
+            searchType = SearchContentType.MOVIES, searchResults = listOf(allowed), searchCategories = listOf(english))
+        val projection = XtreamContentProjection()
+        assertEquals(listOf(allowed), projection.project(raw).searchResults)
+        assertTrue(projection.project(raw.copy(searchCategories = listOf(restricted))).searchResults.isEmpty())
+    }
+
     private fun snapshot() = NikTvState(savedProfile = portal, selectedType = CatalogType.MOVIES,
         xtreamContentPolicy = XtreamContentPolicy(enabled = true), categories = listOf(english, arabic),
         rawCategoriesByType = mapOf(CatalogType.MOVIES to listOf(english, arabic)),

@@ -31,6 +31,8 @@ import java.io.File
 import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** Actual ViewModel/store paths. All provider responses come from loopback, never a subscription. */
@@ -41,7 +43,7 @@ class ManualProviderSearchDeviceTest {
         while (!condition() && SystemClock.uptimeMillis() < until) Thread.sleep(30)
         assertTrue(message, condition())
     }
-    private fun fixture(verify: (NikTvViewModel, MutableStateFlow<NikTvState>, ProfileStore, List<String>) -> Unit) {
+    private fun fixture(beforeResponse: (String) -> Unit = {}, verify: (NikTvViewModel, MutableStateFlow<NikTvState>, ProfileStore, List<String>) -> Unit) {
         val app = ins.targetContext.applicationContext as Application
         check(app.packageName.endsWith(".regression"))
         runBlocking { UserSyncStore.get(app).disconnect() }
@@ -58,6 +60,7 @@ class ManualProviderSearchDeviceTest {
                     val request = reader.readLine().orEmpty()
                     while (!reader.readLine().isNullOrEmpty()) { }
                     requests += request
+                    beforeResponse(request)
                     val body = """{"js":{"total_items":1,"max_page_items":14,"data":[{"id":"fresh","name":"Friends fresh result","cmd":"fixture"}]}}""".toByteArray()
                     it.getOutputStream().apply {
                         write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
@@ -129,6 +132,49 @@ class ManualProviderSearchDeviceTest {
         await("Turning automatic off clears the waiting spinner") { !state.value.searchLocalLoading }
         Thread.sleep(1100)
         assertEquals("A waiting fallback must recheck the preference before requesting", before, requests.size)
+    }
+
+    @Test fun manualAllCategoriesKeepsAttributedResultsAndNeverRequestsDisabledCategories() = fixture { vm, state, _, requests ->
+        val profile = state.value.savedProfile!!.cacheKey()
+        val movies = Category("movies", "Movies", CatalogType.MOVIES)
+        val disabled = movies.copy(id = "disabled", title = "Hidden movies")
+        val favorite = MediaItem("known", "Friends favorite", null, null, portalCategoryId = movies.id)
+        val hidden = favorite.copy(portalCategoryId = disabled.id)
+        state.value = state.value.copy(searchCategoryId = "*", searchCategories = listOf(movies, disabled),
+            categoryFilters = mapOf("$profile|MOVIES" to listOf(movies.id)), items = emptyList(),
+            favorites = listOf(FavoriteItem(FavoriteKind.MOVIE, favorite, profileKey = profile)),
+            recentlyPlayed = listOf(RecentItem(FavoriteKind.MOVIE, hidden, profileKey = profile)))
+        ins.runOnMainSync { vm.setSearchQuery("friends") }
+        await("Local search keeps the enabled copy of an ID already seen in recent items") {
+            !state.value.searchLocalLoading && state.value.searchResults == listOf(favorite)
+        }
+        assertTrue("Typing in manual mode uses no HTTP requests", requests.isEmpty())
+        ins.runOnMainSync { vm.search() }
+        await("Manual provider search finds the category-scoped copy omitted from wildcard results") {
+            !state.value.searchServerLoading && state.value.searchResults.any { it.id == "fresh" && it.portalCategoryId == movies.id }
+        }
+        val searches = requests.filter { it.contains("action=get_ordered_list") }
+        assertEquals("One wildcard and one enabled category", 2, searches.size)
+        assertFalse(searches.any { it.contains("category=disabled") })
+        assertTrue(state.value.searchResults.all { it.portalCategoryId == movies.id })
+    }
+
+    @Test fun disablingACategoryDuringItsRequestDiscardsTheResponseAndLeavesSearchUsable() {
+        val respond = CountDownLatch(1)
+        fixture(beforeResponse = { respond.await(10, TimeUnit.SECONDS) }) { vm, state, store, requests ->
+            val profile = state.value.savedProfile!!.cacheKey()
+            ins.runOnMainSync {
+                vm.setSearchQuery("friends")
+                vm.search()
+            }
+            try {
+                await("Manual search reached the loopback provider") { requests.isNotEmpty() }
+                state.update { it.copy(categoryFilters = mapOf("$profile|MOVIES" to emptyList())) }
+            } finally { respond.countDown() }
+            await("A changed filter leaves the search button usable") { !state.value.searchServerLoading }
+            assertFalse(state.value.searchResults.any { it.id == "fresh" })
+            assertTrue(runBlocking { store.pagedSearches.first() }.none { it.query == "friends" })
+        }
     }
 
     @Test fun typingTheWholeTitleDefersSearchUntilSubmissionAndFindsKnownHindiVersion() = fixture { vm, state, _, requests ->

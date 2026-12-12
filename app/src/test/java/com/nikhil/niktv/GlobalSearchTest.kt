@@ -92,4 +92,14 @@ class GlobalSearchTest {
             items = listOf(media("1", "Film HD", SearchContentType.MOVIES)))
         assertEquals("Film HD", listOf(old, fresh).cachedSearchItems("wio", SearchContentType.MOVIES, "*").single().title)
     }
+
+    @Test fun concreteCategoryWinsOverAnUnknownWildcardButPreservesFirstKnownCopy() {
+        val unknown = media("42", "Film", SearchContentType.MOVIES)
+        val known = unknown.copy(portalCategoryId = "movies")
+        val later = unknown.copy(portalCategoryId = "another")
+        val candidates = listOf(unknown, known, later)
+        assertEquals(listOf(known), candidates.rankSearchResults("film", SearchContentType.ALL))
+        val cache = SearchResultCache("profile", SearchContentType.MOVIES, "film", "*", 1, false, candidates)
+        assertEquals(listOf(known), listOf(cache).cachedSearchItems("profile", SearchContentType.MOVIES, "*"))
+    }
 }
