@@ -1,8 +1,6 @@
 package com.nikhil.niktv.sports
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -17,107 +15,68 @@ import com.nikhil.niktv.ui.*
     choose: (String) -> Unit, close: () -> Unit) {
     val entry = remember { FocusRequester() }
     val selectedIndex = choices.indexOf(selected).coerceAtLeast(0)
-    val scroll = androidx.compose.foundation.lazy.rememberLazyListState(selectedIndex)
-    NikChoiceSheet(onDismissRequest = close,
-        modifier = Modifier.initialFocusEntry(entry),
-        title = { Text(title) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 320.dp), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(choices, key = { _, value -> value }) { index, value ->
-                    NikTvSecondaryActionButton({ choose(value) }, Modifier.fillMaxWidth()
-                        .then(if (index == selectedIndex) Modifier.focusRequester(entry) else Modifier)) {
-                        if (value == selected) { Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                        Text(value)
-                    }
-                }
-            }
-        },
-        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } }, scrollBody = false)
+    NikMenuSheet(true, close, title = title, initialFocus = entry.takeIf { choices.isNotEmpty() }) {
+        choices.forEachIndexed { index, value -> key(value) {
+            NikDropdownMenuItem(text = { Text(value) }, onClick = { choose(value) },
+                selected = value == selected,
+                trailingIcon = { if (value == selected) Icon(Icons.Default.Check, "Selected") },
+                modifier = if (index == selectedIndex) Modifier.focusRequester(entry) else Modifier)
+        } }
+    }
 }
 
 @Composable internal fun SportsResolverModeDialog(selected: SportsResolverMode, choose: (SportsResolverMode) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    NikChoiceSheet(onDismissRequest = close,
-        modifier = Modifier.initialFocusEntry(first),
-        title = { Text("Stream compatibility") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Applies to Sports web-player sources. Reopen the same source after switching to compare. Your current stream stays unchanged.", color = SportsMuted)
-                SportsResolverMode.entries.forEach { mode ->
-                    NikTvSecondaryActionButton({ choose(mode) }, Modifier.fillMaxWidth()
-                        .then(if (mode == selected) Modifier.focusRequester(first) else Modifier)) {
-                        if (mode == selected) { Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                        Text(mode.title)
-                    }
-                }
-                Text(if (selected == SportsResolverMode.TOKEN_AWARE) "Renews supported Edge playlist tokens during playback using ExoPlayer or Flow. Other web players use the token-aware handoff."
-                    else "Uses the previous early URL extraction behavior.", color = SportsMuted)
-            }
-        },
-        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+    NikMenuSheet(true, close, title = "Stream compatibility", initialFocus = first) {
+        Text("Applies to Sports web-player sources. Reopen the same source after switching to compare. Your current stream stays unchanged.", color = SportsMuted)
+        SportsResolverMode.entries.forEach { mode -> key(mode) {
+            NikDropdownMenuItem(text = { Text(mode.title) }, onClick = { choose(mode) }, selected = mode == selected,
+                trailingIcon = { if (mode == selected) Icon(Icons.Default.Check, "Selected") },
+                modifier = if (mode == selected) Modifier.focusRequester(first) else Modifier)
+        } }
+        Text(if (selected == SportsResolverMode.TOKEN_AWARE) "Renews supported Edge playlist tokens during playback using ExoPlayer or Flow. Other web players use the token-aware handoff."
+            else "Uses the previous early URL extraction behavior.", color = SportsMuted)
+    }
 }
 
 @Composable internal fun SportsItemDialog(channel: SportsChannel, favourite: Boolean, toggle: () -> Unit, close: () -> Unit,
     flag: SportsChannelFlag? = null, toggleFlag: () -> Unit = {}) {
     val first = remember { FocusRequester() }
-    NikChoiceSheet(onDismissRequest = close,
-        modifier = Modifier.initialFocusEntry(first),
-        title = { Text(channel.title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (flag != null) Text(sportsFlagDescription(flag), color = SportsMuted)
-                NikTvSecondaryActionButton(toggle, Modifier.fillMaxWidth().focusRequester(first)) {
-                    Icon(if (favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp)); Text(if (favourite) "Remove from Favourites" else "Add to Favourites")
-                }
-                NikTvSecondaryActionButton(toggleFlag, Modifier.fillMaxWidth()) {
-                    Icon(if (flag == null) Icons.Default.Flag else Icons.Default.Clear, null, Modifier.size(20.dp), tint = SportsWarning)
-                    Spacer(Modifier.width(10.dp)); Text(if (flag == null) "Flag as unavailable" else "Remove flag")
-                }
-            }
-        },
-        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+    NikMenuSheet(true, close, title = channel.title, initialFocus = first) {
+        if (flag != null) Text(sportsFlagDescription(flag), color = SportsMuted)
+        NikDropdownMenuItem(text = { Text(if (favourite) "Remove from Favourites" else "Add to Favourites") },
+            onClick = toggle, modifier = Modifier.focusRequester(first),
+            leadingIcon = { Icon(if (favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null) })
+        NikDropdownMenuItem(text = { Text(if (flag == null) "Flag as unavailable" else "Remove flag") },
+            onClick = toggleFlag,
+            leadingIcon = { Icon(if (flag == null) Icons.Default.Flag else Icons.Default.Clear, null, tint = SportsWarning) })
+    }
 }
 
 @Composable internal fun SportsAvailabilityFilterDialog(selected: SportsAvailabilityFilter, choose: (SportsAvailabilityFilter) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    NikChoiceSheet(onDismissRequest = close,
-        modifier = Modifier.initialFocusEntry(first),
-        title = { Text("Channel availability") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Flags remember a previous playback failure or your own report. Unflagged channels have not necessarily been tested.", color = SportsMuted)
-                SportsAvailabilityFilter.entries.forEach { filter ->
-                    NikTvSecondaryActionButton({ choose(filter) }, Modifier.fillMaxWidth().then(if (filter == selected) Modifier.focusRequester(first) else Modifier)) {
-                        if (filter == selected) { Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                        Text(filter.title)
-                    }
-                }
-            }
-        },
-        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } })
+    NikMenuSheet(true, close, title = "Channel availability", initialFocus = first) {
+        Text("Flags remember a previous playback failure or your own report. Unflagged channels have not necessarily been tested.", color = SportsMuted)
+        SportsAvailabilityFilter.entries.forEach { filter -> key(filter) {
+            NikDropdownMenuItem(text = { Text(filter.title) }, onClick = { choose(filter) }, selected = filter == selected,
+                trailingIcon = { if (filter == selected) Icon(Icons.Default.Check, "Selected") },
+                modifier = if (filter == selected) Modifier.focusRequester(first) else Modifier)
+        } }
+    }
 }
 
 @Composable internal fun SportsGroupDialog(groups: List<String>, selected: String, choose: (String) -> Unit, close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val first = remember { FocusRequester() }
     val rows = remember(groups, query) { groups.filter { it.contains(query.trim(), true) } }
-    NikChoiceSheet(onDismissRequest = close,
-        modifier = Modifier.initialFocusEntry(first),
-        title = { Text("Playlist groups") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(query, { query = it }, label = { Text("Find a group") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(rows) { index, group -> NikTvSecondaryActionButton({ choose(group) }, Modifier.fillMaxWidth()
-                        .then(if (index == 0) Modifier.focusRequester(first) else Modifier)) {
-                        if (group == selected) { Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                        Text(group)
-                    } }
-                }
-            }
-        },
-        confirmButton = { NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") } }, scrollBody = false)
+    NikMenuSheet(true, close, title = "Playlist groups", initialFocus = first.takeIf { rows.isNotEmpty() }) {
+        OutlinedTextField(query, { query = it }, label = { Text("Find a group") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        rows.forEachIndexed { index, group -> key(group) {
+            NikDropdownMenuItem(text = { Text(group) }, onClick = { choose(group) }, selected = group == selected,
+                trailingIcon = { if (group == selected) Icon(Icons.Default.Check, "Selected") },
+                modifier = if (index == 0) Modifier.focusRequester(first) else Modifier)
+        } }
+    }
 }
 
 @Composable internal fun SportsAddPlaylistDialog(error: String?, importing: Boolean, add: (String, String) -> Unit, file: (String) -> Unit, close: () -> Unit) {

@@ -314,25 +314,15 @@ private fun WatchProviderFilterField(value: String, change: (String) -> Unit, la
 internal fun WatchRegionDialog(regions: List<WatchRegion>, selected: String, dismiss: () -> Unit, choose: (WatchRegion) -> Unit) {
     var filter by remember { mutableStateOf("") }
     val current = remember { FocusRequester() }
-    val close = remember { FocusRequester() }
     val visible = remember(regions, filter) { regions.filter { it.name.contains(filter, true) || it.code.contains(filter, true) } }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = regions.indexOfFirst { it.code == selected }.coerceAtLeast(0))
-    LaunchedEffect(regions, selected) {
-        repeat(8) { withFrameNanos { }; if (runCatching { (if (regions.any { it.code == selected }) current else close).requestFocus() }.getOrDefault(false)) return@LaunchedEffect }
+    NikMenuSheet(true, dismiss, title = "Provider region", initialFocus = current.takeIf { regions.any { it.code == selected } }) {
+        WatchProviderFilterField(filter, { filter = it }, "Filter countries", Modifier.fillMaxWidth())
+        visible.forEach { region -> key(region.code) {
+            NikDropdownMenuItem(text = { Text("${region.name} (${region.code})") }, selected = selected == region.code,
+                trailingIcon = { if (region.code == selected) Icon(Icons.Default.Check, "Selected") },
+                modifier = if (region.code == selected) Modifier.focusRequester(current) else Modifier,
+                onClick = { choose(region) })
+        } }
+        if (regions.isEmpty()) Text("Country list is unavailable. Retry to refresh.")
     }
-    NikChoiceSheet(onDismissRequest = dismiss,
-        title = { Text("Provider region") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                WatchProviderFilterField(filter, { filter = it }, "Filter countries", Modifier.fillMaxWidth())
-                LazyColumn(state = list, modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(visible, key = { it.code }) { region ->
-                        DiscoveryAction("${region.name} (${region.code})", selected = selected == region.code,
-                            modifier = Modifier.fillMaxWidth().then(if (region.code == selected) Modifier.focusRequester(current) else Modifier)) { choose(region) }
-                    }
-                }
-                if (regions.isEmpty()) Text("Country list is unavailable. Retry to refresh.")
-            }
-        },
-        confirmButton = { NikTvSecondaryActionButton(onClick = dismiss, modifier = Modifier.focusRequester(close)) { Text("Close") } }, scrollBody = false)
 }

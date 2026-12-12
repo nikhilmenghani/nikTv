@@ -9,8 +9,14 @@ import androidx.compose.ui.platform.LocalWindowInfo
 
 internal class TileMenuEntry {
     var target: FocusRequester? = null
+    val body = FocusRequester()
+    val close = FocusRequester()
     val entry = InitialFocusEntry()
-    fun enter() = target?.let { requester -> entry.request { runCatching { requester.requestFocus() }.getOrDefault(false) } }
+    fun enter() = entry.request {
+        target?.let { runCatching { it.requestFocus() }.getOrDefault(false) }
+            ?: (runCatching { body.requestFocus() }.getOrDefault(false) ||
+                runCatching { close.requestFocus() }.getOrDefault(false))
+    }
 }
 
 internal val LocalTileMenuEntry = staticCompositionLocalOf<TileMenuEntry?> { null }

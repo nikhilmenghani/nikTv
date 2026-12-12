@@ -6,6 +6,16 @@ The inventory contains **128 original host sites**: **81 migrated interactive po
 
 ## Decisions
 
+### Progressive option sheets (2026-12-12)
+
+Option menus start with a narrow single column. The host measures the heading, wrapped option labels and fixed footer before placement. When the content exceeds 75% of available screen height, the sheet widens to two and then three columns where readable widths fit. At the widest layout the body scrolls and the header/footer stay fixed. Portrait phones retain a single column. Cards within an action group share their measured height and width, and shorter rows remain centred.
+
+The shared policy covers tile actions and portal menus, season selection, settings pickers, portal/profile action lists, IPTV availability/quality, audio tracks, player engines and decoder choices, orientation, Sports choices, region selection, restore checkpoints and playback/torrent source choices. Mixed editor forms, multi-control filters, programme guides, diagnostics, media/cast browsers and update pages keep content-oriented layouts. Picture mode retains the compact overlay used to preview the video. PIN entry and destructive confirmations retain their existing presentation.
+
+Sizing happens within one measurement pass with continuously mounted menu actions. Large torrent source lists retain a lazy grid and scroll the selected item into view before returning focus. Selected entry, touch editing, Close/Back, directional navigation and internal scrolling use the shared focus and sheet controls. Transparent side gutters dismiss narrow menus through the same callback as an outside tap.
+
+Verification covers real Poco portrait/landscape windows, tablet wide windows and TV configuration fixtures. Checks exercise one/two/three-column sizing, equal card bounds, touch scrolling, return to directional input, selected-season entry, portal switching, player choice, retained source results and late-result focus. Seven focused JVM tests and Debug lint supplement the device checks. Evidence and APK identity manifests are retained under `D:/workspace/artifacts/progressive-sheets-20261212`.
+
 Use bottom sheets for actions, selectors, filters, compact editors and player choices. They reuse the Continue Watching action-sheet surface, rounded focus frames, colors and shared dismissal host. Rich selectors retain a larger tablet/TV width. Mobile landscape uses the same host with bounded height.
 
 Series details now open Cast and Related from More into the shared bounded sheet on mobile, tablet/TV and mobile landscape. Episode content remains mounted underneath. Watch trailer belongs in More rather than the series hero action row. IPTV/TMDB reuse existing metadata rows; Torrent loads supplemental metadata through the shared cache on demand.

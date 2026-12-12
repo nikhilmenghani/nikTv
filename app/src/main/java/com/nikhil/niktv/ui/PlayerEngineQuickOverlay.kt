@@ -1,27 +1,14 @@
 package com.nikhil.niktv.ui
 
 import android.os.Build
-import android.view.Gravity
-import android.view.WindowManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.model.PlaybackEngine
 
 internal fun playerPickerOptions(sdk: Int) = PLAYER_ENGINE_OPTIONS.filter {
@@ -42,71 +29,24 @@ internal fun PlayerEngineQuickOverlay(
     onDismiss: () -> Unit,
     unavailable: Map<PlaybackEngine, String> = emptyMap()
 ) {
-    val configuration = LocalConfiguration.current
-    val context = LocalContext.current
-    val compactPhone = configuration.usesPhoneLayout(context.isTvLikeDevice(configuration))
-    val columns = if (compactPhone) 2 else 3
     val options = remember { playerPickerOptions(Build.VERSION.SDK_INT) }
     val selected = selectedEngine.pickerChoice()
     val requesters = remember(options) { options.map { FocusRequester() } }
-    val closeRequester = remember { FocusRequester() }
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
     val enabledIndices = options.indices.filter { options[it] !in unavailable }.toSet()
     val entryIndex = selectedIndex.takeIf { it in enabledIndices } ?: enabledIndices.firstOrNull()
-    val entry = entryIndex?.let { requesters[it] } ?: closeRequester
-    NikChoiceSheet(onDismissRequest = onDismiss, sheetMaxWidth = 460.dp, modifier = Modifier.initialFocusEntry(entry),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Choose player", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text("Current: ${selected.playerChoiceLabel()}", style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFB8C0CE))
-            }
-        },
-        text = {
-            Column(
-                Modifier.then(if (compactPhone) Modifier else Modifier.fillMaxWidth()),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val cellWidth = (maxWidth - 8.dp * (columns - 1)) / columns
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.chunked(columns).forEachIndexed { row, engines ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        engines.forEachIndexed { column, engine ->
-                            val index = row * columns + column
-                            val active = engine == selected
-                            PlayerVisualChoiceButton(engine.playerChoiceLabel(), active, compact = true, enabled = engine !in unavailable, onClick = { onSelect(engine) },
-                                modifier = Modifier.width(cellWidth).height(44.dp)
-                                    .focusRequester(requesters[index])
-                                    .focusProperties {
-                                        canFocus = engine !in unavailable
-                                        left = playerPickerNeighbor(index, columns, -1, 0, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
-                                        right = playerPickerNeighbor(index, columns, 1, 0, enabledIndices)?.let { requesters[it] } ?: FocusRequester.Cancel
-                                        up = playerPickerNeighbor(index, columns, 0, -1, enabledIndices)?.let { requesters[it] } ?: closeRequester
-                                        down = playerPickerNeighbor(index, columns, 0, 1, enabledIndices)?.let { requesters[it] } ?: closeRequester
-                                    }.semantics { this.selected = active })
-                        }
-                    }
-                }
-                    }
-                }
-                unavailable.forEach { (engine, reason) -> Text("${engine.playerChoiceLabel()}: $reason",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C0CE)) }
-            }
-        },
-        confirmButton = {
-            NikTvActionButton("Close", modifier = Modifier.width(96.dp).height(44.dp)
-                .focusRequester(closeRequester).focusProperties { up = entry }, onClick = onDismiss)
-        })
-}
-
-internal fun playerPickerNeighbor(index: Int, columns: Int, dx: Int, dy: Int, enabled: Set<Int>): Int? {
-    val row = index / columns
-    val column = index % columns
-    return if (dy == 0) enabled.filter { it / columns == row && (it % columns - column) * dx > 0 }
-        .minByOrNull { kotlin.math.abs(it - index) }
-    else enabled.filter { (it / columns - row) * dy > 0 }
-        .minWithOrNull(compareBy<Int> { kotlin.math.abs(it / columns - row) }.thenBy { kotlin.math.abs(it % columns - column) })
+    val entry = entryIndex?.let { requesters[it] }
+    NikMenuSheet(expanded = true, onDismissRequest = onDismiss, title = "Choose player", initialFocus = entry) {
+        Text("Current: ${selected.playerChoiceLabel()}", style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFB8C0CE))
+        options.forEachIndexed { index, engine -> key(engine) {
+            NikDropdownMenuItem(text = { Text(engine.playerChoiceLabel()) }, onClick = { onSelect(engine) },
+                modifier = Modifier.focusRequester(requesters[index]), enabled = engine !in unavailable,
+                selected = engine == selected)
+        } }
+        unavailable.forEach { (engine, reason) -> Text("${engine.playerChoiceLabel()}: $reason",
+            style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C0CE)) }
+    }
 }
 
 internal fun playerEngineUnavailableReasons(media: com.nikhil.niktv.model.PlayingMedia): Map<PlaybackEngine, String> = buildMap {

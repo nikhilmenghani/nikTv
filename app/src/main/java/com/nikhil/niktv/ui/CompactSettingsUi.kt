@@ -8,9 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -241,18 +238,11 @@ internal fun <T> SettingsPickerRow(
     description: String = "",
     modifier: Modifier = Modifier
 ) {
-    val samsung = LocalSamsungSettingsStyle.current
-    val configuration = LocalConfiguration.current
-    val context = LocalContext.current
-    val tv = LocalSettingsTv.current || context.isTvLikeDevice(configuration)
     val parentWindowFocused = LocalWindowInfo.current.isWindowFocused
-    val dialogWidth = (configuration.screenWidthDp - 32).coerceIn(240, 520).dp
-    val dialogHeight = (configuration.screenHeightDp * .9f).dp
     var open by rememberSaveable { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
     val rowFocus = remember { FocusRequester() }
     val selectedFocus = remember { FocusRequester() }
-    val cancelFocus = remember { FocusRequester() }
     fun dismiss() { open = false; restoreFocus = true }
     LaunchedEffect(open, restoreFocus, parentWindowFocused) {
         if (!open && restoreFocus && parentWindowFocused) {
@@ -261,50 +251,18 @@ internal fun <T> SettingsPickerRow(
     }
     SettingsControlRow(title, options.firstOrNull { it.first == selected }?.second.orEmpty(),
         modifier = modifier.focusRequester(rowFocus), onClick = { open = true })
-    if (open) NikContentSheet(onDismissRequest = ::dismiss) {
-        NikPopupSurface(Modifier.widthIn(max = dialogWidth).fillMaxWidth().heightIn(max = dialogHeight)) {
-            Column(Modifier.padding(NikDesign.popupPadding)
-                .initialFocusEntry(if (options.isEmpty()) cancelFocus else selectedFocus),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.heightIn(max = dialogHeight * .3f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    if (description.isNotBlank()) Text(description, color = SettingsMuted, style = MaterialTheme.typography.bodyMedium)
-                }
-                val initial = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-                val listState = rememberLazyListState(initialFirstVisibleItemIndex = initial)
-                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = (configuration.screenHeightDp * .55f).dp),
-                    state = listState, contentPadding = PaddingValues(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(options) { index, (value, label) ->
-                        val isSelected = value == selected
-                        val optionShape = RoundedCornerShape(8.dp)
-                        Surface(onClick = { onSelect(value); dismiss() }, shape = optionShape,
-            modifier = Modifier.fillMaxWidth()
-                                .semantics { role = Role.RadioButton; this.selected = isSelected }
-                                .then(if (index == initial) Modifier.focusRequester(selectedFocus) else Modifier)
-                                .focusProperties { if (tv) canFocus = true }
-                                .remoteFocusFrame(optionShape),
-            color = Color.Transparent,
-            contentColor = Color.White) {
-                            Row(Modifier.heightIn(min = 52.dp).padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                if (samsung) {
-                                    RadioButton(isSelected, onClick = null,
-                                        modifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
-                                        colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFCDCDD1), unselectedColor = Color(0xFF77777D)))
-                                    Spacer(Modifier.width(12.dp))
-                                }
-                                Text(label, Modifier.weight(1f), color = Color.White)
-                                if (isSelected && !samsung) Icon(Icons.Default.Check, "Selected", tint = Color(0xFFFF697A))
-                            }
-                        }
-                    }
-                }
-                NikTvSecondaryActionButton(onClick = ::dismiss,
-                    modifier = Modifier.align(Alignment.End).focusRequester(cancelFocus)) { Text("Cancel") }
-            }
-        }
+    NikMenuSheet(open, ::dismiss, title = title,
+        initialFocus = selectedFocus.takeIf { options.isNotEmpty() }) {
+        if (description.isNotBlank()) Text(description, color = SettingsMuted, style = MaterialTheme.typography.bodyMedium)
+        val initial = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+        options.forEachIndexed { index, (value, label) -> key(value) {
+            val isSelected = value == selected
+            NikDropdownMenuItem(text = { Text(label) }, onClick = { onSelect(value); dismiss() },
+                modifier = Modifier.semantics { role = Role.RadioButton }
+                    .then(if (index == initial) Modifier.focusRequester(selectedFocus) else Modifier),
+                trailingIcon = if (isSelected) ({ Icon(Icons.Default.Check, "Selected") }) else null,
+                selected = isSelected)
+        } }
     }
 }
 

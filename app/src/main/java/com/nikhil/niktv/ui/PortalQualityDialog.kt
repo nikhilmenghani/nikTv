@@ -1,15 +1,11 @@
 package com.nikhil.niktv.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.model.PlayingMedia
 
@@ -22,31 +18,20 @@ internal fun PortalQualityDialog(state: PortalQualityPickerState, close: () -> U
     val quality = state.playing.portalQuality ?: return
     val entry = remember { FocusRequester() }
     val current = quality.variants.firstOrNull { it.id == quality.selectedId }
-    NikChoiceSheet(onDismissRequest = close,
-        title = { Text("Source and quality") },
-        text = {
-            Column(Modifier.fillMaxWidth().initialFocusEntry(entry).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                current?.let { Text("Playing ${it.label}", style = MaterialTheme.typography.bodyMedium) }
-                val best = quality.preferredHeight == 0
-                NikTvSecondaryActionButton(onClick = { choose(null) }, modifier = Modifier.fillMaxWidth()
-                    .then(if (best) Modifier.focusRequester(entry) else Modifier).semantics { selected = best }) {
-                    Text(if (best) "✓ Best available" else "Best available")
-                }
-                quality.variants.forEach { variant ->
-                    val active = !best && variant.id == quality.selectedId
-                    key(variant.id) {
-                        NikTvSecondaryActionButton(onClick = { choose(variant.id) }, modifier = Modifier.fillMaxWidth()
-                            .then(if (active) Modifier.focusRequester(entry) else Modifier).semantics { selected = active }) {
-                            Text(if (active) "✓ ${variant.label}" else variant.label)
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
-                    if (state.loading) Text("Switching quality…", style = MaterialTheme.typography.bodySmall)
-                    else state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-        },
-        confirmButton = { NikTvTextActionButton(onClick = close) { Text("Close") } }, scrollBody = false)
+    NikMenuSheet(expanded = true, onDismissRequest = close, title = "Source and quality", initialFocus = entry) {
+        current?.let { Text("Playing ${it.label}", style = MaterialTheme.typography.bodyMedium) }
+        val best = quality.preferredHeight == 0
+        NikDropdownMenuItem(text = { Text("Best available") }, onClick = { choose(null) },
+            modifier = if (best || current == null) Modifier.focusRequester(entry) else Modifier,
+            selected = best)
+        quality.variants.forEach { variant -> key(variant.id) {
+            val active = !best && variant.id == quality.selectedId
+            NikDropdownMenuItem(text = { Text(variant.label) }, onClick = { choose(variant.id) },
+                modifier = if (active) Modifier.focusRequester(entry) else Modifier, selected = active)
+        } }
+        Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
+            if (state.loading) Text("Switching quality…", style = MaterialTheme.typography.bodySmall)
+            else state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
 }

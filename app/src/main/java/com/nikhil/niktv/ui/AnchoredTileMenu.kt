@@ -47,14 +47,8 @@ internal fun TileActionsDropdown(expanded: Boolean, onDismissRequest: () -> Unit
     val gap = if (compact) 6.dp else 8.dp
     val menuEntry = remember { TileMenuEntry() }
     CompositionLocalProvider(LocalTileMenuEntry provides menuEntry) {
-    TileOptionsSheet(onDismissRequest, maxHeightFraction = 1f,
-        sheetMaxWidth = actionOptionsSheetWidth(), scrollContent = false,
-        modifier = Modifier.tileMenuEntry(menuEntry)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
-            TileSheetHeader(onDismissRequest)
-            AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
-        }
-    }
+    ProgressiveOptionsSheet(onDismissRequest, modifier = Modifier.tileMenuEntry(menuEntry), bodyFocus = menuEntry.body,
+        header = { TileSheetHeader(onDismissRequest, closeFocus = menuEntry.close) }, content = { content() })
     }
 }
 

@@ -963,33 +963,31 @@ internal fun UserProfilesScreen(
             }
         }
     }
-    if (managementPicker) NikChoiceSheet(modifier = Modifier.initialFocusEntry(managementPickerEntry, remote),
-        onDismissRequest = { managementPicker = false },
-        title = { Text("Manage profiles", style = MaterialTheme.typography.titleLarge) },
-        text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            allProfiles.forEach { profile -> NikTvSecondaryActionButton(onClick = { edit(profile) }, modifier = Modifier.fillMaxWidth()
-                .then(if (profile.id == (preferred ?: allProfiles.firstOrNull()?.id)) Modifier.focusRequester(managementPickerEntry) else Modifier)) {
+    NikMenuSheet(managementPicker, { managementPicker = false }, title = "Manage profiles",
+        modifier = Modifier.initialFocusEntry(managementPickerEntry, remote && allProfiles.isNotEmpty())) {
+        allProfiles.forEach { profile -> key(profile.id) {
+            NikDropdownMenuItem(text = {
                 Column {
                     Text(profile.name)
                     if (profiles.none { it.id == profile.id }) Text("Not shown on this device", style = MaterialTheme.typography.labelSmall)
                 }
-            } }
-        } },
-        confirmButton = { NikTvTextActionButton(onClick = { managementPicker = false }) { Text("Done") } }, scrollBody = false)
-    if (offlinePicker && onOfflineDownloads != null) NikChoiceSheet(modifier = Modifier.initialFocusEntry(offlineEntry, remote),
-        onDismissRequest = { offlinePicker = false },
-        title = { Text("Offline downloads", style = MaterialTheme.typography.titleLarge) },
-        text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Choose a profile to see downloads on this device.", style = MaterialTheme.typography.bodySmall)
-            profiles.forEach { profile -> NikTvSecondaryActionButton(onClick = {
+            }, onClick = { edit(profile) },
+                modifier = if (profile.id == (preferred ?: allProfiles.firstOrNull()?.id)) Modifier.focusRequester(managementPickerEntry) else Modifier)
+        } }
+    }
+    if (onOfflineDownloads != null) NikMenuSheet(offlinePicker, { offlinePicker = false }, title = "Offline downloads",
+        modifier = Modifier.initialFocusEntry(offlineEntry, remote && profiles.isNotEmpty())) {
+        Text("Choose a profile to see downloads on this device.", style = MaterialTheme.typography.bodySmall)
+        profiles.forEach { profile -> key(profile.id) {
+            NikDropdownMenuItem(text = { Text(profile.name) }, onClick = {
                 offlinePicker = false
                 onOfflineDownloads(profile)
-            }, modifier = Modifier.fillMaxWidth()
-                .then(if (profile.id == preferred) Modifier.focusRequester(offlineEntry) else Modifier)
-                .semantics { contentDescription = "Offline downloads for ${profile.name}" }) { Text(profile.name) } }
-        } },
-        confirmButton = { NikTvTextActionButton(onClick = { offlinePicker = false }) { Text("Cancel") } }, scrollBody = false)
-    managing?.let { profile -> NikChoiceSheet(// The dialog receives the rest of the key gesture that opened it.
+            }, modifier = Modifier.then(if (profile.id == (preferred ?: profiles.firstOrNull()?.id)) Modifier.focusRequester(offlineEntry) else Modifier)
+                .semantics { contentDescription = "Offline downloads for ${profile.name}" })
+        } }
+    }
+    managing?.let { profile -> NikMenuSheet(true, { managing = null }, title = profile.name,
+        // The dialog receives the rest of the key gesture that opened it.
         // Swallow its repeats and release, but accept the next deliberate OK.
         modifier = Modifier.initialFocusEntry(managementEntry, remote).onPreviewKeyEvent { event ->
             val native = event.nativeKeyEvent
@@ -998,22 +996,15 @@ internal fun UserProfilesScreen(
                 android.view.KeyEvent.KEYCODE_NUMPAD_ENTER, android.view.KeyEvent.KEYCODE_MENU)
             if (openingGesture && event.type == KeyEventType.KeyUp) managementKeyTime = null
             openingGesture
-        },
-        onDismissRequest = { managing = null },
-        title = { Text(profile.name, style = MaterialTheme.typography.titleLarge) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            NikTvSecondaryActionButton(onClick = { edit(profile) }, modifier = Modifier.fillMaxWidth().focusRequester(managementEntry)) { Text("Manage profile") }
-            onChangePin?.let { change -> NikTvSecondaryActionButton(onClick = { managing = null; change(profile) }, modifier = Modifier.fillMaxWidth()) { Text("Profile PIN") } }
-            if (onImportLegacy != null || onManagePortals != null) NikTvTextActionButton(onClick = { managing = null; tools = profile }, modifier = Modifier.fillMaxWidth()) { Text("Profile tools") }
-        } },
-        confirmButton = { NikTvTextActionButton(onClick = { managing = null }) { Text("Cancel") } }) }
-    tools?.let { profile -> NikChoiceSheet(onDismissRequest = { tools = null },
-        title = { Text("Tools for ${profile.name}", style = MaterialTheme.typography.titleLarge) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            onImportLegacy?.let { NikTvSecondaryActionButton(onClick = { tools = null; importing = profile }, modifier = Modifier.fillMaxWidth()) { Text("Import existing device viewing data") } }
-            onManagePortals?.let { NikTvSecondaryActionButton(onClick = { tools = null; it(profile) }, modifier = Modifier.fillMaxWidth()) { Text("Map portals on this device") } }
-        } },
-        confirmButton = { NikTvTextActionButton(onClick = { tools = null }) { Text("Done") } }) }
+        }) {
+        NikDropdownMenuItem(text = { Text("Manage profile") }, onClick = { edit(profile) }, modifier = Modifier.focusRequester(managementEntry))
+        onChangePin?.let { change -> NikDropdownMenuItem(text = { Text("Profile PIN") }, onClick = { managing = null; change(profile) }) }
+        if (onImportLegacy != null || onManagePortals != null) NikDropdownMenuItem(text = { Text("Profile tools") }, onClick = { managing = null; tools = profile })
+    } }
+    tools?.let { profile -> NikMenuSheet(true, { tools = null }, title = "Tools for ${profile.name}") {
+        onImportLegacy?.let { NikDropdownMenuItem(text = { Text("Import existing device viewing data") }, onClick = { tools = null; importing = profile }) }
+        onManagePortals?.let { NikDropdownMenuItem(text = { Text("Map portals on this device") }, onClick = { tools = null; it(profile) }) }
+    } }
     deleting?.let { profile -> AlertDialog(modifier = Modifier.initialFocusEntry(deleteCancel, remote),
         onDismissRequest = { deleting = null }, title = { Text("Delete ${profile.name} across devices?") },
         text = { Text("This removes this user profile and its viewing data from the account after the next sync. Local downloaded media files remain on their device.") },

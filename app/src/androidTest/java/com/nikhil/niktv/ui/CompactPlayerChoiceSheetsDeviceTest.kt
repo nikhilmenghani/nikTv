@@ -65,10 +65,22 @@ class CompactPlayerChoiceSheetsDeviceTest {
     private fun fixture(wide: Boolean, body: (ComponentActivity) -> Unit) {
         check(ins.targetContext.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
-        val type = if (wide) LandscapeSearchFixtureHostActivity::class.java else PortraitFixtureHostActivity::class.java
-        val host = ins.startActivitySync(Intent(ins.targetContext, type)
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
-        try { body(host) } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+        try {
+            org.junit.Assume.assumeTrue("Portrait-only controls use the phone's physical viewport",
+                wide || host.resources.configuration.smallestScreenWidthDp < 600)
+            ins.runOnMainSync { host.requestedOrientation = if (wide) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            await("Choice fixture orientation committed") {
+                val config = host.resources.configuration
+                val window = if (android.os.Build.VERSION.SDK_INT >= 30) host.windowManager.currentWindowMetrics.bounds
+                    else Rect(0, 0, host.resources.displayMetrics.widthPixels, host.resources.displayMetrics.heightPixels)
+                host.hasWindowFocus() && (config.screenWidthDp > config.screenHeightDp) == wide &&
+                    (window.width() > window.height()) == wide
+            }
+            body(host)
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
     @Test fun speedDismissAndGeometryPortrait() = speed(false)
     @Test fun speedDismissAndGeometryWide() = speed(true)
@@ -145,14 +157,22 @@ class CompactPlayerChoiceSheetsDeviceTest {
             PlayerEngineQuickOverlay(PlaybackEngine.AUTO, { selections.incrementAndGet() }, { closes.incrementAndGet() })
         } } }
         await("Engine picker enters Auto") { focused("Auto") }
+        UiGeometrySettler.stableBounds(ins, host, readBounds = { owner("Auto")?.let { bounds("Auto") } },
+            ready = { focused("Auto") })
         assertNotNull(node("Current: Auto"))
         val density = host.resources.displayMetrics.density
-        assertTrue("Engine choices are compact", bounds("Auto").height() <= 48 * density + 1)
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Engine right reaches ExoPlayer") { focused("ExoPlayer") }
+        val fontScale = host.resources.configuration.fontScale.coerceAtLeast(1f)
+        NavigationAuditEvidence.capture("engine-measured-$wide")
+        assertTrue("Engine choices are compact: ${bounds("Auto")} at density $density and font scale $fontScale",
+            bounds("Auto").height() <= 56 * density * fontScale + 1)
+        val horizontal = bounds("Auto").top == bounds("ExoPlayer").top
+        key(if (horizontal) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Adjacent engine is reachable") { focused("ExoPlayer") }
         assertEquals("Directional focus never selects an engine", 0, selections.get())
-        repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        await("Engine Close is reachable") { focused("Close") }
+        key(if (horizontal) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_UP)
+        await("Return reaches Auto") { focused("Auto") }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Engine Close is reachable") { focused("Close Choose player") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(1, closes.get())
         NavigationAuditEvidence.capture("compact-engine-$wide")

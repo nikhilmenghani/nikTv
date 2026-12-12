@@ -11,7 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.AlternateStream
 import com.nikhil.niktv.model.CatalogType
@@ -131,27 +134,29 @@ class CompactSourceSheetDeviceTest {
                 }
                 ins.runOnMainSync { activity.setContent {
                     CompositionLocalProvider(LocalConfiguration provides config) { MaterialTheme(colorScheme = NikColors) {
-                        Box(Modifier.fillMaxSize()) {
-                        SourcePickerButton("Open source choices", { state = state.copy(minimized = false) })
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                        if (state.minimized) SourcePickerButton("Open source choices", { state = state.copy(minimized = false) })
                         AlternateSourceDialog(state, { state = state.copy(minimized = true) }, {}, selected::add,
                             select = { state = state.copy(selectedId = it) }, reopen = { state = state.copy(minimized = false) })
                         }
                     } }
                 } }
-                await("$layout selected server gets entry") { focused("Server 5: 2 links, 1080p") }
-                await("Fixed action visible after sheet entrance settles") { visible(if (download) "Download" else "Play") }
-                await("Last server fits with fixed action") { visible("Server 9: 2 links, 1080p") }
-                if (layout != "phone") {
-                    fun bounds(server: Int) = android.graphics.Rect().also { rect ->
-                        nodes().first { matches(it, "Server $server: 2 links, 1080p") }.getBoundsInScreen(rect)
-                    }
-                    val first = bounds(1)
-                    assertEquals("Three uniform columns without a rounded-width wrap", first.top, bounds(3).top)
-                    assertEquals(first.height(), bounds(9).height())
-                    assertTrue(bounds(4).top > first.top)
-                }
-                key(if (layout == "phone") KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT)
+                val actionLabel = if (download) "Download" else "Play"
+                await("$layout ready media action gets entry") { focused(actionLabel) }
+                var selectedServer: AccessibilityNodeInfo? = nodes().first { matches(it, "Server 5: 2 links, 1080p") }
+                while (selectedServer != null && !selectedServer.isFocusable) selectedServer = selectedServer.parent
+                assertTrue(selectedServer?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) == true)
+                await("Selected server can receive focus without playing") { focused("Server 5: 2 links, 1080p") }
+                await("Fixed action visible after sheet entrance settles") { visible(actionLabel) }
+                fun serverBounds(server: Int): android.graphics.Rect? = nodes()
+                    .firstOrNull { matches(it, "Server $server: 2 links, 1080p") && it.isVisibleToUser }
+                    ?.let { node -> android.graphics.Rect().also(node::getBoundsInScreen) }
+                val selectedBounds = checkNotNull(serverBounds(5))
+                val nextBounds = serverBounds(6)
+                val horizontal = nextBounds != null && nextBounds.top == selectedBounds.top
+                key(if (horizontal) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN)
                 await("$layout next server is reachable") { focused("Server 6: 2 links, 1080p") }
+                assertEquals("Source cards keep equal width", selectedBounds.width(), checkNotNull(serverBounds(6)).width())
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Selection changes without starting media") { state.selectedId == "s6-high" }
                 assertTrue(selected.isEmpty())
@@ -166,7 +171,9 @@ class CompactSourceSheetDeviceTest {
                 await("Nested sheet returns directly to Quality") { focused("Quality") }
                 NavigationAuditEvidence.capture("compact-sources-$layout-${if (download) "download" else "stream"}")
                 key(KeyEvent.KEYCODE_BACK)
-                await("Dismiss hides the sheet completely") { state.minimized && visible("Open source choices") }
+                await("Dismiss hides the sheet and exposes its owner action") {
+                    state.minimized && !visible("Playback sources") && !visible("Download for later") && visible("Open source choices")
+                }
                 assertEquals(18, state.streams.size)
                 assertFalse(visible("9 saved servers · View sources"))
                 // Touch reopen followed by remote entry uses the same selected card.
@@ -174,7 +181,7 @@ class CompactSourceSheetDeviceTest {
                 var target: AccessibilityNodeInfo? = dock
                 while (target != null && !target.isClickable) target = target.parent
                 assertTrue(target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
-                await("Reopening retains the selected server") { !state.minimized && focused("Server 6: 2 links, 1080p") }
+                await("Reopening retains the source and focuses its ready action") { !state.minimized && focused(actionLabel) }
                 assertEquals("s6-low", state.selectedId)
                 assertTrue(selected.isEmpty())
                 ins.runOnMainSync { activity.setContent {} }

@@ -1,12 +1,8 @@
 package com.nikhil.niktv.ui
 
-import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -39,9 +35,9 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     pauseSearch: () -> Unit, cancelSearch: () -> Unit,
     reset: (() -> Unit)? = null, menuReturn: FocusRequester? = null) {
     val config = LocalConfiguration.current
-    val tv = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
-    val phone = config.usesPhoneLayout(tv)
     val short = config.screenHeightDp < 480
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val directionalInput = playerUsesDirectionalInput()
     val autoplayControls = remember(state.request) { state.automaticPlay }
     val streams = if (state.downloadMode) state.streams.filter(::alternateStreamDownloadable) else state.streams
     val checks = state.serverChecks.map { row -> row.copy(streams = row.streams.filter { s -> streams.any { it.id == s.id } }) }
@@ -78,7 +74,6 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
             chosenServer != null -> cardFocus.getOrPut(chosenServer.id) { FocusRequester() }
             else -> minimizeFocus }
     }
-    val scroll = rememberScrollState()
     LaunchedEffect(readyToPlay, panel, state.movieBoxCatalogue) {
         if (readyToPlay && !readyFocusApplied && panel == null && state.movieBoxCatalogue == null) {
             readyFocusApplied = true
@@ -92,104 +87,99 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         state.loading -> "${servers.size} servers ready · Checking more"
         servers.isEmpty() -> "No sources found"
         else -> "${servers.size} servers ready · Saved for 1 hour" }
-    TileOptionsSheet(minimize, maxHeightFraction = 1f,
-        sheetMaxWidth = if (phone) androidx.compose.ui.unit.Dp.Unspecified else 940.dp,
-        scrollContent = false, contentPadding = PaddingValues(horizontal = if (phone) 12.dp else 16.dp, vertical = 8.dp),
-        properties = DialogProperties(dismissOnClickOutside = panel == null),
-        modifier = Modifier.initialFocusEntry(initial).onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown && it.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)) exploring = true
-            false
-        }) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (state.downloadMode) "Download for later" else "Playback sources", Modifier.weight(1f),
-                    fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                SourcePickerButton("Source options", { panel = "options" }, Modifier.size(44.dp).focusRequester(menuFocus), icon = Icons.Default.MoreVert, iconOnly = true)
-                SourcePickerButton("Close sources", minimize, Modifier.size(44.dp).focusRequester(minimizeFocus), icon = Icons.Default.Close, iconOnly = true)
-            }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(state.target.title + if (!state.target.series) state.target.year?.let { " · $it" }.orEmpty() else "",
-                    fontSize = 13.sp, lineHeight = 17.sp, color = Color(0xFFB8C0CE))
-                if (state.target.series) {
-                    val episodeTitle = state.request.item.title.takeIf {
-                        state.request.item.id != state.request.series?.id && !it.equals(state.target.title, ignoreCase = true)
-                    }
-                    Text("S${state.target.season}:E${state.target.episode}" + episodeTitle?.let { " · $it" }.orEmpty(),
-                        fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFFB8C0CE))
+    val titleDetails: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(state.target.title + if (!state.target.series) state.target.year?.let { " · $it" }.orEmpty() else "",
+                fontSize = 13.sp, lineHeight = 17.sp, color = Color(0xFFB8C0CE))
+            if (state.target.series) {
+                val episodeTitle = state.request.item.title.takeIf {
+                    state.request.item.id != state.request.series?.id && !it.equals(state.target.title, ignoreCase = true)
                 }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(status, fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFFB8C0CE))
-                    if (state.serverChecks.isNotEmpty()) Text("$checked / ${state.serverChecks.size} checked", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
-                }
-                if (!state.downloadMode && !state.searchOnly && autoplayControls) SourcePickerButton(
-                    if (state.automaticPlay) "Pause autoplay" else "Autoplay paused", pause,
-                    Modifier.size(40.dp).focusRequester(pauseFocus), icon = Icons.Default.PauseCircleOutline,
-                    chosen = !state.automaticPlay, iconOnly = true)
-                SourcePickerButton(if (state.searchPaused) "Resume search" else "Pause search", pauseSearch,
-                    Modifier.size(40.dp), enabled = state.loading, iconOnly = true,
-                    icon = if (state.searchPaused) Icons.Default.PlayArrow else Icons.Default.Pause, retainFocusWhenDisabled = true)
-                SourcePickerButton("Cancel", { minimizeFocus.requestFocus(); cancelSearch() },
-                    Modifier.size(40.dp).semantics { contentDescription = "Cancel search" },
-                    enabled = state.loading, iconOnly = true, icon = Icons.Default.Close, retainFocusWhenDisabled = true)
-            }
-            if (state.loading && state.searchPaused) LinearProgressIndicator(progress = {
-                if (state.serverChecks.isEmpty()) 0f else checked.toFloat() / state.serverChecks.size
-            }, modifier = Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
-            else if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
-            LowStorageWarning()
-            state.error?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB9C0), maxLines = 3, overflow = TextOverflow.Ellipsis) }
-
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll)) {
-                val columns = (if (phone) 1 else (maxWidth / 220.dp).toInt().coerceIn(1, 3))
-                    .coerceAtMost(servers.size.coerceAtLeast(1))
-                val width = with(androidx.compose.ui.platform.LocalDensity.current) {
-                    ((maxWidth.roundToPx() - 6.dp.roundToPx() * (columns - 1)) / columns).toDp()
-                }
-                FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    servers.forEach { server -> key(server.id) {
-                        val selected = pickedServer?.id == server.id
-                        var focused by remember { mutableStateOf(false) }
-                        val shape = RoundedCornerShape(10.dp)
-                        val entry = remember(cardFocus, server.id) { cardFocus.getOrPut(server.id) { FocusRequester() } }
-                        Surface(onClick = { exploring = true; choose(server.streams.first().id) },
-                            modifier = Modifier.width(width).height(if (short) 44.dp else 48.dp)
-                                .focusRequester(entry).onFocusChanged { focused = it.isFocused }
-                                .semantics { this.selected = selected; contentDescription = "${sourceServerDisplayName(server)}: ${server.streams.size} links, ${alternateQualityLabel(server.streams.first())}" },
-                            shape = shape, color = if (selected) Color(0xFF3B2730) else Color(0xFF272D39),
-                            border = BorderStroke(2.dp, when { focused -> Color.White; selected -> NikColors.primary; else -> Color(0xFF414B5D) })) {
-                            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null,
-                                    Modifier.size(17.dp), tint = if (selected) NikColors.primary else Color(0xFF8D98AA))
-                                Column(Modifier.weight(1f)) {
-                                    Text(sourceServerDisplayName(server), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val download = observedSourceDownloadBadge(server.streams.map { it.url })
-                                    Text(download?.label ?: "${server.streams.size} ${if (server.streams.size == 1) "link" else "links"} available", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
-                                }
-                                Text(alternateQualityLabel(server.streams.first()), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE), maxLines = 1)
-                            }
-                        }
-                    } }
-                    if (servers.isEmpty() && !state.loading) Text("Refresh to check again, or adjust the title in Source options.",
-                        Modifier.padding(vertical = 8.dp), fontSize = 13.sp, color = Color(0xFFB8C0CE))
-                }
-            }
-            HorizontalDivider(color = Color(0xFF343945))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(pickedServer?.let(::sourceServerDisplayName) ?: "Choose a server", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (picked != null) Text(alternateQualityLabel(picked), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
-                }
-                SourcePickerButton("Quality", { exploring = true; panel = "quality" }, Modifier.focusRequester(qualityFocus), enabled = picked != null,
-                    icon = Icons.Default.Tune, compact = true)
-                SourcePickerButton(if (state.downloadMode) "Download" else "Play", { picked?.let { commit(it.id) } }, enabled = picked != null,
-                    modifier = Modifier.focusRequester(playFocus),
-                    chosen = true, icon = if (state.downloadMode) Icons.Default.Download else Icons.Default.PlayArrow, compact = true)
+                Text("S${state.target.season}:E${state.target.episode}" + episodeTitle?.let { " · $it" }.orEmpty(),
+                    fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFFB8C0CE))
             }
         }
+    }
+    ProgressiveOptionsSheet(minimize,
+        properties = DialogProperties(dismissOnClickOutside = panel == null),
+        modifier = Modifier.initialFocusEntry(initial, enabled = directionalInput).onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && it.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)) exploring = true
+            false
+        }, header = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (state.downloadMode) "Download for later" else "Playback sources", Modifier.weight(1f),
+                        fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    SourcePickerButton("Source options", { panel = "options" }, Modifier.size(44.dp).focusRequester(menuFocus), icon = Icons.Default.MoreVert, iconOnly = true)
+                    SourcePickerButton("Close sources", minimize, Modifier.size(44.dp).focusRequester(minimizeFocus), icon = Icons.Default.Close, iconOnly = true)
+                }
+                if (!short) titleDetails()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(status, fontSize = 12.sp, lineHeight = 16.sp, color = Color(0xFFB8C0CE))
+                        if (state.serverChecks.isNotEmpty()) Text("$checked / ${state.serverChecks.size} checked", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
+                    }
+                    if (!state.downloadMode && !state.searchOnly && autoplayControls) SourcePickerButton(
+                        if (state.automaticPlay) "Pause autoplay" else "Autoplay paused", pause,
+                        Modifier.size(40.dp).focusRequester(pauseFocus), icon = Icons.Default.PauseCircleOutline,
+                        chosen = !state.automaticPlay, iconOnly = true)
+                    SourcePickerButton(if (state.searchPaused) "Resume search" else "Pause search", pauseSearch,
+                        Modifier.size(40.dp), enabled = state.loading, iconOnly = true,
+                        icon = if (state.searchPaused) Icons.Default.PlayArrow else Icons.Default.Pause, retainFocusWhenDisabled = true)
+                    SourcePickerButton("Cancel", { minimizeFocus.requestFocus(); cancelSearch() },
+                        Modifier.size(40.dp).semantics { contentDescription = "Cancel search" },
+                        enabled = state.loading, iconOnly = true, icon = Icons.Default.Close, retainFocusWhenDisabled = true)
+                }
+                if (state.loading && state.searchPaused) LinearProgressIndicator(progress = {
+                    if (state.serverChecks.isEmpty()) 0f else checked.toFloat() / state.serverChecks.size
+                }, modifier = Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
+                else if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
+            }
+        }, footer = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HorizontalDivider(color = Color(0xFF343945))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(pickedServer?.let(::sourceServerDisplayName) ?: "Choose a server", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (picked != null) Text(alternateQualityLabel(picked), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
+                    }
+                    SourcePickerButton("Quality", { exploring = true; panel = "quality" }, Modifier.focusRequester(qualityFocus), enabled = picked != null,
+                        icon = Icons.Default.Tune, compact = true)
+                    SourcePickerButton(if (state.downloadMode) "Download" else "Play", { picked?.let { commit(it.id) } }, enabled = picked != null,
+                        modifier = Modifier.focusRequester(playFocus),
+                        chosen = true, icon = if (state.downloadMode) Icons.Default.Download else Icons.Default.PlayArrow, compact = true)
+                }
+            }
+        }) {
+        if (short) titleDetails()
+        LowStorageWarning()
+        state.error?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB9C0), maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        servers.forEach { server -> key(server.id) {
+            val selected = pickedServer?.id == server.id
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(10.dp)
+            val entry = remember(cardFocus, server.id) { cardFocus.getOrPut(server.id) { FocusRequester() } }
+            Surface(onClick = { exploring = true; choose(server.streams.first().id) },
+                modifier = Modifier.sheetActionCell().fillMaxWidth().heightIn(min = (if (short) 44.dp else 48.dp) * fontScale)
+                    .focusRequester(entry).onFocusChanged { focused = it.isFocused }
+                    .semantics { this.selected = selected; contentDescription = "${sourceServerDisplayName(server)}: ${server.streams.size} links, ${alternateQualityLabel(server.streams.first())}" },
+                shape = shape, color = if (selected) Color(0xFF3B2730) else Color(0xFF272D39),
+                border = BorderStroke(2.dp, when { focused && directionalInput -> Color.White; selected -> NikColors.primary; else -> Color(0xFF414B5D) })) {
+                Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null,
+                        Modifier.size(17.dp), tint = if (selected) NikColors.primary else Color(0xFF8D98AA))
+                    Column(Modifier.weight(1f)) {
+                        Text(sourceServerDisplayName(server), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val download = observedSourceDownloadBadge(server.streams.map { it.url })
+                        Text(download?.label ?: "${server.streams.size} ${if (server.streams.size == 1) "link" else "links"} available", fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
+                    }
+                    Text(alternateQualityLabel(server.streams.first()), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE), maxLines = 1)
+                }
+            }
+        } }
+        if (servers.isEmpty() && !state.loading) Text("Refresh to check again, or adjust the title in Source options.",
+            Modifier.padding(vertical = 8.dp), fontSize = 13.sp, color = Color(0xFFB8C0CE))
     }
 
     fun closePanel() { panel = null }

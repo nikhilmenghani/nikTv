@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -40,15 +42,8 @@ internal fun tileActionSheetWidth(): androidx.compose.ui.unit.Dp {
 internal fun TileActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val menuEntry = remember { TileMenuEntry() }
     CompositionLocalProvider(LocalTileMenuEntry provides menuEntry) {
-    TileOptionsSheet(close, maxHeightFraction = 1f,
-        sheetMaxWidth = actionOptionsSheetWidth(), scrollContent = false,
-        modifier = Modifier.tileMenuEntry(menuEntry)) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TileSheetHeader(close, title)
-            HorizontalDivider(color = Color(0xFF343945))
-            AdaptiveSheetActions(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
-        }
-    }
+    ProgressiveOptionsSheet(close, modifier = Modifier.tileMenuEntry(menuEntry), bodyFocus = menuEntry.body,
+        header = { TileSheetHeader(close, title, closeFocus = menuEntry.close) }, content = content)
     }
 }
 
@@ -89,7 +84,7 @@ internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Un
     val showFocus = focused && directionalInput
     val shape = RoundedCornerShape(10.dp)
     Surface(onClick = onClick, enabled = enabled, shape = shape,
-        modifier = modifier.sheetActionCell().width(width).onFocusChanged { focused = it.isFocused }
+        modifier = modifier.sheetActionCell().fillMaxWidth().onFocusChanged { focused = it.isFocused }
             .semantics { this.selected = selected },
         color = when { showFocus -> Color(0xFF354052); selected -> Color(0xFF55202D); else -> Color(0xFF272D39) },
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
@@ -107,7 +102,7 @@ internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Un
 }
 
 @Composable
-internal fun TileSheetHeader(close: () -> Unit, title: String? = null) {
+internal fun TileSheetHeader(close: () -> Unit, title: String? = null, closeFocus: FocusRequester? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -117,7 +112,7 @@ internal fun TileSheetHeader(close: () -> Unit, title: String? = null) {
             if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        TileSheetCloseButton(close)
+        TileSheetCloseButton(close, closeFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
     }
 }
 

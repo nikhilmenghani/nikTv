@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -84,8 +85,25 @@ internal fun NikMenuSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (!expanded) return
+    if (scrollContent) {
+        val entry = initialFocus ?: remember { androidx.compose.ui.focus.FocusRequester() }
+        val closeEntry = remember { androidx.compose.ui.focus.FocusRequester() }
+        ProgressiveOptionsSheet(onDismissRequest,
+            modifier = modifier.initialFocusEntry(entry, enabled = playerUsesDirectionalInput(), fallback = closeEntry),
+            bodyFocus = entry.takeIf { initialFocus == null },
+            maxWidth = sheetWidth,
+            header = {
+                Box(Modifier.fillMaxWidth()) {
+                    Text(title, Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(end = 48.dp),
+                        style = MaterialTheme.typography.titleMedium)
+                    TileSheetCloseButton(onDismissRequest, Modifier.align(Alignment.TopEnd)
+                        .then(Modifier.focusRequester(closeEntry)), label = "Close $title", size = 40.dp)
+                }
+            }, content = { content() })
+        return
+    }
     TileOptionsSheet(onDismissRequest, maxHeightFraction = .92f, sheetMaxWidth = sheetWidth,
-        scrollContent = false, modifier = modifier.then(initialFocus?.let { Modifier.initialFocusEntry(it) } ?: Modifier)) {
+        scrollContent = false, modifier = modifier.then(initialFocus?.let { Modifier.initialFocusEntry(it, enabled = playerUsesDirectionalInput()) } ?: Modifier)) {
         CompositionLocalProvider(LocalNikBottomSheet provides true) {
             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {

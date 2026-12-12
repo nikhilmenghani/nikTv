@@ -1,6 +1,6 @@
 package com.nikhil.niktv.discovery
 
-import com.nikhil.niktv.ui.NikChoiceSheet
+import com.nikhil.niktv.ui.NikMenuSheet
 
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
@@ -335,22 +335,14 @@ internal fun DiscoveryCategoryAccess(surface: DashboardSurface, managerOpen: Boo
     }
     if (chooseType) {
         val first = remember { FocusRequester() }
-        LaunchedEffect(Unit) { withFrameNanos { }; first.requestFocus() }
         fun dismiss() { chooseType = false; restore() }
-        NikChoiceSheet(onDismissRequest = ::dismiss,
-            title = { Text("IPTV categories") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Choose which categories appear on your screens.", color = Color.LightGray)
-                    listOf(CatalogType.MOVIES, CatalogType.SERIES, CatalogType.LIVE_TV).forEachIndexed { index, type ->
-                        NikTvSecondaryActionButton(onClick = { chooseType = false; openedHere = true; configure(type) },
-                            modifier = Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(first) else Modifier)) {
-                            Icon(when (type) { CatalogType.MOVIES -> Icons.Default.Movie; CatalogType.SERIES -> Icons.Default.VideoLibrary; else -> Icons.Default.LiveTv }, null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp)); Text(type.title)
-                        }
-                    }
-                }
-            },
-            confirmButton = { NikTvSecondaryActionButton(onClick = ::dismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") } })
+        NikMenuSheet(expanded = true, onDismissRequest = ::dismiss, title = "IPTV categories", initialFocus = first) {
+            listOf(CatalogType.MOVIES, CatalogType.SERIES, CatalogType.LIVE_TV).forEachIndexed { index, type ->
+                NikDropdownMenuItem(text = { Text(type.title) },
+                    onClick = { chooseType = false; openedHere = true; configure(type) },
+                    modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                    leadingIcon = { Icon(when (type) { CatalogType.MOVIES -> Icons.Default.Movie; CatalogType.SERIES -> Icons.Default.VideoLibrary; else -> Icons.Default.LiveTv }, null, Modifier.size(20.dp)) })
+            }
+        }
     }
 }

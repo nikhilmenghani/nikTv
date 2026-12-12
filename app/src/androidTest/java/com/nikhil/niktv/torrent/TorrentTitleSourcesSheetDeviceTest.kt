@@ -81,9 +81,7 @@ class TorrentTitleSourcesSheetDeviceTest {
                         }
                     }
                 }
-                await("Torrent results open in the sheet with Close focused") { visible("Torrent sources") && focused("Close tile options") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Down reaches provider filter") { focused("All providers") }
+                await("Torrent results open in the sheet with Close focused") { visible("Torrent playback sources") && focused("Close torrent sources") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                 await("Down reaches source result") { focused(row.title) }
                 var previous: android.graphics.Rect? = null
@@ -102,12 +100,12 @@ class TorrentTitleSourcesSheetDeviceTest {
                 assertEquals("Source progress must not resize the focused card", before, after)
                 NavigationAuditEvidence.capture("torrent-title-sources-$layout")
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                await("Back closes only the sheet and keeps series controls") { !visible("Torrent sources") && visible("Season 1") }
+                await("Back closes only the sheet and keeps series controls") { !visible("Torrent playback sources") && visible("Season 1") }
                 assertFalse(data.value.sourcesOpen)
                 assertNotNull(data.value.sources)
                 assertEquals(1423, data.value.episode!!.episodeNumber)
                 ins.runOnMainSync { model.showTorrentSources() }
-                await("Reopen retains results and focuses Close") { visible(row.title) && focused("Close tile options") }
+                await("Reopen retains results and focuses Close") { visible(row.title) && focused("Close torrent sources") }
                 assertNull(data.value.loading)
             } finally {
                 ins.runOnMainSync { model.viewModelScope.cancel(); host.finish() }

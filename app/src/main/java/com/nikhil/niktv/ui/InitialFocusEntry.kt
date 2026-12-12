@@ -13,7 +13,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 /** Choose the entry target before an automatic first-child focus can be painted. */
 @Composable
 internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean = true, entryHandled: Boolean = false,
-    targetReady: Boolean = true): Modifier = composed {
+    targetReady: Boolean = true, fallback: FocusRequester? = null): Modifier = composed {
     // Callers commonly construct this modifier before passing it to a dialog.
     // Read window/input locals where it is attached, not in the parent window
     // (which loses focus as soon as the dialog opens).
@@ -33,11 +33,15 @@ internal fun Modifier.initialFocusEntry(target: FocusRequester, enabled: Boolean
     // that unfinished entry when the first D-pad switches input modes. Once
     // entry succeeds, the same one-shot guard never reclaims later navigation.
     LaunchedEffect(target, enabled, ready, inputMode) {
-        if (enabled && ready) entry.request { runCatching { target.requestFocus() }.getOrDefault(false) }
+        if (enabled && ready) entry.request {
+            runCatching { target.requestFocus() }.getOrDefault(false) ||
+                fallback?.let { runCatching { it.requestFocus() }.getOrDefault(false) } == true
+        }
     }
     onGloballyPositioned { placed = true }.focusProperties {
         onEnter = {
-            if (enabled && !entry.request { ready && runCatching { target.requestFocus() }.getOrDefault(false) })
+            if (enabled && !entry.request { ready && (runCatching { target.requestFocus() }.getOrDefault(false) ||
+                fallback?.let { runCatching { it.requestFocus() }.getOrDefault(false) } == true) })
                 cancelFocusChange()
         }
     }.focusGroup()

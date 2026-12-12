@@ -25,6 +25,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -200,12 +202,15 @@ fun OrientationSettingsSection(
 fun OrientationSettingsDialog(
     onDismiss: () -> Unit
 ) {
-    NikChoiceSheet(onDismissRequest = onDismiss,
-        title = { Text("App settings") },
-        text = { OrientationSettingsSection() },
-        confirmButton = {
-            NikTvTextActionButton(onClick = onDismiss) {
-                Text("Done")
-            }
-        })
+    val context = LocalContext.current
+    val selected by rememberUiOrientationMode()
+    val entry = remember { FocusRequester() }
+    NikMenuSheet(expanded = true, onDismissRequest = onDismiss, title = "Screen orientation", initialFocus = entry) {
+        UiOrientationMode.entries.forEach { mode ->
+            NikDropdownMenuItem(text = { Text(mode.title) },
+                onClick = { UiOrientationPreferences.set(context, mode); onDismiss() },
+                modifier = if (mode == selected) Modifier.focusRequester(entry) else Modifier,
+                selected = mode == selected)
+        }
+    }
 }

@@ -1,17 +1,24 @@
 package com.nikhil.niktv.ui
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 
 internal fun sheetActionColumns(width: Float, fontScale: Float, portraitPhone: Boolean): Int =
     if (portraitPhone) 1 else ((width + 8f) / (224f * fontScale.coerceAtLeast(1f) + 8f)).toInt().coerceIn(1, 3)
@@ -42,13 +49,33 @@ internal fun AdaptiveSheetActions(modifier: Modifier = Modifier, maxColumns: Int
     val television = rememberPlayerTvDevice()
     val density = LocalDensity.current
     val portraitPhone = !television && config.smallestScreenWidthDp < 600 && config.screenWidthDp < config.screenHeightDp
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = sheetActionColumns(maxWidth.value, density.fontScale, portraitPhone).coerceAtMost(maxColumns.coerceAtLeast(1))
-        val gap = with(density) { 8.dp.roundToPx() }
-        val cellWidth = with(density) { ((maxWidth.roundToPx() - gap * (columns - 1)) / columns).toDp() }
-        CompositionLocalProvider(LocalTileActionWidth provides cellWidth) {
-            Layout(content = content) { children, constraints ->
+    val policy = androidx.compose.runtime.remember(density, portraitPhone, maxColumns) {
+        object : MeasurePolicy {
+            val gap = with(density) { 8.dp.roundToPx() }
+            fun columns(width: Int) = sheetActionColumns(with(density) { width.toDp().value },
+                density.fontScale, portraitPhone).coerceAtMost(maxColumns.coerceAtLeast(1))
+
+            override fun IntrinsicMeasureScope.maxIntrinsicHeight(children: List<IntrinsicMeasurable>, width: Int): Int {
+                var height = 0
+                var index = 0
+                while (index < children.size) {
+                    if (children[index].parentData is ActionCellData) {
+                        val start = index
+                        while (index < children.size && children[index].parentData is ActionCellData) index++
+                        val rows = sheetActionRowSizes(index - start, columns(width))
+                        val cell = ((width - gap * (rows.first() - 1)) / rows.first()).coerceAtLeast(1)
+                        val rowHeight = (start until index).maxOf { children[it].maxIntrinsicHeight(cell) }
+                        height += rows.size * (rowHeight + gap)
+                    } else {
+                        height += children[index++].maxIntrinsicHeight(width) + gap
+                    }
+                }
+                return (height - gap).coerceAtLeast(0)
+            }
+
+            override fun MeasureScope.measure(children: List<Measurable>, constraints: Constraints): MeasureResult {
                 val width = constraints.maxWidth
+                val columns = columns(width)
                 val placed = mutableListOf<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>()
                 var y = 0
                 var index = 0
@@ -60,14 +87,13 @@ internal fun AdaptiveSheetActions(modifier: Modifier = Modifier, maxColumns: Int
                         val rowSizes = sheetActionRowSizes(index - start, columns)
                         val actualColumns = rowSizes.first()
                         val cell = ((width - gap * (actualColumns - 1)) / actualColumns).coerceAtLeast(1)
+                        val rowHeight = (start until index).maxOf { children[it].maxIntrinsicHeight(cell) }
                         var action = start
                         rowSizes.forEach { rowSize ->
                             val inset = (width - (cell * rowSize + gap * (rowSize - 1))) / 2
-                            var rowHeight = 0
                             repeat(rowSize) { column ->
-                                val item = children[action++].measure(constraints.copy(minWidth = cell, maxWidth = cell, minHeight = 0))
+                                val item = children[action++].measure(Constraints.fixed(cell, rowHeight))
                                 placed += Triple(item, inset + column * (cell + gap), y)
-                                rowHeight = maxOf(rowHeight, item.height)
                             }
                             y += rowHeight + gap
                         }
@@ -77,10 +103,15 @@ internal fun AdaptiveSheetActions(modifier: Modifier = Modifier, maxColumns: Int
                         y += item.height + gap
                     }
                 }
-                layout(width, (y - gap).coerceAtLeast(0)) {
+                return layout(width, constraints.constrainHeight((y - gap).coerceAtLeast(0))) {
                     placed.forEach { (item, x, top) -> item.placeRelative(x, top) }
                 }
             }
         }
+    }
+    // The presence of this local selects the shared action surface. Cell width
+    // comes from measurement, so labels can wrap at the selected column width.
+    CompositionLocalProvider(LocalTileActionWidth provides 0.dp) {
+        Layout(content = content, modifier = modifier.fillMaxWidth(), measurePolicy = policy)
     }
 }

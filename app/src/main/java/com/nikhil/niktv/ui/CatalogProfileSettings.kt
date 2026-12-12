@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.data.*
@@ -64,6 +66,7 @@ internal fun CatalogProfileSettings(
         }
     }
     var chooseProfile by remember { mutableStateOf(false) }
+    val portalEntry = remember { FocusRequester() }
     var hours by remember(id) { mutableIntStateOf(CatalogScanPreferences.hours(context, id)) }
     var checkpoints by remember(id) { mutableStateOf<List<CatalogCheckpointFile>?>(null) }
     var busy by remember(id) { mutableStateOf(false) }
@@ -72,17 +75,21 @@ internal fun CatalogProfileSettings(
     var confirmRefreshAll by remember(id) { mutableStateOf(false) }
     BackupSettingsActionRow(Icons.Default.AccountCircle, "Portal · ${profile.displayName}",
         "All catalog actions below apply to this portal until you change it.", onClick = { chooseProfile = true })
-    if (chooseProfile) NikChoiceSheet(onDismissRequest = { chooseProfile = false },
-        title = { Text("Choose catalog portal") },
-        text = { LazyColumn { items(profiles) { entry ->
-            NikTvTextActionButton(onClick = {
+    NikMenuSheet(chooseProfile, { chooseProfile = false }, title = "Choose catalog portal",
+        initialFocus = portalEntry.takeIf { profiles.isNotEmpty() }) {
+        profiles.forEach { entry -> key(CatalogScanPreferences.id(entry)) {
+            val selected = CatalogScanPreferences.id(entry) == id
+            NikDropdownMenuItem(text = { Text(entry.name) }, onClick = {
                 selectedId = CatalogScanPreferences.id(entry)
                 CatalogScanPreferences.selectedProfileId(context, selectedId!!)
                 onProfileSelected(entry)
                 chooseProfile = false
-            }, modifier = Modifier.fillMaxWidth()) { Text(entry.name) }
-        } } },
-        confirmButton = { NikTvTextActionButton(onClick = { chooseProfile = false }) { Text("Close") } }, scrollBody = false)
+            }, selected = selected,
+                trailingIcon = { if (selected) Icon(Icons.Default.Check, "Selected") },
+                modifier = if (selected || profiles.none { CatalogScanPreferences.id(it) == id } && entry == profiles.first())
+                    Modifier.focusRequester(portalEntry) else Modifier)
+        } }
+    }
     if (confirmRefreshAll) ProjectCardConfirmationDialog(
         title = "Refresh all ${profile.displayName} media?",
         message = "Refresh all starts again with Live TV and revisits every provider page for Live TV, Movies and Series. Existing records remain available while it runs. Use a media-type Resume action when you only want to continue saved progress.",
@@ -137,15 +144,13 @@ internal fun CatalogProfileSettings(
         })
     message?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
     checkpoints?.takeIf { it.isNotEmpty() }?.let { entries ->
-        NikChoiceSheet(onDismissRequest = { checkpoints = null },
-            title = { Text("Restore ${profile.displayName}") },
-            text = { LazyColumn(Modifier.heightIn(max = 360.dp)) { items(entries) { entry ->
-                NikTvTextActionButton(onClick = { selectedCheckpoint = entry; checkpoints = null },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text("${DateFormat.getDateTimeInstance().format(Date(entry.timestamp))} · device ${entry.device}")
-                }
-            } } },
-            confirmButton = { NikTvTextActionButton(onClick = { checkpoints = null }) { Text("Close") } }, scrollBody = false)
+        NikMenuSheet(expanded = true, onDismissRequest = { checkpoints = null }, title = "Restore ${profile.displayName}") {
+            entries.forEach { entry ->
+                NikDropdownMenuItem(
+                    text = { Text("${DateFormat.getDateTimeInstance().format(Date(entry.timestamp))} · device ${entry.device}") },
+                    onClick = { selectedCheckpoint = entry; checkpoints = null })
+            }
+        }
     }
     selectedCheckpoint?.let { entry ->
         AlertDialog(onDismissRequest = { selectedCheckpoint = null }, title = { Text("Merge catalog checkpoint?") },

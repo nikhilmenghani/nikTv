@@ -53,6 +53,17 @@ class BottomSheetNavigationDeviceTest {
         fail(message)
     }
     private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
+    private fun focusedSeason(): Int? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun find(n: AccessibilityNodeInfo?): Int? {
+            n ?: return null
+            val label = n.text?.toString() ?: n.contentDescription?.toString().orEmpty()
+            Regex("^Season ([0-9]+)$").matchEntire(label)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            repeat(n.childCount) { find(n.getChild(it))?.let { season -> return season } }
+            return null
+        }
+        return find(ins.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
+    }
     private fun bounds(label: String) = Rect().also { checkNotNull(node(label)).getBoundsInScreen(it) }
     private fun fixture(content: @Composable () -> Unit, test: () -> Unit) {
         check(ins.targetContext.packageName.endsWith(".regression"))
@@ -85,30 +96,30 @@ class BottomSheetNavigationDeviceTest {
             return Rect().also { n.getBoundsInScreen(it) }
         }
         val selectedBounds = cardBounds("Season 17")
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right reaches the adjacent grid cell") { focused("Season 18") }
+        val horizontal = node("Season 18") != null && selectedBounds.top == cardBounds("Season 18").top
+        key(if (horizontal) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN)
+        await("The adjacent season remains reachable in the measured layout") { focused("Season 18") }
         assertEquals("Season cards have equal width", selectedBounds.width(), cardBounds("Season 18").width())
-        assertEquals("Adjacent seasons share a row", selectedBounds.top, cardBounds("Season 18").top)
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Left returns to selected season") { focused("Season 17") }
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Left reaches first column") { focused("Season 16") }
-        for (season in listOf(19, 22, 24)) {
+        key(if (horizontal) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_UP)
+        await("Reverse navigation returns to selected season") { focused("Season 17") }
+        var steps = 0
+        while (!focused("Refresh seasons") && steps++ < 26) {
+            val previous = focusedSeason()
+            assertNotNull("A season keeps focus until Refresh is reached", previous)
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("D-pad reaches season $season") { focused("Season $season") }
+            await("Down advances through the season rows") {
+                focused("Refresh seasons") || focusedSeason()?.let { it != previous } == true
+            }
             assertEquals("Focus scrolling must not drag the sheet", header, bounds("Choose season"))
         }
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Last balanced row remains navigable") { focused("Season 25") }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        await("Refresh seasons remains reachable after the last season") { focused("Refresh seasons") }
+        assertTrue("Refresh seasons remains reachable after the final row", focused("Refresh seasons"))
         NavigationAuditEvidence.capture("bottom-sheet-season-last")
         key(KeyEvent.KEYCODE_BACK)
         await("Back returns directly to the season trigger") { node("Choose season") == null && focused("Season 17") }
         assertFalse("The page's first action must never flash focus", focusEvents.contains("unrelated"))
     }
 
-    @Test fun nineSeasonsUseCompactBalancedRowsAndSelectionReturnsToOrigin() {
+    @Test fun nineSeasonsUseProgressiveRowsAndSelectionReturnsToOrigin() {
         var selected by mutableStateOf(5)
         fixture({
             val origin = remember { FocusRequester() }
@@ -120,9 +131,9 @@ class BottomSheetNavigationDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Selected grid season focused") { node("Choose season") != null && focused("Season 5") }
             SystemClock.sleep(400)
-            assertEquals("Seasons share a compact row", bounds("Season 5").top, bounds("Season 6").top)
+            val horizontal = node("Season 6") != null && bounds("Season 5").top == bounds("Season 6").top
             NavigationAuditEvidence.capture("bottom-sheet-season-nine-grid")
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            key(if (horizontal) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN)
             await("Adjacent season is reachable") { focused("Season 6") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Choosing a season restores directly to the updated trigger") {

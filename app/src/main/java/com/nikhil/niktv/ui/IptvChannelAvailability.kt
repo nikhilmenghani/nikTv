@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -125,7 +124,6 @@ internal fun IptvAvailabilityControl(
     val action = remember { FocusRequester() }
     val options = IptvAvailabilityFilter.entries
     val optionFocus = remember { options.associateWith { FocusRequester() } }
-    val closeFocus = remember { FocusRequester() }
     var open by remember { mutableStateOf(false) }
     var restore by remember { mutableStateOf(false) }
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
@@ -160,26 +158,14 @@ internal fun IptvAvailabilityControl(
         DiscoveryAction("Availability: ${state.filter.title}", Icons.Default.Flag,
             selected = state.filter != IptvAvailabilityFilter.ALL, modifier = modifier.focusRequester(action), onClick = openPicker)
     }
-    if (open) NikChoiceSheet(onDismissRequest = { open = false; restore = true },
-        title = { Text("Channel availability") },
-        text = {
-            Column(Modifier.initialFocusEntry(optionFocus.getValue(state.filter)),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Flags remember a previous playback failure or your own report in this profile. Unflagged channels have not necessarily been tested.", color = Color(0xFFB5BBC7))
-                options.forEachIndexed { index, value ->
-                    NikTvSecondaryActionButton({ state.select(value); open = false; restore = true; changed() },
-                        Modifier.fillMaxWidth().focusRequester(optionFocus.getValue(value)).focusProperties {
-                            up = options.getOrNull(index - 1)?.let(optionFocus::getValue) ?: FocusRequester.Cancel
-                            down = options.getOrNull(index + 1)?.let(optionFocus::getValue) ?: closeFocus
-                        }) {
-                        if (value == state.filter) { Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
-                        Text(value.title)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            NikTvSecondaryActionButton({ open = false; restore = true }, Modifier.fillMaxWidth().focusRequester(closeFocus)
-                .focusProperties { up = optionFocus.getValue(options.last()) }) { Text("Close") }
-        })
+    NikMenuSheet(open, { open = false; restore = true }, title = "Channel availability",
+        initialFocus = optionFocus.getValue(state.filter)) {
+        Text("Flags remember a previous playback failure or your own report in this profile. Unflagged channels have not necessarily been tested.", color = Color(0xFFB5BBC7))
+        options.forEach { value -> key(value) {
+            NikDropdownMenuItem(text = { Text(value.title) }, selected = value == state.filter,
+                modifier = Modifier.focusRequester(optionFocus.getValue(value)),
+                trailingIcon = { if (value == state.filter) Icon(Icons.Default.Check, "Selected") },
+                onClick = { state.select(value); open = false; restore = true; changed() })
+        } }
+    }
 }

@@ -22,12 +22,4 @@ class AlternatePlayerSwitchPolicyTest {
         assertFalse(playerEngineUnavailableReasons(playing).containsKey(PlaybackEngine.MPV))
         assertTrue(playerEngineUnavailableReasons(playing.copy(alternateSource = source.copy(streams = listOf(stream)))).isEmpty())
     }
-    @Test fun dpadSkipsUnavailableChoicesWithoutGettingTrappedInTheGrid() {
-        val enabled = setOf(0, 1, 2, 4)
-        assertEquals(4, playerPickerNeighbor(0, 3, 0, 1, enabled))
-        assertEquals(1, playerPickerNeighbor(4, 3, 0, -1, enabled))
-        assertNull(playerPickerNeighbor(4, 3, -1, 0, enabled))
-        assertNull(playerPickerNeighbor(4, 3, 0, 1, enabled))
-        assertEquals(2, playerPickerNeighbor(1, 3, 1, 0, enabled))
-    }
 }
