@@ -13,7 +13,7 @@ runner_uid="$(id -u)"
 runner_gid="$(id -g)"
 # A fresh Gradle process cannot delegate work to an existing network-enabled daemon.
 timeout --signal=TERM --kill-after=20s 8m \
-    sudo --preserve-env=HOME,JAVA_HOME,GRADLE_USER_HOME,ANDROID_HOME,ANDROID_SDK_ROOT \
+    sudo --preserve-env=HOME,JAVA_HOME,GRADLE_USER_HOME,ANDROID_HOME,ANDROID_SDK_ROOT,ORG_GRADLE_PROJECT_niktvVersionName,ORG_GRADLE_PROJECT_niktvVersionCode \
     unshare --net -- bash tools/ci-loopback-only.sh "$runner_uid" "$runner_gid" \
     ./gradlew --offline --no-daemon -I tools/ci-unit.init.gradle \
     :app:testDebugUnitTest -PskipLocalGithubToken=true -PskipLocalCricketConfiguration=true \

@@ -15,11 +15,15 @@ for filename in ("android_build.yml", "android_dev_build.yml"):
     assert "connectedDebugAndroidTest" not in text and "am instrument" not in text
     if filename == "android_build.yml":
         assert "needs: [prepare, validation, apk]" in text
-        assert "check: [unit, debug-lint, release-lint]" in text
+        assert "check: [unit, debug-lint, release-lint, firetv-vital-lint]" in text
         assert "distribution: [standard, firetv]" in text
         assert text.count("    needs: prepare") == 2
         assert "bash tools/ci-unit-diagnostics.sh" in text and "timeout-minutes: 10" in text
         assert ":app:lintDebug" in text and ":app:lintRelease" in text
+        # The APK jobs delegate fatal lint to these required, variant-matched gates.
+        assert "if: matrix.check == 'release-lint'\n        run: ./gradlew :app:lintRelease " in text
+        assert "if: matrix.check == 'firetv-vital-lint'\n        run: ./gradlew :app:lintVitalRelease -PfireTvApk=true " in text
+        assert text.count("-x :app:lintVitalRelease") == 2
         assert "continue-on-error" not in text and "always()" not in text
         assert "Verify pre-created release tag" in text and '\"$TARGET\" == \"$GITHUB_SHA\"' in text
         assert "uses: actions/download-artifact@v4" in text and "Verify complete APK set" in text

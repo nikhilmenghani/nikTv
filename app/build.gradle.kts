@@ -129,8 +129,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("niktvVersionCode").map(String::toInt).getOrElse(1)
+        versionName = providers.gradleProperty("niktvVersionName").getOrElse("0.1.0")
         buildConfigField("String", "LOCAL_GITHUB_TOKEN", "\"\"")
         buildConfigField("boolean", "PLAYBACK_SYNC_DIAGNOSTICS", "false")
         buildConfigField("boolean", "TORRENT_FOCUS_DIAGNOSTICS", releaseSmokeBuild.toString())

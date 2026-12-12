@@ -40,11 +40,8 @@ jobs:
           IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=dev-v$VERSION" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$((10#$MAJOR * 1000000 + 10#$MINOR * 1000 + 10#$PATCH))" >> "$GITHUB_ENV"
-      - name: Apply version
-        run: |
-          sed -i "s/versionName = \".*\"/versionName = \"${VERSION}\"/" app/build.gradle.kts
-          sed -i "s/versionCode = .*/versionCode = ${VERSION_CODE}/" app/build.gradle.kts
+          echo "ORG_GRADLE_PROJECT_niktvVersionName=$VERSION" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_niktvVersionCode=$((10#$MAJOR * 1000000 + 10#$MINOR * 1000 + 10#$PATCH))" >> "$GITHUB_ENV"
       - name: Unit tests
         timeout-minutes: 10
         run: bash tools/ci-unit-diagnostics.sh
