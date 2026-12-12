@@ -238,8 +238,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     init {
         for (surface in discoveryConfigurations.keys.toList()) viewModelScope.launch {
             TorrentDiscoveryPreferences.observe(app, owner, surface).collect { configuration ->
-                discoveryConfigurations[surface] = configuration
-                if (mutable.value.surface == surface) applyDiscoveryConfiguration(surface)
+                // Defaults are already loading while preferences warm. Reapplying
+                // an identical first emission would cancel and restart those reads.
+                val previous = discoveryConfigurations.put(surface, configuration)
+                if (mutable.value.surface == surface && previous != configuration) applyDiscoveryConfiguration(surface)
             }
         }
         if (owner != null) viewModelScope.launch(Dispatchers.Default) {
@@ -543,7 +545,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
 
     private fun applyDiscoveryConfiguration(surface: DashboardSurface) {
         val configuration = discoveryConfigurations.getValue(surface)
-        mutable.value.homeData.shelves.forEach { shelfCache[it.section] = it }
+        // Loading belongs to the outgoing jobs, never the cached rows.
+        mutable.value.homeData.shelves.forEach { shelfCache[it.section] = if (it.loading) it.copy(loading = false) else it }
         pauseHomeLoading()
         val differentCatalog = homeCatalogSeries != (surface == DashboardSurface.SERIES)
         homeCatalogSeries = surface == DashboardSurface.SERIES
@@ -558,8 +561,9 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     private fun updateHome(change: (TorrentHomeState) -> TorrentHomeState) {
+        // applyDiscoveryConfiguration snapshots the current shelves before
+        // replacing them. Hero rotation and artwork updates need no cache writes.
         mutable.update { it.copy(homeData = change(it.homeData)) }
-        mutable.value.homeData.shelves.forEach { shelfCache[it.section] = it }
     }
 
     private fun pauseHomeLoading() {
@@ -938,9 +942,9 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         initialEpisode: TmdbEpisode? = null, startPlayback: Boolean = true) {
         job?.cancel(); generation++
         visibleEpisodeRows = emptyList(); forcedMetadata.clear()
-        explicitSourceChoice = !preferAlternate
         detailParents.clear()
         cancelLibraryMetadata()
+        explicitSourceChoice = !preferAlternate
         pauseHomeLoading()
         pendingResume = null; libraryPlayback = false
         titleOrigin = originKey ?: "title:${card.key}"
@@ -987,6 +991,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
     fun episode(value: TmdbEpisode, preferAlternate: Boolean = true) {
         cancelLibraryMetadata()
+        explicitSourceChoice = !preferAlternate
         pendingResume = null
         mutable.update { it.copy(episode = value, transferPurpose = TorrentTransferPurpose.STREAM) }
         findSources(preferAlternate)
@@ -1510,10 +1515,14 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             if (detailParents.isNotEmpty()) {
                 val (parent, origin) = detailParents.removeLast()
                 titleOrigin = origin
+                // Returning from a related title is navigation only. A previously
+                // dismissed, unfinished search must not restart autoplay on Back.
                 mutable.update { it.copy(title = parent.title, seasons = parent.seasons, season = parent.season,
                     episodes = parent.episodes, episode = parent.episode, sources = parent.sources,
-                    loading = null, error = parent.error, returnFocus = "movie-sources") }
-                if (parent.sources?.finished == false) sources()
+                    sourcesOpen = false, selectedSource = parent.selectedSource, transferPurpose = parent.transferPurpose,
+                    sourceSearchStopped = parent.sourceSearchStopped || parent.sources?.finished == false,
+                    loading = null, error = parent.error,
+                    returnFocus = if (parent.title?.series == true) "series-options" else "movie-sources") }
                 return true
             }
             mutable.update { it.copy(title = null, sources = null, loading = null, error = null,

@@ -62,6 +62,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     displayed: DiscoveryCard? = null,
     presentation: (DiscoveryCard?) -> Unit, contentFocused: Boolean, popup: Boolean, reduceMotion: Boolean,
     nativeFocusRestorer: NativeDiscoveryFocusRestorer? = null,
+    carousel: List<DiscoveryCard>? = null,
     header: (@Composable () -> Unit)? = null) {
     val device = LocalConfiguration.current
     val television = LocalContext.current.isTvLikeDevice(device)
@@ -127,7 +128,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
                     viewAll = row.viewAll, loading = row.loading)
             }
         }
-    val heroes = remember(state.shelves, torrentCurrentDate()) { state.heroes }
+    val heroes = carousel ?: remember(state.shelves, torrentCurrentDate()) { state.heroes }
     val hero = displayed ?: heroes.getOrNull(state.heroIndex) ?: heroes.firstOrNull()
     if (phone) {
         TorrentPhoneFeed(nativeRows, hero,

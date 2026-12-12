@@ -61,8 +61,10 @@ class UnifiedSeriesDetailDeviceTest {
     @Test fun wideSeriesRoutesShareHeroPosterAndToolbarGeometry() = verify(false)
     @Test fun phoneSeriesRoutesShareCompactHeroAndEpisodeControls() = verify(true)
     @Test fun televisionSeriesRoutesShareHeroPosterAndToolbarGeometry() = verify(false, television = true)
+    @Test fun torrentBackFromRelatedReturnsToSeriesOptions() = verify(false, relatedOnly = true)
+    @Test fun torrentPhoneBackFromRelatedReturnsToSeriesOptions() = verify(true, relatedOnly = true)
 
-    private fun verify(phone: Boolean, television: Boolean = false) {
+    private fun verify(phone: Boolean, television: Boolean = false, relatedOnly: Boolean = false) {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
         val artwork = File(context.cacheDir, "series-local-art.png")
@@ -73,12 +75,13 @@ class UnifiedSeriesDetailDeviceTest {
         val card = DiscoveryCard(912345, true, "Taarak Mehta Ka Ooltah Chashmah", "A local series description.",
             poster = uri, backdrop = uri, date = "2008-07-28", genres = listOf("Comedy"), runtime = 22)
         val details = DiscoveryDetails(card, seasons = listOf(49, 50))
+        val relatedCard = card.copy(id = 912346, title = "Another series")
         val episodes = (1..12).map { DiscoveryEpisode(49, it, "Chapter $it", "Local episode description.", "2026-01-01", uri) }
         val source = object : DiscoveryDataSource {
             override suspend fun providerDetails(item: MediaItem, type: CatalogType, stale: (DiscoveryDetails) -> Unit) = details
             override suspend fun feed(section: TmdbHomeSection, stale: (List<DiscoveryCard>) -> Unit) = emptyList<DiscoveryCard>()
-            override suspend fun details(card: DiscoveryCard, stale: (DiscoveryDetails) -> Unit) = details
-            override suspend fun related(card: DiscoveryCard) = emptyList<DiscoveryCard>()
+            override suspend fun details(card: DiscoveryCard, stale: (DiscoveryDetails) -> Unit) = details.copy(card = card)
+            override suspend fun related(card: DiscoveryCard) = if (relatedOnly) listOf(relatedCard) else emptyList()
             override suspend fun collection(id: Int) = emptyList<DiscoveryCard>()
             override suspend fun reviews(card: DiscoveryCard) = emptyList<DiscoveryReview>()
             override suspend fun episodes(card: DiscoveryCard, season: Int) = episodes
@@ -98,7 +101,8 @@ class UnifiedSeriesDetailDeviceTest {
         val discovery = DiscoveryState(profile = profile.cacheKey(), detail = card, details = details, episodes = episodes, season = 49)
         var reference: List<Rect>? = null
         var listReference: Rect? = null
-        for (portal in listOf("IPTV", "TMDB", "Torrent")) {
+        val portals = if (relatedOnly) listOf("Torrent") else listOf("IPTV", "TMDB", "Torrent")
+        for (portal in portals) {
             val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
             lateinit var model: TorrentPortalViewModel
@@ -113,8 +117,10 @@ class UnifiedSeriesDetailDeviceTest {
                 }
                 ins.setInTouchMode(false)
                 ins.runOnMainSync {
-                    model = TorrentPortalViewModel(context.applicationContext as Application)
+                    model = TorrentPortalViewModel(context.applicationContext as Application) { _, _, _, _ -> error("No catalogue requests") }
                     model.viewModelScope.coroutineContext[Job]!!.cancelChildren()
+                    model.detailSeasonsLookup = { listOf(7) }
+                    model.detailEpisodesLookup = { _, number -> listOf(TmdbEpisode(number, 1, "Related episode", "A chapter", "2020-01-01", uri)) }
                     @Suppress("UNCHECKED_CAST")
                     val data = TorrentPortalViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
                         .get(model) as MutableStateFlow<TorrentPortalState>
@@ -122,7 +128,8 @@ class UnifiedSeriesDetailDeviceTest {
                         episodes = episodes.map { TmdbEpisode(it.season, it.number, it.title, it.overview, it.date, it.still) },
                         library = TorrentLibraryState(continueWatching = listOf(TorrentLibraryEntry("tmdb-tv:${card.id}",
                             tmdbId = card.id, title = card.title, series = true, season = 49, episode = 12,
-                            positionMillis = 300000, durationMillis = 1320000))), returnFocus = "episode:49:12")
+                            positionMillis = 300000, durationMillis = 1320000))),
+                        returnFocus = if (relatedOnly) "series-options" else "episode:49:12")
                     host.setContent { MaterialTheme(colorScheme = NikColors) {
                         val input = androidx.compose.ui.platform.LocalInputModeManager.current
                         LaunchedEffect(Unit) { input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
@@ -144,6 +151,36 @@ class UnifiedSeriesDetailDeviceTest {
                             }
                         }
                     } }
+                }
+                if (relatedOnly) {
+                    await("Series options ready") { focused("Series options") }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Options sheet has input") { focused("Open magnet or torrent") }
+                    navigateSheetDpadTo("Related")
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Related sheet and poster ready") { focused("Close Related") && action(relatedCard.title) != null }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                    await("Related title focused") { focused(relatedCard.title) }
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Related title opened") { model.state.value.title == relatedCard && focused("Season 7") }
+                    val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+                    ins.uiAutomation.setOnAccessibilityEventListener { event ->
+                        if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                            event.contentDescription?.let { events += it.toString() }
+                            event.text.forEach { events += it.toString() }
+                        }
+                    }
+                    try {
+                        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                        await("Back reaches the parent Series options") {
+                            model.state.value.title == card && focused("Series options") && action("Chapter 12") != null
+                        }
+                        NavigationAuditEvidence.capture("torrent-related-return-${if (phone) "phone" else "wide"}")
+                        assertTrue("No unrelated focus while returning: $events", events.none {
+                            it in setOf("Back", "Search", "Season 49", "Resume", "Episode options")
+                        })
+                    } finally { ins.uiAutomation.setOnAccessibilityEventListener(null) }
+                    continue
                 }
                 await("$portal restores the watched episode") { focused("Chapter 12") }
                 await("$portal renders matching toolbar") { action("Search episodes") != null && action("Episode options") != null }

@@ -17,9 +17,9 @@ import kotlinx.coroutines.CancellationException
 /** Metadata is fetched on demand through the shared cache, never through torrent providers. */
 @Composable
 internal fun TorrentSeriesExtras(card: DiscoveryCard, kind: String, origin: FocusRequester,
-    close: () -> Unit, open: (DiscoveryCard) -> Unit) {
+    close: () -> Unit, open: (DiscoveryCard) -> Unit, metadataSource: DiscoveryDataSource? = null) {
     val context = LocalContext.current
-    val repo = remember { DiscoveryRepository(context.applicationContext) }
+    val repo = remember(metadataSource) { metadataSource ?: DiscoveryRepository(context.applicationContext) }
     var people by remember(card.key) { mutableStateOf(emptyList<DiscoveryPerson>()) }
     var titles by remember(card.key) { mutableStateOf(emptyList<DiscoveryCard>()) }
     var busy by remember { mutableStateOf(true) }

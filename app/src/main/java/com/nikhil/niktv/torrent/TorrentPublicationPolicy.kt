@@ -7,10 +7,11 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 internal fun torrentCurrentDate(): String = LocalDate.now(ZoneOffset.UTC).toString()
+private val publicationDateFormat = Regex("\\d{4}-\\d{2}-\\d{2}")
 
 /** Unknown dates cannot establish that a title has actually been released. */
 internal fun torrentPublicationDateAvailable(date: String?, today: String = torrentCurrentDate()): Boolean {
-    if (date == null || !date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) return false
+    if (date == null || !publicationDateFormat.matches(date)) return false
     val release = runCatching { LocalDate.parse(date) }.getOrNull()?.takeIf { it.year > 0 } ?: return false
     val cutoff = runCatching { LocalDate.parse(today) }.getOrNull() ?: return false
     return !release.isAfter(cutoff)

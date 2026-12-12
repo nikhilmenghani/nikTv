@@ -139,4 +139,35 @@ class TorrentSourcePresentationTest {
         assertEquals(1, alternateCalls)
         assertEquals(0, torrentCalls)
     }
+
+    @Test fun backingOutOfRelatedSeriesRestoresOptionsAndPartialResultsWithoutAutoplay() {
+        val parent = data.value.title
+        val partial = TorrentSearchSnapshot(listOf(source), pending = setOf("Still searching"))
+        data.value = data.value.copy(episode = episode, sources = partial, selectedSource = source)
+        model.detailSeasonsLookup = { emptyList() }
+        model.openRelated(DiscoveryCard(99, true, "Related series", date = "2020-01-01"))
+        scheduler.runCurrent()
+        assertEquals(99, data.value.title?.id)
+        assertTrue(model.back())
+        scheduler.runCurrent()
+        assertEquals(parent, data.value.title)
+        assertEquals("series-options", data.value.returnFocus)
+        assertEquals(episode, data.value.episode)
+        assertEquals(partial, data.value.sources)
+        assertEquals(source, data.value.selectedSource)
+        assertTrue(data.value.sourceSearchStopped)
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(0, alternateCalls)
+        assertEquals(0, torrentCalls)
+    }
+
+    @Test fun backingOutOfRelatedTitleKeepsMovieSourcesAsTheMovieTarget() {
+        data.value = TorrentPortalState(title = DiscoveryCard(100, false, "Movie"))
+        model.detailSeasonsLookup = { emptyList() }
+        model.openRelated(DiscoveryCard(101, true, "Show", date = "2020-01-01"))
+        scheduler.runCurrent()
+        assertTrue(model.back())
+        assertEquals("movie-sources", data.value.returnFocus)
+        assertEquals(100, data.value.title?.id)
+    }
 }

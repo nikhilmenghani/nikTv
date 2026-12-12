@@ -296,9 +296,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         if (state.homeCollection?.browseSpec()?.localOnly == false) state.titles
         else state.titles.browse(browseOptions)
     }
+    val titleIds = remember(displayedTitles) { displayedTitles.map { it.key } }
+    val titleFocusKeys = remember(titleIds) { titleIds.map { "title:$it" } }
     val collectionAppend = key(state.homeCollection?.key ?: state.query, browseOptions) {
-        rememberCollectionPagination(displayedTitles.map { it.key }, state.loading != null, titlesScroll, requesters,
-            model::loadMoreHome, itemOffset = 0, focusKeys = displayedTitles.map { "title:${it.key}" },
+        rememberCollectionPagination(titleIds, state.loading != null, titlesScroll, requesters,
+            model::loadMoreHome, itemOffset = 0, focusKeys = titleFocusKeys,
             mayTransferFocus = { collectionFooterFocused }, preserveAnchorIdentity = true)
     }
     // Prefetch from the collection viewport just like the other TMDB grids.
@@ -306,7 +308,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     // in the background must never move focus or reveal a different tile.
     PrefetchCatalogPage(
         scope = "torrent-collection:${state.homeCollection?.key}:$browseOptions",
-        ids = displayedTitles.map { it.key },
+        ids = titleIds,
         enabled = state.title == null && state.homeCollection != null && state.playing == null &&
             !state.downloadsOpen && state.libraryPage == null && state.directSources == null && !transferOpen &&
             state.collectionHasMore && state.error == null && !collectionAppend.pending,
@@ -654,7 +656,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         showLibrary = state.surface == DashboardSurface.HOME, displayed = presentedCard,
                         presentation = { presentedCard = it }, contentFocused = feedFocused,
                         popup = browseMenu || categories || configure || manual || libraryOptions != null || sourceOptions != null || alternateOptions != null,
-                        nativeFocusRestorer = homeFocusRestorer,
+                        nativeFocusRestorer = homeFocusRestorer, carousel = homeHeroes,
                         header = header.takeUnless { phone },
                         reduceMotion = reduceMotion)
                     }
@@ -779,6 +781,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 }
                 seriesExtras?.let { kind -> TorrentSeriesExtras(title, kind, requester("series-options"),
                     close = { handoff("series-options") { seriesExtras = null } },
+                    metadataSource = seriesMetadataSource,
                     open = { related -> seriesExtras = null; navigate { model.openRelated(related) } }) }
                 if (seriesDescriptionOpen && !title.overview.isNullOrBlank()) FullDescriptionDialog(title.title, title.overview) {
                     handoff("series-options") { seriesDescriptionOpen = false }

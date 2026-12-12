@@ -29,11 +29,24 @@ internal data class TorrentHomeState(
 ) {
     val heroes: List<DiscoveryCard> get() {
         val today = torrentCurrentDate()
-        val rows = shelves.map { shelf -> shelf.cards.filter { it.torrentPublished(today) } }
-        return (0 until 10).flatMap { index -> rows.mapNotNull { it.getOrNull(index) } }
-            .distinctBy(DiscoveryCard::key).take(10)
+        // Interleave shelves as before, but stop checking dates as soon as
+        // the ten visible carousel slots have been filled.
+        val rows = shelves.map { shelf -> shelf.cards.asSequence().filter { it.torrentPublished(today) }.iterator() }
+        val seen = hashSetOf<String>()
+        return buildList {
+            repeat(10) {
+                var advanced = false
+                for (row in rows) if (row.hasNext()) {
+                    advanced = true
+                    val card = row.next()
+                    if (seen.add(card.key)) add(card)
+                    if (size == 10) return@buildList
+                }
+                if (!advanced) return@buildList
+            }
+        }
     }
-    val hero: DiscoveryCard? get() = heroes.getOrNull(heroIndex) ?: heroes.firstOrNull()
+    val hero: DiscoveryCard? get() = heroes.let { it.getOrNull(heroIndex) ?: it.firstOrNull() }
 }
 
 /** A public-metadata collection destination; none of these values identify an IPTV connection. */

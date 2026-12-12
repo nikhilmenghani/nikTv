@@ -47,4 +47,18 @@ class TorrentHomeRepositoryTest {
             TorrentHomeCollection("wrong-type", "Wrong", true, section = TmdbHomeSection.HOLLYWOOD).validate()
         }
     }
+
+    @Test fun carouselStopsInspectingShelvesOnceTenDistinctTitlesAreReady() {
+        var reads = 0
+        val cards = object : AbstractList<DiscoveryCard>() {
+            override val size = 20
+            override fun get(index: Int): DiscoveryCard {
+                reads++
+                return card(index, false)
+            }
+        }
+        val state = TorrentHomeState(shelves = listOf(TorrentHomeShelf(TmdbHomeSection.TRENDING_MOVIES, cards)))
+        assertEquals((0..9).toList(), state.heroes.map { it.id })
+        assertEquals(10, reads)
+    }
 }
