@@ -203,7 +203,8 @@ class ProfileNavigationDeviceTest {
         }) { provider, _, activity ->
             awaitDashboard(viewerName)
             // Fire OS can retain the previous virtual accessibility tree even after drawing the new tab.
-            val readCompose = Build.VERSION.SDK_INT < 33
+            val replayWithoutAccessibility = InstrumentationRegistry.getArguments().getString("tabReplayNoAccessibility") == "true"
+            val readCompose = Build.VERSION.SDK_INT < 33 || replayWithoutAccessibility
             fun ownsTab(title: String, selected: Boolean = false, focused: Boolean = false): Boolean =
                 if (readCompose) readDashboardSemantics(activity) { nodes -> nodes.any { node ->
                     node.isDashboardTab(title) && (!selected || node.config.getOrNull(SemanticsProperties.Selected) == true) &&
@@ -361,6 +362,14 @@ class ProfileNavigationDeviceTest {
                     if (!measure && !saveProfile) activate("My List")
                     await("Replay starts on My List") { ownsTab("My List", selected = true, focused = true) }
                     automation.setOnAccessibilityEventListener(null)
+                    // An automation accessibility service can prefetch the entire new
+                    // page even without explicit tree polling. Compare with it detached
+                    // to separate real tab rendering from observer overhead. Endpoint
+                    // checks still inspect the real mounted Compose tree after capture.
+                    if (replayWithoutAccessibility) {
+                        instrumentation.getUiAutomation(android.app.UiAutomation.FLAG_DONT_USE_ACCESSIBILITY)
+                        instrumentation.waitForIdleSync()
+                    }
                     lateinit var replay: TabFrameCapture
                     instrumentation.runOnMainSync {
                         frames?.close()
@@ -391,6 +400,7 @@ class ProfileNavigationDeviceTest {
                         traverse(KeyEvent.KEYCODE_DPAD_RIGHT, listOf("Movies", "Series", "Live TV", "My List"))
                         val report = replay.report().put("requestedCadenceMs", 250)
                             .put("endpointsVerified", true).put("pollDuringCapture", false)
+                            .put("automationAccessibilityDuringReplay", !replayWithoutAccessibility)
                         instrumentation.sendStatus(2, Bundle().apply { putString("stream", "\nTAB_REPLAY_RESULT=$report\n") })
                     } finally {
                         if (samplingStarted) {
