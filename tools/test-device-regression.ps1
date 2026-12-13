@@ -1,6 +1,7 @@
 param([Parameter(Mandatory = $true)][string]$Serial,
     [ValidatePattern('^[a-zA-Z0-9_.$#,-]+$')][string]$TestClass,
     [switch]$SkipBuild, [switch]$SkipInstall, [hashtable]$InstrumentationArguments = @{},
+    [string]$ApkOutputRoot = 'app/build-regression/outputs/apk',
     [string]$ArtifactDirectory = 'D:\workspace\ai\niktv-validation\device-regression')
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -28,14 +29,14 @@ try {
     & .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest -PregressionBuild=true -PskipLocalGithubToken=true --offline
     if ($LASTEXITCODE -ne 0) { throw 'Regression build failed.' }
     }
-    $metadata = Get-Content -LiteralPath app\build-regression\outputs\apk\debug\output-metadata.json -Raw | ConvertFrom-Json
-    $testMetadata = Get-Content -LiteralPath app\build-regression\outputs\apk\androidTest\debug\output-metadata.json -Raw | ConvertFrom-Json
+    $metadata = Get-Content -LiteralPath (Join-Path $ApkOutputRoot 'debug/output-metadata.json') -Raw | ConvertFrom-Json
+    $testMetadata = Get-Content -LiteralPath (Join-Path $ApkOutputRoot 'androidTest/debug/output-metadata.json') -Raw | ConvertFrom-Json
     if ($metadata.applicationId -ne 'com.nikhil.niktv.regression' -or $testMetadata.applicationId -ne 'com.nikhil.niktv.regression.test') {
         throw 'Refusing to install APKs outside the isolated regression packages.'
     }
     $abi = (& adb -s $Serial shell getprop ro.product.cpu.abi | Out-String).Trim()
-    foreach ($entry in @(@{ Metadata=$metadata; Base='app/build-regression/outputs/apk/debug' },
-        @{ Metadata=$testMetadata; Base='app/build-regression/outputs/apk/androidTest/debug' })) {
+    foreach ($entry in @(@{ Metadata=$metadata; Base=(Join-Path $ApkOutputRoot 'debug') },
+        @{ Metadata=$testMetadata; Base=(Join-Path $ApkOutputRoot 'androidTest/debug') })) {
         $outputs = @($entry.Metadata.elements | Where-Object { $_.filters.value -contains $abi -or $_.type -eq 'SINGLE' })
         if ($outputs.Count -ne 1) { throw 'Expected exactly one current APK matching the device ABI.' }
         $apk = Join-Path $entry.Base $outputs[0].outputFile

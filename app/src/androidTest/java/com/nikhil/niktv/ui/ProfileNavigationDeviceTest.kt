@@ -213,6 +213,11 @@ class ProfileNavigationDeviceTest {
             await("Home is selected on startup") { ownsTab("Home", selected = true) }
             val measure = InstrumentationRegistry.getArguments().getString("tabFrameMetrics") == "true"
             val saveProfile = InstrumentationRegistry.getArguments().getString("tabSaveProfile") == "true"
+            if (measure || saveProfile || InstrumentationRegistry.getArguments().getString("tabReplay") == "true") {
+                check(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+                    "Frame/profile measurements require -PperformanceBuild=true; do not compare debuggable builds."
+                }
+            }
             val traceFocus = InstrumentationRegistry.getArguments().getString("tabFocusDiagnostics") == "true"
             var frames: TabFrameCapture? = null
             if (measure) instrumentation.runOnMainSync { frames = TabFrameCapture(activity.window) }
