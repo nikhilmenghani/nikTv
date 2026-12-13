@@ -1,6 +1,6 @@
 param([Parameter(Mandatory = $true)][string]$Serial,
     [ValidatePattern('^[a-zA-Z0-9_.$#,-]+$')][string]$TestClass,
-    [switch]$SkipBuild, [hashtable]$InstrumentationArguments = @{},
+    [switch]$SkipBuild, [switch]$SkipInstall, [hashtable]$InstrumentationArguments = @{},
     [string]$ArtifactDirectory = 'D:\workspace\ai\niktv-validation\device-regression')
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -39,9 +39,19 @@ try {
         $outputs = @($entry.Metadata.elements | Where-Object { $_.filters.value -contains $abi -or $_.type -eq 'SINGLE' })
         if ($outputs.Count -ne 1) { throw 'Expected exactly one current APK matching the device ABI.' }
         $apk = Join-Path $entry.Base $outputs[0].outputFile
-        Get-FileHash -LiteralPath $apk -Algorithm SHA256 | Format-List | Out-File -Append (Join-Path $ArtifactDirectory "$runName-sha.txt")
-        & adb -s $Serial install -r $apk
-        if ($LASTEXITCODE -ne 0) { throw 'Isolated APK installation failed.' }
+        $hash = Get-FileHash -LiteralPath $apk -Algorithm SHA256
+        $hash | Format-List | Out-File -Append (Join-Path $ArtifactDirectory "$runName-sha.txt")
+        if ($SkipInstall) {
+            $paths = @(& adb -s $Serial shell pm path $entry.Metadata.applicationId)
+            if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 1) { throw 'Expected exactly one installed base APK.' }
+            $installed = ([string]$paths[0]).Trim() -replace '^package:', ''
+            if ($installed -notmatch '^/data/app/[a-zA-Z0-9_./+=~-]+/base\.apk$') { throw 'Unexpected installed APK path.' }
+            $installedHash = (& adb -s $Serial shell sha256sum $installed | Out-String).Trim().Split(' ')[0]
+            if ($LASTEXITCODE -ne 0 -or $installedHash -ne $hash.Hash) { throw 'Installed APK differs from current metadata. Reinstall without -SkipInstall.' }
+        } else {
+            & adb -s $Serial install -r $apk
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated APK installation failed.' }
+        }
     }
     $instrumentArgs = @('-s',$Serial,'shell','am','instrument','-w','-e','listener','com.nikhil.niktv.ui.AuditAutomationListener')
     if ($TestClass) { $instrumentArgs += @('-e','class',$TestClass) }
