@@ -124,6 +124,17 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val view = LocalView.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val imeVisible = WindowInsets.isImeVisible
+    val menuKeyboard = LocalSoftwareKeyboardController.current
+    val menuIme = WindowInsets.ime
+    val menuDensity = LocalDensity.current
+    var awaitingMenu by remember { mutableStateOf(false) }
+    // Visibility can flip before the final IME inset animation frame.
+    if (awaitingMenu && !imeVisible && menuIme.getBottom(menuDensity) == 0) {
+        LaunchedEffect(Unit) {
+            awaitingMenu = false
+            browseMenu = true
+        }
+    }
     val parking = remember { DiscoveryFocusParking() }
     val parkingRequester = remember { FocusRequester() }
     var enteringRoute by remember { mutableStateOf(false) }
@@ -288,6 +299,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         state.notice?.let { snackbar.showSnackbar(it, duration = SnackbarDuration.Short); model.dismissNotice() }
     }
     BackHandler(onBack = ::back)
+    BackHandler(awaitingMenu) { awaitingMenu = false }
     var resultOptions by rememberSaveable(state.query, state.surface, stateSaver = TmdbBrowseOptionsSaver) {
         mutableStateOf(com.nikhil.niktv.model.TmdbBrowseOptions())
     }
@@ -369,7 +381,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         val tools: @Composable (Modifier) -> Unit = { menuModifier ->
             Box {
                 PortalOptionsButton("Torrent options", menuModifier.then(entryModifier("tmdb-categories")).then(entryModifier("downloads")).then(entryModifier("manual")),
-                    selected = browseMenu) { browseMenu = true }
+                    selected = browseMenu) {
+                    if (imeVisible || menuIme.getBottom(menuDensity) > 0) {
+                        awaitingMenu = true
+                        menuKeyboard?.hide()
+                    } else browseMenu = true
+                }
                 PortalOptionsMenu(browseMenu, { browseMenu = false }) {
                     NikDropdownMenuItem(text = { Text("Open magnet or torrent") }, leadingIcon = { Icon(Icons.Default.Link, null) },
                         onClick = { browseMenu = false; manual = true })
