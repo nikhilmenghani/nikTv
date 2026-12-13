@@ -89,7 +89,11 @@ class AccountProfilesDeviceTest {
         val current = com.nikhil.niktv.model.PortalProfile("Fixture Stalker", "http://fixture.invalid", "fixture")
         val other = current.copy(name = "Fixture Xtream", portalType = com.nikhil.niktv.model.PortalType.XTREAM)
         val action = AtomicReference("")
-        fixture({ CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDirectPortalActions provides listOf(
+        // Match the activity-scoped production owner. The fake click never mounts
+        // the destination that would normally consume this focus request.
+        val focusReturn = com.nikhil.niktv.discovery.PortalFocusReturn()
+        fixture({ CompositionLocalProvider(com.nikhil.niktv.discovery.LocalPortalFocusReturn provides focusReturn,
+            com.nikhil.niktv.discovery.LocalDirectPortalActions provides listOf(
             com.nikhil.niktv.discovery.DirectPortalAction(current.name, androidx.compose.material.icons.Icons.Default.Tv, true) { action.set(current.name) },
             com.nikhil.niktv.discovery.DirectPortalAction(other.name, androidx.compose.material.icons.Icons.Default.Tv) { action.set(other.name) },
             com.nikhil.niktv.discovery.DirectPortalAction("Sports", androidx.compose.material.icons.Icons.Default.Tv) { action.set("Sports") }

@@ -1,5 +1,7 @@
 package com.nikhil.niktv.torrent
 
+import androidx.compose.material.icons.filled.PlayArrow
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -24,6 +26,14 @@ internal fun TorrentEpisodeCard(card: DiscoveryCard, episode: TmdbEpisode, saved
     val progress = remember(saved, media.id) { saved?.let {
         PlaybackProgress(media.id, it.positionMillis, it.durationMillis, it.updatedAt)
     } }
+    if (listView && com.nikhil.niktv.ui.LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY) {
+        com.nikhil.niktv.discovery.EasyBrowseTile(com.nikhil.niktv.discovery.EasyBrowseEntry(
+            media.id, media.title, androidx.compose.material.icons.Icons.Default.PlayArrow,
+            "Season ${episode.seasonNumber}, episode ${episode.episodeNumber}",
+            progress = saved?.progress, status = com.nikhil.niktv.ui.episodeRemainingLabel(progress), artwork = media),
+            onClick, modifier, onOptionsRequest)
+        return
+    }
     ModernEpisodeCard(media, card.media, progress, isCurrentResume = saved != null,
         onClick = onClick, offlineDownload = null, offlineRevision = 0L,
         onDownload = null, onRemoveDownload = null,

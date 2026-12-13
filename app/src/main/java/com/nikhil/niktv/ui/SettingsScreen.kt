@@ -2145,7 +2145,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
             SettingsControlRow("Edit profile", description = "Name, layout, portals, content, playback and safety in one place.", onClick = { editingProfile = true })
             SettingsPickerRow("App layout", com.nikhil.niktv.data.ViewerLayout.entries.map { it to it.label }, viewerLayout,
                 onSelect = { layout -> update { com.nikhil.niktv.data.ProfileBrowsePreferences.setLayout(context, owner, layout) } },
-                description = "Easy gives this profile a simpler Home with large, labeled shortcuts for watching IPTV.")
+                description = "Easy gives this profile a simpler Home with large, labeled shortcuts for IPTV and Torrents.")
             SettingsControlRow("Show and sync on this device", checked = profile.id in enabled,
                 description = "Controls whether this profile appears on Who’s watching.",
                 onToggle = { checked -> update {

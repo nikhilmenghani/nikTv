@@ -16,7 +16,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.nikhil.niktv.ui.*
@@ -29,20 +28,16 @@ internal val LocalSeriesTrailer = staticCompositionLocalOf<DiscoveryCard?> { nul
 @Composable
 internal fun SeriesExtrasSheet(open: Boolean, title: String, origin: FocusRequester,
     close: () -> Unit, enter: (() -> Boolean)? = null, content: @Composable () -> Unit) {
-    val active = LocalWindowInfo.current.isWindowFocused
-    val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    var returnPending by remember { mutableStateOf(false) }
-    var remoteReturn by remember { mutableStateOf(false) }
-    LaunchedEffect(open, active) {
-        if (open) { returnPending = true; if (remote) remoteReturn = true }
-        else if (returnPending && active) {
-            if (remote || remoteReturn) runCatching { origin.requestFocus() }
-            returnPending = false
-            remoteReturn = false
-        }
-    }
     if (!open) return
-    NikContentSheet(close, sheetMaxWidth = Dp.Unspecified, containerColor = Color(0xFA1D222D)) {
+    val remote = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    var remoteReturn by remember { mutableStateOf(false) }
+    // Restore before removing the dialog. A delayed request on window re-entry
+    // can otherwise undo the next D-pad move from More into the episode list.
+    val dismiss = {
+        if (remote || remoteReturn) runCatching { origin.requestFocus() }
+        close()
+    }
+    NikContentSheet(dismiss, sheetMaxWidth = Dp.Unspecified, containerColor = Color(0xFA1D222D)) {
         val sheetMode = LocalInputModeManager.current.inputMode
         LaunchedEffect(sheetMode) { if (sheetMode == InputMode.Keyboard) remoteReturn = true }
         val closeFocus = remember { FocusRequester() }
@@ -55,7 +50,7 @@ internal fun SeriesExtrasSheet(open: Boolean, title: String, origin: FocusReques
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TileSheetCloseButton(close, Modifier.focusRequester(closeFocus).initialFocusEntry(closeFocus)
+                TileSheetCloseButton(dismiss, Modifier.focusRequester(closeFocus).initialFocusEntry(closeFocus)
                     .onPreviewKeyEvent { event ->
                         if (event.key == Key.DirectionDown && enter != null) {
                             if (event.type == KeyEventType.KeyDown && !runCatching { lastCard?.requestFocus() == true }.getOrDefault(false)) enter()

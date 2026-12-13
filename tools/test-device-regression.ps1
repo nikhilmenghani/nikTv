@@ -38,6 +38,9 @@ try {
     foreach ($entry in @(@{ Metadata=$metadata; Base=(Join-Path $ApkOutputRoot 'debug') },
         @{ Metadata=$testMetadata; Base=(Join-Path $ApkOutputRoot 'androidTest/debug') })) {
         $outputs = @($entry.Metadata.elements | Where-Object { $_.filters.value -contains $abi -or $_.type -eq 'SINGLE' })
+        if (!$outputs.Count -and $Serial -match '^emulator-\d+$' -and $abi -eq 'x86_64') {
+            $outputs = @($entry.Metadata.elements | Where-Object { $_.type -eq 'UNIVERSAL' })
+        }
         if ($outputs.Count -ne 1) { throw 'Expected exactly one current APK matching the device ABI.' }
         $apk = Join-Path $entry.Base $outputs[0].outputFile
         $hash = Get-FileHash -LiteralPath $apk -Algorithm SHA256

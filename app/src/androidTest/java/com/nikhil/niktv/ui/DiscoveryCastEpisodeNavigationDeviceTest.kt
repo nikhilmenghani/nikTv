@@ -229,7 +229,7 @@ class DiscoveryCastEpisodeNavigationDeviceTest {
     private fun focused(value: String): Boolean {
         // Fire OS API 30 can retain virtual-node focus from a closed window in
         // accessibility's cache. Observe the actual active Compose owner.
-        if (android.os.Build.VERSION.SDK_INT in 29..32) return activeCompose { nodes -> nodes.any {
+        if (android.os.Build.VERSION.SDK_INT >= 29) return activeCompose { nodes -> nodes.any {
             it.config.getOrNull(SemanticsProperties.Focused) == true && value in labels(it)
         } }
         if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()

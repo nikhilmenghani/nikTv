@@ -512,44 +512,38 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
-    @Test fun seasonRightEntersEpisodesAndRestoresAnOffscreenSelection() = fixture { seasons, plays ->
-        // Down from the toolbar enters episodes. Left returns to the selected season.
+    @Test fun seasonRightEntersEpisodesAndRestoresAnOffscreenSelection() = fixture(posterRow = true) { seasons, plays ->
+        // The wide layout now uses a season dropdown above a horizontal poster row.
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Down enters the first episode") { focused("Fixture episode 30") }
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         await("Left reaches selected Season 1") { focused("Season 1") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Season choices open") { label("Choose season") != null && focused("Season 1") }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Season 2 may focus without selecting it") { focused("Season 2") }
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right from unselected Season 2 enters Season 1 episodes") { focused("Fixture episode 30") }
-        assertEquals("Focus must not fetch or select another season", listOf(1), seasons.toList())
-
+        key(KeyEvent.KEYCODE_BACK)
+        await("Back preserves the selected season") { currentHost?.hasWindowFocus() == true && label("Choose season") == null && focused("Season 1") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Down returns to the first episode") { focused("Fixture episode 30") }
         for (number in 29 downTo 18) {
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Episode $number receives remote focus") { focused("Fixture episode $number") }
         }
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Episode Left returns to selected season") { focused("Season 1") }
-
-        // Move the nested episode list while the sidebar keeps input focus. The
-        // remembered episode now needs composition/reveal before it can focus.
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Up enters the toolbar") { focused("Episode options") }
         repeat(3) {
-            val sidebar = bounds(checkNotNull(label("Season 1")))
-            val episodeList = find { node -> node.isScrollable && bounds(node).left > sidebar.right }
-            assertNotNull("Episode list has its own scroll action", episodeList)
-            assertTrue("Episode list can scroll independently", episodeList!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
-            Thread.sleep(350)
+            val episodeList = find { node -> node.isScrollable && bounds(node).width() > 300 &&
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD in node.actionList }
+            if (episodeList != null) {
+                assertTrue(episodeList.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+                Thread.sleep(400)
+            }
         }
         await("Remembered episode has left the visible list") { label("Fixture episode 18")?.isVisibleToUser != true }
-        assertTrue("Scrolling episodes must retain sidebar focus", focused("Season 1"))
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right reveals and restores the remembered offscreen episode") { focused("Fixture episode 18") }
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Left returns to Season 1 again") { focused("Season 1") }
+        assertTrue("Scrolling episodes retains toolbar focus", focused("Episode options"))
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        await("Second and final season is reachable without selecting it") { focused("Season 2") }
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right from another season still restores the current episode") { focused("Fixture episode 18") }
+        await("Down reveals and restores the remembered offscreen episode") { focused("Fixture episode 18") }
         assertEquals(listOf(1), seasons.toList())
         assertTrue("Navigation never starts playback", plays.isEmpty())
     }
@@ -1206,7 +1200,7 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
-    private fun fixture(episodeCount: Int = 30, test: (CopyOnWriteArrayList<Int>, CopyOnWriteArrayList<Int>) -> Unit) {
+    private fun fixture(episodeCount: Int = 30, posterRow: Boolean = false, test: (CopyOnWriteArrayList<Int>, CopyOnWriteArrayList<Int>) -> Unit) {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression")) { "Run only against the isolated regression package" }
         val config = context.resources.configuration
@@ -1214,6 +1208,7 @@ class SeriesEpisodeNavigationDeviceTest {
         val activity = startHost()
         val seasons = CopyOnWriteArrayList<Int>()
         val plays = CopyOnWriteArrayList<Int>()
+        if (posterRow) runBlocking { com.nikhil.niktv.data.SeriesEpisodeViewPreferences.setListView(context, null, false).await() }
         val card = DiscoveryCard(123456, true, "Fixture series", date = "2020-01-01")
         val state = DiscoveryState(profile = "fixture-only", detail = card,
             details = DiscoveryDetails(card, seasons = listOf(1, 2), seasonEpisodeCounts = mapOf(1 to episodeCount, 2 to 20)),

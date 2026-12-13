@@ -187,7 +187,7 @@ class AdaptiveSheetActionsDeviceTest {
             val trigger = "Profile and portals: Test"
             await("Production header is ready") { action(trigger) != null }
             ins.waitForIdleSync()
-            if (action("Home")?.isFocused != true) ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            await("Header window is active") { host.hasWindowFocus() && action("Home") != null }
             await("Header initial entry has completed") { action("Home")?.isFocused == true }
             assertTrue(action(trigger)!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             await("Profile owns focus") { action(trigger)?.isFocused == true }

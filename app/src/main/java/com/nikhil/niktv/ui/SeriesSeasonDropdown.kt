@@ -10,9 +10,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 /** Shared season UI; callers own loading, metadata and playback. */
 @Composable
@@ -20,8 +18,6 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
     choose: (Int) -> Unit, refresh: (() -> Unit)? = null) {
     var expanded by remember { mutableStateOf(false) }
     val selectedEntry = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
-    val host = LocalView.current
     val television = rememberPlayerTvDevice()
     val inputMode = LocalInputModeManager.current
     fun open() {
@@ -32,10 +28,9 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
     }
     fun restore() {
         if (!television && inputMode.inputMode != InputMode.Keyboard) return
-        scope.launch { repeat(30) {
-        withFrameNanos { }
-        if (host.hasWindowFocus() && runCatching { requester.requestFocus() }.getOrDefault(false)) return@launch
-    } } }
+        // Return to the mounted trigger before the next arrow key is dispatched.
+        runCatching { requester.requestFocus() }
+    }
     Box {
         if (com.nikhil.niktv.discovery.LocalDetailActionGlass.current) {
             CompositionLocalProvider(com.nikhil.niktv.discovery.LocalCollapsingDiscoveryActions provides false) {
@@ -57,9 +52,8 @@ internal fun SeriesSeasonDropdown(seasons: List<Int>, selected: Int?, requester:
                 EpisodeSortMenuItem("Season $season", Icons.Default.Tv, selected = season == selected,
                     modifier = if (season == (selected ?: choices.first())) Modifier.focusRequester(selectedEntry) else Modifier) {
                     expanded = false
-                    runCatching { requester.requestFocus() }
-                    choose(season)
                     restore()
+                    choose(season)
                 }
             } }
             refresh?.let { action ->

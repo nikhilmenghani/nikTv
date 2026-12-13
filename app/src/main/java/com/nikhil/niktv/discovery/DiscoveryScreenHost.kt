@@ -388,6 +388,8 @@ internal fun DiscoveryScreenHost(
     BackHandler(enabled = !exitConfirmationOpen && (!previewVisible || easyHome || easyCategoryRoot) && !providersVisible) {
         if (easyHome && easyHomeCollection != null) closeEasyHomeCollection()
         else if (easyHome) exitConfirmationOpen = true
+        // A fast Back can arrive between tapping Downloads and its first rendered frame.
+        else if (downloadsFromMyList && backAction == CatalogBackAction.CLOSE_FAVORITES) returnFromDownloads()
         else if (easyCategoryRoot || (easyPage && backAction == CatalogBackAction.CLOSE_FAVORITES)) landingHome()
         else if (downloadsFromMyList && backAction == CatalogBackAction.CLOSE_DOWNLOADS) returnFromDownloads()
         else if (libraryBrowseAll && discoveryLibrary != null && !modernSectionOpen) libraryBrowseAll = false else when (backAction) {
@@ -681,10 +683,7 @@ internal fun DiscoveryScreenHost(
         }
     } else if (easyPage && state.favoritesOpen) {
         browseStateHolder.SaveableStateProvider("easy-favorites:${state.savedProfile?.cacheKey()}") {
-            EasyMyListPage(state, ::landingHome, {
-                downloadsFromMyList = true
-                openDownloadsPane()
-            }, openEasyFavorite, toggleFavoriteEntry)
+            EasyMyListPage(state, ::landingHome, ::openDownloadsPane, openEasyFavorite, toggleFavoriteEntry)
         }
     } else if (easyPage && state.selectedSeries != null) {
         browseStateHolder.SaveableStateProvider("easy-episodes:${state.savedProfile?.cacheKey()}:${state.selectedSeries.id}") {

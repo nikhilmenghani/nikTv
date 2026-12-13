@@ -24,6 +24,9 @@ internal val LocalEasyNavigation = staticCompositionLocalOf<EasyNavigation?> { n
 @Composable
 internal fun EasyBottomNavigation(navigation: EasyNavigation) {
     val keyboardVisible = WindowInsets.isImeVisible
+    val showPortals = LocalDirectPortalActions.current.size > 1
+    val portal = remember { FocusRequester() }
+    val openPortals = rememberPhonePortalMenu(portal, true)
     PortalPhoneDock(Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         // Keep targets mounted across IME dismissal, as on Standard mobile Search.
@@ -46,9 +49,16 @@ internal fun EasyBottomNavigation(navigation: EasyNavigation) {
                 modifier = Modifier.weight(1f).focusRequester(navigation.requesters.getValue(action))
                     .focusProperties {
                         left = easyBottomDestinations.getOrNull(index - 1)?.let(navigation.requesters::getValue) ?: FocusRequester.Cancel
-                        right = easyBottomDestinations.getOrNull(index + 1)?.let(navigation.requesters::getValue) ?: FocusRequester.Cancel
+                        right = easyBottomDestinations.getOrNull(index + 1)?.let(navigation.requesters::getValue) ?: if (showPortals) portal else FocusRequester.Cancel
                         down = FocusRequester.Cancel
                     })
         }
+        if (showPortals) PortalPhoneNavigationItem("Portals", Icons.Outlined.Subscriptions, false,
+            tab = false, click = openPortals, modifier = Modifier.weight(1f).focusRequester(portal)
+                .focusProperties {
+                    left = navigation.requesters.getValue(easyBottomDestinations.last())
+                    right = FocusRequester.Cancel
+                    down = FocusRequester.Cancel
+                })
     }
 }

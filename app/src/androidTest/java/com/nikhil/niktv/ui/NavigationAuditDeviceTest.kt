@@ -277,7 +277,11 @@ class NavigationAuditDeviceTest {
                     if (!phone) discovery.openDetails(movie.copy(id = 8103, title = "Previous nested movie"))
                     discovery.openDetails(movie)
                 }
-                await("Detail is visible on $surface") { discovery.state.value.details?.card?.id == movie.id }
+                await("Detail is visible on $surface") {
+                    discovery.state.value.details?.card?.id == movie.id &&
+                        (phone || find(root(), "Play") != null && inputFocused(root()) != null)
+                }
+                instrumentation.uiAutomation.waitForIdle(180, 3000)
                 NavigationAuditEvidence.capture("${surface.name.lowercase()}-movie-detail")
                 val title = surface.name.lowercase().replaceFirstChar { it.uppercase() }
                 if (phone) {
@@ -294,6 +298,15 @@ class NavigationAuditDeviceTest {
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("D-pad reselect $surface remains on landing") { landingIsReady() && discovery.state.value.detail == null }
                 sweep("${surface.name.lowercase()}-landing", 5)
+            }
+            fun closeModernSearch() {
+                // First Back may end editing, even on a TV without a visible IME.
+                key(KeyEvent.KEYCODE_BACK)
+                instrumentation.waitForIdleSync()
+                if (app.state.value.searchOpen) {
+                    Thread.sleep(350)
+                    if (app.state.value.searchOpen) key(KeyEvent.KEYCODE_BACK)
+                }
             }
             if (!phone) {
                 main { app.openHome() }; instrumentation.waitForIdleSync()
@@ -315,7 +328,7 @@ class NavigationAuditDeviceTest {
                         ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true }
                     imeVisible || activity.hasWindowFocus() && queryFocused(root())
                 }
-                key(KeyEvent.KEYCODE_BACK)
+                closeModernSearch()
                 await("Search Back restores the same movie detail") { !app.state.value.searchOpen && discovery.state.value.detail?.id == movie.id }
                 NavigationAuditEvidence.capture("detail-search-back")
                 focusLabel("Home"); key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -337,8 +350,7 @@ class NavigationAuditDeviceTest {
                 if (!phone) {
                     assertNull("Modern Search replaces the main menu tabs", find(root(), "Home"))
                     // While editing, Left/Right belong to the text cursor.
-                    // Native Back closes the editor and modern Search together.
-                    key(KeyEvent.KEYCODE_BACK)
+                    closeModernSearch()
                     await("Closing modern Search restores its surviving Search action") {
                         if (app.state.value.searchOpen) false else {
                             val tree = root()

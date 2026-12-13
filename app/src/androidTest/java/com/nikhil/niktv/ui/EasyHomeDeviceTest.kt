@@ -43,14 +43,16 @@ class EasyHomeDeviceTest {
     private val ins get() = InstrumentationRegistry.getInstrumentation()
 
     private fun find(label: String): AccessibilityNodeInfo? {
-        fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        fun visit(node: AccessibilityNodeInfo?, descriptionOnly: Boolean): AccessibilityNodeInfo? {
             node ?: return null
-            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
-            for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
+            if (node.contentDescription?.toString() == label || (!descriptionOnly && node.text?.toString() == label)) return node
+            for (i in 0 until node.childCount) visit(node.getChild(i), descriptionOnly)?.let { return it }
             return null
         }
         if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
-        return visit(ins.uiAutomation.rootInActiveWindow)
+        val root = ins.uiAutomation.rootInActiveWindow
+        // The phone dock exposes explicit labels also used as metadata on history cards.
+        return visit(root, true) ?: visit(root, false)
     }
 
     private fun control(label: String): AccessibilityNodeInfo? {
@@ -244,6 +246,17 @@ class EasyHomeDeviceTest {
             }
             await("D-pad starts on Live TV") { control("Live TV")?.isFocused == true }
             NavigationAuditEvidence.capture("easy-home-focused")
+            await("Easy Home offers portal switching") { control("Portals") != null }
+            assertTrue(control("Portals")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Portals accepts remote focus") { control("Portals")?.isFocused == true }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Portal menu enters the current IPTV provider") {
+                control(portal.displayName)?.isFocused == true && control("Sports") != null
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Portal dismissal restores the portal trigger") { control("Portals")?.isFocused == true }
+            assertTrue(control("Live TV")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Live TV can regain focus after portal switching") { control("Live TV")?.isFocused == true }
             repeat(4) {
                 if (control("Fixture Movie") == null || control("Fixture Series") == null) {
                     scrollList(forward = true)
@@ -304,6 +317,8 @@ class EasyHomeDeviceTest {
             await("Completed episodes have a watched badge") { find("Watched") != null }
             tap("Season 1")
             await("Shows the other provider season") { control("Season 2") != null }
+            // The sheet exposes nodes while it is still translating into the viewport.
+            ins.uiAutomation.waitForIdle(150, 3000)
             tap("Season 2")
             await("Season 2 displays its episodes") { control("Fixture Episode 2") != null && control("Season 2") != null }
             await("The current episode has progress and the provider total is visible") {
@@ -329,7 +344,10 @@ class EasyHomeDeviceTest {
             assertNull(find("TMDB only"))
             NavigationAuditEvidence.capture("easy-my-list")
             tap("Downloads")
-            await("Downloads opens from My List") { appVm.state.value.offlineDownloadsOpen }
+            await("Downloads opens from My List") {
+                appVm.state.value.offlineDownloadsOpen && find("Offline downloads") != null
+            }
+            NavigationAuditEvidence.capture("easy-downloads")
             key(KeyEvent.KEYCODE_BACK)
             await("Back from Downloads returns to My List") { control("Fixture Movie") != null && appVm.state.value.favoritesOpen }
             tap("Home")
@@ -409,7 +427,12 @@ class EasyHomeDeviceTest {
             ins.runOnMainSync { appState.update { it.copy(recentlyPlayed = recents) } }
             reveal("View all continue watching")
             assertNull("The eleventh Home tile is View All", control("History movie 11"))
-            tap("View all continue watching")
+            val viewAll = "View all continue watching"
+            control(viewAll)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            UiGeometrySettler.stableBounds(ins, host, readBounds = {
+                control(viewAll)?.let { node -> Rect().also(node::getBoundsInScreen) }
+            })
+            tap(viewAll)
             await("View All opens a separate list") { control("Back") != null && find("Continue Watching") != null }
             reveal("History movie 11")
             NavigationAuditEvidence.capture("easy-view-all-history")

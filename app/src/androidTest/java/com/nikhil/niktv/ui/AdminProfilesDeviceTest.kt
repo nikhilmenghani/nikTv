@@ -346,22 +346,28 @@ class AdminProfilesDeviceTest {
                     for (index in 0 until node.childCount) scrollable(node.getChild(index))?.let { return it }
                     return null
             }
-            // Controls such as Edit profile are above the portal toggles. A
-            // forward-only search incorrectly declares them missing at the end.
-            if (find(label) == null) for (attempt in 0 until 12) {
-                if (find(label) != null || scrollable(ins.uiAutomation.rootInActiveWindow)
-                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true) break
-                ins.waitForIdleSync()
+            // Wait for each animated scroll before issuing another. A queued scroll
+            // can otherwise detach the row between finding it and requesting focus.
+            fun reveal(direction: Int) {
+                repeat(12) {
+                    if (find(label) != null) return
+                    val pane = scrollable(ins.uiAutomation.rootInActiveWindow) ?: return
+                    if (pane.actionList.none { it.id == direction } || !pane.performAction(direction)) return
+                    SystemClock.sleep(420)
+                    ins.waitForIdleSync()
+                }
             }
-            for (attempt in 0 until 12) {
-                if (find(label) != null) break
-                if (scrollable(ins.uiAutomation.rootInActiveWindow)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) != true) break
-                ins.waitForIdleSync()
-            }
+            reveal(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            reveal(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             await("Available settings action $label") { find(label) != null }
             action(label).performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
-            ins.waitForIdleSync()
-            assertTrue("D-pad can focus $label", action(label).performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            SystemClock.sleep(350)
+            await("D-pad can focus $label") {
+                find(label) != null && runCatching {
+                    val target = action(label)
+                    target.isFocused || target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                }.getOrDefault(false)
+            }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             ins.waitForIdleSync()
         }

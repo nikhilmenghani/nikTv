@@ -1,6 +1,13 @@
 package com.nikhil.niktv.torrent
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -114,6 +121,13 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
         }, state.providersLoading || (!state.providersLoaded && state.providersError == null), state.providersError, actions.providers, square = true)
     }
     val rows = remember(history, shelves, genres, providers) { listOfNotNull(history) + shelves + genres + listOfNotNull(providers) }
+    if (com.nikhil.niktv.ui.LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY) {
+        Column(modifier.fillMaxWidth()) {
+            header?.invoke()
+            EasyTorrentFeed(rows, focus, returnKey, phone)
+        }
+        return
+    }
     val nativeRows = remember(rows) {
             rows.map { row ->
                 NativeDiscoveryRow(row.key, if (row.entries.isEmpty() && !row.loading && row.error == null)
@@ -237,5 +251,55 @@ internal fun TorrentLibraryEntry.episodeBadge(): String? = season?.let { seasonN
         if (badge != null) Text(badge, Modifier.align(Alignment.TopEnd).padding(6.dp)
             .clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = .75f)).padding(horizontal = 5.dp, vertical = 3.dp),
             color = Color.White, fontSize = 10.sp, lineHeight = 12.sp)
+    }
+}
+
+@Composable
+private fun EasyTorrentFeed(rows: List<HomeRail>, focus: TorrentHomeFocus, returnKey: String?, phone: Boolean) {
+    val list = rememberLazyListState()
+    val bottom = if (phone) LocalPhoneBottomChromeHeight.current + 12.dp else 12.dp
+    // Keep the original row keys for Back from details and from View All.
+    val keys = remember(rows) { buildList {
+        rows.forEach { row ->
+            add("heading:" + row.key)
+            row.entries.forEach { add(it.key) }
+            if (row.viewAll != null) add(row.viewAllKey)
+        }
+    } }
+    LaunchedEffect(returnKey, keys) {
+        val index = keys.indexOf(returnKey)
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+    }
+    LazyColumn(Modifier.fillMaxSize().focusRequester(focus.requester("home:native"))
+        .focusRequester(focus.requester("home:hero")), state = list,
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = if (phone) 68.dp else 10.dp, bottom = bottom),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (rows.isEmpty()) item { Text("Choose categories from the menu to get started.") }
+        rows.forEach { row ->
+            item("heading:" + row.key) {
+                LaunchedEffect(row.key) { if (row.error == null && row.entries.isEmpty()) row.load() }
+                Column {
+                    Text(row.title, style = MaterialTheme.typography.titleLarge)
+                    if (row.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+                    else if (row.error != null) EasyBrowseTile(EasyBrowseEntry("retry", "Try again", Icons.Default.Refresh), row.load)
+                    else if (row.entries.isEmpty()) Text("No titles available")
+                }
+            }
+            items(row.entries, key = { it.key }) { tile ->
+                LaunchedEffect(tile.key) { tile.visible?.invoke() }
+                val media = tile.card?.media ?: com.nikhil.niktv.model.MediaItem(tile.key, tile.title, tile.artwork, null)
+                EasyBrowseTile(EasyBrowseEntry(tile.key, tile.title, Icons.Default.PlayArrow, tile.subtitle,
+                    opensList = row.key != "continue", progress = tile.progress, status = tile.badge,
+                    kindLabel = tile.card?.let { if (it.series) "Series" else "Movie" },
+                    artwork = media, logoArtwork = row.square), tile.open,
+                    focus.modifier(tile.key).onFocusChanged { if (it.isFocused) focus.focused(tile.key) }, tile.longClick)
+            }
+            row.viewAll?.let { open ->
+                item(row.viewAllKey) {
+                    EasyBrowseTile(EasyBrowseEntry(row.viewAllKey, "View all", Icons.Default.ViewList, row.title,
+                        opensList = true), open, focus.modifier(row.viewAllKey))
+                }
+            }
+        }
     }
 }

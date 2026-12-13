@@ -1,6 +1,8 @@
 package com.nikhil.niktv.discovery
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -200,7 +202,7 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val remote = context.usesRemoteNavigation(configuration) || LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val spacing = if (configuration.screenHeightDp < 440) 10.dp else 16.dp
+    val spacing = if (configuration.screenHeightDp < 440) 8.dp else 12.dp
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.fillMaxSize()) {
@@ -218,6 +220,11 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Home", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold)
+                                if (navigation == null && LocalDirectPortalActions.current.size > 1) {
+                                    val trigger = remember { FocusRequester() }
+                                    NikTvSecondaryActionButton(rememberPhonePortalMenu(trigger, true),
+                                        Modifier.heightIn(min = 48.dp).focusRequester(trigger)) { Text("Portals") }
+                                }
                                 listOf(EasyHomeAction.PROFILES, EasyHomeAction.SETTINGS).forEach { action ->
                                     NikTvSecondaryActionButton({ onAction(action) },
                                         Modifier.heightIn(min = 48.dp).focusRequester(requesters.getValue(action))) {
@@ -226,7 +233,11 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
                                 }
                             }
                             if (navigation == null) BoxWithConstraints {
-                                val columns = if (maxWidth >= 560.dp) 3 else 2
+                                val columns = when {
+                                    maxWidth >= 840.dp * configuration.fontScale.coerceAtLeast(1f) -> 5
+                                    maxWidth >= 560.dp -> 3
+                                    else -> 2
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
                                     easyHomeDestinations.chunked(columns).forEach { actions ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -240,11 +251,20 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
                             }
                         }
                     }
+                    if (sections.values.all { it.keys.isEmpty() }) item(key = "welcome") {
+                        EasyBrowseTile(EasyBrowseEntry("start", "Find something to watch", Icons.Default.Search,
+                            "Search for a channel, movie or series", opensList = true),
+                            open = { onAction(EasyHomeAction.SEARCH) })
+                    }
                     EasyHomeSection.entries.forEach { section ->
                         val rows = sections[section] ?: return@forEach
                         if (rows.keys.isEmpty()) return@forEach
                         item(key = "heading:${section.name}") {
-                            Text(section.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(if (section == EasyHomeSection.NEW_EPISODES) Icons.Default.NotificationsActive
+                                    else Icons.Default.PlayCircle, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text(section.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            }
                         }
                         items(minOf(rows.keys.size, EASY_HOME_PREVIEW_SIZE), key = { rows.keys[it] }) { index ->
                             val media = rows.rowAt(index)
@@ -281,12 +301,22 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
 @Composable
 private fun EasyHomeTile(action: EasyHomeAction, open: () -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(14.dp)
-    Surface(onClick = open, modifier = modifier.heightIn(min = 84.dp).remoteFocusFrame(shape),
+    val accent = when (action) {
+        EasyHomeAction.LIVE -> Color(0xFFFF858E)
+        EasyHomeAction.MOVIES -> Color(0xFFFFC779)
+        EasyHomeAction.SERIES -> Color(0xFFB6A4FF)
+        EasyHomeAction.SEARCH -> Color(0xFF85CAFF)
+        else -> Color(0xFF80DFCA)
+    }
+    Surface(onClick = open, modifier = modifier.heightIn(min = 72.dp).remoteFocusFrame(shape),
+        border = BorderStroke(1.dp, accent.copy(alpha = .22f)),
         shape = shape, color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(action.icon, null, Modifier.size(26.dp))
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = .13f)) {
+                Icon(action.icon, null, Modifier.padding(9.dp).size(22.dp), tint = accent)
+            }
             Text(action.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }

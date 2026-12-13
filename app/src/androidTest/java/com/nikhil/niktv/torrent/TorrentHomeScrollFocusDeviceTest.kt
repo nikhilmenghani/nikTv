@@ -35,7 +35,9 @@ class TorrentHomeScrollFocusDeviceTest {
     @Test fun tvDownNeverWrapsToHeaderWhileRowsLoad() = checkHome(false)
     @Test fun mobileLandscapeDownNeverWrapsToHeaderWhileRowsLoad() = checkHome(true)
 
-    private fun checkHome(short: Boolean) {
+    @Test fun easyRemoteMovesBetweenTitlesAndOpensFocusedTitle() = checkHome(false, easy = true)
+
+    private fun checkHome(short: Boolean, easy: Boolean = false) {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
@@ -50,6 +52,7 @@ class TorrentHomeScrollFocusDeviceTest {
         val focus = AtomicReference<String?>()
         val events = CopyOnWriteArrayList<String>()
         val loadCalls = AtomicInteger()
+        val opened = AtomicReference<String?>()
         val nativeFocusRestorer = NativeDiscoveryFocusRestorer()
         fun tile(i: Int) = "home:${sections[i].name}:${if (sections[i].series) "tv" else "movie"}:${i + 1}"
         fun await(label: String, condition: () -> Boolean) {
@@ -98,7 +101,10 @@ class TorrentHomeScrollFocusDeviceTest {
                     orientation = Configuration.ORIENTATION_LANDSCAPE
                     uiMode = if (short) Configuration.UI_MODE_TYPE_NORMAL else Configuration.UI_MODE_TYPE_TELEVISION
                 }
-                CompositionLocalProvider(LocalConfiguration provides cfg) {
+                CompositionLocalProvider(LocalConfiguration provides cfg,
+                    androidx.compose.material3.LocalContentColor provides NikColors.onBackground,
+                    com.nikhil.niktv.ui.LocalViewerLayout provides if (easy) com.nikhil.niktv.data.ViewerLayout.EASY
+                        else com.nikhil.niktv.data.ViewerLayout.STANDARD) {
                     var pending by remember { mutableStateOf<String?>(null) }
                     val entryTarget = pending
                     val entryPolicy = remember(entryTarget) { InitialFocusEntry() }
@@ -122,7 +128,7 @@ class TorrentHomeScrollFocusDeviceTest {
                     Column(Modifier.size(cfg.screenWidthDp.dp, cfg.screenHeightDp.dp)) {
                         DiscoveryAction("Search", modifier = modifier("search"), onClick = {})
                         TorrentHomeContent(data.value, TorrentLibraryState(),
-                            TorrentHomeActions({ _, _ -> }, { _, _ -> }, {}, { if (it == sections.last()) loadCalls.incrementAndGet() },
+                            TorrentHomeActions({ _, key -> opened.set(key) }, { _, _ -> }, {}, { if (it == sections.last()) loadCalls.incrementAndGet() },
                                 {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> }),
                             TorrentHomeFocus(::modifier, ::request, { restore() }, { k ->
                                 if (focus.getAndSet(k) != k) events += k
@@ -135,6 +141,19 @@ class TorrentHomeScrollFocusDeviceTest {
                     }
                 }
             } } }
+            if (easy) {
+                await("Easy first title attached") { requests[tile(0)] != null }
+                ins.runOnMainSync { requests.getValue(tile(0)).requestFocus() }
+                await("First title focused") { focus.get() == tile(0) }
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Second title focused") { focus.get() == tile(1) }
+                com.nikhil.niktv.ui.NavigationAuditEvidence.capture("easy-torrent-feed")
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("First title restored") { focus.get() == tile(0) }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Focused title opened") { opened.get() == tile(0) }
+                return
+            }
             await("Hero attached") { requests["home:hero"] != null }
             ins.runOnMainSync { requests.getValue("home:hero").requestFocus() }
             await("Hero focused") { focus.get() == "home:hero" }

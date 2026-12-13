@@ -56,16 +56,18 @@ class LiveCategoryFilterNavigationDeviceTest {
         val bounds = android.graphics.Rect().also { n?.getBoundsInScreen(it) }
         assertTrue("Focused $expected is visible", bounds.height() > 0)
     }
+    private var fixtureHost: LandscapeSearchFixtureHostActivity? = null
     private fun fixture(content: @Composable () -> Unit, test: () -> Unit) {
         val c = ins.targetContext
         check(c.packageName.endsWith(".regression"))
         ins.setInTouchMode(false)
         val host = ins.startActivitySync(Intent(c, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
+        fixtureHost = host
         try {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { content() } } }
             test()
-        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+        } finally { fixtureHost = null; ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }
 
     @Test fun filterSheetMatchesItsContentWidthOnTablet() = compactFilter(false)
@@ -157,7 +159,9 @@ class LiveCategoryFilterNavigationDeviceTest {
         key(KeyEvent.KEYCODE_DPAD_UP, "Quality")
         NavigationAuditEvidence.capture("browse-grid-quality-focused")
         ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Selection returns to Browse by") { node("Done") == null && focused("Browse by") }
+        await("Selection returns to Browse by") {
+            fixtureHost?.hasWindowFocus() == true && node("Done") == null && focused("Browse by")
+        }
         ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
         await("Reopen selected offscreen mode") { focused("Quality") }
         ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)

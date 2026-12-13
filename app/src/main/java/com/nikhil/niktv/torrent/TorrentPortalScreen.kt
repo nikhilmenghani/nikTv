@@ -88,6 +88,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val configuration = LocalConfiguration.current
     val television = LocalContext.current.isTvLikeDevice(configuration)
     val phone = configuration.usesPhoneLayout(television)
+    val easy = LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY
     val short = configuration.usesShortWideLayout(television)
     var sourceProviderFilter by remember(state.title?.key, state.episode?.seasonNumber,
         state.episode?.episodeNumber, state.directSearchRevision) { mutableStateOf<String?>(null) }
@@ -192,8 +193,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     fun requestRouteEntry(): Boolean {
         if (searchOwnsFocus || !entryPending || !windowFocused || routeEntry == "search" && imeVisible) return false
         val targetKey = when {
-            browsingFeeds && state.title == null && routeEntry.startsWith("home:") && routeEntry != "home:hero" -> "home:native"
-            phone && myListSelected && routeEntry.startsWith("library:") -> "library-native"
+            !easy && browsingFeeds && state.title == null && routeEntry.startsWith("home:") && routeEntry != "home:hero" -> "home:native"
+            phone && !easy && myListSelected && routeEntry.startsWith("library:") -> "library-native"
             else -> routeEntry
         }
         val target = requesters[targetKey] ?: return false
@@ -350,7 +351,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             key.startsWith("episode:") -> presentedEpisodes.indexOfFirst { "episode:${it.seasonNumber}:${it.episodeNumber}" == key }
             key.startsWith("title:") -> displayedTitles.indexOfFirst { "title:${it.key}" == key }
             key.startsWith("library:") -> libraryEntries.indexOfFirst { "library:${state.libraryPage?.name}:${it.key}" == key }
-                .let { if (it >= 0 && phone && myListSelected) it + 2 else it }
+                .let { if (it >= 0 && phone && !easy && myListSelected) it + 2 else it }
             key.startsWith("download:") -> state.downloads.indexOfFirst { "download:${it.key}" == key }
             else -> -1
         }
@@ -485,8 +486,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         if (!phone && state.title?.series != true && !browsingFeeds) header()
         val phoneDetails = phone && state.title != null
         Column(Modifier.weight(1f).fillMaxWidth()
-            .padding(top = if (phone && state.title == null && !browsingFeeds && !myListSelected) 64.dp else 0.dp)
-            .padding(horizontal = if (state.title != null || (phone && myListSelected) || (browsingFeeds && state.title == null)) 0.dp
+            .padding(top = if (phone && state.title == null && !browsingFeeds && (easy || !myListSelected)) 64.dp else 0.dp)
+            .padding(horizontal = if (state.title != null || (phone && !easy && myListSelected) || (browsingFeeds && state.title == null)) 0.dp
             else if (phone) 16.dp else if (short) 12.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (browsingFeeds && !searchExpanded && !phoneDetails) 0.dp else if (short) 6.dp else 10.dp)) {
             if (state.title == null) {
@@ -580,7 +581,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         }
                     }
                 } else if (state.libraryPage != null) {
-                    if (phone && myListSelected) {
+                    if (phone && !easy && myListSelected) {
                         TorrentPhoneLibrary(libraryEntries, reduceMotion, ::requester,
                             open = { entry, origin ->
                                 navigate {
@@ -601,6 +602,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         color = Color.White.copy(alpha = .65f), fontSize = 13.sp)
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         val columns = when {
+                            easy -> 1
                             phone -> 2
                             short -> kotlin.math.ceil(((maxWidth + 10.dp) /
                                 ((maxHeight - 16.dp).coerceAtLeast(72.dp) * 2f / 3f + 10.dp)).toDouble()).toInt().coerceIn(4, 12)
@@ -612,7 +614,14 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             items(libraryEntries, key = { it.key }) { entry ->
                                 val key = "library:${state.libraryPage?.name}:${entry.key}"
                                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                    TorrentLibraryPoster(entry.title, entry.poster ?: entry.backdrop, entry.subtitle, maxWidth,
+                                    if (easy) EasyBrowseTile(EasyBrowseEntry(key, entry.title, Icons.Default.PlayArrow,
+                                        entry.subtitle, opensList = myListSelected, progress = entry.progress,
+                                        status = entry.episodeBadge(), artwork = entry.card?.media),
+                                        open = {
+                                            val card = entry.card
+                                            navigate { if (!myListSelected || card == null) model.resumeLibrary(entry, key) else model.open(card, key) }
+                                        }, modifier = entryModifier(key), onHold = { libraryOptions = entry to key })
+                                    else TorrentLibraryPoster(entry.title, entry.poster ?: entry.backdrop, entry.subtitle, maxWidth,
                                         modifier = entryModifier(key), progress = if (state.libraryPage == TorrentLibraryPage.CONTINUE_WATCHING) entry.progress else null,
                                         badge = entry.episodeBadge(), onLongClick = { libraryOptions = entry to key }, onClick = {
                                             val card = entry.card
@@ -734,7 +743,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     horizontalPadding = 0f, gap = 10f)
                 val skeletonWidth = posterWidth.coerceAtMost((maxWidth - 10.dp * (posterColumns - 1)) / posterColumns)
                 val skeletonWidthPx = with(LocalDensity.current) { skeletonWidth.roundToPx() }
-                LazyVerticalGrid(GridCells.FixedSize(posterWidth), Modifier.fillMaxSize().focusRestorer(), state = titlesScroll,
+                LazyVerticalGrid(if (easy) GridCells.Fixed(1) else GridCells.FixedSize(posterWidth), Modifier.fillMaxSize().focusRestorer(), state = titlesScroll,
                     contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) bottomChrome + 20.dp else if (short) 12.dp else 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -755,7 +764,10 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             val focused = { focusedTitle = card.key }
                             val modifier = entryModifier("title:${card.key}")
                             val options = { alternateOptions = torrentAlternateRequest(card) to "title:${card.key}" }
-                            DiscoveryPosterTile(card.title, card.poster, subtitle, width = maxWidth,
+                            if (easy) EasyBrowseTile(EasyBrowseEntry(card.key, card.title, Icons.Default.PlayArrow,
+                                subtitle, opensList = true, artwork = card.media), open,
+                                modifier.onFocusChanged { if (it.isFocused) focused() }, options)
+                            else DiscoveryPosterTile(card.title, card.poster, subtitle, width = maxWidth,
                                 modifier = modifier, reduceMotion = true, onFocus = focused, onClick = open, onLongClick = options,
                                 source = DiscoveryTileSource.TMDB, titleMaxLines = 2, subtitleMaxLines = 1)
                         }
@@ -819,9 +831,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     var episodeSearchOpen by rememberSaveable(title.key, state.season) { mutableStateOf(false) }
                     var episodeEditing by remember { mutableStateOf(false) }
                     var newestFirst by rememberSaveable(title.key) { mutableStateOf(true) }
-                    val (listView, setListView) = rememberSeriesEpisodeListView(defaultListView = phone)
+                    val (regularList, setListView) = rememberSeriesEpisodeListView(defaultListView = phone)
+                    var easyList by rememberSaveable { mutableStateOf(true) }
+                    val listView = if (easy) easyList else regularList
                     val posterRow = !phone && !listView
-                    val episodeColumns = if (listView) seriesEpisodeListColumns(configuration.smallestScreenWidthDp, configuration.screenWidthDp, television) else 1
+                    val episodeColumns = if (listView && !easy) seriesEpisodeListColumns(configuration.smallestScreenWidthDp, configuration.screenWidthDp, television) else 1
                     SideEffect { usingEpisodeRail = !listView }
                     val episodeFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                     val keyboard = LocalSoftwareKeyboardController.current
@@ -912,7 +926,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             listView = listView, onListView = {
                                 val anchor = visibleEpisodeIndices().firstOrNull() ?: 0
                                 if (it) episodesScroll.requestScrollToItem(anchor) else episodeRail.list.requestScrollToItem(anchor)
-                                setListView(it)
+                                if (easy) easyList = it else setListView(it)
                             },
                             searchOpen = episodeSearchOpen,
                             onSearch = { if (episodeSearchOpen) closeEpisodeSearch()
@@ -1086,7 +1100,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         val saved = state.library.saved.any { it.key == entry.key }
         fun close() {
             val target = when {
-                phone && myListSelected && origin != "library-back" -> "library-native"
+                phone && !easy && myListSelected && origin != "library-back" -> "library-native"
                 phone && browsingFeeds && origin.startsWith("home:") && origin != "home:hero" -> "home:native"
                 else -> origin
             }

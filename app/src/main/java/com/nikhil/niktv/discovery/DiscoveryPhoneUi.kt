@@ -116,23 +116,45 @@ internal fun phoneDiscoveryPosterWidth(widthDp: Int) = ((widthDp - 48f) / 2.25f)
 internal fun usesDiscoveryPhoneLayout(smallestWidthDp: Int, television: Boolean) = smallestWidthDp < 600 && !television
 
 @Composable
-internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?,
-    select: (DiscoveryPhoneDestination) -> Unit, modifier: Modifier = Modifier,
-    showLiveTv: Boolean = true, portalTrigger: FocusRequester? = null,
-    tabModifier: (DiscoveryPhoneDestination) -> Modifier = { Modifier }) {
+internal fun rememberPhonePortalMenu(trigger: FocusRequester, openCurrent: Boolean): () -> Unit {
     var portalsOpen by remember { mutableStateOf(false) }
     val portals = LocalDirectPortalActions.current
     LaunchedEffect(portals.size) { if (portals.size <= 1) portalsOpen = false }
     val portalFocusReturn = LocalPortalFocusReturn.current
-    val tabFocus = LocalDiscoveryPhoneTabFocus.current
-    val ownPortalTrigger = remember { FocusRequester() }
-    val trigger = portalTrigger ?: ownPortalTrigger
     val selectedPortal = remember { FocusRequester() }
     val selectedPortalId = portals.firstOrNull { it.selected }?.id ?: portals.firstOrNull()?.id
     fun closePortals() {
         runCatching { trigger.requestFocus() }
         portalsOpen = false
     }
+    NikMenuSheet(expanded = portalsOpen,
+        onDismissRequest = ::closePortals, title = "Portals",
+        modifier = Modifier.initialFocusEntry(selectedPortal)) {
+        portals.forEach { portal ->
+            com.nikhil.niktv.ui.NikDropdownMenuItem(
+                text = { Text(portal.name) },
+                leadingIcon = { Icon(portal.icon, null) },
+                trailingIcon = if (portal.selected) ({ Icon(Icons.Default.Check, "Selected portal") }) else null,
+                modifier = Modifier.then(if (portal.id == selectedPortalId)
+                    Modifier.focusRequester(selectedPortal) else Modifier).semantics { this.selected = portal.selected },
+                onClick = {
+                    closePortals()
+                    if (openCurrent || !portal.selected) { portalFocusReturn.cancel(); portal.open() }
+                })
+        }
+    }
+    return { portalsOpen = true }
+}
+
+@Composable
+internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?,
+    select: (DiscoveryPhoneDestination) -> Unit, modifier: Modifier = Modifier,
+    showLiveTv: Boolean = true, portalTrigger: FocusRequester? = null,
+    tabModifier: (DiscoveryPhoneDestination) -> Modifier = { Modifier }) {
+    val portals = LocalDirectPortalActions.current
+    val tabFocus = LocalDiscoveryPhoneTabFocus.current
+    val trigger = portalTrigger ?: remember { FocusRequester() }
+    val openPortals = rememberPhonePortalMenu(trigger, portalTrigger == null)
     PortalPhoneDock(modifier) {
         val tabs = DiscoveryPhoneDestination.entries.filter {
             it != DiscoveryPhoneDestination.PROVIDERS && (showLiveTv || it != DiscoveryPhoneDestination.LIVE)
@@ -149,29 +171,13 @@ internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?
             }
             Box(Modifier.weight(1f)) {
             PortalPhoneNavigationItem(destination.title, icon, active,
-                click = { if (destination == DiscoveryPhoneDestination.PROVIDERS) portalsOpen = true else select(destination) },
+                click = { if (destination == DiscoveryPhoneDestination.PROVIDERS) openPortals() else select(destination) },
                 tab = destination != DiscoveryPhoneDestination.PROVIDERS,
                 modifier = Modifier.fillMaxWidth()
                     .then(tabModifier(destination))
                     .then(if (destination == DiscoveryPhoneDestination.PROVIDERS)
                         Modifier.focusRequester(trigger) else Modifier)
                     .then(tabFocus[destination]?.let { Modifier.focusRequester(it) } ?: Modifier))
-            if (destination == DiscoveryPhoneDestination.PROVIDERS) NikMenuSheet(expanded = portalsOpen,
-                onDismissRequest = ::closePortals, title = "Portals",
-                modifier = Modifier.initialFocusEntry(selectedPortal)) {
-                portals.forEach { portal ->
-                    com.nikhil.niktv.ui.NikDropdownMenuItem(
-                        text = { Text(portal.name) },
-                        leadingIcon = { Icon(portal.icon, null) },
-                        trailingIcon = if (portal.selected) ({ Icon(Icons.Default.Check, "Selected portal") }) else null,
-                        modifier = Modifier.then(if (portal.id == selectedPortalId)
-                            Modifier.focusRequester(selectedPortal) else Modifier).semantics { this.selected = portal.selected },
-                        onClick = {
-                            closePortals()
-                            if (portalTrigger == null || !portal.selected) { portalFocusReturn.cancel(); portal.open() }
-                        })
-                }
-            }
             }
         }
     }

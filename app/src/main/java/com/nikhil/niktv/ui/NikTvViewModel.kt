@@ -5743,7 +5743,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (editing) _state.update { it.copy(searchLocalLoading = false) }
         else {
             val current = _state.value
-            if (current.searchOpen && current.searchQuery.isNotBlank() && searchServerJob?.isActive != true)
+            // Unchanged submitted results own their page and focus. A new edit resets searchUsedServer.
+            if (current.searchOpen && current.searchQuery.isNotBlank() && !current.searchUsedServer &&
+                !current.searchServerLoading && searchServerJob?.isActive != true)
                 scheduleSearchPreview(current.searchQuery, current.searchType, current.searchCategoryId)
         }
     }

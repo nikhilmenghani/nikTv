@@ -266,7 +266,7 @@ class DiscoveryNavigationDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Open remains reachable beside My List") { focused("Open") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Open loads real details without playing") { vm.state.value.details?.card?.id == 1 && vm.state.value.detail?.id == 1 }
+            await("Open loads real details without playing") { vm.state.value.details?.card?.id == 1 && vm.state.value.detail?.id == 1 && focused("Play") }
             assertTrue(playedIds.isEmpty())
             assertEquals(listOf(1), detailIds.toList())
             key(KeyEvent.KEYCODE_BACK)
@@ -276,7 +276,7 @@ class DiscoveryNavigationDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Second movie item") { focused("Fixture movie two") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Explicit tile open also loads its own detail identity") { vm.state.value.details?.card?.id == 2 && vm.state.value.detail?.id == 2 }
+            await("Explicit tile open also loads its own detail identity") { vm.state.value.details?.card?.id == 2 && vm.state.value.detail?.id == 2 && focused("Play") }
             key(KeyEvent.KEYCODE_BACK)
             await("Detail Back restores originating tile") { focused("Fixture movie two") && vm.state.value.detail == null }
             assertEquals(listOf(1, 2), detailIds.toList())
@@ -891,7 +891,7 @@ class DiscoveryNavigationDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         fixtureHost = host
         await("Series fixture window ready") { host.hasWindowFocus() }
-        val profile = PortalProfile("Fixture series", "https://example.invalid", "")
+        val profile = PortalProfile("Fixture series", "https://series-home.invalid", "")
         var chosen: Pair<Int, Int>? = null
         var episodePlays = 0
         var download: Pair<Int, Int>? = null
@@ -913,32 +913,22 @@ class DiscoveryNavigationDeviceTest {
                 host.setContent {
                     androidx.compose.runtime.CompositionLocalProvider(LocalDownloadDiscoveryEpisode provides { _, season, number -> download = season to number }) {
                         MaterialTheme {
-                            DiscoveryPreviewScreen(NikTvState(savedProfile = profile), DashboardSurface.SERIES, {}, {}, {}, {},
+                            DiscoveryPreviewScreen(NikTvState(savedProfile = profile, restoring = false, tmdbSectionsBySurface = mapOf(DashboardSurface.HOME to listOf(TmdbHomeSection.TRENDING_SERIES))), DashboardSurface.HOME, {}, {}, {}, {},
                                 { _, season, number -> chosen = season to number; episodePlays++ }, {}, { _, _ -> }, {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, vm)
                         }
                     }
                 }
             }
-            await("Series hero ready") { focused("Series") && text("Fixture series") != null }
-            await("Selected series tab label is fully visible") { fullTabLabelVisible("Series") }
+            await("Series hero ready") { focused("Home") && text("Fixture series") != null }
+            await("Selected Home tab label is fully visible") { fullTabLabelVisible("Home") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Series hero action") { focused("Play") }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Series My List action") { focused("My List") }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Series trailer action") { focused("Watch trailer") }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Series info focused") { focused("Info") }
+            await("Series hero action") { focused("Open") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             // Loaded metadata may precede the season row entering a short landscape viewport.
             // Down must reveal it; do not require it to be onscreen before that input.
             await("Season metadata loaded and detail entry focused") {
-                seriesModel.state.value.details?.seasons == listOf(1, 2) && focused("Play")
+                seriesModel.state.value.details?.seasons == listOf(1, 2) && focused("Play latest")
             }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            val wideEpisodes = context.resources.configuration.smallestScreenWidthDp >= 600 ||
-                context.isTvLikeDevice(context.resources.configuration)
-            await("Down enters the episode toolbar") { focused(if (wideEpisodes) "Search episodes" else "Season 2") }
             await("The selected latest season is ready") {
                 seriesModel.state.value.season == 2 && seriesModel.state.value.episodes.size == 3
             }
@@ -947,14 +937,17 @@ class DiscoveryNavigationDeviceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Playback carries exact season/episode identity") { chosen == (2 to 3) }
             holdCenter()
-            await("Episode long release opens options") { text("Download") != null }
+            await("Episode long release opens options") { text("Download episode") != null }
             assertNull("Release must not trigger Download", download)
             assertEquals("Release must not trigger another Play", 1, episodePlays)
-            chooseMenuOption("Download")
+            chooseMenuOption("Download episode")
             await("A separate press downloads the selected episode") { download == (2 to 3) }
+            await("Download sheet returns input to the selected episode") {
+                host.hasWindowFocus() && text("Download episode") == null && focused("Fixture episode 3")
+            }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await("Series detail returns to its originating Info action") {
-                seriesModel.state.value.detail == null && focused("Info")
+            await("Series detail returns to its originating Open action") {
+                seriesModel.state.value.detail == null && focused("Open")
             }
         } finally { instrumentation.runOnMainSync { host.finish() } }
     }

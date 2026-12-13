@@ -1060,6 +1060,7 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
     select: () -> Unit, manage: (Long?) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     var activationDownTime by remember { mutableStateOf<Long?>(null) }
+    var activationKey by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val interaction = remember { MutableInteractionSource() }
     val keyScope = rememberCoroutineScope()
     var holdJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -1068,7 +1069,7 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
     fun finishKey() {
         holdJob?.cancel(); holdJob = null
         keyPress?.let { interaction.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(it)) }
-        keyPress = null; activationDownTime = null; held = false
+        keyPress = null; activationDownTime = null; activationKey = null; held = false
     }
     val pressed by interaction.collectIsPressedAsState()
     val label = profile?.let { "Watch as ${it.name}" } ?: "Add user profile"
@@ -1089,6 +1090,7 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
                 activation && event.type == KeyEventType.KeyDown -> {
                     if (activationDownTime == null && native.repeatCount == 0) {
                         activationDownTime = native.downTime; held = false
+                        activationKey = native.deviceId to native.keyCode
                         keyPress = androidx.compose.foundation.interaction.PressInteraction.Press(androidx.compose.ui.geometry.Offset.Zero)
                             .also { interaction.tryEmit(it) }
                         if (profile != null) holdJob = keyScope.launch {
@@ -1101,8 +1103,12 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
                     true
                 }
                 activation && event.type == KeyEventType.KeyUp -> {
-                    val matches = activationDownTime == native.downTime && !native.isCanceled
-                    val long = held || native.eventTime - native.downTime >= android.view.ViewConfiguration.getLongPressTimeout()
+                    // Virtual remotes can stamp Up with its own downTime. Pair it with
+                    // the active key on this device, cleared on release or focus loss.
+                    val start = activationDownTime ?: return@onPreviewKeyEvent true
+                    if (activationKey != (native.deviceId to native.keyCode)) return@onPreviewKeyEvent true
+                    val matches = !native.isCanceled && native.eventTime >= start
+                    val long = held || native.eventTime - start >= android.view.ViewConfiguration.getLongPressTimeout()
                     val opened = held
                     finishKey()
                     if (matches) {

@@ -142,7 +142,7 @@ internal fun EasyPage(
 @Composable
 private fun EasyPageTitle(title: String, compact: Boolean, modifier: Modifier = Modifier) {
     Text(title, modifier, style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold, maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 internal data class EasyBrowseEntry(
@@ -155,7 +155,8 @@ internal data class EasyBrowseEntry(
     val status: String? = null,
     val kindLabel: String? = null,
     val artwork: MediaItem? = null,
-    val logoArtwork: Boolean = false
+    val logoArtwork: Boolean = false,
+    val selected: Boolean = false
 )
 
 internal data class EasyMediaAction(
@@ -203,9 +204,13 @@ internal fun EasyBrowseTile(
     Surface(
         modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false).clip(shape)
             .remoteCombinedClickable(open, onHold, showIndication = false),
-        shape = shape, color = palette.surfaceVariant,
+        shape = shape, color = if (entry.selected) palette.primaryContainer else palette.surfaceVariant,
         border = BorderStroke(if (focused && directionalInput) 2.dp else 1.dp,
-            if (focused && directionalInput) focusColor else palette.onSurface.copy(alpha = .12f))
+            when {
+                focused && directionalInput -> focusColor
+                entry.selected -> palette.primary
+                else -> palette.onSurface.copy(alpha = .12f)
+            })
     ) {
         if (entry.artwork != null) {
             EasyArtworkCardContent(entry)
@@ -258,7 +263,8 @@ private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
         artworkRequest(context, artwork, widthPx, heightPx)
     }
     var artworkLoaded by remember(request) { mutableStateOf(false) }
-    Row(Modifier.height((if (compact) 80.dp else 88.dp) * config.fontScale.coerceAtLeast(1f))
+    val detail = listOfNotNull(entry.kindLabel, entry.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
+    Row(Modifier.heightIn(min = (if (compact) 80.dp else 88.dp) * config.fontScale.coerceAtLeast(1f))
         .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(Modifier.size(width, height), shape = RoundedCornerShape(8.dp),
@@ -273,11 +279,12 @@ private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
         }
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium, color = palette.onBackground,
-                minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically,
+                fontWeight = FontWeight.SemiBold, color = palette.onBackground,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty() || entry.status != null) Row(
+                Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(listOfNotNull(entry.kindLabel, entry.subtitle).filter { it.isNotBlank() }.joinToString(" · "),
+                Text(detail,
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                     color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 entry.status?.let { EasyMediaBadge(it, emphasized = entry.progress != null) }
@@ -375,7 +382,7 @@ internal fun EasyBrowsePage(
     val listEntry = remember { FocusRequester() }
     val list = key(pagingScope) { rememberLazyListState() }
     var lastOpened by rememberSaveable(pagingScope) { mutableStateOf<String?>(null) }
-    val entryKey = remember {
+    val entryKey = remember(pagingScope) {
         val index = keys.indexOf(lastOpened)
         // A saved viewport can start partway through a long list.
         keys.getOrNull(if (index >= list.firstVisibleItemIndex) index else list.firstVisibleItemIndex) ?: keys.firstOrNull()
@@ -412,7 +419,8 @@ internal fun EasyBrowsePage(
         previousPageKeys = null
     }
     EasyPage(title, home, back, homeRequester, Modifier.initialFocusEntry(entryRequester, remote)) {
-        tools?.let { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = it) }
+        tools?.let { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp), content = it) }
         if (summary != null || summaryAction != null) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (summary == null) Spacer(Modifier.weight(1f))
@@ -424,6 +432,7 @@ internal fun EasyBrowsePage(
             Text(emptyMessage, Modifier.padding(8.dp), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (loading && keys.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
         val background = MaterialTheme.colorScheme.background
         LazyColumn(Modifier.fillMaxWidth().weight(1f).drawWithContent {
             drawContent()
@@ -502,7 +511,8 @@ internal fun EasyCategoriesPage(state: NikTvState, type: CatalogType, home: () -
         .distinctBy(Category::id).sortedBy { it.id !in pinned }, categoryPins.categoryOrder(type), ::categoryDisplayOrderId)
     val loading = (portalKey to type) in state.categoryRefreshes
     val destination = type.easyDestination()
-    EasyBrowsePage(destination.label, categories.map { EasyBrowseEntry(it.id, it.title, destination.icon, opensList = true) },
+    EasyBrowsePage(destination.label, categories.map { EasyBrowseEntry(it.id, it.title,
+        if (it.id in pinned) Icons.Default.PushPin else destination.icon, opensList = true) },
         if (loading) "Loading categories…" else "No categories available.", home = home,
         open = { id -> categories.firstOrNull { it.id == id }?.let(select) }) {
         NikTvSecondaryActionButton(edit, Modifier.weight(1f)) { Text("Edit categories") }
@@ -543,8 +553,8 @@ internal fun EasyTitlesPage(state: NikTvState, category: Category, home: () -> U
         state.items.filter { it.isEasyIptvTitle() && gate.allows(it, category.type, category.title) }
             .distinctBy(MediaItem::id).sortedBy { order[it.id] ?: Int.MAX_VALUE }
     }
-    val saved = remember(state.favorites, favoriteKind) {
-        state.favorites.filter { it.kind == favoriteKind }.mapTo(mutableSetOf()) { it.media.id }
+    val saved = remember(state.favorites, favoriteKind, portalKey) {
+        state.favorites.filter { it.kind == favoriteKind && (it.profileKey.isEmpty() || it.profileKey == portalKey) }.mapTo(mutableSetOf()) { it.media.id }
     }
     EasyBrowsePage(category.title, items.map { media ->
         EasyBrowseEntry(media.id, media.title, if (opensList) destination.icon else Icons.Default.PlayArrow,
@@ -582,8 +592,8 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
     val profile = state.session?.profile?.cacheKey().orEmpty()
     val followed = state.watchedSeries.firstOrNull { it.profileKey == profile && it.series.id == series.id }
     val markUnwatched = LocalMarkUnwatched.current
-    val saved = remember(state.favorites) {
-        state.favorites.filter { it.kind == FavoriteKind.EPISODE }.mapTo(mutableSetOf()) { it.media.id }
+    val saved = remember(state.favorites, profile) {
+        state.favorites.filter { it.kind == FavoriteKind.EPISODE && (it.profileKey.isEmpty() || it.profileKey == profile) }.mapTo(mutableSetOf()) { it.media.id }
     }
     val counts = state.seriesSeasonEpisodeCounts.takeIf { state.seriesSeasonEpisodeCountsKey == "$profile|${series.id}" }.orEmpty()
     val episodes = remember(state.items) {
@@ -642,8 +652,10 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
                 Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.titleMedium)
         }
-        NikTvSecondaryActionButton({ if (!state.loading) refresh() }, Modifier.weight(1f)) {
-            Text("Refresh episodes")
+        NikTvSecondaryActionButton({ if (!state.loading) refresh() }) {
+            Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Refresh")
         }
     }
 }
@@ -673,7 +685,7 @@ private fun EasySeasonPicker(seasons: List<Int>, current: Int?, counts: Map<Int,
                         val selected = season == current
                         EasyBrowseTile(EasyBrowseEntry("season-$season", "Season $season",
                             if (selected) Icons.Default.Check else Icons.Default.Tv,
-                            counts[season]?.let { seriesEpisodeCountLabel(it, hasMore = false, filtered = false) }),
+                            counts[season]?.let { seriesEpisodeCountLabel(it, hasMore = false, filtered = false) }, selected = selected),
                             open = { open = false; if (!selected) select(season) },
                             modifier = Modifier.semantics { this.selected = selected }
                                 .then(if (season == options.getOrNull(index)) Modifier.focusRequester(entry) else Modifier))

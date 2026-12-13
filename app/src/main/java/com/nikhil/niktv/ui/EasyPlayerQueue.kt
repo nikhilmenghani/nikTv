@@ -46,7 +46,7 @@ internal fun EasyPlayerListButton(type: CatalogType, modifier: Modifier, open: (
 internal fun EasyPlayerQueue(items: List<MediaItem>, type: CatalogType?, playingId: String,
     hasMore: Boolean, loadingMore: Boolean, loadMore: () -> Boolean, dismiss: () -> Unit, select: (MediaItem, Int) -> Unit,
     favoriteIds: Set<String>, toggleFavorite: ((MediaItem) -> Unit)?) {
-    val current = items.indexOfFirst { it.id == playingId }
+    val current = remember(items, playingId) { items.indexOfFirst { it.id == playingId } }
     val initial = remember { current.coerceAtLeast(0) }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
     val entry = remember { FocusRequester() }
@@ -71,8 +71,8 @@ internal fun EasyPlayerQueue(items: List<MediaItem>, type: CatalogType?, playing
                         val episode = if (type == CatalogType.SERIES) item.episodeIdentityLabel() else null
                         val title = if (episode != null) item.episodeTitleWithoutIdentity().ifBlank { episode } else item.title
                         EasyMediaTile(EasyBrowseEntry(keys[index].toString(), title, Icons.Default.PlayArrow,
-                            episode?.takeUnless { it == title }, status = observedMediaDownloadBadge(item)?.label
-                                ?: "Playing".takeIf { index == current }),
+                            episode?.takeUnless { it == title }, status = observedMediaDownloadBadge(item)?.label,
+                            kindLabel = "Playing".takeIf { index == current }, selected = index == current),
                             open = { if (index == current) dismiss() else select(item, index) },
                             actions = toggleFavorite?.let { toggle -> listOf(easySaveAction(item.id in favoriteIds) { toggle(item) }) }.orEmpty(),
                             modifier = if (index == initial) Modifier.focusRequester(entry) else Modifier)
