@@ -34,7 +34,7 @@ class TorrentEpisodeControlsDeviceTest {
         return walk(ins.uiAutomation.rootInActiveWindow)
     }
     private fun focused(label: String): Boolean {
-        ins.uiAutomation.clearCache()
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         fun contains(n: AccessibilityNodeInfo): Boolean = n.text?.toString() == label ||
             n.contentDescription?.toString() == label || (0 until n.childCount).any { n.getChild(it)?.let(::contains) == true }
         fun visit(n: AccessibilityNodeInfo?): Boolean = n != null &&

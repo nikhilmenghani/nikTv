@@ -34,13 +34,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Composable
+internal fun rememberSeriesDownloadAction(series: MediaItem, portalKey: String? = null,
+    torrentCard: DiscoveryCard? = null): (() -> Unit)? {
+    val queue = rememberSeriesDownloadQueue(series, portalKey, torrentCard) ?: return null
+    return { queue(null) }
+}
+
 /** Lives with the detail page, so closing its menu cannot cancel queue creation. */
 @Composable
-internal fun rememberSeriesDownloadAction(
+internal fun rememberSeriesDownloadQueue(
     series: MediaItem,
     portalKey: String? = null,
     torrentCard: DiscoveryCard? = null,
-): (() -> Unit)? {
+): ((com.nikhil.niktv.data.EpisodeDownloadSelection?) -> Unit)? {
     val owner = LocalViewingOwner.current ?: return null
     if (torrentCard == null && portalKey.isNullOrBlank()) return null
     val context = LocalContext.current
@@ -53,14 +60,14 @@ internal fun rememberSeriesDownloadAction(
         if (granted) action?.invoke()
         else Toast.makeText(context, "Allow storage access to save this series in Downloads/NikTV.", Toast.LENGTH_LONG).show()
     }
-    val queue: () -> Unit = {
+    val queue: (com.nikhil.niktv.data.EpisodeDownloadSelection?) -> Unit = { selection ->
         if (!queuing) {
             queuing = true
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        if (torrentCard != null) SeriesDownloadJobs.enqueueTorrent(context, owner, torrentCard)
-                        else SeriesDownloadJobs.enqueueIptv(context, owner, requireNotNull(portalKey), series)
+                        if (torrentCard != null) SeriesDownloadJobs.enqueueTorrent(context, owner, torrentCard, selection)
+                        else SeriesDownloadJobs.enqueueIptv(context, owner, requireNotNull(portalKey), series, selection)
                     }
                     Toast.makeText(context, "Manage this series in Offline downloads.", Toast.LENGTH_LONG).show()
                 } catch (cancelled: CancellationException) {
@@ -71,14 +78,14 @@ internal fun rememberSeriesDownloadAction(
             }
         }
     }
-    return {
+    return { selection ->
         if (Build.VERSION.SDK_INT <= 28 && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             if (pendingPermission == null) {
-                pendingPermission = queue
+                pendingPermission = { queue(selection) }
                 permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
-        } else queue()
+        } else queue(selection)
     }
 }
 

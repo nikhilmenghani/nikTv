@@ -15,6 +15,16 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class SeriesDownloadJobStoreTest {
+    @Test fun selectionsHaveIndependentQueuesAndSurvivePersistence() {
+        val store = SeriesDownloadJobStore(temporary.newFolder())
+        val full = store.createOrReuse(job())
+        val choice = parseEpisodeDownloadSelection(2, "23-27,29,30")
+        val partial = store.createOrReuse(job().copy(selection = choice))
+        assertNotEquals(full.id, partial.id)
+        assertEquals(choice, store.get(partial.id)?.selection)
+        assertEquals(partial.id, store.createOrReuse(job().copy(selection = parseEpisodeDownloadSelection(2,"30,29,23-27"))).id)
+        assertNotEquals(partial.id, store.createOrReuse(job().copy(selection = EpisodeDownloadSelection(2, fromEpisode = 23))).id)
+    }
     @Test fun episodeHandlesAndPartialsRemainBoundToTheirMediaAfterManifestInsertion() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val id = UUID.randomUUID().toString()

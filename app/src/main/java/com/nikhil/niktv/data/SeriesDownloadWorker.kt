@@ -85,7 +85,8 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
                 } else iptv!!.enumerate(original.series)
                 check(rows.isNotEmpty()) { "No episodes are available to download" }
                 assertOwner(current())
-                val manifest = refreshSeriesManifest(rows, original.episodes, { ep ->
+                val selectedRows = original.selection?.select(rows) ?: rows
+                val manifest = refreshSeriesManifest(selectedRows, original.episodes, { ep ->
                     preparing.ensureActive()
                     playable(ep)
                 }, ::reusable)

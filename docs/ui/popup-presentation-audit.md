@@ -245,3 +245,9 @@ Related poster correction: the original full-bleed poster, bottom gradient, over
 ### Update presentation refinement (2026-12-10)
 
 The startup/profile update gate remains a compact centered panel within its own full-screen page. Settings → App updates uses the same panel in `NikContentSheet`, replacing the older centered update dialog. Update settings remain in `NikChoiceSheet`. Header and actions stay visible while status/error details scroll in short windows. Installation requests use the app-specific update cache; explicitly saving an APK to public Downloads remains a separate action with legacy Android permission guidance.
+
+### Episode batch downloads
+
+The IPTV and Torrent episode action menus open the same `NikContentSheet` for a selection such as `23-27,29,30`. It remains mounted after the originating menu closes, uses the shared touch and remote search editor, and provides Download and Cancel controls. The selected season is shown explicitly. The inclusive remaining-episodes action queues the current episode and later available episodes within that season. Queue ownership and selection are persisted through the existing series downloader.
+
+The native picker and both search regressions passed on Poco and tablet. The picker, shared search presentation and episode action navigation passed on physical Fire TV. Offline fixtures were used. Evidence is in `D:/workspace/ai/niktv-validation/episode-selection`.

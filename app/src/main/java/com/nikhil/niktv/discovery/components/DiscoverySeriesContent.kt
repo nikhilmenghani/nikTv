@@ -237,8 +237,9 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val episodeContext = LocalContext.current
-    val downloadEntireSeries = rememberSeriesDownloadAction(series,
+    val downloadEpisodeSelection = rememberSeriesDownloadQueue(series,
         state.session?.profile?.cacheKey() ?: state.savedProfile?.cacheKey())
+    val downloadEntireSeries = downloadEpisodeSelection?.let { queue -> { queue(null) } }
     val episodeConfiguration = LocalConfiguration.current
     val episodeIsTv = episodeContext.isTvLikeDevice(episodeConfiguration)
     val remoteNavigationActive = episodeContext.usesRemoteNavigation(episodeConfiguration) ||
@@ -1038,6 +1039,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
                         },
                         offlineRevision = state.offlineDownloadRevision,
                         onDownload = { downloadForOffline(episode, CatalogType.SERIES, series) },
+                        onDownloadSelection = downloadEpisodeSelection,
                         onRemoveDownload = { removeOfflineDownload(episode, CatalogType.SERIES) },
                         refreshTmdb = { refreshEpisodeTmdb(episode) },
                         refreshingTmdb = singleMetadataRefresh?.let { it.episode == episode.id && it.running } == true,
@@ -1298,7 +1300,8 @@ internal fun ModernEpisodeCard(
     refreshingTmdb: Boolean = false,
     modifier: Modifier = Modifier,
     showAlternateSources: Boolean = true,
-    onOptionsRequest: (() -> Unit)? = null
+    onOptionsRequest: (() -> Unit)? = null,
+    onDownloadSelection: ((com.nikhil.niktv.data.EpisodeDownloadSelection?) -> Unit)? = null
 ) {
     val overlayFocusManager = LocalFocusManager.current
     val overlayKeyboard = LocalSoftwareKeyboardController.current
@@ -1516,6 +1519,7 @@ internal fun ModernEpisodeCard(
         }
     }
     if (refreshingTmdb) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(8.dp).size(18.dp), strokeWidth = 2.dp)
+    val batchDownloads = rememberEpisodeDownloadMenuActions(episode, onDownloadSelection) { episodeActionsExpanded = false }
     if (episodeActionsExpanded) {
         val dismissActions = { episodeActionsExpanded = false }
         val request = alternateSourceRequest(episode, CatalogType.SERIES, series,
@@ -1524,7 +1528,7 @@ internal fun ModernEpisodeCard(
         val sources = if (showAlternateSources) sourceTileMenuActions(request, dismissActions) else emptyList()
         val prefetch = if (showAlternateSources) request?.let { LocalEpisodePrefetchActions.current?.invoke(it) } else null
         val canDownload = offlineDownload == null || displayedOfflineStatus in setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)
-        val downloads = prefetchTileMenuActions(prefetch, dismissActions) + buildList {
+        val downloads = batchDownloads + prefetchTileMenuActions(prefetch, dismissActions) + buildList {
             if (canDownload && onDownload != null) add(TileMenuAction("download", "Download episode", Icons.Default.DownloadForOffline,
                 enabled = !downloadRequested) { dismissActions(); downloadRequested = true; onDownload() })
             else if (!canDownload && onRemoveDownload != null) add(TileMenuAction("remove-download",

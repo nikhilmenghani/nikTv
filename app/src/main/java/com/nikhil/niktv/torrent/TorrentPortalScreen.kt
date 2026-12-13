@@ -1115,6 +1115,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             tileMenuGroup("manage", "Manage tile", Icons.Default.Tune, manage)), ::close)
     }
 
+    val batchQueue = state.title?.takeIf { it.series }?.let { rememberSeriesDownloadQueue(it.media, torrentCard = it) }
+    val batchActions = rememberEpisodeDownloadMenuActions(alternateOptions?.first?.item?.copy(
+        seasonNumber = alternateOptions?.first?.season, episodeNumber = alternateOptions?.first?.episode), batchQueue) { alternateOptions = null }
     alternateOptions?.let { (request, origin) ->
         val selectedEpisode = torrentEpisodeForRequest(state.title, state.episodes, request)
         fun close() {
@@ -1127,7 +1130,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         val label = (request.series?.title ?: request.item.title) + selectedEpisode?.let {
             " - S${it.seasonNumber}:E${it.episodeNumber}"
         }.orEmpty()
-        TorrentEpisodeTileActions(title = label,
+        TorrentEpisodeTileActions(title = label, batchDownloads = batchActions,
                 request = request, dismiss = ::close,
                 playAlternate = playAlternate?.let { play -> ({ close(); play(request) }) },
                 searchAlternate = searchAlternate?.let { search -> ({ close(); search(request) }) },

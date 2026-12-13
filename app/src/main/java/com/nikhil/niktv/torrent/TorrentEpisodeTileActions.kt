@@ -23,6 +23,7 @@ import com.nikhil.niktv.ui.initialFocusEntry
 internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorrents: () -> Unit,
     refreshMetadata: (() -> Unit)? = null, download: (() -> Unit)? = null, reset: (() -> Unit)? = null,
     searchAlternate: (() -> Unit)? = null, searchMovieBox: (() -> Unit)? = null,
+    batchDownloads: List<TileMenuAction> = emptyList(),
     request: AlternateSourceRequest? = null, dismiss: () -> Unit = {}, title: String? = null) {
     val prefetch = request?.let { LocalEpisodePrefetchActions.current?.invoke(it) }
     val sources = buildList {
@@ -31,7 +32,7 @@ internal fun TorrentEpisodeTileActions(playAlternate: (() -> Unit)?, searchTorre
         searchMovieBox?.let { action -> add(TileMenuAction("moviebox", "MovieBox", Icons.Default.Search, invoke = action)) }
         playAlternate?.let { action -> add(TileMenuAction("autoplay", "Play best available", Icons.Default.PlayArrow, invoke = action)) }
     }
-    val downloads = prefetchTileMenuActions(prefetch, dismiss) + listOfNotNull(download?.let { action ->
+    val downloads = batchDownloads + prefetchTileMenuActions(prefetch, dismiss) + listOfNotNull(download?.let { action ->
         TileMenuAction("download", "Download for later", Icons.Default.Download, invoke = action)
     })
     val manage = listOfNotNull(

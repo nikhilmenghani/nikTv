@@ -54,6 +54,7 @@ internal data class SeriesDownloadJob(
     val error: String? = null,
     @EncodeDefault val createdAtMillis: Long = System.currentTimeMillis(),
     val schedulingPending: Boolean = false,
+    val selection: EpisodeDownloadSelection? = null,
 ) {
     // Identifies the baseline for per-episode journal records. Legacy snapshots have no journal.
     internal var checkpointId: String = ""
@@ -211,7 +212,7 @@ internal class SeriesDownloadJobStore(private val directory: File) {
         next
     }
     fun createOrReuse(job: SeriesDownloadJob): SeriesDownloadJob = synchronized(lock) {
-        all(job.owner).firstOrNull { it.backend == job.backend && it.portalKey == job.portalKey && it.series.id == job.series.id }
+        all(job.owner).firstOrNull { it.backend == job.backend && it.portalKey == job.portalKey && it.series.id == job.series.id && it.selection == job.selection }
             ?: job.also(::put)
     }
     fun remove(id: String, owner: UserScope) = synchronized(lock) {
@@ -278,17 +279,22 @@ internal object SeriesDownloadJobs {
     }
     fun store(context: Context) = SeriesDownloadJobStore(File(context.filesDir, "series_download_jobs"))
     suspend fun jobs(context: Context, owner: UserScope): List<SeriesDownloadJob> = withContext(Dispatchers.IO) { store(context).all(owner).map(::live) }
-    suspend fun enqueueIptv(context: Context, owner: UserScope, portalKey: String, series: MediaItem): String =
+    suspend fun enqueueIptv(context: Context, owner: UserScope, portalKey: String, series: MediaItem, selection: EpisodeDownloadSelection? = null): String =
         enqueue(context, SeriesDownloadJob(UUID.randomUUID().toString(), owner, SeriesDownloadBackend.IPTV,
-            portalKey, series.title, seriesDownloadMediaSnapshot(series)))
-    suspend fun enqueueTorrent(context: Context, owner: UserScope, card: DiscoveryCard): String {
+            portalKey, series.title, seriesDownloadMediaSnapshot(series), selection = selection))
+    suspend fun enqueueTorrent(context: Context, owner: UserScope, card: DiscoveryCard, selection: EpisodeDownloadSelection? = null): String {
         require(card.series && !card.adult)
         return enqueue(context, SeriesDownloadJob(UUID.randomUUID().toString(), owner, SeriesDownloadBackend.TORRENT,
-            "torrents", card.title, card.media, torrentCard = card))
+            "torrents", card.title, card.media, torrentCard = card, selection = selection))
     }
     private suspend fun enqueue(context: Context, candidate: SeriesDownloadJob): String = withContext(Dispatchers.IO) {
         require(candidate.portalKey.isNotBlank())
-        val existing = store(context).createOrReuse(candidate.copy(schedulingPending = true))
+        val queueTitle = candidate.selection?.let { choice ->
+            val episodes = choice.fromEpisode?.let { "E$it onward" }
+                ?: "Episodes ${choice.numbers.take(8).joinToString()}${if (choice.numbers.size > 8) "…" else ""}"
+            "${candidate.title} · S${choice.season} · $episodes"
+        } ?: candidate.title
+        val existing = store(context).createOrReuse(candidate.copy(title = queueTitle, schedulingPending = true))
         SeriesDownloadRuntime.control(existing.id).withLock {
             val latest = requireNotNull(store(context).get(existing.id))
             val job = if (latest.runnable) latest else requireNotNull(store(context).edit(latest.id, latest.owner) {
