@@ -108,6 +108,7 @@ internal fun ProfileStorageSettings(state: NikTvState, initialProfileId: String?
                     Triple("artwork", "Artwork cache", value.artworkBytes),
                     Triple("subtitles", "Downloaded subtitles", value.subtitleBytes),
                     Triple("temporary", "Temporary cache", value.temporaryBytes),
+                    Triple("update-apks", "Downloaded update APKs", value.updateApkBytes),
                     Triple("legacy", "Legacy video cache", value.legacyMediaBytes)), key = { it.first }) { (key, name, bytes) ->
                     StorageFileRow(name, "Shared app cache", bytes, Icons.Default.CleaningServices, false,
                         actionLabel = "Clear $name", empty = bytes == 0L) {
@@ -139,7 +140,9 @@ internal fun ProfileStorageSettings(state: NikTvState, initialProfileId: String?
         AlertDialog(onDismissRequest = { pending = null }, modifier = Modifier.initialFocusEntry(cancel),
             containerColor = SettingsSurface, shape = RoundedCornerShape(12.dp),
             title = { Text(action.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = { Text(if (action.sharedKind != null)
+            text = { Text(if (action.sharedKind == "update-apks")
+                "Remove this app's cached update installers. You can download an update again. Finish or cancel an active update first."
+                else if (action.sharedKind != null)
                 "This clears shared cache for every profile. Cached artwork and subtitles can be fetched again. Clearing legacy video cache can remove older offline copies."
                 else "Only the selected files for ${action.profileName} on this device will be removed. Active streams are kept. Your watch history and saved list remain available.") },
             dismissButton = { NikTvTextActionButton(onClick = { pending = null }, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") } },

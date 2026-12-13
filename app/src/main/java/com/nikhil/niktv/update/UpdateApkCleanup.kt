@@ -9,6 +9,7 @@ internal data class UpdateInstallerDownload(
     val file: File,
     val bytes: Long,
     val completed: Boolean,
+    val active: Boolean = !completed,
 )
 
 internal fun DownloadManager.installerDownloads(): List<UpdateInstallerDownload> =
@@ -27,6 +28,7 @@ internal fun DownloadManager.installerDownloads(): List<UpdateInstallerDownload>
                     File(path),
                     cursor.getLong(bytesColumn).coerceAtLeast(0L),
                     cursor.getInt(statusColumn) == DownloadManager.STATUS_SUCCESSFUL,
+                    cursor.getInt(statusColumn) in setOf(DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED),
                 ))
             }
         }
@@ -36,6 +38,36 @@ private val installerName = Regex(
     """NikTV-(dev-v|v)?(\d+\.\d+\.\d+)(?:-(?:firetv|arm64-v8a|armeabi-v7a|universal))?(?: \(\d+\))?\.apk""",
     RegexOption.IGNORE_CASE,
 )
+
+/** Only owned direct APK leaves. Retain files with any active manager record. */
+internal fun cachedUpdateInstallers(directory: File, channel: UpdateChannel,
+    downloads: List<UpdateInstallerDownload>, protectedId: Long): List<UpdateInstallerDownload> {
+    val folder = directory.canonicalFile
+    val reusable = UpdatePackage.entries.filter { it != UpdatePackage.AUTO }.map { reusableApkFileName(channel, it) }.toSet()
+    val registered = downloads.filter { runCatching { it.file.parentFile?.canonicalFile == folder }.getOrDefault(false) }
+        .groupBy { it.file.name }
+    return (folder.listFiles().orEmpty().toList() + registered.keys.map { File(folder, it) }).distinct().mapNotNull { file ->
+        if ((file.exists() && !file.isFile) || runCatching { file.canonicalFile != file }.getOrDefault(true)) return@mapNotNull null
+        val match = installerName.matchEntire(file.name)
+        val ownedVersion = match != null && match.groupValues[1].equals("dev-v", true) == channel.development
+        if (!ownedVersion && file.name !in reusable) return@mapNotNull null
+        val records = registered[file.name].orEmpty()
+        if (records.any { it.active || it.id == protectedId }) return@mapNotNull null
+        UpdateInstallerDownload(records.firstOrNull()?.id ?: NO_DOWNLOAD_ID, file, if (file.isFile) file.length() else records.firstOrNull()?.bytes ?: 0L, true, false)
+    }
+}
+
+internal fun deleteCachedUpdateInstaller(apk: UpdateInstallerDownload,
+    downloads: List<UpdateInstallerDownload>, removeDownloads: (LongArray) -> Int): Boolean = runCatching {
+    check(apk.file.canonicalFile == apk.file)
+    val visible = apk.file.exists()
+    val records = downloads.filter { runCatching { it.file.canonicalFile == apk.file }.getOrDefault(false) }
+    check(records.none { it.active })
+    val ids = records.map { it.id }.toLongArray()
+    val managerRemoved = ids.isNotEmpty() && removeDownloads(ids) > 0
+    if (apk.file.exists()) check(apk.file.isFile && apk.file.delete())
+    !apk.file.exists() && (managerRemoved || visible)
+}.getOrDefault(false)
 
 internal fun olderUpdateInstallers(
     downloadDirectory: File,

@@ -41,7 +41,8 @@ internal data class ProfileStorageFile(
 )
 internal data class ProfileStorageSnapshot(
     val totalBytes: Long, val availableBytes: Long, val files: List<ProfileStorageFile>,
-    val artworkBytes: Long, val subtitleBytes: Long, val temporaryBytes: Long, val legacyMediaBytes: Long
+    val artworkBytes: Long, val subtitleBytes: Long, val temporaryBytes: Long, val legacyMediaBytes: Long,
+    val updateApkBytes: Long = 0L
 )
 internal data class StorageClearResult(val removed: Int, val protected: Int)
 
@@ -55,7 +56,8 @@ internal object ProfileStorage {
         val files = if (owner == null) emptyList() else files(context, owner)
         val shared = appStorageSnapshot(context, emptyList())
         ProfileStorageSnapshot(stats.totalBytes, stats.availableBytes, files, shared.artworkCacheBytes,
-            shared.subtitleCacheBytes, shared.temporaryCacheBytes, OfflineMediaDownloads.cachedMediaBytes(context))
+            shared.subtitleCacheBytes, shared.temporaryCacheBytes, OfflineMediaDownloads.cachedMediaBytes(context),
+            com.nikhil.niktv.update.AppUpdates.cachedApks(context).totalBytes)
     }
 
     private suspend fun files(context: Context, owner: UserScope): List<ProfileStorageFile> {
@@ -178,6 +180,11 @@ internal object ProfileStorage {
     }
 
     suspend fun clearShared(context: Context, kind: String) = withContext(Dispatchers.IO) {
+        if (kind == "update-apks") {
+            val result = com.nikhil.niktv.update.AppUpdates.cachedApks(context, delete = true)
+            check(result.deletedCount == result.fileCount) { "Some update APKs could not be removed. Check folder access and refresh Storage." }
+            return@withContext
+        }
         check(!CatalogPlaybackActivity.playing) { "Stop playback before clearing shared caches." }
         when (kind) {
             "artwork" -> clearArtworkCache(context)

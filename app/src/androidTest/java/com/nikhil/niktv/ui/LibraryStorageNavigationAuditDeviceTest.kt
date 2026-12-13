@@ -265,12 +265,14 @@ class LibraryStorageNavigationAuditDeviceTest {
         val snapshot = ProfileStorageSnapshot(10_000_000, 5_000_000, listOf(
             ProfileStorageFile("fixture-stream", "Cached episode.mkv", "torrents", StorageFileKind.STREAM, 4096),
             ProfileStorageFile("fixture-iptv", "IPTV movie", "stalker:fixture", StorageFileKind.DOWNLOAD, 8192)),
-            100, 100, 100, 100)
+            100, 100, 100, 100, updateApkBytes = 1024 * 1024)
         try {
             main { activity.setContent { MaterialTheme(colorScheme = NikColors) { Surface(Modifier.fillMaxSize()) {
                 BackHandler { closed.value = true }
-                if (closed.value) Text("Storage closed") else ProfileStorageSettings(NikTvState(restoring = false),
-                    snapshotOverride = snapshot, profilesOverride = listOf(person))
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (closed.value) Text("Storage closed") else ProfileStorageSettings(NikTvState(restoring = false),
+                        snapshotOverride = snapshot, profilesOverride = listOf(person))
+                }
             } } } }
             await("Profile storage files loaded") { find(root(), "Cached episode.mkv") != null && find(root(), "IPTV movie") != null }
             focus("Portal · All portals"); key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -287,6 +289,13 @@ class LibraryStorageNavigationAuditDeviceTest {
             focus("Portal · Torrents"); key(KeyEvent.KEYCODE_DPAD_CENTER)
             focus("Shared app caches"); key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Shared caches are clearly separate") { find(root(), "Shared across all profiles on this device") != null }
+            focus("Clear Downloaded update APKs"); key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("APK cleanup opens with safe Cancel focus") { isFocused("Cancel") && find(root(), "Clear Downloaded update APKs?") != null }
+            ins.uiAutomation.waitForIdle(150, 3000)
+            NavigationAuditEvidence.capture("settings-storage-apk-confirmation")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Cancel returns to the APK cleanup action") { isFocused("Clear Downloaded update APKs") }
+            ins.uiAutomation.waitForIdle(150, 3000)
             NavigationAuditEvidence.capture("settings-storage-shared-caches")
             key(KeyEvent.KEYCODE_BACK)
             await("Back leaves settings content") { closed.value }

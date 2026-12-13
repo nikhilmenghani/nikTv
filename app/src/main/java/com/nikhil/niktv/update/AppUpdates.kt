@@ -365,6 +365,7 @@ object AppUpdates {
     @Synchronized
     fun download(context: Context, update: UpdateInfo, background: Boolean = false,
         privateStorage: Boolean = background, restartWaiting: Boolean = false): Long {
+        check(!clearingApks) { "Update cache is being cleared. Try again shortly." }
         check(!isolatedRegression) { "App updates are disabled in the isolated regression build." }
         ensureInitialized(context)
         require(update.version.isNotBlank()) { "Update version is missing" }
@@ -528,6 +529,7 @@ object AppUpdates {
 
     @Synchronized
     fun install(context: Context): InstallHandoff {
+        check(!clearingApks) { "Update cache is being cleared. Try again shortly." }
         check(!isolatedRegression) { "App updates are disabled in the isolated regression build." }
         ensureInitialized(context)
         val state = mutableDownloadState.value
@@ -649,6 +651,47 @@ object AppUpdates {
         withContext(Dispatchers.IO) {
             cleanUpdateApks(context, delete = false)
         }
+
+    @Volatile private var clearingApks = false
+
+    suspend fun cachedApks(context: Context, delete: Boolean = false): DownloadedApkCleanup = withContext(Dispatchers.IO) {
+        if (isolatedRegression) return@withContext DownloadedApkCleanup(0, 0L)
+        ensureInitialized(context)
+        synchronized(this@AppUpdates) {
+            check(!clearingApks) { "Update cache is already being cleared." }
+            if (delete) {
+                check(mutableDownloadState.value !is UpdateDownloadState.Queued &&
+                    mutableDownloadState.value !is UpdateDownloadState.Downloading &&
+                    mutableDownloadState.value !is UpdateDownloadState.Paused &&
+                    mutableDownloadState.value !is UpdateDownloadState.Installing &&
+                    mutableDownloadState.value !is UpdateDownloadState.InstallerLaunched) {
+                    "Finish or cancel the current update before clearing its APK cache."
+                }
+                clearingApks = true
+            }
+        }
+        try {
+            val manager = downloadManager()
+            val records = manager.installerDownloads()
+            val protected = if (mutableDownloadState.value is UpdateDownloadState.Ready) NO_DOWNLOAD_ID else preferences().getLong(PREF_ID, NO_DOWNLOAD_ID)
+            val folders = listOfNotNull(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "updates") },
+                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NikTV"))
+            val files = folders.distinctBy { it.canonicalPath }.flatMap { cachedUpdateInstallers(it, distribution, records, protected) }
+            var removed = 0; var bytes = 0L
+            for (apk in files) if (delete) {
+                val cleared = deleteCachedUpdateInstaller(apk, records) { ids -> manager.remove(*ids) }
+                if (cleared) {
+                    removed++; bytes += apk.bytes
+                    if (apk.id == preferences().getLong(PREF_ID, NO_DOWNLOAD_ID) ||
+                        apk.file.name == preferences().getString(PREF_FILE_NAME, null) &&
+                            (apk.file.parentFile?.name == "updates") == preferences().getBoolean(PREF_PRIVATE_DOWNLOAD, false)) {
+                        clearDownloadMetadata(); mutableDownloadState.value = UpdateDownloadState.Idle
+                    }
+                }
+            }
+            DownloadedApkCleanup(files.size, files.sumOf { it.bytes }, removed, bytes, folderAccessRequired = needsInstallerFolderAccess())
+        } finally { if (delete) synchronized(this@AppUpdates) { clearingApks = false } }
+    }
 
     suspend fun deleteObsoleteDownloadedApks(context: Context): DownloadedApkCleanup =
         withContext(Dispatchers.IO) {

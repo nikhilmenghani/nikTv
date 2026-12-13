@@ -7,7 +7,57 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class UpdateApkCleanupTest {
+    @Test fun cachedCleanupIncludesReusableCurrentAndPrivateInstallersButProtectsActiveAndUnrelatedFiles() {
+        val directory = temp.newFolder("updates").canonicalFile
+        val ready = File(directory, "NikTV-update-firetv.apk").apply { writeBytes(ByteArray(17)) }
+        File(directory, "NikTV-v0.6.82-firetv.apk").writeBytes(ByteArray(11))
+        val active = File(directory, "NikTV-v0.6.83-firetv.apk").apply { writeBytes(ByteArray(7)) }
+        File(directory, "NikTV-dev-update-firetv.apk").writeBytes(ByteArray(50))
+        File(directory, "personal.apk").writeBytes(ByteArray(50))
+        val records = listOf(UpdateInstallerDownload(9, ready, 17, true), UpdateInstallerDownload(10, active, 7, false))
+        val files = cachedUpdateInstallers(directory, UpdateChannel.STABLE, records, NO_DOWNLOAD_ID)
+        assertEquals(2, files.size)
+        assertEquals(28L, files.sumOf { it.bytes })
+        assertEquals(1, cachedUpdateInstallers(directory, UpdateChannel.STABLE, records, 9).size)
+    }
+    @Test fun cachedCleanupCanRemoveRegisteredApksWhenFolderCannotBeListed() {
+        val directory = temp.newFolder("public").canonicalFile
+        val hidden = File(directory, "NikTV-update-arm64-v8a.apk")
+        val records = listOf(UpdateInstallerDownload(12, hidden, 99, true))
+        assertEquals(99L, cachedUpdateInstallers(directory, UpdateChannel.STABLE, records, NO_DOWNLOAD_ID).single().bytes)
+    }
+    @Test fun cachedCleanupKeepsAnyActiveDuplicateAndOnlyIncludesOwnedDirectLeaves() {
+        val directory = temp.newFolder("owned").canonicalFile
+        val apk = File(directory, "NikTV-update-firetv.apk").apply { writeText("installer") }
+        val failed = File(directory, "NikTV-v0.6.81-firetv.apk").apply { writeText("partial") }
+        File(directory, "other.apk").writeText("personal")
+        File(directory, "nested").mkdir()
+        File(directory, "nested/NikTV-update-arm64-v8a.apk").writeText("nested")
+        val records = listOf(UpdateInstallerDownload(1, apk, 9, true),
+            UpdateInstallerDownload(2, apk, 9, false), UpdateInstallerDownload(3, failed, 7, false, active = false))
+        assertEquals(listOf(failed), cachedUpdateInstallers(directory, UpdateChannel.STABLE, records, NO_DOWNLOAD_ID).map { it.file })
+        assertEquals(emptyList<UpdateInstallerDownload>(), cachedUpdateInstallers(directory, UpdateChannel.DEVELOPMENT, records, NO_DOWNLOAD_ID))
+    }
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun cacheDeletionRemovesFilesAndAllDuplicateManagerRecordsAndReportsFailures() {
+        val directory = temp.newFolder("deletion").canonicalFile
+        val apk = File(directory, "NikTV-update-firetv.apk").apply { writeText("APK") }
+        val record = UpdateInstallerDownload(9, apk, 3, true)
+        val removed = mutableListOf<Long>()
+        org.junit.Assert.assertTrue(deleteCachedUpdateInstaller(record, listOf(record, record.copy(id = 10))) {
+            removed.addAll(it.toList()); it.size
+        })
+        assertEquals(listOf(9L, 10L), removed)
+        org.junit.Assert.assertFalse(apk.exists())
+        org.junit.Assert.assertFalse(deleteCachedUpdateInstaller(record, emptyList()) { 0 })
+        org.junit.Assert.assertTrue(deleteCachedUpdateInstaller(record, listOf(record)) { 1 })
+        apk.writeText("active")
+        org.junit.Assert.assertFalse(deleteCachedUpdateInstaller(record, listOf(record.copy(active = true))) { error("Active files cannot be removed") })
+        assertEquals("active", apk.readText())
+        org.junit.Assert.assertFalse(deleteCachedUpdateInstaller(record, listOf(record)) { throw SecurityException("Denied") })
+        assertEquals("active", apk.readText())
+    }
 
     @Test fun findsRegisteredDownloadsWithoutDirectFileVisibility() {
         val directory = temp.newFolder("NikTV").canonicalFile
