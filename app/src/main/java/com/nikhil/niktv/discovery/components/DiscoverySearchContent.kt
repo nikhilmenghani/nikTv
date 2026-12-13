@@ -179,14 +179,7 @@ internal fun DiscoverySearchContent(
         onDispose { }
     }
     DisposableEffect(Unit) { onDispose { currentEditingChanged(false) } }
-    var queryEditor by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length)))
-    }
-    LaunchedEffect(state.searchQuery) {
-        if (state.searchQuery != queryEditor.text) {
-            queryEditor = TextFieldValue(state.searchQuery, TextRange(state.searchQuery.length))
-        }
-    }
+    val queryEditor = com.nikhil.niktv.discovery.rememberPortalQueryState(state.searchQuery, setQuery)
     var editSessionSawIme by remember { mutableStateOf(false) }
     var editSessionLostWindow by remember { mutableStateOf(false) }
     var restoreQueryFocus by rememberSaveable { mutableStateOf(false) }
@@ -195,6 +188,7 @@ internal fun DiscoverySearchContent(
 
     val fallbackSearchRequester = remember { FocusRequester() }
     val searchRequester = queryFocusRequester ?: fallbackSearchRequester
+    val queryEntry = remember { com.nikhil.niktv.ui.InitialFocusEntry() }
     val returnResultRequester = remember { FocusRequester() }
     var lastOpenedResult by rememberSaveable(state.searchQuery) { mutableStateOf<String?>(null) }
     val returnResult = remember { lastOpenedResult }
@@ -323,7 +317,7 @@ internal fun DiscoverySearchContent(
         queryActivationKey = null
         if (!searchEditing) {
             searchEditing = true
-        }
+        } else keyboard?.show()
     }
 
     fun dismissEditing() {
@@ -353,7 +347,6 @@ internal fun DiscoverySearchContent(
             editSessionLostWindow = false
             withFrameNanos { }
             runCatching { searchRequester.requestFocus() }
-            keyboard?.show()
         }
     }
 
@@ -372,7 +365,7 @@ internal fun DiscoverySearchContent(
             editSessionLostWindow = false
         } else if (imeVisible) {
             editSessionSawIme = true
-        } else if (editSessionSawIme || (editorWindowFocused && editSessionLostWindow)) {
+        } else if (editorWindowFocused && editSessionLostWindow) {
             dismissEditing()
         } else if (!editorWindowFocused && editorView.onCheckIsTextEditor()) {
             // Fire TV's floating IME can keep insets at zero. Observe its real
@@ -396,12 +389,7 @@ internal fun DiscoverySearchContent(
     LaunchedEffect(remoteNavigationActive) {
         if (remoteNavigationActive && !easy) {
             withFrameNanos { }
-            repeat(4) { attempt ->
-                if (runCatching { searchRequester.requestFocus() }.getOrDefault(false)) {
-                    return@LaunchedEffect
-                }
-                kotlinx.coroutines.delay(40L * (attempt + 1))
-            }
+            queryEntry.request { runCatching { searchRequester.requestFocus() }.getOrDefault(false) }
         }
     }
 
@@ -536,14 +524,9 @@ internal fun DiscoverySearchContent(
                         if (inlineHeader == null) Spacer(Modifier.width(8.dp))
 
                         BasicTextField(
-                            value = queryEditor,
-                            onValueChange = { value ->
-                                val textChanged = queryEditor.text != value.text
-                                queryEditor = value
-                                if (textChanged) setQuery(value.text)
-                            },
+                            state = queryEditor,
                             readOnly = !searchEditing,
-                            singleLine = true,
+                            lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = Color.White
                             ),
@@ -551,12 +534,7 @@ internal fun DiscoverySearchContent(
                             keyboardOptions = KeyboardOptions(
                                 imeAction = ImeAction.Search
                             ),
-                            keyboardActions = KeyboardActions(
-                                onSearch = { submitEditedQuery() },
-                                onNext = { submitEditedQuery() },
-                                onDone = { submitEditedQuery() },
-                                onGo = { submitEditedQuery() }
-                            ),
+                            onKeyboardAction = { submitEditedQuery() },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -574,6 +552,7 @@ internal fun DiscoverySearchContent(
                                 }
                                 .onFocusChanged {
                                     queryFocused = it.isFocused
+                                    if (it.isFocused) queryEntry.request { true }
                                     if (!it.isFocused) queryActivationKey = null
                                     if (!it.isFocused && searchEditing) {
                                         searchEditing = false
@@ -646,7 +625,7 @@ internal fun DiscoverySearchContent(
                                         activateSearchField()
                                     }
                                 },
-                            decorationBox = { innerTextField ->
+                            decorator = androidx.compose.foundation.text.input.TextFieldDecorator { innerTextField ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -812,11 +791,11 @@ internal fun DiscoverySearchContent(
                         }, showProgress = inlineHeader == null
                 )
             }
-            if (!wideControls && inlineHeader == null && (state.searchServerLoading || showLocalSearchProgress)) {
+            if (!wideControls && inlineHeader == null && (state.searchQuery.isNotBlank() || state.searchServerLoading || showLocalSearchProgress)) {
                 SearchActivityCard(
-                    title = state.searchActivityTitle ?: if (state.searchServerLoading) "Searching provider" else "Checking device cache",
-                    detail = state.searchActivityDetail ?: if (state.searchServerLoading) "Waiting for provider results" else "Checking saved results",
-                    progress = state.searchActivityProgress,
+                    title = if (!state.searchServerLoading && !showLocalSearchProgress) "Search finished" else state.searchActivityTitle ?: if (state.searchServerLoading) "Searching provider" else "Checking device cache",
+                    detail = if (!state.searchServerLoading && !showLocalSearchProgress) "${state.searchResults.size} results" else state.searchActivityDetail ?: if (state.searchServerLoading) "Waiting for provider results" else "Checking saved results",
+                    progress = if (!state.searchServerLoading && !showLocalSearchProgress) 1f else state.searchActivityProgress,
                     providerSearch = state.searchServerLoading)
             }
             if (wideControls && inlineHeader == null) Box(Modifier.fillMaxWidth().height(4.dp)) {
@@ -1108,9 +1087,9 @@ private fun SearchActivityCard(
             Icon(if (providerSearch) Icons.Default.CloudDownload else Icons.Default.Storage,
                 contentDescription = null, modifier = Modifier.size(16.dp), tint = SearchAccent)
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.labelSmall, color = SearchMuted)
+                Text(title, style = MaterialTheme.typography.labelSmall, color = SearchMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, style = MaterialTheme.typography.labelSmall,
-                    color = SearchMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    color = SearchMuted, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))

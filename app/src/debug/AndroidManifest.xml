@@ -2,6 +2,7 @@
     <application>
         <!-- Empty host for explicitly authorized provider smoke tests; never exported. -->
         <activity android:name="com.nikhil.niktv.ui.PlaybackFixtureHostActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:exported="false" />
         <activity android:name="com.nikhil.niktv.ui.LandscapeSearchFixtureHostActivity"
             android:screenOrientation="landscape" android:exported="false" />

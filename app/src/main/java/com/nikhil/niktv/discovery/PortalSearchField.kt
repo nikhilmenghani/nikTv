@@ -74,28 +74,7 @@ internal val LocalPortalSearchTrace = staticCompositionLocalOf<((String) -> Unit
     var editSession by remember { mutableIntStateOf(0) }
     var activationKey by remember { mutableStateOf<Int?>(null) }
     val activation = activationState ?: remember { PortalSearchActivation() }
-    val text = rememberTextFieldState(initialText = value)
-    val currentChange by rememberUpdatedState(change)
-    val currentValue by rememberUpdatedState(value)
-    // Retain text, selection and composition in one editor. Acknowledgements
-    // from the query owner must not replace a newer native edit.
-    val pendingQueries = remember { ArrayDeque<String>() }
-    LaunchedEffect(text) {
-        snapshotFlow { text.text.toString() }.collect { query ->
-            if (query != currentValue) {
-                pendingQueries.addLast(query)
-                currentChange(query)
-            }
-        }
-    }
-    LaunchedEffect(value) {
-        if (value in pendingQueries) {
-            while (pendingQueries.isNotEmpty() && pendingQueries.removeFirst() != value) Unit
-        } else if (value != text.text.toString()) {
-            pendingQueries.clear()
-            text.setTextAndPlaceCursorAtEnd(value)
-        }
-    }
+    val text = rememberPortalQueryState(value, change)
     val trace = LocalPortalSearchTrace.current
     val backAction = remember { mutableStateOf<() -> Unit>({}) }
     val backCallback = remember { object : OnBackPressedCallback(false) {

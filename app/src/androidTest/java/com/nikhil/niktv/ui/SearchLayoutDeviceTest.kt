@@ -649,7 +649,13 @@ class SearchLayoutDeviceTest {
                 instrumentation.uiAutomation.injectInputEvent(event, true)
                 event.recycle()
             }
-            await("Touch opens the editor") { find(root()) { it.className == "android.widget.EditText" && it.isFocused } != null }
+            await("Touch opens an attached editor") {
+                var accepts = false
+                instrumentation.runOnMainSync {
+                    accepts = host.getSystemService(android.view.inputmethod.InputMethodManager::class.java).isAcceptingText
+                }
+                accepts && host.hasWindowFocus() && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true && find(root()) { it.className == "android.widget.EditText" && it.isFocused } != null
+            }
             var prefix = ""
             for (letter in "bigg") {
                 instrumentation.sendStringSync(letter.toString())
@@ -846,6 +852,8 @@ class SearchLayoutDeviceTest {
         val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         currentHost = host
+        val originalModernSearch = SearchLayoutPreferences.modern(context)
+        SearchLayoutPreferences.setModern(context, false)
         val originalRotation = host.display?.rotation ?: 0
         val automaticRotation = android.provider.Settings.System.getInt(context.contentResolver,
             android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) != 0
@@ -894,7 +902,7 @@ class SearchLayoutDeviceTest {
                     android.app.UiAutomation.ROTATION_FREEZE_0 else android.app.UiAutomation.ROTATION_FREEZE_90)
                 await("Search is visible in $name") {
                     host.hasWindowFocus() && host.resources.configuration.orientation == expected &&
-                        body.get() != null && scrollable() != null && label("Searching provider…") != null
+                        body.get() != null && scrollable() != null && find(root()) { it.contentDescription?.toString() == "Searching" || it.text?.toString() == "Searching provider" } != null
                 }
                 stableBounds()
                 val loading = bounds(scrollable()!!)
@@ -983,6 +991,7 @@ class SearchLayoutDeviceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("The focused record opens") { openedResult.get()?.id == "SERIES-1" }
         } finally {
+            SearchLayoutPreferences.setModern(context, originalModernSearch)
             instrumentation.runOnMainSync { host.finish() }
             currentHost = null
             instrumentation.setInTouchMode(true)
