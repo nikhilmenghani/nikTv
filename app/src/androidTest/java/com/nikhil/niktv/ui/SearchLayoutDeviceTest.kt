@@ -759,9 +759,7 @@ class SearchLayoutDeviceTest {
         val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         currentHost = host
-        val originalRotation = host.display?.rotation ?: 0
-        val automaticRotation = android.provider.Settings.System.getInt(context.contentResolver,
-            android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) != 0
+        val originalDisplay = AuditDisplayState.capture()
         val profile = PortalProfile("History fixture", "https://search.invalid", "")
         val history = (1..10).map { RecentSearch("Recent fixture $it", SearchContentType.ALL,
             searchedAtMillis = 100L - it, profileKey = profile.cacheKey()) }
@@ -771,7 +769,8 @@ class SearchLayoutDeviceTest {
         val query = AtomicReference<FocusRequester>()
         val opened = AtomicInteger()
         try {
-            instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+            if (!context.isTvLikeDevice(context.resources.configuration))
+                instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
             instrumentation.setInTouchMode(false)
             instrumentation.runOnMainSync { host.setContent { MaterialTheme {
                 DiscoverySearchScreen(state.value, {}, {}, {}) {
@@ -842,21 +841,20 @@ class SearchLayoutDeviceTest {
             instrumentation.runOnMainSync { host.finish() }
             currentHost = null
             instrumentation.setInTouchMode(true)
-            instrumentation.uiAutomation.setRotation(if (automaticRotation) android.app.UiAutomation.ROTATION_UNFREEZE else originalRotation)
+            originalDisplay.restore()
         }
     }
 
     @Test fun compactControlsPreserveResultsDuringLoadingScrollingAndRemoteNavigation() {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))
+        org.junit.Assume.assumeFalse("Portrait/landscape rotation is a phone/tablet test", context.isTvLikeDevice(context.resources.configuration))
         val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         currentHost = host
         val originalModernSearch = SearchLayoutPreferences.modern(context)
         SearchLayoutPreferences.setModern(context, false)
-        val originalRotation = host.display?.rotation ?: 0
-        val automaticRotation = android.provider.Settings.System.getInt(context.contentResolver,
-            android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) != 0
+        val originalDisplay = AuditDisplayState.capture()
         val profile = PortalProfile("Search fixture", "https://search.invalid", "")
         val entries = globalSearchTypes.flatMap { type -> (1..60).map { index ->
             MediaItem("${type.name}-$index", "${type.title} fixture $index" +
@@ -995,7 +993,7 @@ class SearchLayoutDeviceTest {
             instrumentation.runOnMainSync { host.finish() }
             currentHost = null
             instrumentation.setInTouchMode(true)
-            instrumentation.uiAutomation.setRotation(if (automaticRotation) android.app.UiAutomation.ROTATION_UNFREEZE else originalRotation)
+            originalDisplay.restore()
         }
     }
 

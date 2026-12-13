@@ -1,11 +1,8 @@
 package com.nikhil.niktv.ui
 
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.app.UiAutomation
 import android.media.AudioManager
-import android.provider.Settings
 import android.util.Log
-import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.runner.Description
 import org.junit.runner.Result
@@ -19,16 +16,13 @@ import org.junit.runner.notification.RunListener
  * though the app has rendered. Quiet tests do not install this listener.
  */
 class AuditAutomationListener : RunListener() {
-    private data class DisplayState(val rotation: Int, val automatic: Int)
     private var originalFlags: Int? = null
-    private var originalDisplay: DisplayState? = null
+    private var originalDisplay: AuditDisplayState? = null
+    private data class AudioState(val volume: Int, val muted: Boolean)
+    private var originalAudio: AudioState? = null
 
     @Suppress("DEPRECATION")
-    private fun displayState(): DisplayState {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        return DisplayState(context.getSystemService(WindowManager::class.java).defaultDisplay.rotation,
-            Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0))
-    }
+    private fun displayState() = AuditDisplayState.capture()
 
     override fun testStarted(description: Description) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -36,7 +30,10 @@ class AuditAutomationListener : RunListener() {
             "Audit automation is restricted to the isolated regression package"
         }
         val audio = instrumentation.targetContext.getSystemService(AudioManager::class.java)
+        originalAudio = AudioState(audio.getStreamVolume(AudioManager.STREAM_MUSIC), audio.isStreamMute(AudioManager.STREAM_MUSIC))
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != 0 && !audio.isStreamMute(AudioManager.STREAM_MUSIC))
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
         check(audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)) {
             "Navigation audit requires muted media before launching a fixture"
         }
@@ -58,26 +55,27 @@ class AuditAutomationListener : RunListener() {
     private fun restoreState() {
         val savedDisplay = originalDisplay
         val savedFlags = originalFlags
+        val savedAudio = originalAudio
         originalDisplay = null
         originalFlags = null
+        originalAudio = null
         try {
             if (savedDisplay != null) {
                 val current = displayState()
                 if (current != savedDisplay) {
-                    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-                    // Unfreeze alone preserves the last test's physical angle
-                    // on sensorless TVs. Restore that angle first, then only
-                    // restore automatic rotation if it was originally enabled.
-                    check(automation.setRotation(savedDisplay.rotation)) { "Could not restore physical rotation" }
-                    if (savedDisplay.automatic == 1) {
-                        check(automation.setRotation(UiAutomation.ROTATION_UNFREEZE)) { "Could not restore automatic rotation" }
-                    }
+                    savedDisplay.restore()
                     Log.i("NikTvAuditAutomation", "Restored display from $current to $savedDisplay")
                 }
             }
         } catch (error: Exception) {
             Log.e("NikTvAuditAutomation", "Could not restore display state", error)
         } finally {
+            if (savedAudio != null) runCatching {
+                val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, savedAudio.volume, 0)
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                    if (savedAudio.muted) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0)
+            }.onFailure { Log.e("NikTvAuditAutomation", "Could not restore audio state", it) }
             if (savedFlags != null) runCatching {
                 val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
                 automation.serviceInfo = automation.serviceInfo.apply { flags = savedFlags }

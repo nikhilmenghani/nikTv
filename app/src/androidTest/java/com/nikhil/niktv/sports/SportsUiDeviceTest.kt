@@ -130,11 +130,10 @@ class SportsUiDeviceTest {
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
 
-    @Test fun eventFilterOptionsKeepDpadPathsInPhoneLandscape() {
-        assertTrue(instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90))
-        try { eventDropdownSavesSelectionAndCategoryRowsSurviveReopening() }
-        finally { instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
-    }
+    @Test fun eventFilterOptionsKeepDpadPathsInPhoneLandscape() =
+        withAuditDisplayRotation(android.app.UiAutomation.ROTATION_FREEZE_90) {
+            eventDropdownSavesSelectionAndCategoryRowsSurviveReopening()
+        }
 
     @Test fun eventDropdownSavesSelectionAndCategoryRowsSurviveReopening() {
         val activity = host()

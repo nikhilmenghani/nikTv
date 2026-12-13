@@ -236,11 +236,10 @@ class PlaybackEngineFixtureTest {
         }
     }
 
-    @Test fun bottomSettingsPhoneLandscapeRetainRealPlayerNavigation() {
-        assertTrue(instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90))
-        try { bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines() }
-        finally { instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
-    }
+    @Test fun bottomSettingsPhoneLandscapeRetainRealPlayerNavigation() =
+        withAuditDisplayRotation(android.app.UiAutomation.ROTATION_FREEZE_90) {
+            bottomSettingsUseRealIptvAndSportsPlayersAcrossEngines()
+        }
 
     @Test fun media3BackUnwindsPlayerControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MEDIA3)
     @Test fun vlcBackUnwindsPlayerControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.VLC)
@@ -800,7 +799,7 @@ class PlaybackEngineFixtureTest {
 
     private fun exerciseLocalFileSeek(external: Boolean) {
         check(context.packageName.endsWith(".regression"))
-        assertTrue(instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90))
+        val originalDisplay = AuditDisplayState.capture()
         val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
         val source = InstrumentationRegistry.getArguments().getString("offlineSeekPath")?.let(::File)
@@ -965,7 +964,7 @@ class PlaybackEngineFixtureTest {
             main { activity.finish() }
             resolver.delete(uri, null, null)
             instrumentation.setInTouchMode(true)
-            instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
+            originalDisplay.restore()
         }
     }
 

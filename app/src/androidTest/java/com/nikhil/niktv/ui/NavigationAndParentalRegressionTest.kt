@@ -77,6 +77,8 @@ class NavigationAndParentalRegressionTest {
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }
     @Test fun actualRotationRecreatesActivityAndPlaybackResumes() {
+        val context = instrumentation.targetContext
+        org.junit.Assume.assumeFalse("Physical rotation is not a TV test", context.isTvLikeDevice(context.resources.configuration))
         val file = File(instrumentation.targetContext.cacheDir, "retry.wav")
         val samples = 44100 * 30
         val bytes = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
