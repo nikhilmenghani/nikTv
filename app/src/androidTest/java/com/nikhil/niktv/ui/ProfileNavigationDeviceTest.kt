@@ -422,6 +422,49 @@ class ProfileNavigationDeviceTest {
 
     private val tabTitles = setOf("Home", "Movies", "Series", "Live TV", "My List")
 
+    @Test fun wideMyListKeepsDownloadsInOptionsAndReturnsWithBack() {
+        org.junit.Assume.assumeFalse("Wide navigation test", usesDiscoveryPhoneLayout(context.resources.configuration,
+            context.isTvLikeDevice(context.resources.configuration)))
+        val account = "90000008119"
+        val viewerName = "Library menu QA"
+        withLocalViewer(account, "Library menu portal", setOf(viewerName), setup = { users, portal ->
+            val viewer = createRememberedViewer(account, viewerName)
+            users.selectProfile(viewer.profileId)
+            ProfileStore(context).scoped(viewer).addProfile(portal)
+            users.rememberDestination(viewer, ViewerDestination(ViewerDestinationKind.PORTAL, portal.cacheKey()))
+            users.clearSelection()
+        }) { _, _, activity ->
+            awaitDashboard(viewerName)
+            fun selectedMyList() = readDashboardSemantics(activity) { nodes -> nodes.any {
+                it.isDashboardTab("My List") && it.config.getOrNull(SemanticsProperties.Selected) == true
+            } }
+            fun ownsFocus(label: String) = readDashboardSemantics(activity) { nodes -> nodes.any {
+                label in it.dashboardLabels() && it.config.getOrNull(SemanticsProperties.Focused) == true
+            } }
+            await("My List accepts focus") { readDashboardSemantics(activity) { nodes ->
+                nodes.firstOrNull { it.isDashboardTab("My List") }?.config
+                    ?.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke() == true
+            } }
+            await("My List owns focus") { ownsFocus("My List") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("My List opens as a dedicated tab") { selectedMyList() && ownsFocus("My List") }
+            assertFalse("The wide page has no Downloads sub-tab", readDashboardSemantics(activity) { nodes ->
+                nodes.any { "Downloads" in it.dashboardLabels() }
+            })
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right reaches the options button") { ownsFocus("Options") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("The menu exposes Downloads") { focused("Downloads") }
+            NavigationAuditEvidence.capture("wide-my-list-downloads-in-options")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Downloads opens from the menu") { find("Offline downloads") != null }
+            assertNull("No bottom Downloads tab is added", find("Downloads"))
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to My List") { selectedMyList() && find("Offline downloads") == null }
+            NavigationAuditEvidence.capture("wide-my-list-dedicated-return")
+        }
+    }
+
     @Test
     fun homeGenresKeepTheirMarketWhenOpenedWithTheRemote() {
         val account = "90000008116"

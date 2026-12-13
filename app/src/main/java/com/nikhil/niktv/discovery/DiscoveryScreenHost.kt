@@ -284,12 +284,16 @@ internal fun DiscoveryScreenHost(
         easyActivityReturn = easyHomeCollection?.viewAllKey()
         easyHomeCollection = null
     }
-    var easyDownloadsFromMyList by rememberSaveable(LocalViewingOwner.current, state.savedProfile?.cacheKey()) {
+    var downloadsFromMyList by rememberSaveable(LocalViewingOwner.current, state.savedProfile?.cacheKey()) {
         mutableStateOf(false)
     }
-    fun returnFromEasyDownloads() {
-        easyDownloadsFromMyList = false
+    fun returnFromDownloads() {
+        downloadsFromMyList = false
         openFavorites()
+    }
+    fun openDownloadsPane() {
+        downloadsFromMyList = state.favoritesOpen
+        openOfflineDownloads()
     }
     val previewProviderCategory = state.discoverySurface != null && state.modernIptvCategory?.type in setOf(CatalogType.MOVIES, CatalogType.SERIES) &&
         state.selectedSeries == null && !state.settingsOpen && !state.searchOpen && !state.favoritesOpen && !state.offlineDownloadsOpen
@@ -362,12 +366,11 @@ internal fun DiscoveryScreenHost(
         "My List" -> { libraryMenuEpoch++; if (!state.searchOpen && libraryBrowseAll && state.favoritesOpen) libraryBrowseAll = false else if (state.searchOpen || !state.favoritesOpen) openFavorites() }
         "Search" -> if (state.searchOpen) closeSearch() else (openGlobalSearch ?: openSearch)()
         "Settings" -> openSettings()
-        "Offline" -> openOfflineDownloads()
+        "Offline" -> openDownloadsPane()
         "Profile" -> openProfileSwitcher()
     } }
 
 
-    fun openDownloadsPane() { openOfflineDownloads() }
 
     // One owner follows MainContent's visible-screen precedence. Editors and
     // dialogs composed below keep their own Back override before this handler.
@@ -386,7 +389,7 @@ internal fun DiscoveryScreenHost(
         if (easyHome && easyHomeCollection != null) closeEasyHomeCollection()
         else if (easyHome) exitConfirmationOpen = true
         else if (easyCategoryRoot || (easyPage && backAction == CatalogBackAction.CLOSE_FAVORITES)) landingHome()
-        else if (easyPage && easyDownloadsFromMyList && backAction == CatalogBackAction.CLOSE_DOWNLOADS) returnFromEasyDownloads()
+        else if (downloadsFromMyList && backAction == CatalogBackAction.CLOSE_DOWNLOADS) returnFromDownloads()
         else if (libraryBrowseAll && discoveryLibrary != null && !modernSectionOpen) libraryBrowseAll = false else when (backAction) {
             CatalogBackAction.CLOSE_MOVIE_MATCHES -> closeTmdbMovieMatches()
             CatalogBackAction.CLOSE_SERIES_MATCHES -> closeTmdbSeriesMatches()
@@ -420,7 +423,7 @@ internal fun DiscoveryScreenHost(
                         play = playOfflineDownload,
                         playRecording = playRecording,
                         remove = removeOfflineEntry,
-                        close = closeOfflineDownloads
+                        close = if (downloadsFromMyList) ::returnFromDownloads else closeOfflineDownloads
                     )
                 }
                 state.settingsOpen -> ModernSettingsScreen(
@@ -618,9 +621,6 @@ internal fun DiscoveryScreenHost(
                                 background = { libraryPresentation = it })
                             } else MainContent(Modifier.fillMaxSize())
                         }
-                        if (state.favoritesOpen && !phoneExperience) MobileLibrarySwitcher(
-                            downloadsSelected = false,
-                            openFavorites = openFavorites, openOfflineDownloads = ::openDownloadsPane)
                     }
                 }
             else MainContent(Modifier.fillMaxSize())
@@ -663,9 +663,9 @@ internal fun DiscoveryScreenHost(
             easyActivityReturn = section.viewAllKey()
             easyHomeCollection = section
         })
-    } else if (easyPage && easyDownloadsFromMyList && state.offlineDownloadsOpen) {
+    } else if (easyPage && downloadsFromMyList && state.offlineDownloadsOpen) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            OfflineDownloadsScreen(state, playOfflineDownload, playRecording, removeOfflineEntry, close = ::returnFromEasyDownloads)
+            OfflineDownloadsScreen(state, playOfflineDownload, playRecording, removeOfflineEntry, close = ::returnFromDownloads)
         }
     } else if (easyPage && state.searchOpen) {
         browseStateHolder.SaveableStateProvider("easy-search:${state.savedProfile?.cacheKey()}") {
@@ -682,7 +682,7 @@ internal fun DiscoveryScreenHost(
     } else if (easyPage && state.favoritesOpen) {
         browseStateHolder.SaveableStateProvider("easy-favorites:${state.savedProfile?.cacheKey()}") {
             EasyMyListPage(state, ::landingHome, {
-                easyDownloadsFromMyList = true
+                downloadsFromMyList = true
                 openDownloadsPane()
             }, openEasyFavorite, toggleFavoriteEntry)
         }
@@ -779,9 +779,6 @@ internal fun DiscoveryScreenHost(
         ) {
             Column(Modifier.fillMaxSize()) {
                 MainContent(Modifier.weight(1f).fillMaxWidth())
-                if (state.offlineDownloadsOpen) MobileLibrarySwitcher(
-                    downloadsSelected = true,
-                    openFavorites = openFavorites, openOfflineDownloads = ::openDownloadsPane)
             }
         }
     }

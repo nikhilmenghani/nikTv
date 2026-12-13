@@ -84,6 +84,8 @@ internal fun DiscoveryBrowseMenu(expanded: Boolean, change: (Boolean) -> Unit,
                 onClick = { change(false); categoryTrigger++ })
             customize?.let { action -> NikDropdownMenuItem(text = { Text("TMDB categories") },
                 onClick = { change(false); action() }) }
+            if (!phone) NikDropdownMenuItem(text = { Text("Downloads") },
+                onClick = { change(false); navigate("Offline") })
             NikDropdownMenuItem(text = { Text("Play on NikTV") }, onClick = { change(false); openLanPlayback() })
             NikDropdownMenuItem(text = { Text("Settings") }, onClick = { change(false); navigate("Settings") })
         }
