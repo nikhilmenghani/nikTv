@@ -161,6 +161,7 @@ internal fun VlcPlayerScreen(
     offlineDownloadProgress: Float? = null,
     offlineDownloadProgressText: String? = null,
     downloadRemovable: Boolean = true,
+    torrentDownloadEnabled: Boolean = false,
     initialSubtitleDelayMs: Long = 0L,
     initialExternalSubtitleFile: File? = null,
     initialExternalSubtitleEnabled: Boolean = initialExternalSubtitleFile != null,
@@ -1831,7 +1832,7 @@ internal fun VlcPlayerScreen(
                                     value = audioTracks.firstOrNull { it.first == selectedAudioTrackId }?.second ?: "Default"
                                 ))
                         }
-                        if (!media.externalPlayback && media.catalogType != CatalogType.LIVE_TV &&
+                        if (torrentDownloadEnabled || !media.externalPlayback && media.catalogType != CatalogType.LIVE_TV &&
                             (onChooseAlternateSource == null || playingDownloadStream(media) != null)) {
                             add(PlayerSettingAction(
                                     kind = PlayerSettingKind.DOWNLOAD,

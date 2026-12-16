@@ -36,17 +36,24 @@ internal object TorrentOfflineDownloads {
 
     suspend fun enqueue(context: Context, identity: String, title: String, source: String,
         fileIndex: Int, fileName: String, sizeBytes: Long, owner: UserScope,
-        genericFile: Boolean = false, destinationPath: String = "NikTV", publicationName: String? = null, parentJobId: String? = null): OfflineDownloadHandle = withContext(Dispatchers.IO) {
+        genericFile: Boolean = false, destinationPath: String = "NikTV", publicationName: String? = null, parentJobId: String? = null,
+        seedPartial: ((File) -> Unit)? = null): OfflineDownloadHandle = withContext(Dispatchers.IO) {
         require(identity.isNotBlank() && identity.length <= 2048 && source.length <= 65536)
         val localFixture = com.nikhil.niktv.BuildConfig.DEBUG && context.packageName.endsWith(".regression") &&
             TorrentDownloadWorker.regressionOptions?.allowLocalDescriptor == true && Uri.parse(source).scheme == "file"
-        require(localFixture || source.startsWith("magnet:?", true) || Uri.parse(source).scheme?.lowercase() in setOf("http", "https")) { "Choose a magnet or HTTPS torrent source" }
+        require(localFixture || TorrentDescriptorStore.owns(context, source) || source.startsWith("magnet:?", true) || Uri.parse(source).scheme?.lowercase() in setOf("http", "https")) { "Choose a magnet or HTTPS torrent source" }
         require(fileName.isNotBlank() && fileName.length <= 4096 && sizeBytes > 0)
         val id = UUID.randomUUID()
         val job = TorrentDownloadJob(id.toString(), identity, title.take(200), source, fileIndex, fileName, sizeBytes, owner,
             genericFile = genericFile, destinationPath = validatedTorrentDownloadDirectory(destinationPath),
             publicationName = publicationName?.take(200), parentJobId = parentJobId?.let { requireNotNull(validId(it)) })
-        synchronized(lock) { save(context, job) }
+        try {
+            seedPartial?.invoke(File(context.filesDir, "torrent_partial/$id"))
+            synchronized(lock) { save(context, job) }
+        } catch (failure: Exception) {
+            deletePartial(context, job.id)
+            throw failure
+        }
         try { schedule(context, job) }
         catch (error: Exception) { synchronized(lock) { save(context, job.copy(state = "failed", error = "Could not queue download")) }; throw error }
         OfflineDownloadHandle(requestId = PREFIX + id, fileType = job.extension.uppercase())

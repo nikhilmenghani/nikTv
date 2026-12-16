@@ -322,6 +322,7 @@ fun PlayerScreen(
     offlineDownloadProgress: Float? = null,
     offlineDownloadProgressText: String? = null,
     downloadRemovable: Boolean = true,
+    torrentDownloadEnabled: Boolean = false,
     onPlayItem: (NikMediaItem) -> Unit = {},
     onPlayQueueItem: ((NikMediaItem, Int) -> Unit)? = null,
     pinnedQueueIds: List<String> = emptyList(),
@@ -526,6 +527,7 @@ fun PlayerScreen(
             offlineDownloadProgress = offlineDownloadProgress,
             offlineDownloadProgressText = offlineDownloadProgressText,
             downloadRemovable = downloadRemovable,
+            torrentDownloadEnabled = torrentDownloadEnabled,
             initialSubtitleDelayMs = subtitleDelayMs,
             initialExternalSubtitleFile = externalSubtitleFile,
             initialExternalSubtitleEnabled = externalSubtitleEnabled,
@@ -2541,7 +2543,7 @@ fun PlayerScreen(
                                     value = audioTracks.firstOrNull { it.group.isTrackSelected(it.trackIndex) }?.label ?: "Default"
                                 ))
                         }
-                        if (!media.externalPlayback && media.catalogType != CatalogType.LIVE_TV &&
+                        if (torrentDownloadEnabled || !media.externalPlayback && media.catalogType != CatalogType.LIVE_TV &&
                             (onChooseAlternateSource == null || playingDownloadStream(media) != null)) {
                             add(PlayerSettingAction(
                                     kind = PlayerSettingKind.DOWNLOAD,

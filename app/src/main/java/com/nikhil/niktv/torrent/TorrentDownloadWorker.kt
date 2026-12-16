@@ -73,7 +73,10 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                             try { TorrentOfflineDownloads.ensureParentActive(applicationContext, job) }
                             catch (cancelled: CancellationException) { transferScope.cancel(cancelled); throw cancelled }
                             last = SystemClock.elapsedRealtime()
-                            val bytes = status.downloadedBytes.coerceIn(0, job.sizeBytes)
+                            // Metadata lookup and disk verification report zero until the native
+                            // session has rebuilt its piece map after a restart.
+                            val bytes = (if (status.stage == "Downloading") status.downloadedBytes
+                                else maxOf(job.bytes, status.downloadedBytes)).coerceIn(0, job.sizeBytes)
                             val percent = (bytes.toDouble() * 100 / job.sizeBytes).toInt().coerceIn(0, 99)
                             val seeds = status.seeds.coerceAtLeast(0)
                             val leeches = (status.peers - seeds).coerceAtLeast(0)

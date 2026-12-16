@@ -57,7 +57,7 @@ internal data class TorrentPortalState(
     val browsingFeeds: Boolean get() = query.isBlank() && directSources == null && homeCollection == null && libraryPage == null && !downloadsOpen
 }
 
-private data class TorrentDownloadTarget(val card: DiscoveryCard?, val episode: TmdbEpisode?, val source: TorrentSource)
+private data class TorrentDownloadTarget(val card: DiscoveryCard?, val episode: TmdbEpisode?, val source: TorrentSource?)
 
 /** Torrent URLs live only in this playback owner; IPTV mappings and sync stay untouched. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -1337,12 +1337,43 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         if (mutable.value.transferPurpose == TorrentTransferPurpose.STREAM && file.media) {
             startFile(selected, file, token); return
         }
-        val target = downloadTarget ?: return
+        queueFile(selected, file, token, downloadTarget ?: return, false)
+    }
+
+    fun playingDownloadInfo(snapshot: TorrentPortalState): OfflineDownloadInfo? {
+        if (snapshot.transfer == null || snapshot.playing?.offlinePlayback != false) return null
+        val identity = snapshot.title?.let { torrentOfflineMediaId(it, snapshot.episode) }
+            ?: "torrent:raw:${engine?.sourceInfoHash.orEmpty()}:${lastFile?.index}"
+        val entry = snapshot.downloads.firstOrNull { it.media.id == identity } ?: return null
+        return snapshot.downloadInfo[entry.key]
+    }
+
+    private var savingStream = false
+
+    fun downloadPlayingTorrent() {
+        val snapshot = mutable.value
+        val selected = engine ?: return
+        val file = lastFile ?: return
+        if (savingStream || snapshot.playing?.offlinePlayback != false) return
+        savingStream = true
+        val token = generation
+        viewModelScope.launch {
+            try {
+                queueFile(selected, file, token, TorrentDownloadTarget(snapshot.title, snapshot.episode, snapshot.selectedSource), true)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { mutable.update { it.copy(notice = "Could not save this stream. Check free space and try again.") } }
+            finally { savingStream = false }
+        }
+    }
+
+    private suspend fun queueFile(selected: TorrentStreamEngine, file: TorrentVideoFile, token: Long,
+        target: TorrentDownloadTarget, keepPlaying: Boolean) {
         val captured = owner ?: return
         val app = getApplication<Application>()
         val card = target.card
-        val metadataHash = selected.sourceInfoHash ?: target.source.infoHash
-        val downloadSource = torrentDownloadInput(target.source, requireNotNull(lastSource))
+        val metadataHash = selected.sourceInfoHash ?: target.source?.infoHash.orEmpty()
+        val resolved = requireNotNull(lastSource)
+        val downloadSource = target.source?.let { torrentDownloadInput(it, resolved) } ?: resolved
         val identity = if (card == null) "torrent:raw:$metadataHash:${file.index}" else torrentOfflineMediaId(card, target.episode)
         val existing = mutable.value.downloads.firstOrNull { it.media.id == identity && it.profileKey == TORRENT_OFFLINE_PROFILE }
         val priorFile = if (!file.media) withContext(Dispatchers.IO) {
@@ -1357,7 +1388,16 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         if (existing != null) {
             val info = withContext(Dispatchers.IO) { OfflineMediaDownloads.info(app, existing.requestId, existing.downloadId) }
             if (token != generation || engine !== selected) return
+            if (keepPlaying && info.status in setOf(OfflineDownloadStatus.PAUSED, OfflineDownloadStatus.FAILED) &&
+                existing.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) {
+                controlTransfer(existing.requestId, true)
+                return
+            }
             if (info.status !in setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)) {
+                if (keepPlaying) {
+                    mutable.update { it.copy(notice = "Already in Torrent downloads.") }
+                    return
+                }
                 stopTransfer()
                 mutable.update { it.copy(files = emptyList(), transfer = null, notice = if (info.status == OfflineDownloadStatus.COMPLETE) "Already available in Offline downloads." else "This video is already downloading.") }
                 return
@@ -1375,7 +1415,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 val title = if (card == null) file.name.substringAfterLast('/')
                     else if (target.episode == null) card.title else "${card.title} · S${target.episode.seasonNumber}:E${target.episode.episodeNumber}"
                 handle = TorrentOfflineDownloads.enqueue(app, identity, title,
-                    downloadSource, file.index, file.name, file.sizeBytes, captured, genericFile = !file.media)
+                    downloadSource, file.index, file.name, file.sizeBytes, captured, genericFile = !file.media,
+                    seedPartial = if (keepPlaying) ({ root -> selected.copyStreamPieces(root, file) }) else null)
                 registration = when {
                     !file.media -> null
                     card == null -> TorrentOfflineLibrary.registerRaw(app, captured, handle!!, file, metadataHash)
@@ -1384,7 +1425,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 if (card?.series == true) TorrentOfflineLibrary.rememberSequence(app, captured, card.id, seasons, cachedSeasons)
             }
             currentCoroutineContext().ensureActive()
-            if (token != generation || engine !== selected) return
+            if (!keepPlaying && (token != generation || engine !== selected)) return
             committed = true
         } finally {
             if (!committed) withContext(NonCancellable + Dispatchers.IO) {
@@ -1392,6 +1433,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 val removed = registration?.let { store.deleteOfflineFiles(listOf(it), captured).isNotEmpty() } == true
                 if (!removed) handle?.let { store.deleteUnreferencedTransfer(it.requestId, it.downloadId, captured) }
             }
+        }
+        if (keepPlaying) {
+            mutable.update { it.copy(notice = "Saved to download queue.") }
+            return
         }
         stopTransfer()
         downloadTarget = null

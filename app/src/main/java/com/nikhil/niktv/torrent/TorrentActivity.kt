@@ -176,9 +176,22 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     if (state.playing != null) {
                         Box(Modifier.fillMaxSize()) {
                             CompositionLocalProvider(LocalPlaybackDownloadProgress provides model.downloadProgress.takeUnless { state.playing!!.offlinePlayback }) {
+                            LaunchedEffect(state.notice) {
+                                state.notice?.let {
+                                    android.widget.Toast.makeText(this@TorrentActivity, it, android.widget.Toast.LENGTH_SHORT).show()
+                                    model.dismissNotice()
+                                }
+                            }
+                            val transferInfo = model.playingDownloadInfo(state)
                             PlayerScreen(state.playing!!, if (offlineDownloadKey != null) ::finish else model::exitPlayer,
                                 model::retry, model::retryDecoder, model::retry,
                                 {}, model::nextEpisode, model::progress, playbackEngine = state.playbackEngine,
+                                torrentDownloadEnabled = !state.playing!!.offlinePlayback && state.transfer != null,
+                                onDownload = model::downloadPlayingTorrent, downloadRemovable = false,
+                                offlineDownloadPresent = transferInfo?.status == OfflineDownloadStatus.COMPLETE,
+                                offlineDownloadInProgress = transferInfo?.status in setOf(OfflineDownloadStatus.QUEUED, OfflineDownloadStatus.DOWNLOADING),
+                                offlineDownloadProgress = transferInfo?.percent?.div(100f),
+                                offlineDownloadProgressText = transferInfo?.progressLabel(),
                                 controlsTimeoutSeconds = controlsTimeout, onControlsTimeoutChanged = { seconds ->
                                     controlsTimeout = seconds
                                     lifecycleScope.launch { playerStore.setPlayerControlsTimeoutSeconds(seconds) }

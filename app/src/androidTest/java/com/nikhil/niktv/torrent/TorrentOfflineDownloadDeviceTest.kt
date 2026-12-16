@@ -161,6 +161,33 @@ class TorrentOfflineDownloadDeviceTest {
         }
     }
 
+    @Test fun playingStreamSeedsOfflineFileWithoutClosingStream() = runBlocking {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val port = InstrumentationRegistry.getArguments().getString("torrent_peer_port")?.toIntOrNull()
+        assumeTrue("Controlled peer required", port != null)
+        val folder = File(context.cacheDir, "stream-copy-${java.util.UUID.randomUUID()}")
+        val engine = TorrentStreamEngine(context, TorrentEngineOptions(discovery = false,
+            peerHost = "127.0.0.1", peerPort = port!!, allowLocalDescriptor = true))
+        try {
+            val source = File(context.filesDir, "series-download-1.torrent")
+            val video = engine.prepare(source.toURI().toString()).single()
+            val url = engine.play(video.index)
+            engine.copyStreamPieces(folder, video)
+            val copy = File(folder, video.name)
+            assertTrue(copy.length() >= 32768)
+            val prefix = copy.inputStream().use { it.readBytes().copyOf(32768) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(prefix).joinToString("") { "%02x".format(it) }
+            assertEquals(InstrumentationRegistry.getArguments().getString("torrent_prefix_sha256"), digest)
+            assertTrue(url.isNotBlank())
+            assertNull(engine.status.value.error)
+        } finally {
+            engine.closeAndAwait()
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
     @Test fun twoEpisodeWorkersPauseResumeAndPublishVerifiedSeekableFiles() = checkEpisodeWorkers(headless = false)
 
     @Test fun twoNativeEpisodeWorkersPublishAndDecodeWithoutAWindow() = checkEpisodeWorkers(headless = true)

@@ -436,6 +436,37 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
         }
     }
 
+    // Snapshot only known pieces. The independent worker rechecks all bytes against
+    // the torrent hashes, including partially flushed pieces and file boundaries.
+    internal fun copyStreamPieces(root: File, file: TorrentVideoFile) {
+        if (selected != file || closed.get()) return
+        val dir = cache ?: return
+        val input = File(dir, file.name).canonicalFile
+        val output = File(root, file.name).canonicalFile
+        require(input.path.startsWith(dir.canonicalPath + File.separator) && output.path.startsWith(root.canonicalPath + File.separator))
+        val ranges = synchronized(pieceBitsLock) {
+            verifiedTorrentRanges(verifiedPieces, selectedOffset, file.sizeBytes, pieceLength)
+        }
+        if (ranges.isEmpty() || !input.isFile) return
+        output.parentFile?.mkdirs()
+        RandomAccessFile(input, "r").use { reader ->
+            RandomAccessFile(output, "rw").use { writer ->
+                val buffer = ByteArray(128 * 1024)
+                for (range in ranges) {
+                    reader.seek(range.startBytes)
+                    writer.seek(range.startBytes)
+                    var left = range.endExclusiveBytes - range.startBytes
+                    while (left > 0) {
+                        val count = reader.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                        if (count < 0) break
+                        writer.write(buffer, 0, count)
+                        left -= count
+                    }
+                }
+            }
+        }
+    }
+
     /** For background jobs: return only after every selected byte is verified and persisted. */
     suspend fun completedFile(): File = withContext(Dispatchers.IO) {
         val file = requireNotNull(selected) { "Choose a video before downloading" }
