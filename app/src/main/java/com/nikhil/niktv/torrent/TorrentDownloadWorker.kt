@@ -22,6 +22,12 @@ import java.io.IOException
 
 /** Foreground, process-independent native download. No loopback URL is persisted. */
 class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val key = requireNotNull(inputData.getString(KEY_JOB))
+        val job = withContext(Dispatchers.IO) { requireNotNull(TorrentOfflineDownloads.load(applicationContext, key)) }
+        return notification(job, 0, job.bytes, waiting = true)
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val jobId = inputData.getString(KEY_JOB) ?: return@withContext Result.failure()
         val job = TorrentOfflineDownloads.claim(applicationContext, jobId, inputData.getLong(KEY_GENERATION, 0)) ?: return@withContext Result.failure()
@@ -97,10 +103,13 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             TorrentOfflineDownloads.update(applicationContext, jobId, "queued", generation = job.generation)
             throw cancelled
         } catch (failure: Exception) {
-            val retry = failure is IOException && runAttemptCount < 2
+            // Android can defer foreground promotion when the user leaves immediately after enqueue.
+            val restricted = generateSequence<Throwable>(failure) { it.cause }.take(6)
+                .any { it.javaClass.simpleName == "ForegroundServiceStartNotAllowedException" }
+            val retry = (failure is IOException || restricted) && runAttemptCount < 5
             discardPartial = false // Preserve hash-verified pieces for explicit resume after failures.
             TorrentOfflineDownloads.update(applicationContext, jobId, if (retry) "queued" else "failed",
-                engine?.status?.value?.downloadedBytes ?: 0, "Download interrupted. Resume or choose another source.", generation = job.generation)
+                engine?.status?.value?.downloadedBytes?.takeIf { it > 0 } ?: -1, "Download interrupted. Resume or choose another source.", generation = job.generation)
             if (retry) Result.retry() else Result.failure()
         } finally {
             withContext(NonCancellable) {

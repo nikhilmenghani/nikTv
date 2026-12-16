@@ -501,7 +501,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             iconOnly = true, onClick = ::back)
                         Text("Torrent downloads", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         if (offlineDownloads != null) TorrentButton("Manage queue", Icons.Default.Download,
-                            Modifier.height(40.dp).then(entryModifier("download-queue")), onClick = {
+                            Modifier.height(44.dp).then(entryModifier("download-queue")), iconOnly = phone, onClick = {
                                 model.focusRestored()
                                 navigate { queueOpen = true }
                             })
@@ -514,68 +514,92 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         items(state.downloads, key = { it.key }) { download ->
                             val info = state.downloadInfo[download.key]
                             val complete = info?.status == OfflineDownloadStatus.COMPLETE
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .055f)) {
-                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    download.media.logo?.let { AsyncImage(it, null, Modifier.size(64.dp, 80.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(download.series?.title ?: download.media.title, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        if (download.series != null) Text(download.media.title, fontSize = 12.sp, lineHeight = 16.sp, color = Color.LightGray)
-                                        Text(info?.status?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Checking download…", fontSize = 11.sp, color = Color.LightGray)
-                                        info?.let { progress ->
-                                            Text("${torrentSize(progress.bytesDownloaded)} / ${torrentSize(progress.totalBytes ?: 0L)} · ${progress.percent?.toInt() ?: 0}%",
-                                                fontSize = 11.sp, color = Color.LightGray)
-                                            if (!complete && progress.seeders != null) Text(
-                                                "${torrentSize(progress.bytesPerSecond ?: 0L)}/s · ${progress.seeders} seeders · ${progress.leechers ?: 0} leechers (connected)",
-                                                fontSize = 11.sp, color = Color.LightGray)
-                                        }
-                                        info?.percent?.let { percent ->
-                                            if (!complete) LinearProgressIndicator(progress = { (percent / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF20232E)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        download.media.logo?.let { AsyncImage(it, null, Modifier.size(64.dp, 80.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(download.series?.title ?: download.media.title, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            if (download.series != null) Text(download.media.title, fontSize = 12.sp, lineHeight = 16.sp, color = Color.LightGray)
+                                            Text(info?.status?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Checking download…", fontSize = 12.sp, lineHeight = 16.sp, color = Color.LightGray)
+                                            info?.let { progress ->
+                                                Text("${torrentSize(progress.bytesDownloaded)} / ${torrentSize(progress.totalBytes ?: 0L)} · ${progress.percent?.toInt() ?: 0}%",
+                                                    fontSize = 12.sp, lineHeight = 16.sp, color = Color.LightGray)
+                                                if (progress.status == OfflineDownloadStatus.DOWNLOADING && progress.seeders != null) Text(
+                                                    "${torrentSize(progress.bytesPerSecond ?: 0L)}/s · ${progress.seeders} seeders · ${progress.leechers ?: 0} leechers",
+                                                    fontSize = 12.sp, lineHeight = 16.sp, color = Color.LightGray)
+                                            }
+                                            info?.percent?.let { percent ->
+                                                if (!complete) LinearProgressIndicator(progress = { (percent / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                                            }
                                         }
                                     }
-                                    TorrentButton("Play download", Icons.Default.PlayArrow, Modifier.size(40.dp).then(entryModifier("download:${download.key}")),
-                                        iconOnly = true, enabled = complete, onClick = { navigate { model.playDownload(download) } })
-                                    val redownload = com.nikhil.niktv.ui.LocalRedownloadOffline.current
-                                    var downloadOptions by remember { mutableStateOf(false) }
-                                    val moreFocus = remember { FocusRequester() }
-                                    fun closeDownloadOptions() { downloadOptions = false; runCatching { moreFocus.requestFocus() } }
-                                    TorrentButton("Download options", Icons.Default.MoreVert, Modifier.size(40.dp).focusRequester(moreFocus), iconOnly = true,
-                                        onClick = { downloadOptions = true })
-                                    TileActionsDropdown(downloadOptions, ::closeDownloadOptions) {
-                                        redownload?.let { action -> NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { closeDownloadOptions(); action(download) }) }
-                                        NikDropdownMenuItem(text = { Text("Delete download") }, onClick = {
-                                            closeDownloadOptions()
-                                            runCatching { requester("downloads-back").requestFocus() }; model.removeDownload(download)
-                                        })
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                                        val request = download.requestId
+                                        val status = info?.status
+                                        if (request.startsWith(TorrentOfflineDownloads.PREFIX) && status != null && !complete && status != OfflineDownloadStatus.MISSING) {
+                                            val resume = status == OfflineDownloadStatus.PAUSED || status == OfflineDownloadStatus.FAILED
+                                            TorrentButton(if (resume) "Resume" else "Pause", if (resume) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                                Modifier.height(44.dp).then(entryModifier("download:${download.key}")), onClick = { model.controlTransfer(request, resume) })
+                                        }
+                                        if (complete) {
+                                            TorrentButton("Play download", Icons.Default.PlayArrow, Modifier.size(44.dp).then(entryModifier("download:${download.key}")),
+                                                iconOnly = true, enabled = complete, onClick = { navigate { model.playDownload(download) } })
+                                        }
+                                        val redownload = com.nikhil.niktv.ui.LocalRedownloadOffline.current
+                                        var downloadOptions by remember { mutableStateOf(false) }
+                                        val moreFocus = remember { FocusRequester() }
+                                        fun closeDownloadOptions() { downloadOptions = false; runCatching { moreFocus.requestFocus() } }
+                                        TorrentButton("Download options", Icons.Default.MoreVert, Modifier.size(44.dp).focusRequester(moreFocus), iconOnly = true,
+                                            onClick = { downloadOptions = true })
+                                        TileActionsDropdown(downloadOptions, ::closeDownloadOptions) {
+                                            redownload?.let { action -> NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { closeDownloadOptions(); action(download) }) }
+                                            NikDropdownMenuItem(text = { Text("Delete download") }, onClick = {
+                                                closeDownloadOptions()
+                                                runCatching { requester("downloads-back").requestFocus() }; model.removeDownload(download)
+                                            })
+                                        }
+                                        if (complete) TorrentButton("Share download", Icons.Default.Share, Modifier.size(44.dp), iconOnly = true,
+                                            enabled = complete, onClick = { model.shareDownload(download) })
                                     }
-                                    TorrentButton("Share download", Icons.Default.Share, Modifier.size(40.dp), iconOnly = true,
-                                        enabled = complete, onClick = { model.shareDownload(download) })
                                 }
                             }
                         }
                         items(state.fileDownloads, key = { "file:${it.id}" }) { file ->
                             val complete = file.state == "complete"
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .055f)) {
-                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Default.Description, null, Modifier.size(28.dp), tint = Color.LightGray)
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(file.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                                        Text(file.error ?: "${file.state.replaceFirstChar(Char::uppercase)} · ${torrentSize(file.bytes)} / ${torrentSize(file.sizeBytes)}",
-                                            style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
-                                        if (!complete && file.state == "downloading") Text(
-                                            "${(file.bytes.toDouble() * 100 / file.sizeBytes).toInt().coerceIn(0, 99)}% · ${torrentSize(file.bytesPerSecond)}/s · ${file.seeders} seeders · ${file.leechers} leechers (connected)",
-                                            style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
-                                        if (!complete && file.state != "failed") LinearProgressIndicator(
-                                            progress = { (file.bytes.toDouble() / file.sizeBytes).toFloat().coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth())
+                            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF20232E)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(Icons.Default.Description, null, Modifier.size(28.dp), tint = Color.LightGray)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(file.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                            Text(file.error ?: "${file.state.replaceFirstChar(Char::uppercase)} · ${torrentSize(file.bytes)} / ${torrentSize(file.sizeBytes)}",
+                                                style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
+                                            if (!complete && file.state == "downloading") Text(
+                                                "${(file.bytes.toDouble() * 100 / file.sizeBytes).toInt().coerceIn(0, 99)}% · ${torrentSize(file.bytesPerSecond)}/s · ${file.seeders} seeders · ${file.leechers} leechers",
+                                                style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
+                                            if (!complete && file.state != "failed") LinearProgressIndicator(
+                                                progress = { (file.bytes.toDouble() / file.sizeBytes).toFloat().coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth())
+                                        }
                                     }
-                                    TorrentButton("Open file", Icons.Default.OpenInNew, Modifier.size(40.dp), iconOnly = true,
-                                        enabled = complete, onClick = { model.openFileDownload(file) })
-                                    TorrentButton("Share file", Icons.Default.Share, Modifier.size(40.dp), iconOnly = true,
-                                        enabled = complete, onClick = { model.shareFileDownload(file) })
-                                    TorrentButton("Delete file", Icons.Default.Delete, Modifier.size(40.dp), iconOnly = true,
-                                        onClick = { runCatching { requester("downloads-back").requestFocus() }; model.removeFileDownload(file) })
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                                        if (!complete && file.state != "cancelled") {
+                                            val resume = file.state in setOf("paused", "stopped", "failed")
+                                            TorrentButton(if (resume) "Resume" else "Pause", if (resume) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                                Modifier.height(44.dp), onClick = { model.controlTransfer(TorrentOfflineDownloads.PREFIX + file.id, resume) })
+                                        }
+                                        if (complete) {
+                                            TorrentButton("Open file", Icons.Default.OpenInNew, Modifier.size(44.dp), iconOnly = true,
+                                                enabled = complete, onClick = { model.openFileDownload(file) })
+                                            TorrentButton("Share file", Icons.Default.Share, Modifier.size(44.dp), iconOnly = true,
+                                                enabled = complete, onClick = { model.shareFileDownload(file) })
+                                        }
+                                        TorrentButton("Delete file", Icons.Default.Delete, Modifier.size(44.dp), iconOnly = true,
+                                            onClick = { runCatching { requester("downloads-back").requestFocus() }; model.removeFileDownload(file) })
+                                    }
                                 }
                             }
                         }

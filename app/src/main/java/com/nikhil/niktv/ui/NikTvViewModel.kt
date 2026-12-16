@@ -507,7 +507,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         viewModelScope.launch(Dispatchers.Default) {
             userSyncStore.selectedScope.collectLatest { owner ->
                 val reader = OfflineDownloadStatusReader()
-                (owner?.let(store::scoped) ?: store).offlineDownloads.collectLatest library@ { downloads ->
+                (owner?.let(store::scoped) ?: store).offlineDownloads
+                    .combine(OfflineDownloadSnapshots.refreshRequests) { rows, _ -> rows }
+                    .collectLatest library@ { downloads ->
                     if (owner != store.captureScope()) return@library
                     _state.update { it.copy(offlineDownloads = downloads) }
                     var firstRead = true

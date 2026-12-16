@@ -25,6 +25,10 @@ internal data class ViewerDownloadSnapshot(val owner: UserScope?, val infos: Map
 }
 
 internal object OfflineDownloadSnapshots {
+    private val refresh = MutableStateFlow(0L)
+    val refreshRequests = refresh.asStateFlow()
+    fun requestRefresh() { refresh.value++ }
+
     private val mutableState = MutableStateFlow(ViewerDownloadSnapshot(null, emptyMap()))
     val state = mutableState.asStateFlow()
     fun publish(value: ViewerDownloadSnapshot) { mutableState.value = value }

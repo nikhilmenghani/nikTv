@@ -262,6 +262,9 @@ internal object TorrentOfflineDownloads {
 
     private fun schedule(context: Context, job: TorrentDownloadJob) {
         val work = OneTimeWorkRequestBuilder<TorrentDownloadWorker>().setId(UUID.fromString(job.workId))
+            .apply {
+                if (job.parentJobId == null) setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            }
             .setInputData(workDataOf(TorrentDownloadWorker.KEY_JOB to job.id, TorrentDownloadWorker.KEY_GENERATION to job.generation))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()

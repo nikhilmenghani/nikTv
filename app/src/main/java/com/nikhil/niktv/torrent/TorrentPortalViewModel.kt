@@ -427,6 +427,27 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         }
     }
 
+    fun controlTransfer(request: String, resume: Boolean) {
+        val captured = owner ?: return
+        if (!request.startsWith(TorrentOfflineDownloads.PREFIX)) return
+        viewModelScope.launch {
+            try {
+                val job = withContext(Dispatchers.IO) {
+                    TorrentOfflineDownloads.load(getApplication(), request.removePrefix(TorrentOfflineDownloads.PREFIX))
+                } ?: return@launch
+                if (job.owner != captured) return@launch
+                if (job.parentJobId != null) {
+                    mutable.update { it.copy(notice = "Use Manage queue to control this series download.") }
+                    return@launch
+                }
+                if (resume) TorrentOfflineDownloads.resume(getApplication(), request, captured)
+                else TorrentOfflineDownloads.pause(getApplication(), request, captured)
+                if (job.genericFile) refreshFileDownloads() else OfflineDownloadSnapshots.requestRefresh()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { mutable.update { it.copy(notice = "Could not update download. Please try again.") } }
+        }
+    }
+
     fun removeDownload(entry: OfflineMediaDownload) {
         val captured = owner ?: return
         if (mutable.value.downloads.none { it.key == entry.key && it.requestId == entry.requestId }) return
