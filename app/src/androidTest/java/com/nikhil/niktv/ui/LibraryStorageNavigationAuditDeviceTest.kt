@@ -183,7 +183,7 @@ class LibraryStorageNavigationAuditDeviceTest {
         val removals = AtomicInteger()
         val closed = mutableStateOf(false)
         val browsing = mutableStateOf<FavoriteKind?>(null)
-        val phone = usesDiscoveryPhoneLayout(ins.targetContext.resources.configuration.smallestScreenWidthDp,
+        val phone = usesDiscoveryPhoneLayout(ins.targetContext.resources.configuration,
             ins.targetContext.isTvLikeDevice(ins.targetContext.resources.configuration))
         try {
             main { activity.setContent { MaterialTheme(colorScheme = NikColors) { Surface(Modifier.fillMaxSize()) {

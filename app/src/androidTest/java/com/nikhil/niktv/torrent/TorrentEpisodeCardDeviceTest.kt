@@ -85,6 +85,17 @@ class TorrentEpisodeCardDeviceTest {
                     }}
                 }}
                 await("Both actual episode cards are mounted"){nodes().any{it.contentDescription?.toString()=="Torrent card"}}
+                // Allow the orientation change and system-bar insets to settle before measuring.
+                var previousBounds: Rect? = null
+                var steady = 0
+                await("Both cards have settled at the same size") {
+                    val torrent = bounds("Torrent card")
+                    val iptv = bounds("IPTV card")
+                    steady = if (torrent == previousBounds && torrent.width() == iptv.width() &&
+                        torrent.height() == iptv.height()) steady + 1 else 0
+                    previousBounds = torrent
+                    steady >= 3
+                }
                 val original=bounds("Torrent card")
                 assertEquals("Portal cards have equal width",bounds("IPTV card").width(),original.width())
                 assertEquals("Portal cards have equal height",bounds("IPTV card").height(),original.height())

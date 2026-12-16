@@ -122,11 +122,13 @@ internal fun PortalOptionsButton(label: String, modifier: Modifier = Modifier, s
 
 @Composable
 internal fun PortalOptionsMenu(expanded: Boolean, close: () -> Unit, modifier: Modifier = Modifier,
+    initialFocus: androidx.compose.ui.focus.FocusRequester? = null,
     content: @Composable ColumnScope.() -> Unit) {
     NikMenuSheet(expanded,
         close,
         modifier = modifier,
         title = "Menu",
+        initialFocus = initialFocus,
         sheetWidth = com.nikhil.niktv.ui.actionOptionsSheetWidth(),
         content = content)
 }

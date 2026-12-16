@@ -82,7 +82,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
                 modifier = modifier.focusRequester(menuFocus)
                     .downFromHeader(), open = { expanded = true })
             PortalOptionsMenu(expanded, { close() },
-                modifier = Modifier.initialFocusEntry(firstAction)) {
+                initialFocus = firstAction) {
                 actions.filter { phone || it !== searchAction }.forEachIndexed { index, action ->
                     NikDropdownMenuItem(text = { Text(action.label, color = Color.White) },
                         leadingIcon = { Icon(action.icon, null, tint = Color.White) },

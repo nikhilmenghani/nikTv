@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import com.nikhil.niktv.discovery.PortalOptionsButton
 import com.nikhil.niktv.discovery.PortalOptionsMenu
 import com.nikhil.niktv.ui.NikDropdownMenuItem
-import com.nikhil.niktv.ui.initialFocusEntry
 
 /** Detail-only options share the same menu surface and remote behavior as the portal. */
 @Composable
@@ -47,7 +46,7 @@ internal fun TorrentSeriesDetailOptions(prefetchEnabled: Boolean, canPrefetch: B
             restoreOrigin = false
             open = true
         }
-        if (open) PortalOptionsMenu(true, ::close, Modifier.initialFocusEntry(menuEntry)) {
+        if (open) PortalOptionsMenu(true, ::close, initialFocus = menuEntry) {
             NikDropdownMenuItem(text = { Text("Open magnet or torrent") },
                 modifier = Modifier.focusRequester(menuEntry),
                 leadingIcon = { Icon(Icons.Default.Link, null) },

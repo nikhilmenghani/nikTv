@@ -186,7 +186,7 @@ private fun <T> StorageSelector(label: String, selected: T, choices: List<Pair<T
         }
         if (expanded) {
             val entry = remember { FocusRequester() }
-            PortalOptionsMenu(true, { expanded = false }, Modifier.initialFocusEntry(entry)) {
+            PortalOptionsMenu(true, { expanded = false }, initialFocus = entry) {
                 choices.forEach { (value, title) ->
                     NikDropdownMenuItem(text = { Text(title) }, modifier = if (value == selected) Modifier.focusRequester(entry) else Modifier,
                         trailingIcon = if (value == selected) ({ Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }) else null,

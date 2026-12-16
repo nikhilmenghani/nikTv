@@ -65,6 +65,13 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     ranked.forEach { if (it.key !in order) order[it.key] = order.size }
     val rows = if (sort == TorrentSourceSort.RECOMMENDED) ranked.sortedBy { order.getValue(it.key) }
         else sortedTorrentPlaybackSources(filtered, sort)
+    // Keep the chosen release in view after filtering. Late arrivals alone
+    // must never move the viewport or reclaim focus from the footer.
+    LaunchedEffect(session, provider, quality, sort) {
+        playReturnKey = null
+        val index = rows.indexOfFirst { it.key == state.selectedSource?.key }
+        grid.scrollToItem(if (index > 0) index + (if (short) 1 else 0) else 0)
+    }
     val sourceCount = "${rows.size} ${if (rows.size == 1) "source" else "sources"}"
     val searching = !state.sourceSearchStopped && state.loading != null
     val total = sources.providerChoices().size

@@ -537,14 +537,14 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                                         val request = download.requestId
                                         val status = info?.status
-                                        if (request.startsWith(TorrentOfflineDownloads.PREFIX) && status != null && !complete && status != OfflineDownloadStatus.MISSING) {
+                                        if (complete || request.startsWith(TorrentOfflineDownloads.PREFIX) && status != null && status != OfflineDownloadStatus.MISSING) {
                                             val resume = status == OfflineDownloadStatus.PAUSED || status == OfflineDownloadStatus.FAILED
-                                            TorrentButton(if (resume) "Resume" else "Pause", if (resume) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                                Modifier.height(44.dp).then(entryModifier("download:${download.key}")), onClick = { model.controlTransfer(request, resume) })
-                                        }
-                                        if (complete) {
-                                            TorrentButton("Play download", Icons.Default.PlayArrow, Modifier.size(44.dp).then(entryModifier("download:${download.key}")),
-                                                iconOnly = true, enabled = complete, onClick = { navigate { model.playDownload(download) } })
+                                            TorrentButton(when { complete -> "Play"; resume -> "Resume"; else -> "Pause" },
+                                                if (complete || resume) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                                Modifier.height(44.dp).then(entryModifier("download:${download.key}")), onClick = {
+                                                    if (complete) navigate { model.playDownload(download) }
+                                                    else model.controlTransfer(request, resume)
+                                                })
                                         }
                                         val redownload = com.nikhil.niktv.ui.LocalRedownloadOffline.current
                                         var downloadOptions by remember { mutableStateOf(false) }
@@ -586,14 +586,16 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                         }
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                                        if (!complete && file.state != "cancelled") {
+                                        if (file.state != "cancelled") {
                                             val resume = file.state in setOf("paused", "stopped", "failed")
-                                            TorrentButton(if (resume) "Resume" else "Pause", if (resume) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                                Modifier.height(44.dp), onClick = { model.controlTransfer(TorrentOfflineDownloads.PREFIX + file.id, resume) })
+                                            TorrentButton(when { complete -> "Open"; resume -> "Resume"; else -> "Pause" },
+                                                when { complete -> Icons.Default.OpenInNew; resume -> Icons.Default.PlayArrow; else -> Icons.Default.Pause },
+                                                Modifier.height(44.dp), onClick = {
+                                                    if (complete) model.openFileDownload(file)
+                                                    else model.controlTransfer(TorrentOfflineDownloads.PREFIX + file.id, resume)
+                                                })
                                         }
                                         if (complete) {
-                                            TorrentButton("Open file", Icons.Default.OpenInNew, Modifier.size(44.dp), iconOnly = true,
-                                                enabled = complete, onClick = { model.openFileDownload(file) })
                                             TorrentButton("Share file", Icons.Default.Share, Modifier.size(44.dp), iconOnly = true,
                                                 enabled = complete, onClick = { model.shareFileDownload(file) })
                                         }

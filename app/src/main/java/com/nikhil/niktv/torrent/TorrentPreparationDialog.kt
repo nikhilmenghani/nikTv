@@ -69,7 +69,9 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
         scope.launch {
             filesScroll.scrollToItem(index + 1)
             withFrameNanos { }
-            targets[file.index]?.requestFocus()
+            if (state.files.getOrNull(index)?.index == file.index) {
+                runCatching { targets[file.index]?.requestFocus() }
+            }
         }
     }
     fun Modifier.footerNavigation() = onPreviewKeyEvent {
@@ -85,7 +87,7 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
             .initialFocusEntry(cancelFocus), shape = RoundedCornerShape(16.dp),
             color = Color(0xF5171B24), contentColor = Color.White, border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
             Column(Modifier.padding(if (short) 12.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 12.dp)) {
-                Text(if (choosing) { if (download) "Choose file to download" else "Choose file" }
+                Text(if (choosing) { if (download) "Choose file to download" else if (state.files.all { it.media }) "Choose video" else "Choose file" }
                     else if (download) "Preparing download" else "Preparing stream",
                     fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Short lists wrap their contents; only this body scrolls, leaving actions visible.
@@ -106,17 +108,16 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                             transfer?.let {
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Saved data ${torrentSize(it.downloadedBytes)} / ${torrentSize(it.totalBytes)}", fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
-                                    Text("${torrentSize(it.downloadBytesPerSecond)}/s · ${it.seeds} seeders · ${(it.peers - it.seeds).coerceAtLeast(0)} leechers connected",
+                                    if (!checking) Text("${torrentSize(it.downloadBytesPerSecond)}/s · ${it.seeds} seeders · ${(it.peers - it.seeds).coerceAtLeast(0)} leechers connected",
                                         fontSize = 12.sp, color = Color.White.copy(alpha = .6f))
                                 }
                                 if (buffering) Text("Playback buffer ${torrentSize(it.startupReadyBytes)} / ${torrentSize(it.startupTargetBytes)} verified",
                                     fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
                                 it.storageWarning?.let { warning -> Text(warning, fontSize = 12.sp, color = Color(0xFFFFD79A)) }
                             }
-                            if (state.loading != null && failure == null) {
+                            if (state.loading != null && failure == null && !checking) {
                                 val explanation = when {
                                     stage.startsWith("Resolving") -> "Getting the magnet link and optional download sources from the provider."
-                                    checking -> "Checking saved pieces on disk before reusing them."
                                     buffering -> "Waiting for the first video pieces to arrive and finish writing to disk."
                                     stage.contains("metadata", true) || stage.contains("Connecting", true) -> "Finding peers and retrieving the torrent's file list."
                                     else -> "Preparing the selected file for playback."
