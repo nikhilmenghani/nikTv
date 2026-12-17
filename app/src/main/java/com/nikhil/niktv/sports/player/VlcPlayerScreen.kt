@@ -1983,7 +1983,7 @@ internal fun VlcPlayerScreen(
                                         scaleOnFocus = false
                                     ) { controlsFocused = it }
                             )
-                        } else {
+                        } else if (media.catalogType == CatalogType.LIVE_TV) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
