@@ -379,6 +379,23 @@ internal fun OfflineDownloadsScreen(
                                 }, entry.fileType.takeIf { it.isNotBlank() }).joinToString(" · "),
                             icon = Icons.Default.DownloadDone,
                             playable = complete,
+                            resume = if (owner != null && entry.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX) &&
+                                info.status in setOf(OfflineDownloadStatus.PAUSED, OfflineDownloadStatus.FAILED)) ({
+                                scope.launch {
+                                    try {
+                                        val downloads = com.nikhil.niktv.torrent.TorrentOfflineDownloads
+                                        val job = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            downloads.load(context, entry.requestId.removePrefix(downloads.PREFIX))
+                                        }
+                                        if (job?.parentJobId != null) Toast.makeText(context, "Resume this series from Manage queue.", Toast.LENGTH_SHORT).show()
+                                        else {
+                                            downloads.resume(context, entry.requestId, owner)
+                                            OfflineDownloadSnapshots.requestRefresh()
+                                        }
+                                    } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                                    catch (_: Exception) { Toast.makeText(context, "Unable to resume download.", Toast.LENGTH_SHORT).show() }
+                                }
+                            }) else null,
                             initialFocus = entryFocusRequester.takeIf { entry.key == firstEntryKey },
                             playModifier = returningTile.modifier,
                             play = returningTile.open,
@@ -529,7 +546,7 @@ private fun shareOfflineVideo(context: Context, uri: android.net.Uri, title: Str
 private fun OfflineMediaCard(
     title: String, subtitle: String, detail: String, icon: ImageVector,
     playable: Boolean, initialFocus: FocusRequester?, playModifier: Modifier,
-    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, redownload: (() -> Unit)? = null
+    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, resume: (() -> Unit)? = null, redownload: (() -> Unit)? = null
 ) {
     val playFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
@@ -557,13 +574,13 @@ private fun OfflineMediaCard(
             }
             HorizontalDivider(color = Color.White.copy(alpha = .09f))
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NikTvPrimaryActionButton(onClick = play, enabled = playable,
+                NikTvPrimaryActionButton(onClick = resume ?: play, enabled = playable || resume != null,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).then(playModifier)
-                        .then(if (playable && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
-                        .focusRequester(playFocus).focusProperties { right = shareFocus }) {
+                        .then(if ((playable || resume != null) && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
+                        .focusRequester(playFocus).focusProperties { right = if (playable) shareFocus else deleteFocus }) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp)); Text("Play", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.width(4.dp)); Text(if (resume != null) "Resume" else "Play", style = MaterialTheme.typography.labelMedium)
                 }
                 NikTvSecondaryActionButton(onClick = share, enabled = playable,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
@@ -574,8 +591,8 @@ private fun OfflineMediaCard(
                 NikTvSecondaryActionButton(onClick = { if (redownload != null) options = true else remove() },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f)
-                        .then(if (!playable && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
-                        .focusRequester(deleteFocus).focusProperties { if (playable) left = shareFocus }) {
+                        .then(if (!playable && resume == null && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
+                        .focusRequester(deleteFocus).focusProperties { if (playable) left = shareFocus else if (resume != null) left = playFocus }) {
                     Icon(if (redownload != null) Icons.Default.MoreVert else Icons.Default.DeleteOutline, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp)); Text(if (redownload != null) "More" else "Remove", style = MaterialTheme.typography.labelMedium)
                 }

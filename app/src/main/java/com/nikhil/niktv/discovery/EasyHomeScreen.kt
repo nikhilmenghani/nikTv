@@ -193,8 +193,10 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
             .firstOrNull { it.viewAllKey() == returningKey }
             ?.let { sections[it]?.keys?.take(EASY_HOME_PREVIEW_SIZE)?.lastOrNull() }
     }
-    val initialAction = remember {
-        if (returnTo == EasyHomeAction.RESUME) EasyHomeAction.LIVE else returnTo
+    val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
+    val easyHomeDestinations = easyHomeDestinations.filter { it.label !in blocked }
+    val initialAction = remember(blocked) {
+        if (returnTo !in easyHomeDestinations) easyHomeDestinations.first() else returnTo
     }
     val initialTarget = if (restored != null) restoredRequester else requesters.getValue(initialAction)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = keys.indexOf(restored).coerceAtLeast(0))
@@ -279,7 +281,7 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
                             EasyMediaTile(media.entry, media.open, media.actions.orEmpty(), modifier) {
                                 if (remote) focusEasyNeighbour(keys.filter { it in tileRequesters }, key,
                                     { tileRequesters[it]?.requestFocus() == true }) {
-                                    requesters[EasyHomeAction.LIVE]?.requestFocus()
+                                    requesters[easyHomeDestinations.first()]?.requestFocus()
                                 }
                             }
                         }

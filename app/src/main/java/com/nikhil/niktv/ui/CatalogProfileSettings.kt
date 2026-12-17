@@ -126,7 +126,9 @@ internal fun CatalogProfileSettings(
                 CatalogScanPreferences.hours(context, id, value)
                 SearchMetadataSyncScheduler.configureProfile(context, profile)
             }, "Append new pages and resume incomplete scans for this portal on this device. Android may delay background work.")
-        SettingsLinkRow(SettingsPage.CATALOG_MEDIA_TYPES, "Live TV, movies & series")
+        val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
+        val types = listOf("Live TV", "Movies", "Series").filterNot { it in blocked }
+        if (types.isNotEmpty()) SettingsLinkRow(SettingsPage.CATALOG_MEDIA_TYPES, types.joinToString())
         SettingsLinkRow(SettingsPage.CATALOG_TOOLS, "Checkpoints & saved database")
     }
     if (CatalogPreferences.CLOUD_BACKUP_AVAILABLE && page == SettingsPage.CATALOG_TOOLS) BackupSettingsActionRow(Icons.Default.CloudDownload, "Restore a catalog checkpoint",

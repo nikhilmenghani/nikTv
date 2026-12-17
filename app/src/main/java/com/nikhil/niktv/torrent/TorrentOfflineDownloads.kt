@@ -26,6 +26,13 @@ internal data class TorrentDownloadJob(
 }
 
 /** Device-local ownership records. Source URLs never enter synced profile metadata or WorkData. */
+internal fun TorrentDownloadJob.samePayload(input: String, file: TorrentVideoFile): Boolean {
+    if (file.index != fileIndex || file.name != fileName || file.sizeBytes != sizeBytes) return false
+    if (source == input) return true
+    val hash = torrentMagnetHash(source) ?: return false
+    return hash == torrentMagnetHash(input)
+}
+
 internal object TorrentOfflineDownloads {
     const val PREFIX = "torrent-download:"
     private val lock = Any()

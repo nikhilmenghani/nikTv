@@ -12,13 +12,13 @@ data class GlobalSearchCheckpoint(val pending: List<SearchCursorCheckpoint>, val
 
 /** Session-local cursors. Never assume that three providers' media types share a page number. */
 class GlobalSearchPager(private val exhaustiveCategories: Boolean = false, checkpoint: GlobalSearchCheckpoint? = null,
-    initialItems: List<MediaItem> = emptyList()) {
+    initialItems: List<MediaItem> = emptyList(), blockedTabs: Set<String> = emptySet()) {
     private data class Cursor(val type: SearchContentType, val category: String, var page: Int = 1,
         val progress: SearchPageProgress = SearchPageProgress(),
         var retry: Boolean = false, val discoveryOnly: Boolean = false)
     private val pending = ArrayDeque<Cursor>().apply {
-        if (checkpoint == null) globalSearchTypes.forEach { add(Cursor(it, "*")) }
-        else checkpoint.pending.forEach { add(Cursor(it.type, it.category, it.page,
+        if (checkpoint == null) globalSearchTypes.filterNot { it.title in blockedTabs }.forEach { add(Cursor(it, "*")) }
+        else checkpoint.pending.filterNot { it.type.title in blockedTabs }.forEach { add(Cursor(it.type, it.category, it.page,
             progress = SearchPageProgress(it.fingerprints), retry = it.retry, discoveryOnly = it.discoveryOnly)) }
     }
     val hasMore: Boolean get() = pending.isNotEmpty()

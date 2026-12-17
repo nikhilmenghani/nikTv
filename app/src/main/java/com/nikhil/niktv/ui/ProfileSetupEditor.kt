@@ -100,10 +100,11 @@ internal fun ProfileSetupForm(initial: ProfileSetupDraft, onDismiss: () -> Unit,
 private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () -> Unit,
     onSave: suspend (ProfileSetupDraft) -> Unit, onDelete: (() -> Unit)?,
     requirePortal: Boolean, openAfterSave: Boolean) {
+    val admin = !initial.existing || rememberProfileAdministration()
     val alwaysOpen = !initial.existing || requirePortal
     var draft by remember {
         val unavailable = initial.portals.filterNot { it.ready }.map { it.key }.toSet()
-        mutableStateOf(initial.copy(enabled = alwaysOpen || initial.enabled, selected = initial.selected - unavailable))
+        mutableStateOf(initial.copy(editingLimits = admin, enabled = alwaysOpen || initial.enabled, selected = initial.selected - unavailable))
     }
     var step by remember { mutableIntStateOf(0) }
     var options by remember { mutableIntStateOf(0) }
@@ -124,12 +125,50 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     val addPortalFocus = remember { FocusRequester() }
     var entryPortal by remember { mutableStateOf<String?>(null) }
     var pendingStepFocus by remember { mutableStateOf(false) }
-    val readyPortals = draft.portals.filter { it.ready }
+    fun visible(key: String) = admin || key !in draft.adminLimits
+    val readyPortals = draft.portals.filter { it.ready && visible(it.key) }
+    val sportsKeys = ProfilePortalAccess.sportsSources.filter(::visible)
+    val sportsDefaults = sportsKeys.filter { it == ProfilePortalAccess.SPORTS || it == ProfilePortalAccess.CRICBUZZ }
+        .ifEmpty { sportsKeys.take(1) }
     val opensDashboard = alwaysOpen || (openAfterSave && draft.enabled)
     val hasPortal = readyPortals.any { it.key in draft.selected } ||
         draft.selected.any { it in ProfilePortalAccess.sportsSources } || ProfilePortalAccess.TORRENTS in draft.selected
     val canSave = !saving && (!opensDashboard || hasPortal)
-    fun change(value: ProfileSetupDraft) { if (!saving) { draft = value; error = null } }
+    fun change(value: ProfileSetupDraft) {
+        if (saving) return
+        draft = if (admin && value.selected != draft.selected) {
+            val removed = if (draft.selected.any { it in ProfilePortalAccess.sportsSources } &&
+                value.selected.none { it in ProfilePortalAccess.sportsSources }) ProfilePortalAccess.sportsSources else emptySet()
+            value.copy(adminLimits = (value.adminLimits + removed + (draft.selected - value.selected)) - (value.selected - draft.selected))
+        } else value
+        error = null
+    }
+    @Composable fun allowHidden(keys: Set<String>) {
+        if (admin && initial.existing && keys.none { it in draft.selected }) {
+            SettingsControlRow("Allow in user settings", modifier = Modifier.padding(start = 16.dp),
+                checked = keys.any { it !in draft.adminLimits },
+                onToggle = { change(draft.copy(adminLimits = if (it) draft.adminLimits - keys else draft.adminLimits + keys)) })
+        }
+    }
+    var tabEditor by remember { mutableStateOf<String?>(null) }
+    @Composable fun tabs(portal: String) {
+        val access = ProfilePortalAccess
+        val current = if (admin) draft.adminLimits else draft.viewerTabs
+        val labels = access.tabs(portal).filter { visible(access.tab(portal, it)) }
+        Column(Modifier.padding(start = 16.dp)) {
+            SettingsControlRow(if (tabEditor == portal) "Hide tab options" else "Choose tabs",
+                description = labels.filter { access.tab(portal, it) !in current }.joinToString(" · "),
+                onClick = { tabEditor = if (tabEditor == portal) null else portal })
+            if (tabEditor == portal) labels.forEach { label ->
+                val key = access.tab(portal, label)
+                SettingsControlRow(label, checked = key !in current, onToggle = { enabled ->
+                    val next = if (enabled) current - key else current + key
+                    if (labels.none { access.tab(portal, it) !in next }) error = "Keep at least one tab or turn off this portal."
+                    else change(if (admin) draft.copy(adminLimits = next) else draft.copy(viewerTabs = next))
+                })
+            }
+        }
+    }
     fun leave() { if (!saving) onDismiss() }
     fun previous() { if (!saving) { keyboard?.hide(); if (step > 0) { pendingStepFocus = remote; step-- } else onDismiss() } }
     fun save(captured: ProfileSetupDraft = draft) {
@@ -211,9 +250,10 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                     Text("Portals for ${draft.profile.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     Text(if (readyPortals.isEmpty()) "Add an IPTV portal or select an available service below."
                                         else "Select the portals this profile can use.", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
-                                    NikTvSecondaryActionButton({ addingPortal = true }, Modifier.fillMaxWidth().focusRequester(addPortalFocus)) {
+                                    if (admin) NikTvSecondaryActionButton({ addingPortal = true }, Modifier.fillMaxWidth().focusRequester(addPortalFocus)) {
                                         Text("Add portal")
                                     }
+                                    if (admin) Text("Turning off a portal or tab hides it from this profile’s settings.", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                                     readyPortals.forEach { choice ->
                                         key(choice.key) {
                                             SettingsControlRow(choice.portal.setupName,
@@ -221,23 +261,31 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                                 modifier = if (choice.key == entryPortal) Modifier.focusRequester(portalFocus) else Modifier,
                                                 checked = choice.key in draft.selected,
                                                 onToggle = { change(draft.copy(selected = if (it) draft.selected + choice.key else draft.selected - choice.key)) })
+                                            allowHidden(setOf(choice.key))
+                                            if (choice.key in draft.selected) tabs(choice.key)
                                         }
                                     }
                                     val sportsEnabled = draft.selected.any { it in ProfilePortalAccess.sportsSources }
-                                    SettingsControlRow("Sports", checked = sportsEnabled,
+                                    if (sportsKeys.isNotEmpty()) SettingsControlRow("Sports", checked = sportsEnabled,
+                                        modifier = if (!admin && entryPortal == null) Modifier.focusRequester(addPortalFocus) else Modifier,
                                         description = "Events, channels and highlights in one portal.",
-                                        onToggle = { enabled -> change(draft.copy(selected = if (enabled) draft.selected + setOf(ProfilePortalAccess.SPORTS, ProfilePortalAccess.CRICBUZZ) else draft.selected - ProfilePortalAccess.sportsSources)) })
+                                        onToggle = { enabled -> change(draft.copy(selected = if (enabled) draft.selected + sportsDefaults else draft.selected - ProfilePortalAccess.sportsSources)) })
+                                    allowHidden(ProfilePortalAccess.sportsSources)
                                     if (sportsEnabled) Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("Sources", color = SettingsMuted, style = MaterialTheme.typography.labelMedium)
                                         listOf(ProfilePortalAccess.SPORTS to "Cricfy", ProfilePortalAccess.PLAYFY to "Playfy",
-                                            ProfilePortalAccess.CRICBUZZ to "Cricbuzz highlights", ProfilePortalAccess.FLIXQUEST_LIVE to "FlixQuest Live").forEach { (key, title) ->
+                                            ProfilePortalAccess.CRICBUZZ to "Cricbuzz highlights", ProfilePortalAccess.FLIXQUEST_LIVE to "FlixQuest Live").filter { visible(it.first) }.forEach { (key, title) ->
                                             SettingsControlRow(title, checked = key in draft.selected,
                                                 onToggle = { change(draft.copy(selected = if (it) draft.selected + key else draft.selected - key)) })
                                         }
                                     }
-                                    SettingsControlRow("Torrents", checked = ProfilePortalAccess.TORRENTS in draft.selected,
+                                    if (sportsEnabled) tabs(ProfilePortalAccess.HUB)
+                                    if (visible(ProfilePortalAccess.TORRENTS)) SettingsControlRow("Torrents",
+                                        modifier = if (!admin && entryPortal == null && sportsKeys.isEmpty()) Modifier.focusRequester(addPortalFocus) else Modifier, checked = ProfilePortalAccess.TORRENTS in draft.selected,
                                         description = "Search sources and stream directly on this device.",
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.TORRENTS else draft.selected - ProfilePortalAccess.TORRENTS)) })
+                                    allowHidden(setOf(ProfilePortalAccess.TORRENTS))
+                                    if (ProfilePortalAccess.TORRENTS in draft.selected) tabs(ProfilePortalAccess.TORRENTS)
                                     val starts = readyPortals.filter { it.key in draft.selected }.map { it.key to it.portal.setupName } +
                                         listOfNotNull(
                                             (ProfilePortalAccess.SPORTS to "Sports").takeIf { sportsEnabled },

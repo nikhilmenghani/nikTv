@@ -29,7 +29,8 @@ internal fun DiscoveryState.withContentPolicy(app: NikTvState): DiscoveryState {
     }
     val visibleHeroes = heroes.filter(::allowed)
     val selectedKey = hero?.key
-    return copy(feeds = feeds.mapValues { it.value.filter(::allowed) }, related = related.filter(::allowed),
+    return copy(sections = sections.filterNot { (if (it.series) "Series" else "Movies") in app.blockedTabs },
+        feeds = feeds.mapValues { it.value.filter(::allowed) }, related = related.filter(::allowed),
         collection = collection.filter(::allowed), heroes = visibleHeroes,
         heroIndex = visibleHeroes.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0),
         heroPresentation = heroPresentation?.takeIf(::allowed), focusedPresentation = focusedPresentation?.takeIf(::allowed))

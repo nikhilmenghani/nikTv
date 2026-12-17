@@ -50,6 +50,45 @@ class ProfileSetupDeviceTest {
         }
     }
 
+    @Test fun managedTabsSurviveViewerSavesAndStayOutOfViewerSettings() = account { users, watching ->
+        val xtream = portal.copy(portalType = PortalType.XTREAM, username = "test", password = "fixture")
+        val access = ProfilePortalAccess
+        val key = access.key(xtream)
+        val live = access.tab(key, "Live TV")
+        val movies = access.tab(key, "Movies")
+        val limits = setOf(live, access.TORRENTS) + access.sportsSources
+        ProfileSetupStore.setPortalAllowed(context, watching, xtream, true)
+        val profile = users.profiles.first().single { it.id == watching.profileId }
+        val original = ProfileSetupStore.load(context, profile, true)
+        val managed = original.copy(selected = setOf(key), editingLimits = true, adminLimits = limits)
+        assertTrue(ProfileAdministration.unlock(watching.accountId, "1234", ProfilePin.create("1234")))
+        try { ProfileSetupStore.save(context, managed) } finally { ProfileAdministration.lock() }
+        assertTrue(runCatching { ProfileSetupStore.save(context, managed.copy(adminLimits = emptySet())) }.isFailure)
+        val viewer = ProfileSetupStore.load(context, profile, true)
+        assertEquals(limits, viewer.adminLimits)
+        ProfileSetupStore.save(context, viewer.copy(viewerTabs = setOf(movies), adminLimits = emptySet()))
+        access.setAllowed(context, watching, access.TORRENTS, true)
+        assertTrue(access.hidden(context, watching).containsAll(limits + movies))
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent {
+                MaterialTheme(colorScheme = NikColors) { ProfileSetupForm(viewer, {}, {}) }
+            } }
+            await("Profile ready") { find("Next") != null }
+            click("Next")
+            await("Portal owns focus") { focused("Fixture") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Choose tabs owns focus") { focused("Choose tabs") }
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Allowed tabs visible") { find("Series") != null && find("Movies") != null }
+            assertNull(find("Live TV"))
+            assertNull(find("Torrents"))
+            assertNull(find("Add portal"))
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun createsReadyProfileAndOptionsWithoutChangingTheWatchingProfile() = account { users, watching ->
         ProfileStore(context).scoped(watching).addProfile(portal)
         val before = ProfileStore(context).connections.first().size

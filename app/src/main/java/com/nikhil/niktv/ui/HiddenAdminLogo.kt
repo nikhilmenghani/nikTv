@@ -28,38 +28,64 @@ internal const val ADMIN_HOLD_FEEDBACK_DELAY_MILLIS = 5_000L
     var holding by remember { mutableStateOf(false) }
     var showProgress by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    fun stop() { job?.cancel(); job = null; holding = false; showProgress = false; progress = 0f }
-    fun start() {
-        if (holding) return
+    val windowFocused by rememberUpdatedState(androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused)
+    var started by remember { mutableLongStateOf(0L) }
+    var savedMillis by remember { mutableLongStateOf(0L) }
+    var resumeUntil by remember { mutableLongStateOf(0L) }
+    var touch by remember { mutableStateOf(false) }
+    fun stop(preserve: Boolean = false) {
+        if (preserve && !holding) return
+        job?.cancel()
+        job = null
+        holding = false
+        showProgress = false
+        if (preserve && touch) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            if (elapsed >= 300L) {
+                resumeUntil = android.os.SystemClock.elapsedRealtime() + 5_000L
+                // Store only time held. Time away from the logo earns no progress.
+                savedMillis = elapsed
+                return
+            }
+        }
+        savedMillis = 0L
+        progress = 0f
+    }
+    fun start(fromTouch: Boolean = false) {
+        if (holding || !windowFocused) return
+        job?.cancel()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val saved = if (fromTouch && now <= resumeUntil) savedMillis else 0L
+        savedMillis = 0L
+        touch = fromTouch
+        started = now - saved
         holding = true
         job = scope.launch {
-            val started = android.os.SystemClock.elapsedRealtime()
-            // Ordinary presses must not reveal the hidden entry. The complete
-            // hold still lasts 20 seconds; feedback fills during the final 15.
-            delay(ADMIN_HOLD_FEEDBACK_DELAY_MILLIS)
+            delay((ADMIN_HOLD_FEEDBACK_DELAY_MILLIS - saved).coerceAtLeast(0L))
             showProgress = true
             while (isActive) {
                 progress = ((android.os.SystemClock.elapsedRealtime() - started - ADMIN_HOLD_FEEDBACK_DELAY_MILLIS).toFloat() /
                     (ADMIN_HOLD_MILLIS - ADMIN_HOLD_FEEDBACK_DELAY_MILLIS)).coerceIn(0f, 1f)
-                if (progress >= 1f) { holding = false; showProgress = false; progress = 0f; job = null; latest(); break }
+                if (progress >= 1f) { stop(); latest(); break }
                 delay(50)
             }
         }
     }
+    LaunchedEffect(windowFocused) { if (!windowFocused) stop() }
     DisposableEffect(Unit) { onDispose { job?.cancel() } }
     Box(Modifier.size(if (short) 40.dp else 64.dp).remoteFocusFrame(RoundedCornerShape(12.dp))
-        .onFocusChanged { if (!it.hasFocus && holding) stop() }
+        .onFocusChanged { if (!it.hasFocus && holding && !touch) stop() }
         .onPreviewKeyEvent { event ->
             if (event.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
                 if (event.type == KeyEventType.KeyDown) { if (event.nativeKeyEvent.repeatCount == 0) start() }
-                else if (event.type == KeyEventType.KeyUp) stop()
+                else if (event.type == KeyEventType.KeyUp && !touch) stop()
                 true
             } else false
         }.focusable().pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
-                start()
-                try { waitForUpOrCancellation() } finally { stop() }
+                start(fromTouch = true)
+                try { waitForUpOrCancellation() } finally { if (touch) stop(preserve = true) }
             }
         }) {
         Image(painterResource(R.drawable.niktv_logo_foreground), "NikTV", Modifier.fillMaxSize().graphicsLayer { scaleX = 1.8f; scaleY = 1.8f })

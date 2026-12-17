@@ -182,7 +182,7 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
         }
         SportsHeader(title, { if (state.collectionId != null) selectCollection(null) else onClose() },
             headerActions, backFocus, menuFocus, downFocus = entry, sourceUpFocus = if (compact) menuFocus else header,
-            menuItems = sportsMainTabs.map { tab ->
+            menuItems = sportsMainTabs.filterNot { it.title in com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current }.map { tab ->
                 com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(SportsCatalogueSource.CRICFY), tab.navigationIcon, tab == SportsTab.HIGHLIGHTS,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent {
                         // No video row owns entry while loading or on an empty result.

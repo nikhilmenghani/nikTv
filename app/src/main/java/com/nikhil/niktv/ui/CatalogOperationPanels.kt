@@ -350,7 +350,8 @@ internal fun CatalogTypeUpdatePanels(
     val context = LocalContext.current
     val profileId = CatalogScanPreferences.id(profile)
     val repository = remember(context) { CatalogRepository(context) }
-    val types = remember { listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES) }
+    val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
+    val types = remember(blocked) { listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES).filterNot { it.title in blocked } }
     val scanOperation = remember(profileId) { CatalogOperations.scan(profileId) }
     val operationRevision by remember(scanOperation) {
         CatalogOperations.observe(context, scanOperation)

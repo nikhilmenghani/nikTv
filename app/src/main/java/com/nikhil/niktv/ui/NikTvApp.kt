@@ -515,6 +515,11 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     val viewerLayout by rememberViewerLayout(directPortalOwner)
     val hiddenPortals by remember(directPortalOwner) { com.nikhil.niktv.data.ProfilePortalAccess.observe(appContext, directPortalOwner) }
         .collectAsStateWithLifecycle(setOf(com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS, com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE))
+    LaunchedEffect(hiddenPortals, state.session?.profile, state.settingsOpen) {
+        if (!state.settingsOpen && state.session?.profile?.let {
+            com.nikhil.niktv.data.ProfilePortalAccess.key(it) in hiddenPortals
+        } == true) openUserProfiles()
+    }
     val accessiblePortals = state.profiles.filter { com.nikhil.niktv.data.ProfilePortalAccess.key(it) !in hiddenPortals }
     val directPortalScope = rememberCoroutineScope()
     val portalHostView = androidx.compose.ui.platform.LocalView.current
@@ -546,7 +551,8 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     appContext.openTorrents(focusPortal = restoreFocus)
                 }
             }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hiddenPortals })
-    CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDirectPortalActions provides directPortals,
+    CompositionLocalProvider(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides state.blockedTabs,
+        com.nikhil.niktv.discovery.LocalDirectPortalActions provides directPortals,
         LocalViewerLayout provides viewerLayout, LocalUpNextEpisodeTitle provides remember(vm) { vm::observeUpNextEpisodeTitle }) {
     MaterialTheme(colorScheme = profileColors) {
         state.portalQualityPicker?.let { PortalQualityDialog(it, vm::closePortalQuality, vm::choosePortalQuality) }

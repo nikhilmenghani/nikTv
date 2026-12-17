@@ -295,7 +295,10 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             // streams. Reserve only their still-undownloaded selected bytes.
             val remainingOwnedBytes = cacheReservations.asSequence().filter { it.key != dir.canonicalPath }
                 .sumOf { (_, reservation) -> (reservation.sizeBytes - reservation.progress.value.downloadedBytes).coerceAtLeast(0) }
-            val policy = torrentStoragePolicy(dir.usableSpace, size, 0, remainingOwnedBytes, options.persistentCacheId != null)
+            // A resumed job already occupies disk. Defer the exact free-space check
+            // until libtorrent has verified which selected-file pieces survived.
+            val policy = torrentStoragePolicy(dir.usableSpace, size, 0, remainingOwnedBytes,
+                options.persistentCacheId != null && !hasRetainedPayload)
             require(!policy.blocked) {
                 "Not enough free space to download this video. Choose a smaller source."
             }
@@ -310,15 +313,39 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             ensureOpen()
             requireNotNull(handle).apply {
                 prioritizeFiles(Array(files.numFiles()) { if (it == fileIndex) Priority.NORMAL else Priority.IGNORE })
-                unsetFlags(TorrentFlags.UPLOAD_MODE.or_(TorrentFlags.AUTO_MANAGED))
+                // Keep the transfer read-only until the retained pieces have been checked.
+                if (!streaming && hasRetainedPayload) unsetFlags(TorrentFlags.AUTO_MANAGED)
+                else unsetFlags(TorrentFlags.UPLOAD_MODE.or_(TorrentFlags.AUTO_MANAGED))
                 setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
                 if (backgroundPaused.get()) pause() else resume()
             }
         }
         mutable.update { if (closed.get()) it else it.copy(stage = "Buffering", totalBytes = size, error = null) }
         if (!streaming) {
-            if (hasRetainedPayload) recheckRetainedSelection(fileIndex)
-            mutable.update { it.copy(stage = "Downloading") }
+            if (hasRetainedPayload) {
+                recheckRetainedSelection(fileIndex)
+                val verified = synchronized(nativeLock) {
+                    ensureOpen()
+                    val pieces = requireNotNull(handle).status(TorrentHandle.QUERY_PIECES).pieces()
+                    val bits = java.util.BitSet()
+                    for (piece in 0 until pieces.size()) if (pieces.getBit(piece)) bits.set(piece)
+                    verifiedTorrentRanges(bits, selectedOffset, size, pieceLength).sumOf { it.endExclusiveBytes - it.startBytes }
+                }
+                trace("offline-reused=$verified")
+                mutable.update { it.copy(downloadedBytes = verified) }
+                synchronized(cacheRegistryLock) {
+                    val reserved = cacheReservations.filterKeys { it != dir.canonicalPath }.values
+                        .sumOf { (it.sizeBytes - it.progress.value.downloadedBytes).coerceAtLeast(0) }
+                    require(!torrentStoragePolicy(dir.usableSpace, size, verified, reserved, true).blocked) {
+                        "Not enough free space. Free some storage and resume this download."
+                    }
+                }
+                synchronized(nativeLock) {
+                    ensureOpen()
+                    requireNotNull(handle).unsetFlags(TorrentFlags.UPLOAD_MODE)
+                }
+            }
+            mutable.update { it.copy(stage = "Downloading", storageWarning = null) }
             return@withContext ""
         }
         // A real initial buffer, not an overall torrent percentage, determines readiness.
@@ -361,7 +388,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
 
     private suspend fun recheckRetainedSelection(fileIndex: Int) {
         mutable.update { if (closed.get()) it else it.copy(stage = "Checking downloaded parts") }
-        val deadline = activeTimeMillis() + 90_000
+        val deadline = activeTimeMillis() + if (options.persistentCacheId != null) 600_000L else 90_000L
         suspend fun waitFor(label: String, complete: (TorrentHandle) -> Boolean) {
             while (true) {
                 currentCoroutineContext().ensureActive()

@@ -62,14 +62,20 @@ internal fun XtreamContentSettings(profileId: String?, portals: List<PortalProfi
     var tab by rememberSaveable(owner) { mutableIntStateOf(0) }
     var moreLanguages by rememberSaveable(owner) { mutableStateOf(false) }
     var categoryKey by rememberSaveable(owner) { mutableStateOf("") }
-    var categoryType by rememberSaveable(owner) { mutableStateOf(CatalogType.LIVE_TV) }
+    val access = com.nikhil.niktv.data.ProfilePortalAccess
+    val hidden by remember(owner) { access.observe(context, owner) }.collectAsStateWithLifecycle(emptySet())
+    val xtream = remember(portals, hidden) { portals.filter { it.portalType == PortalType.XTREAM && access.key(it) !in hidden } }
+    val types = listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES).filter { type ->
+        xtream.any { access.tab(access.key(it), type.title) !in hidden }
+    }
+    var categoryType by rememberSaveable(owner, types) { mutableStateOf(types.firstOrNull() ?: CatalogType.MOVIES) }
     val scope = rememberCoroutineScope()
-    val xtream = remember(portals) { portals.filter { it.portalType == PortalType.XTREAM } }
-    val available by produceState<Map<PortalProfile, List<Category>>>(emptyMap(), xtream) {
+
+    val available by produceState<Map<PortalProfile, List<Category>>>(emptyMap(), xtream, hidden) {
         value = withContext(Dispatchers.IO) {
             val store = ProfileStore(context)
             xtream.associateWith { portal ->
-                listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES).flatMap { type ->
+                types.filter { access.tab(access.key(portal), it.title) !in hidden }.flatMap { type ->
                     store.browseCatalogMetadata(type, portal.cacheKey()).first()?.categories.orEmpty()
                 }
             }
@@ -145,14 +151,14 @@ internal fun XtreamContentSettings(profileId: String?, portals: List<PortalProfi
                                     policy.unclassified, { change(policy.copy(unclassified = it)) })
                                 SettingsControlRow("Review new provider categories", checked = policy.reviewNewCategories,
                                     description = "New categories stay hidden after saving a baseline for that media type.", onToggle = { change(policy.copy(reviewNewCategories = it)) })
-                                ContentFilterTabs(listOf("Live TV", "Movies", "Series"), listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES).indexOf(categoryType)) {
-                                    categoryType = listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES)[it]; categoryKey = ""
+                                if (types.isNotEmpty()) ContentFilterTabs(types.map { it.title }, types.indexOf(categoryType)) {
+                                    categoryType = types[it]; categoryKey = ""
                                 }
                                 val rows = available.flatMap { (portal, categories) ->
                                     categories.filter { it.type == categoryType &&
                                         (parental?.showSensitiveIptv == true || !it.isSensitiveIptvCategory()) }.map { portal to it }
                                 }
-                                if (rows.isEmpty()) Text("Open this portal’s ${categoryType.title} page once to load its categories.", style = MaterialTheme.typography.bodySmall, color = SettingsMuted)
+                                if (types.isNotEmpty() && rows.isEmpty()) Text("Open this portal’s ${categoryType.title} page once to load its categories.", style = MaterialTheme.typography.bodySmall, color = SettingsMuted)
                                 val choices = rows.map { (portal, category) -> XtreamContentPolicy.overrideKey(ProfilePortalAccess.key(portal), category.type, category.id) to category.title }
                                 val selectedKey = categoryKey.takeIf { saved -> choices.any { it.first == saved } } ?: choices.firstOrNull()?.first
                                 if (selectedKey != null) {

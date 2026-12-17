@@ -118,7 +118,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 .collectAsStateWithLifecycle(initialValue = null)
             val hidden = loadedHidden ?: setOf(ProfilePortalAccess.TORRENTS)
             LaunchedEffect(loadedHidden, scope, offlineDownloadKey) {
-                if (offlineDownloadKey == null && loadedHidden != null && ProfilePortalAccess.TORRENTS in hidden)
+                if (loadedHidden != null && ProfilePortalAccess.TORRENTS in hidden)
                     openMain(PortalNavigationRequests.PROFILE_CHOOSER)
             }
             val portals by remember { ProfileStore(applicationContext).profiles }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -160,7 +160,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     runCatching { entryFocus.requestFocus() }
                 }
             }
-            CompositionLocalProvider(LocalViewingOwner provides scope, LocalSelectedUserProfile provides viewer,
+            CompositionLocalProvider(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides ProfilePortalAccess.blocked(hidden, ProfilePortalAccess.TORRENTS), LocalViewingOwner provides scope, LocalSelectedUserProfile provides viewer,
                 LocalViewerLayout provides viewerLayout,
                 LocalOpenUserProfiles provides { openMain(PortalNavigationRequests.PROFILE_CHOOSER) },
                 LocalPlayAlternateSource provides alternateModel::playAlternateSourceAutomatically,

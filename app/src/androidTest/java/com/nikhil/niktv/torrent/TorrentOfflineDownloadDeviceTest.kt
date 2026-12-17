@@ -234,6 +234,10 @@ class TorrentOfflineDownloadDeviceTest {
                     it.status == OfflineDownloadStatus.DOWNLOADING && it.bytesDownloaded >= 64 * 1024 && it.bytesDownloaded < it.totalBytes!!
                 } }
             }
+            if (headless) await("First transfer reaches the final part before interruption", 60_000) {
+                val info = TorrentOfflineDownloads.info(context, handles[0].requestId)
+                info.bytesDownloaded * 100 >= requireNotNull(info.totalBytes) * 86
+            }
             val firstId = handles[0].requestId.removePrefix(TorrentOfflineDownloads.PREFIX)
             val original = requireNotNull(TorrentOfflineDownloads.load(context, firstId))
             val secondBefore = TorrentOfflineDownloads.info(context, handles[1].requestId).bytesDownloaded
@@ -263,6 +267,12 @@ class TorrentOfflineDownloadDeviceTest {
             }
             assertTrue("Resumed native engine rechecks retained pieces instead of discarding the cache",
                 trace.any { it.contains("cache-recheck started") })
+            if (headless) {
+                val verified = trace.firstOrNull { it.contains("offline-reused=") }
+                    ?.substringAfter("offline-reused=")?.toLongOrNull() ?: 0L
+                ins.sendStatus(2, android.os.Bundle().apply { putString("stream", "Saved ${paused.bytes} bytes, verified $verified bytes on resume") })
+                assertTrue("Resume must reuse most of the saved file", verified >= paused.sizeBytes * 3 / 4)
+            }
             File(evidence, "native-trace.txt").writeText(trace.joinToString("\n"))
             val publishedUris = mutableSetOf<String>()
             handles.forEachIndexed { index, handle ->

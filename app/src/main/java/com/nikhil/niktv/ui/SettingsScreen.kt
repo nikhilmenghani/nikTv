@@ -608,7 +608,18 @@ internal fun ModernSettingsScreen(
     }
     val settingsImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val settingsSearchScroll = rememberLazyListState()
-    val searchableSettings = remember(state.savedProfile != null) { settingsSearchEntries(state.savedProfile != null, BuildConfig.DEBUG) }
+    val adminAccess = rememberProfileAdministration()
+    val accessOwner = LocalViewingOwner.current
+    val portalAccess = com.nikhil.niktv.data.ProfilePortalAccess
+    val hiddenAccess by remember(accessOwner) { portalAccess.observe(context, accessOwner) }
+        .collectAsStateWithLifecycle(setOf(portalAccess.TORRENTS))
+    val torrentSettings = portalAccess.TORRENTS !in hiddenAccess
+    val searchableSettings = remember(state.savedProfile != null, adminAccess, torrentSettings) {
+        settingsSearchEntries(state.savedProfile != null, BuildConfig.DEBUG).filterNot {
+            (!adminAccess && it.page in setOf(SettingsPage.MANAGE_PROFILES, SettingsPage.PROFILE_DETAILS)) ||
+                (!torrentSettings && it.page == SettingsPage.TORRENT_SOURCES)
+        }
+    }
     val settingsSearchResults = remember(searchableSettings, settingsSearchQuery) { searchSettings(searchableSettings, settingsSearchQuery) }
     val changeSettingsQuery: (String) -> Unit = { query ->
         settingsSearchEditorState.setTextAndPlaceCursorAtEnd(query)
@@ -862,7 +873,7 @@ internal fun ModernSettingsScreen(
             }
             DeviceProfileSettings { id -> managedViewerId = id; openSettingsPage(SettingsPage.VIEWER_PORTALS) }
             SettingsSection("Portals & access", page = SettingsPage.PROFILES) {
-                SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "${state.profiles.size} saved")
+                if (adminAccess) SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "${state.profiles.size} saved")
                 if (profile != null) SettingsLinkRow(SettingsPage.CONNECTION, profile.displayName)
                 SettingsLinkRow(SettingsPage.PRIVATE_CONFIGURATION, if (RemoteCredentials.configured(context)) "Configured" else "Set up")
                 SettingsLinkRow(SettingsPage.PAIRING, "Nearby, remote or file")
@@ -957,7 +968,7 @@ internal fun ModernSettingsScreen(
             SettingsGroupHeading("Provider searches", "Search behavior for the current profile. Cached titles remain available while typing.")
             ProviderSearchSetting(state.automaticProviderSearch,
                 change = { enabled -> scope.launch { searchSettings.setAutomaticProviderSearch(enabled) } })
-            SettingsLinkRow(SettingsPage.TORRENT_SOURCES, "Torrent websites & Stremio add-ons")
+            if (torrentSettings) SettingsLinkRow(SettingsPage.TORRENT_SOURCES, "Torrent websites & Stremio add-ons")
             SettingsGroupHeading("Cached lists & updates", "These refresh preferences apply to this device.")
             if (com.nikhil.niktv.data.NewEpisodeNotifications.supported(context)) {
                 var backgroundEpisodes by remember { mutableStateOf(com.nikhil.niktv.data.NewEpisodeNotificationScheduler.enabled(context)) }
@@ -970,7 +981,7 @@ internal fun ModernSettingsScreen(
                 state.initialCatalogItems, setInitialCatalogItems, "How many IPTV items load when a category opens.")
         }
         val knownProfiles = com.nikhil.niktv.data.connectionsWithDefaults(deviceConnections, preconfiguredProfiles)
-        SettingsSection("Portals") {
+        if (adminAccess) SettingsSection("Portals") {
             knownProfiles.forEach { entry ->
                 val saved = deviceConnections.any { it.cacheKey() == entry.cacheKey() }
                 SettingsControlRow(entry.displayName,
@@ -980,7 +991,7 @@ internal fun ModernSettingsScreen(
             }
             SettingsControlRow("Configure portal", description = "Stalker / MAG or Xtream Codes", onClick = addProfile)
         }
-        SettingsSection("Portal details", page = SettingsPage.PROFILE_DETAILS) {
+        if (adminAccess) SettingsSection("Portal details", page = SettingsPage.PROFILE_DETAILS) {
             val managed = knownProfiles.firstOrNull { it.cacheKey() == managedProfileId }
             if (managed != null) {
                 val saved = deviceConnections.firstOrNull { it.cacheKey() == managed.cacheKey() }
@@ -1918,7 +1929,7 @@ internal fun ModernSettingsScreen(
             SettingsLinkRow(SettingsPage.RESET, "Account & profile actions")
         }
         if (activePage == SettingsPage.DIAGNOSTICS) DiagnosticCaptureSettings()
-        if (activePage == SettingsPage.TORRENT_SOURCES) {
+        if (torrentSettings && activePage == SettingsPage.TORRENT_SOURCES) {
             StremioAddonSettings()
             MyTorrentClubUrlSettings()
         }
@@ -2154,19 +2165,22 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                     if (checked && !manager.manualPullOnly.value) manager.requestManualSync()
                 } })
             SettingsDivider()
-            SettingsGroupHeading("Available portals for ${profile.name}", "Choose which portals this profile can open. Access choices sync with the profile.")
-            choices.forEach { choice ->
+            val access = com.nikhil.niktv.data.ProfilePortalAccess
+            val limits = remember(owner, hidden) { access.denied(context, owner) }
+            val allowedSports = access.sportsSources - limits
+            SettingsGroupHeading("Available portals for ${profile.name}", "Choose portals here. Use Edit profile to choose tabs within each portal.")
+            choices.filter { it.key !in limits && (it.ready || ProfileAdministration.allowed(owner.accountId)) }.forEach { choice ->
                 SettingsControlRow(choice.portal.displayName, checked = choice.key in assigned,
                     description = if (choice.ready) "Ready" else "Needs connection setup",
                     onToggle = { checked ->
-                        if (checked && !choice.ready) setupConnection = choice.portal
+                        if (checked && !choice.ready && com.nikhil.niktv.ui.ProfileAdministration.allowed(owner.accountId)) setupConnection = choice.portal
                         else update { com.nikhil.niktv.data.ProfileSetupStore.setPortalAllowed(context, owner, choice.portal, checked) }
                     })
             }
             val sportsAccess = com.nikhil.niktv.data.ProfilePortalAccess.sportsAllowed(hidden)
-            SettingsControlRow("Sports", checked = sportsAccess, description = "Events, channels and highlights in one portal.",
+            if (allowedSports.isNotEmpty()) SettingsControlRow("Sports", checked = sportsAccess, description = "Events, channels and highlights in one portal.",
                 onToggle = { allowed -> update {
-                    val keys = if (allowed) setOf(com.nikhil.niktv.data.ProfilePortalAccess.SPORTS, com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ)
+                    val keys = if (allowed) allowedSports.filter { it == access.SPORTS || it == access.CRICBUZZ }.ifEmpty { allowedSports.take(1) }
                         else com.nikhil.niktv.data.ProfilePortalAccess.sportsSources
                     keys.forEach { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner, it, allowed) }
                 } })
@@ -2175,16 +2189,16 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                 listOf(com.nikhil.niktv.data.ProfilePortalAccess.SPORTS to "Cricfy",
                     com.nikhil.niktv.data.ProfilePortalAccess.PLAYFY to "Playfy",
                     com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ to "Cricbuzz highlights",
-                    com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE to "FlixQuest Live").forEach { (key, label) ->
+                    com.nikhil.niktv.data.ProfilePortalAccess.FLIXQUEST_LIVE to "FlixQuest Live").filter { it.first in allowedSports }.forEach { (key, label) ->
                     SettingsControlRow(label, checked = key !in hidden,
                         onToggle = { allowed -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner, key, allowed) } })
                 }
             }
-            SettingsControlRow("Torrents", checked = com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hidden,
+            if (access.TORRENTS !in limits) SettingsControlRow("Torrents", checked = com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hidden,
                 description = "Search sources and stream directly on this device.",
                 onToggle = { checked -> update { com.nikhil.niktv.data.ProfilePortalAccess.setAllowed(context, owner,
                     com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS, checked) } })
-            if (choices.any { it.portal.portalType == com.nikhil.niktv.model.PortalType.XTREAM }) {
+            if (choices.any { it.key !in limits && it.portal.portalType == com.nikhil.niktv.model.PortalType.XTREAM }) {
                 SettingsLinkRow(SettingsPage.XTREAM_CONTENT, "Xtream · Languages, content & sports")
             }
             SettingsLinkRow(SettingsPage.PARENTAL)
@@ -2202,7 +2216,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                 com.nikhil.niktv.data.PlayerGesturePreferences.setSwipe(context, owner, gesture, checked)
             } }
             SettingsDivider()
-            SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "Shared portal connections")
+            if (rememberProfileAdministration()) SettingsLinkRow(SettingsPage.MANAGE_PROFILES, "Shared portal connections")
             error?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
         } else Text("This profile is no longer available.")
     }

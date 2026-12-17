@@ -61,6 +61,7 @@ import kotlinx.coroutines.NonCancellable
 data class TmdbIptvLookupMiss(val request: AlternateSourceRequest, val profileKey: String)
 
 data class NikTvState(
+    val blockedTabs: Set<String> = emptySet(),
     val xtreamContentPolicy: XtreamContentPolicy = XtreamContentPolicy(),
     internal val liveChannelExclusions: Map<String, Set<String>> = emptyMap(),
     internal val liveChannelExclusionsConnection: String? = null,
@@ -252,6 +253,14 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private val categoryRefreshSlots = kotlinx.coroutines.sync.Semaphore(1)
     internal var categoryMetadataLookup: suspend (PortalSession, CatalogType, Boolean) -> List<Category> = { session, type, background -> portal.categories(session, type, background) }
     private val _state = MutableStateFlow(NikTvState())
+    private fun restrictedTabs(profile: PortalProfile? = _state.value.session?.profile ?: _state.value.savedProfile): Set<String> {
+        val access = com.nikhil.niktv.data.ProfilePortalAccess
+        return if (profile == null || alternateOnlyProfileKey != null) emptySet() else {
+            val hidden = access.hidden(getApplication(), userSyncStore.selectedScope.value)
+            val key = access.key(profile)
+            if (key in hidden) access.tabs(key).toSet() else access.blocked(hidden, key)
+        }
+    }
     val state: StateFlow<NikTvState> = ContentFilteredStateFlow(_state)
     private val channelAvailability = IptvAvailabilityStore(application)
     private var remoteFrameAttempt: String? = null
@@ -361,6 +370,13 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
         viewModelScope.launch {
             userSyncStore.selectedScope.collectLatest { owner ->
+                com.nikhil.niktv.data.ProfilePortalAccess.observe(getApplication(), owner).collect {
+                    _state.update { snapshot -> snapshot.copy(blockedTabs = restrictedTabs(snapshot.session?.profile ?: snapshot.savedProfile)) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            userSyncStore.selectedScope.collectLatest { owner ->
                 com.nikhil.niktv.data.XtreamContentPreferences.observe(getApplication(), owner).collect { policy ->
                     _state.update { it.copy(xtreamContentPolicy = policy) }
                 }
@@ -370,7 +386,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             combine(userSyncStore.selectedScope,
                 _state.map { (it.session?.profile ?: it.savedProfile)?.cacheKey() }.distinctUntilChanged()) { owner, connection -> owner to connection }
                 .collectLatest { (owner, connection) ->
-                    _state.update { it.copy(liveChannelExclusions = emptyMap(), liveChannelExclusionsConnection = connection) }
+                    _state.update { it.copy(blockedTabs = restrictedTabs(it.session?.profile ?: it.savedProfile), liveChannelExclusions = emptyMap(), liveChannelExclusionsConnection = connection) }
                     if (connection != null) com.nikhil.niktv.data.LiveChannelVisibilityPreferences.observe(getApplication(), owner, connection)
                         .collect { excluded ->
                             if (owner == userSyncStore.selectedScope.value &&
@@ -1110,6 +1126,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     fun reconnect() { _state.value.savedProfile?.let(::connect) }
 
     fun loadType(type: CatalogType) {
+        if (type.title in restrictedTabs()) return
         if (activateWarmedType(type)) return
         launchForViewer launch@ {
             val session = requireNotNull(_state.value.session)
@@ -1125,6 +1142,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var catalogRootMetadataJob: Job? = null
 
     fun openCatalogType(type: CatalogType) {
+        if (type.title in restrictedTabs()) return
         searchSeriesReturn = null
         com.nikhil.niktv.discovery.modernCatalogSurface(type)?.let { openDiscovery(it); return }
         val snapshot = _state.value
@@ -1336,6 +1354,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private suspend fun hydrateTypeCacheFromDisk(session: PortalSession, type: CatalogType) {
+        if (type.title in restrictedTabs(session.profile)) return
         val profileKey = session.profile.cacheKey()
         val disk = store.browseCatalog(type, profileKey).first() ?: return
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -1363,6 +1382,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private suspend fun loadTypeInternal(session: PortalSession, type: CatalogType, forceRefresh: Boolean = false, preferredCategoryId: String? = null) {
+        if (type.title in restrictedTabs(session.profile)) return
         val profileKey = session.profile.cacheKey()
         val maxAge = _state.value.cacheIntervalMinutes * 60_000L
         var rawCategories: List<Category>? = null
@@ -1840,11 +1860,12 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val snapshot = _state.value
         val owner = userSyncStore.selectedScope.value
         val policy = com.nikhil.niktv.data.XtreamContentPreferences.read(getApplication(), owner)
-        return XtreamContentGate(snapshot.copy(xtreamContentPolicy = policy, hideSensitiveIptv = sensitiveIptvHidden(owner)))
+        return XtreamContentGate(snapshot.copy(blockedTabs = restrictedTabs(), xtreamContentPolicy = policy, hideSensitiveIptv = sensitiveIptvHidden(owner)))
     }
     private fun guardProfileContent(item: MediaItem, type: CatalogType): Boolean {
         // Public TMDB details may be opened to resolve an allowed provider variant.
         // The selected IPTV occurrence is always checked again before playback/download.
+        if (type.title in restrictedTabs()) return false
         if (item.id.startsWith("tmdb-")) return true
         if ((!sensitiveIptvHidden(userSyncStore.selectedScope.value) || !isAdultMedia(item, type)) &&
             contentGate().allows(item, type)) return true
@@ -1860,6 +1881,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun loadCategory(category: Category) = task {
+        if (category.type.title in restrictedTabs()) return@task
         searchSeriesReturn = null
         if (category.isSensitiveIptvCategory() &&
             (sensitiveIptvHidden(userSyncStore.selectedScope.value) || !authorizeParental())) return@task
@@ -4159,6 +4181,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun openModernIptvCategory(category: Category) {
+        if (category.type.title in restrictedTabs()) return
         searchSeriesReturn = null
         if (category.isSensitiveIptvCategory()) {
             val app = getApplication<Application>()
@@ -5572,6 +5595,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun setSearchType(type: SearchContentType) {
+        if (type.title in restrictedTabs()) return
         val snapshot = _state.value
         if (snapshot.searchScopeLocked || snapshot.searchType == type) return
 
@@ -5999,7 +6023,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val subcategories = snapshot.liveChannelExclusions.takeIf { snapshot.liveChannelExclusionsConnection == snapshot.session?.profile?.cacheKey() }
             .orEmpty().toSortedMap().mapValues { it.value.sorted() }
         val policy = com.nikhil.niktv.data.XtreamContentPreferences.read(getApplication(), owner)
-        return searchCoverageFingerprint("$owner|${snapshot.session?.profile}|$filters|$subcategories|$policy|${sensitiveIptvHidden(owner)}")
+        return searchCoverageFingerprint("$owner|${snapshot.session?.profile}|$filters|$subcategories|${snapshot.blockedTabs}|$policy|${sensitiveIptvHidden(owner)}")
     }
 
     private fun globalSearchKey(profileKey: String, query: String) =
@@ -6077,7 +6101,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             val saved = store.pagedSearches.first().firstOrNull { it.profileKey == profileKey &&
                 it.type == SearchContentType.ALL && it.query.canonicalSearchQuery().equals(query, true) && it.freshCoverage(scope) }
             val gate = XtreamContentGate(_state.value)
-            globalSearchPager = GlobalSearchPager(exhaustiveCategories = session.profile.portalType == PortalType.STALKER,
+            globalSearchPager = GlobalSearchPager(blockedTabs = _state.value.blockedTabs, exhaustiveCategories = session.profile.portalType == PortalType.STALKER,
                 checkpoint = saved?.globalCheckpoint?.takeUnless { refreshComplete && it.pending.isEmpty() },
                 initialItems = saved?.validItems().orEmpty().filter { gate.allowsSearch(it, SearchContentType.ALL) })
             if (refreshComplete && saved?.hasMore != true) portal.invalidateSearch(session.profile)
@@ -6801,7 +6825,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
     /** Direct catalogue entry: do not start the automatic multi-provider lookup first. */
     fun searchMovieBoxSources(request: AlternateSourceRequest) {
-        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
+        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES) || request.type.title in restrictedTabs()) return
         if (gateAdultAction(alternateProtectedMedia(request), request.type) { searchMovieBoxSources(request) }) return
         closeAlternateSources()
         alternateResultOwner = store.captureScope()
@@ -6870,7 +6894,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     fun openAlternateSources(request: AlternateSourceRequest) = openAlternateSourcesInternal(request, null)
 
     fun searchAlternateSources(request: AlternateSourceRequest) {
-        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
+        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES) || request.type.title in restrictedTabs()) return
         chooseAlternateSourcesManually()
         openAlternateSourcesInternal(request, null, resumeAutomatically = false, searchOnly = true)
     }
@@ -6902,7 +6926,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         resumeAutomatically: Boolean = resumeTarget != null, preserveCompletion: Boolean = false,
         downloadSelection: ((com.nikhil.niktv.data.AlternateSourceTarget, com.nikhil.niktv.data.AlternateStream) -> Unit)? = null,
         searchOnly: Boolean = false) {
-        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES)) return
+        if (request.type !in setOf(CatalogType.MOVIES, CatalogType.SERIES) || request.type.title in restrictedTabs()) return
         val protected = alternateProtectedMedia(request)
         if (gateAdultAction(protected, request.type) { openAlternateSourcesInternal(request, resumeTarget, resumeAutomatically, preserveCompletion, downloadSelection, searchOnly) }) return
         val original = (resumeTarget ?: alternateTargetFor(request)).let {
@@ -7376,6 +7400,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private fun play(item: MediaItem, type: CatalogType, series: MediaItem? = null, episodes: List<MediaItem> = emptyList()) {
+        if (type.title in restrictedTabs()) return
         val requestId = beginPlaybackRequest()
         playbackNavigationIndex = null
         navigationCursor.select(requestId, episodes.map { it.id }, item.id)
@@ -9013,6 +9038,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         AppUpdates.refreshPreferences()
         val profiles = store.profiles.first()
         return NikTvState(
+            blockedTabs = restrictedTabs(store.activeProfile.first()),
             hideSensitiveIptv = sensitiveIptvHidden(userSyncStore.selectedScope.value),
             profiles = profiles, savedProfile = store.activeProfile.first(), profileEditorOpen = false, restoring = false,
             favorites = store.favorites.first(), recentlyPlayed = store.recentlyPlayed.first(),
@@ -9257,6 +9283,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
     }
     fun openFavorites() {
+        if ("My List" in restrictedTabs()) return
         searchSeriesReturn = null
         cancelPendingPlayback()
         movieStructureJob?.cancel()
@@ -9312,6 +9339,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun playOfflineDownload(entry: OfflineMediaDownload) {
+        if (entry.catalogType.title in restrictedTabs()) return
         val userScope = store.captureScope()
         // The download file stays local; visibility and progress belong to its viewer.
         if (_state.value.offlineDownloads.none { it.key == entry.key && it.requestId == entry.requestId }) return
@@ -9378,6 +9406,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     fun openDiscoveryExperiment(surface: DashboardSurface) = openDiscoveryRoute(surface, experiment = true)
 
     private fun openDiscoveryRoute(surface: DashboardSurface, experiment: Boolean) {
+        if (surface.tabLabel() in restrictedTabs()) return
         searchSeriesReturn = null
         cancelPendingPlayback()
         movieStructureJob?.cancel()
@@ -9970,6 +9999,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private fun filterKey(profileKey: String, type: CatalogType): String = "$profileKey|${type.name}"
     /** Multi-stream browsing shares cached metadata and the existing authenticated portal session. */
     internal suspend fun multiPlaybackCategories(): List<Category> {
+        if ("Live TV" in restrictedTabs()) return emptyList()
         val session = _state.value.session ?: error("Open an IPTV portal before adding channels.")
         val scope = store.captureScope()
         val snapshot = _state.value
@@ -10029,6 +10059,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 val session = _state.value.session ?: error("Open the saved IPTV portal first.")
                 val scope = store.captureScope()
                 check(session.profile.cacheKey() == favorite.profileKey) { "Open the IPTV portal used by this combination first." }
+                check(saved.panes.none { it.type.title in restrictedTabs(session.profile) }) { "This combination includes hidden content." }
                 check(saved.panes.size in 2..4) { "This saved combination is incomplete." }
                 val capacity = minOf(if (saved.panes.first().type == CatalogType.LIVE_TV) 4 else 2, multiPlaybackDeviceCapacity(getApplication()))
                 check(saved.panes.size <= capacity) { "This device supports $capacity panes; this combination needs ${saved.panes.size}. Open it on a device with sufficient decoder capacity." }

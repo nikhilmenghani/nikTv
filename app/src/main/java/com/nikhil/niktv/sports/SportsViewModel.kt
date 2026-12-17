@@ -78,10 +78,16 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     private fun favourites() = if (!unified) library.favourites() else activeSources().flatMap { provider -> libraries.getValue(provider).favourites().map { it.copy(catalogue = provider.name, playlist = it.playlist?.copy(catalogue = provider.name)) } }
     private fun playlists() = if (!unified) library.playlists() else activeSources().flatMap { provider -> libraries.getValue(provider).playlists().map { it.copy(catalogue = provider.name) } }
     private fun flags() = if (!unified) availability.flags() else activeSources().flatMap { availabilityStores.getValue(it).flags().entries }.associate { it.key to it.value }
+    private fun visibleTabs(): List<SportsTab> {
+        val access = com.nikhil.niktv.data.ProfilePortalAccess
+        val denied = access.blocked(access.hidden(getApplication(), owner), access.HUB)
+        return sportsMainTabs.filter { it.title !in denied &&
+            (if (it == SportsTab.HIGHLIGHTS) highlightsEnabled() else activeSources().isNotEmpty()) }
+    }
     private fun highlightsEnabled() = com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ !in com.nikhil.niktv.data.ProfilePortalAccess.hidden(getApplication(), owner)
     private val mutable = MutableStateFlow(SportsState(source = source, unified = unified,
         allowedSources = if (unified) permittedSources() else setOf(source), selectedSources = sourceFilter, highlightsEnabled = !unified || highlightsEnabled(),
-        tab = if (unified && activeSources().isEmpty() && highlightsEnabled()) SportsTab.HIGHLIGHTS else if (!unified && source == SportsCatalogueSource.FLIXQUEST_LIVE) SportsTab.CATEGORIES else SportsTab.EVENTS,
+        tab = if (unified) visibleTabs().firstOrNull() ?: SportsTab.EVENTS else if (source == SportsCatalogueSource.FLIXQUEST_LIVE) SportsTab.CATEGORIES else SportsTab.EVENTS,
         favourites = favourites(), customPlaylists = playlists(), channelFlags = flags(), availabilityFilter = availability.filter()))
     val state = mutable.asStateFlow()
 
@@ -133,7 +139,8 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
                 val allowed = if (unified) permittedSources() else setOf(source)
                 val selected = if (unified) SportsHubPreferences.selected(application, owner).intersect(allowed) else emptySet()
                 val highlights = !unified || highlightsEnabled()
-                val changed = unified && (allowed != mutable.value.allowedSources || selected != sourceFilter || highlights != mutable.value.highlightsEnabled)
+                val tabs = visibleTabs()
+                val changed = unified && (mutable.value.tab !in tabs || allowed != mutable.value.allowedSources || selected != sourceFilter || highlights != mutable.value.highlightsEnabled)
                 sourceFilter = selected
                 if (changed) {
                     cancelSelection(); catalogueJob?.cancel(); catalogueGeneration++
@@ -143,9 +150,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
                     val updated = current.copy(favourites = favourites(), customPlaylists = playlists(), channelFlags = flags(),
                         availabilityFilter = availability.filter(), allowedSources = allowed, selectedSources = selected, highlightsEnabled = highlights)
                     if (!changed) updated else updated.copy(
-                        tab = when { activeSources().isEmpty() && highlights -> SportsTab.HIGHLIGHTS
-                            current.tab == SportsTab.HIGHLIGHTS && !highlights -> SportsTab.EVENTS
-                            else -> current.tab },
+                        tab = current.tab.takeIf { it in tabs } ?: tabs.firstOrNull() ?: SportsTab.EVENTS,
                         events = emptyList(), categories = emptyList(), channels = emptyList(), collection = null,
                         collectionChannels = emptyList(), event = null, channel = null, streams = emptyList(),
                         playing = null, playingIndex = null, error = null, streamError = null)
@@ -166,7 +171,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     }
 
     fun selectTab(tab: SportsTab) {
-        if (unified && tab == SportsTab.HIGHLIGHTS && !highlightsEnabled()) return
+        if (unified && tab !in visibleTabs()) return
         if (mutable.value.tab == tab && mutable.value.collection == null && !mutable.value.favouritesOnly) return
         cancelSelection()
         mutable.update { it.copy(tab = tab, collection = null, collectionChannels = emptyList(), event = null, channel = null,
@@ -175,6 +180,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     }
 
     fun openCategory(category: SportsCategory) {
+        if (unified && SportsTab.CHANNELS !in visibleTabs()) return
         cancelSelection()
         mutable.update { it.copy(tab = if (unified) SportsTab.CHANNELS else SportsTab.CATEGORIES, collection = category, collectionChannels = emptyList(),
             channel = null, event = null, favouritesOnly = false, lastCheckedAt = null, restoreBrowseFocus = false) }
@@ -240,6 +246,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     fun dismissLibraryError() { mutable.update { it.copy(libraryError = null) } }
 
     fun refresh(force: Boolean = true) {
+        if (unified && mutable.value.tab !in visibleTabs()) return
         if (mutable.value.tab == SportsTab.HIGHLIGHTS && source == SportsCatalogueSource.CRICFY) {
             mutable.update { it.copy(loading = false, error = null) }
             return
@@ -289,6 +296,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
     fun openChannel(channel: SportsChannel) = openChannel(channel, mutable.value.events.firstOrNull { it.slug == channel.slug })
 
     private fun openChannel(channel: SportsChannel, event: SportsEvent?, fresh: Boolean = false) {
+        if (unified && (if (event == null) SportsTab.CHANNELS else SportsTab.EVENTS) !in visibleTabs()) return
         val generation = ++selectionGeneration
         selectionJob?.cancel()
         catalogueJob?.cancel(); catalogueGeneration++

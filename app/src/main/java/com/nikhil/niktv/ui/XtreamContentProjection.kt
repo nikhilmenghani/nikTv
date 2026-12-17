@@ -29,7 +29,7 @@ internal class XtreamContentProjection {
     private var previous: NikTvState? = null
     private var projected: NikTvState? = null
     private data class Identity(val connection: String, val policy: XtreamContentPolicy,
-        val sensitive: Boolean, val excluded: Map<String, Set<String>>)
+        val sensitive: Boolean, val tabs: Set<String>, val excluded: Map<String, Set<String>>)
     private var identity: Identity? = null
     private var cachedGate: XtreamContentGate? = null
     private var browse = IdentityHashMap<BrowseCatalogCache, BrowseCatalogCache>()
@@ -38,10 +38,10 @@ internal class XtreamContentProjection {
         if (state === previous) return projected ?: state
         val profile = state.session?.profile ?: state.savedProfile ?: return state
         val exclusions = state.liveChannelExclusions.takeIf { state.liveChannelExclusionsConnection == profile.cacheKey() }.orEmpty()
-        val searchOnly = !state.hideSensitiveIptv && exclusions.isEmpty() && (profile.portalType != PortalType.XTREAM || !state.xtreamContentPolicy.enabled)
+        val searchOnly = state.blockedTabs.isEmpty() && !state.hideSensitiveIptv && exclusions.isEmpty() && (profile.portalType != PortalType.XTREAM || !state.xtreamContentPolicy.enabled)
         if (searchOnly && (state.searchResults.isEmpty() && state.fullSearchItems.isNullOrEmpty() ||
                 state.categoryFilters.isEmpty() && state.searchCategoryId == "*")) return state
-        val nextIdentity = Identity(profile.cacheKey(), state.xtreamContentPolicy, state.hideSensitiveIptv, exclusions)
+        val nextIdentity = Identity(profile.cacheKey(), state.xtreamContentPolicy, state.hideSensitiveIptv, state.blockedTabs, exclusions)
         if (nextIdentity != identity || state.categoryFilters !== previous?.categoryFilters ||
             state.contentPolicyCategories !== previous?.contentPolicyCategories ||
             state.selectedType != previous?.selectedType || state.rawCategoriesByType !== previous?.rawCategoriesByType ||
@@ -90,7 +90,7 @@ internal class XtreamContentProjection {
             FavoriteKind.MOVIE -> CatalogType.MOVIES
             else -> CatalogType.SERIES
         }
-        val playing = state.nowPlaying
+        val playing = state.nowPlaying?.takeUnless { it.catalogType.title in state.blockedTabs }
         val filteredPlaying = playing?.let {
             val queue = media(it.episodeQueue, it.catalogType, it.series)
             if (queue.size == it.episodeQueue.size) it else {
@@ -102,6 +102,10 @@ internal class XtreamContentProjection {
             }
         }
         val result = state.copy(
+            favoritesOpen = state.favoritesOpen && "My List" !in state.blockedTabs,
+            tmdbSectionsBySurface = state.tmdbSectionsBySurface.mapValues { (_, sections) ->
+                sections.filter { (if (it.series) "Series" else "Movies") !in state.blockedTabs }
+            },
             contentPolicyCategories = state.browseCachesByType.mapValues { it.value.categories } + state.rawCategoriesByType,
             categories = categories(state.categories),
             rawCategoriesByType = state.rawCategoriesByType.mapValues { categories(it.value, applyVisibility = false) },
@@ -114,7 +118,7 @@ internal class XtreamContentProjection {
             fullSearchItems = full,
             searchResults = search,
             searchCategories = categories(state.searchCategories),
-            favorites = filtered(state.favorites, "favorites") { gate.allows(it.series ?: it.media, kind(it.kind), it.categoryTitle) },
+            favorites = filtered(state.favorites, "favorites") { it.combination?.panes?.any { pane -> pane.type.title in state.blockedTabs } != true && gate.allows(it.series ?: it.media, kind(it.kind), it.categoryTitle) },
             recentlyPlayed = filtered(state.recentlyPlayed, "recent") { gate.allows(it.series ?: it.media, kind(it.kind), it.categoryTitle) },
             watchedSeries = filtered(state.watchedSeries, "watched") { gate.allows(it.series, CatalogType.SERIES, it.categoryTitle) },
             offlineDownloads = filtered(state.offlineDownloads, "offline") { entry ->
@@ -156,7 +160,7 @@ internal class XtreamContentGate(private val state: NikTvState) {
         val connection = profile?.cacheKey()
         CatalogType.entries.mapNotNull { type -> state.categoryFilters["$connection|${type.name}"]?.let { type to it.toSet() } }.toMap()
     }
-    val active = filter != null || state.hideSensitiveIptv || channelVisibility != null
+    val active = state.blockedTabs.isNotEmpty() || filter != null || state.hideSensitiveIptv || channelVisibility != null
     // Public shelves and unfiltered portals often never consult provider categories.
     private val categories by lazy {
         buildMap<Pair<CatalogType, String>, Category> {
@@ -167,7 +171,7 @@ internal class XtreamContentGate(private val state: NikTvState) {
             state.categories.forEach { put(it.type to it.id, it) }
         }
     }
-    fun baseAllowsCategory(category: Category) =
+    fun baseAllowsCategory(category: Category) = category.type.title !in state.blockedTabs &&
         (!state.hideSensitiveIptv || !category.isSensitiveIptvCategory()) && filter?.allowsCategory(category) != false
     fun allowsCategory(category: Category): Boolean {
         if (!baseAllowsCategory(category)) return false
@@ -190,6 +194,7 @@ internal class XtreamContentGate(private val state: NikTvState) {
         return allows(item, type)
     }
     fun allows(item: MediaItem, type: CatalogType, categoryTitle: String? = null): Boolean {
+        if (type.title in state.blockedTabs) return false
         if (!active) return true
         val category = item.portalCategoryId?.let { categories[type to it] }
             ?: categoryTitle?.let { Category(item.portalCategoryId.orEmpty(), it, type) }
@@ -206,4 +211,11 @@ internal class XtreamContentGate(private val state: NikTvState) {
         item.command?.contains("/live/") == true -> CatalogType.LIVE_TV
         else -> state.selectedType
     }
+}
+
+internal fun DashboardSurface.tabLabel() = when (this) {
+    DashboardSurface.HOME -> "Home"
+    DashboardSurface.LIVE_TV -> "Live TV"
+    DashboardSurface.MOVIES -> "Movies"
+    DashboardSurface.SERIES -> "Series"
 }

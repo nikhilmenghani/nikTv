@@ -156,7 +156,9 @@ internal fun DiscoveryPhoneBottomNavigation(selected: DiscoveryPhoneDestination?
     val trigger = portalTrigger ?: remember { FocusRequester() }
     val openPortals = rememberPhonePortalMenu(trigger, portalTrigger == null)
     PortalPhoneDock(modifier) {
+        val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
         val tabs = DiscoveryPhoneDestination.entries.filter {
+            it.title !in blocked &&
             it != DiscoveryPhoneDestination.PROVIDERS && (showLiveTv || it != DiscoveryPhoneDestination.LIVE)
         }
         (tabs + if (portals.size > 1) listOf(DiscoveryPhoneDestination.PROVIDERS) else emptyList()).forEach { destination ->

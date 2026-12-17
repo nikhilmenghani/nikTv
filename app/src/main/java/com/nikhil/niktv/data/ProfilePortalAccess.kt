@@ -12,6 +12,7 @@ import java.security.MessageDigest
 
 /** Profile permissions sync as opaque connection IDs; connection credentials remain device-owned. */
 internal object ProfilePortalAccess {
+    val LocalBlockedTabs = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
     private val edits = kotlinx.coroutines.sync.Mutex()
     private const val DOMAIN = "profile_portal_access_v1"
     const val SPORTS = "sports"
@@ -24,7 +25,31 @@ internal object ProfilePortalAccess {
     fun key(portal: PortalProfile): String = MessageDigest.getInstance("SHA-256")
         .digest(portal.cacheKey().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     private fun preferences(context: Context, owner: UserScope) = UserProfilePreferences.get(context, DOMAIN, owner = owner)
-    fun hidden(context: Context, owner: UserScope?): Set<String> {
+    fun denied(context: Context, owner: UserScope?) =
+        owner?.let { preferences(context, it).getStringSet("admin_limits", emptySet()) }.orEmpty()
+    fun userTabs(context: Context, owner: UserScope?) =
+        owner?.let { preferences(context, it).getStringSet("viewer_tabs", emptySet()) }.orEmpty()
+    fun tab(portal: String, label: String) = "tab/$portal/$label"
+    const val HUB = "sports_hub"
+    fun tabs(portal: String) = when (portal) {
+        HUB -> listOf("Events", "Channels", "Highlights")
+        TORRENTS -> listOf("Home", "Movies", "Series", "My List")
+        else -> listOf("Home", "Movies", "Series", "Live TV", "My List")
+    }
+    fun blocked(hidden: Set<String>, portal: String) = tabs(portal).filterTo(mutableSetOf()) { tab(portal, it) in hidden }
+    // If Admin narrows the list to only tabs the viewer previously hid, restore
+    // one permitted tab rather than leaving an empty navigation bar.
+    fun effective(viewer: Set<String>, limits: Set<String>, preferences: Set<String>): Set<String> {
+        val hidden = (viewer + limits + preferences).toMutableSet()
+        preferences.filter { it.startsWith("tab/") }.map { it.substringAfter('/').substringBefore('/') }.distinct().forEach { portal ->
+            val allowed = tabs(portal).map { tab(portal, it) }.filterNot { it in limits }
+            if (allowed.isNotEmpty() && allowed.all { it in hidden }) hidden.remove(allowed.first())
+        }
+        return hidden
+    }
+    fun hidden(context: Context, owner: UserScope?): Set<String> =
+        effective(viewerHidden(context, owner), denied(context, owner), userTabs(context, owner))
+    fun viewerHidden(context: Context, owner: UserScope?): Set<String> {
         val prefs = owner?.let { preferences(context, it) }
         val hidden = prefs?.getStringSet("hidden", emptySet()).orEmpty().toMutableSet()
         // New optional portals stay opt-in for existing profiles, including Easy profiles.
@@ -48,7 +73,8 @@ internal object ProfilePortalAccess {
         UserProfilePreferences.warm(context, owner)
         edits.lock()
         try {
-            val next = hidden(context, owner).toMutableSet()
+            if (allowed && key in denied(context, owner)) return@withContext
+            val next = viewerHidden(context, owner).toMutableSet()
             if (allowed) next.remove(key) else next.add(key)
             check(preferences(context, owner).edit().putStringSet("hidden", next).apply {
                 if (key == TORRENTS) putBoolean("torrents_enabled", allowed)

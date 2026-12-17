@@ -144,7 +144,7 @@ private fun rememberLandingFeed(
     val loadedState by if (isolateNativeHero)
         feedState.collectAsStateWithLifecycle(initialValue = initialFeedState)
     else vm.state.collectAsStateWithLifecycle()
-    return remember(loadedState, profile, surface, enteringLanding, app.xtreamContentPolicy, app.contentPolicyCategories,
+    return remember(loadedState, profile, surface, enteringLanding, app.blockedTabs, app.xtreamContentPolicy, app.contentPolicyCategories,
         app.hideSensitiveIptv, app.modernTmdbMovieMatches, app.modernTmdbSeriesMatches) {
         val route = loadedState.takeIf { it.profile == profile && it.surface == surface } ?: DiscoveryState(profile = profile, surface = surface)
         (if (enteringLanding) route.withoutDetails().copy(focusedEntryKey = null, focusedPresentation = null) else route).withContentPolicy(app)

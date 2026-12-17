@@ -142,6 +142,29 @@ class TorrentDownloadControlTest {
         assertTrue(TorrentOfflineDownloads.children(RuntimeEnvironment.getApplication(), parentId, owner.copy(profileId = "other")).isEmpty())
     }
 
+    @Test fun failedMovieResumesOnlyTheSamePayloadAndKeepsNinetyPercent() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val job = saved("failed")
+        val file = TorrentVideoFile(job.fileIndex, job.fileName, job.sizeBytes)
+        assertTrue(job.samePayload(job.source + "&dn=Video", file))
+        assertFalse(job.samePayload(job.source, file.copy(index = 2)))
+        assertFalse(job.samePayload(job.source.replace("1234", "5678"), file))
+        val partial = File(context.filesDir, "torrent_partial/${job.id}/piece")
+        partial.parentFile!!.mkdirs()
+        partial.writeBytes(ByteArray(1800) { it.toByte() })
+        val journal = File(context.filesDir, "torrent_download_jobs/${job.id}.json")
+        journal.writeText(JSONObject(journal.readText()).put("bytes", 1800).toString())
+        val original = partial.readBytes()
+        var enqueued: TorrentDownloadJob? = null
+        TorrentOfflineDownloads.resume(context, job.id, owner, scheduled = { false }, enqueue = { enqueued = it })
+        val next = requireNotNull(enqueued)
+        assertEquals(job.id, next.id)
+        assertEquals(1800L, next.bytes)
+        assertEquals("queued", next.state)
+        assertNotEquals(job.workId, next.workId)
+        assertArrayEquals(original, partial.readBytes())
+    }
+
     @Test fun recoveryQueuesAMissingWorkerOnceAndKeepsItsPartial() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val job = saved("queued")

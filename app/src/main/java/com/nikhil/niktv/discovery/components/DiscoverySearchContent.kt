@@ -202,7 +202,8 @@ internal fun DiscoverySearchContent(
     val contentRequester = remember { FocusRequester() }
     var resultsEntryRequest by remember { mutableIntStateOf(0) }
     val providerSearchRequester = remember { FocusRequester() }
-    val typeRequesters = remember { searchVisibleTypes.associateWith { FocusRequester() } }
+    val searchVisibleTypes = searchVisibleTypes.filter { it.title !in state.blockedTabs }
+    val typeRequesters = remember(searchVisibleTypes) { searchVisibleTypes.associateWith { FocusRequester() } }
     val keyboard = LocalSoftwareKeyboardController.current
     val configuration = LocalConfiguration.current
     val context = LocalContext.current

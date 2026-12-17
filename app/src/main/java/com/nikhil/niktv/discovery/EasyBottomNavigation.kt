@@ -24,6 +24,8 @@ internal val LocalEasyNavigation = staticCompositionLocalOf<EasyNavigation?> { n
 @Composable
 internal fun EasyBottomNavigation(navigation: EasyNavigation) {
     val keyboardVisible = WindowInsets.isImeVisible
+    val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
+    val easyBottomDestinations = easyBottomDestinations.filter { it.label !in blocked }
     val showPortals = LocalDirectPortalActions.current.size > 1
     val portal = remember { FocusRequester() }
     val openPortals = rememberPhonePortalMenu(portal, true)

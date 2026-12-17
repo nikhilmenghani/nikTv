@@ -146,7 +146,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         }
         SportsHeader(if (state.source == SportsCatalogueSource.FLIXQUEST_LIVE) "FlixQuest Live" else "Sports", back, headerActions, backFocus, optionsAction,
             downFocus = contentEntry, sourceUpFocus = headerFocus,
-            menuItems = sportsMainTabs(state.source).filter { it != SportsTab.HIGHLIGHTS || state.highlightsEnabled }.map { tab ->
+            menuItems = sportsMainTabs(state.source).filterNot { it.title in com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current }.filter { it != SportsTab.HIGHLIGHTS || state.highlightsEnabled }.map { tab ->
                 com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(state.source), tab.navigationIcon, state.tab == tab,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {

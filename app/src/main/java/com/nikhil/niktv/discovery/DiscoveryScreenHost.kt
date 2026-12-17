@@ -280,6 +280,24 @@ internal fun DiscoveryScreenHost(
         }
         openTrial(DashboardSurface.HOME)
     }
+    LaunchedEffect(state.blockedTabs, state.discoverySurface, state.favoritesOpen, state.selectedType, previewVisible, state.settingsOpen) {
+        val denied = state.blockedTabs
+        if (denied.isEmpty() || state.settingsOpen || state.searchOpen || state.favoritesOpen ||
+            state.offlineDownloadsOpen || state.nowPlaying != null) return@LaunchedEffect
+        val current = state.discoverySurface?.let { when (it) {
+            DashboardSurface.HOME -> "Home"
+            DashboardSurface.MOVIES -> "Movies"
+            DashboardSurface.SERIES -> "Series"
+            DashboardSurface.LIVE_TV -> "Live TV"
+        } } ?: state.selectedType.title
+        if (current in denied) when {
+            "Home" !in denied -> openTrial(DashboardSurface.HOME)
+            "Movies" !in denied -> openTrial(DashboardSurface.MOVIES)
+            "Series" !in denied -> openTrial(DashboardSurface.SERIES)
+            "Live TV" !in denied -> selectType(CatalogType.LIVE_TV)
+            "My List" !in denied -> openFavorites()
+        }
+    }
     fun closeEasyHomeCollection() {
         easyActivityReturn = easyHomeCollection?.viewAllKey()
         easyHomeCollection = null

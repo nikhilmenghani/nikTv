@@ -151,7 +151,7 @@ open class SportsActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictu
                     openMainPortal(com.nikhil.niktv.discovery.PortalNavigationRequests.PROFILE_CHOOSER)
                 }
             }
-            androidx.compose.runtime.CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDirectPortalActions provides actions,
+            androidx.compose.runtime.CompositionLocalProvider(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides com.nikhil.niktv.data.ProfilePortalAccess.blocked(hiddenPortals, "sports_hub"), com.nikhil.niktv.discovery.LocalDirectPortalActions provides actions,
                 LocalPortalFocusReturn provides portalFocus,
                 LocalSportsHub provides selectedSource?.let { selected -> SportsHubSelection(availableSources, selected, select = {},
                     focus = sourceFocus, unified = true,
