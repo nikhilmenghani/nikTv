@@ -53,6 +53,8 @@ class SportsHubDeviceTest {
                     SportsBrowseContent(state.value, now, "All sports", {}, "All events", {}, "", {},
                         back = { state.value = state.value.copy(collection = null, collectionChannels = emptyList(), event = null, channel = null) }, refresh = {},
                         open = { state.value = state.value.copy(event = it, channel = it.asChannel()) }, play = {},
+                        chooseStreams = { state.value = state.value.copy(channel = it,
+                            streams = listOf(SportsStream("https://fixture.invalid/1", "Fixture stream"))) },
                         selectTab = { state.value = state.value.copy(tab = it, collection = null, collectionChannels = emptyList()) },
                         openCategory = { state.value = state.value.copy(collection = it, collectionChannels = listOf(channel)) })
                 }
@@ -67,6 +69,13 @@ class SportsHubDeviceTest {
             await("Only Playfy events") { find(events[1].title) != null && find(events[0].title) == null }
             click("Sports source: Cricfy")
             await("Cricfy restored") { find(events[0].title) != null }
+            focus(events[0].title)
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 120L)
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+            await("Hold opens stream picker") { focused("Fixture stream") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores event") { focused(events[0].title) }
             click("Channels"); await("Channel rails mounted") { find("Pinned channels") != null && find("Willow fixture") != null }
             focus("Willow fixture"); NavigationAuditEvidence.capture("unified-sports-channels-focused")
             key(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -196,7 +205,7 @@ class SportsHubDeviceTest {
                 val scroll = rememberSportsStreamScroll(state.value.selected?.key)
                 SideEffect { viewport = scroll }
                 val pages = rememberSaveableStateHolder()
-                pages.SaveableStateProvider(state.value.route) {
+                pages.SaveableStateProvider(state.value.browseRoute) {
                     SportsBrowseContent(state.value, Instant.now(), "All sports", {}, "Now & next", {}, "", {},
                         {}, {}, {}, {}, streamsScroll = scroll)
                 }
@@ -258,8 +267,10 @@ class SportsHubDeviceTest {
                 }
                 key(KeyEvent.KEYCODE_DPAD_UP)
                 await("Up exits the first row to the header") {
-                    focused(if (portal == SportsCatalogueSource.PLAYFY) "Playfy options" else "Sports options") || focused("Live Events")
+                    focused("Add to Favourites")
                 }
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Up reaches the sheet close button") { focused("Close streams") }
                 assertNull(find("Related channels (1)"))
                 assertNull(find("Previous channel"))
                 assertNull(find("Next channel"))
@@ -283,7 +294,7 @@ class SportsHubDeviceTest {
                     old.collection != null -> old.copy(collection = null, collectionChannels = emptyList(), restoreBrowseFocus = true)
                     else -> old
                 } } }
-                pages.SaveableStateProvider(state.value.route) {
+                pages.SaveableStateProvider(state.value.browseRoute) {
                     androidx.activity.compose.BackHandler(state.value.selected != null || state.value.collection != null) { back() }
                     var sport by rememberSaveable { mutableStateOf("All sports") }; var status by rememberSaveable { mutableStateOf("Now & next") }
                     var query by rememberSaveable { mutableStateOf("") }
@@ -324,15 +335,21 @@ class SportsHubDeviceTest {
             ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
             await("Held tile opens action popup") { find("Add to Favourites") != null }
             assertEquals("Release cannot select a popup action", 0, favourites)
-            await("Popup starts on its action") { focused("Add to Favourites") }
+            await("Hold opens the source sheet without playing") { focused("Fixture source 1") }
+            Thread.sleep(350)
+            NavigationAuditEvidence.capture("tv-sports-streams")
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Favourites remains accessible above the links") { focused("Add to Favourites") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Popup closes and restores its tile") { favourites == 1 && focused("Fixture channel 2") }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 120L)
+            ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
             await("First source focuses without autoplay") { focused("Fixture source 1") }
             assertEquals(-1, picked)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right moves to source two") { focused("Fixture source 2") }
-            if (phone) key(KeyEvent.KEYCODE_BACK) else click("Back")
+            key(KeyEvent.KEYCODE_BACK)
             await("Back restores the opened channel") { focused("Fixture channel 2") }
             click("Sports options")
             await("Category navigation belongs to the options menu") { find("Categories") != null }
@@ -434,7 +451,9 @@ class SportsHubDeviceTest {
         }
         try {
             ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
-                SportsBrowseContent(state.value, Instant.now(), "All sports", {}, "Now & next", {}, "", {}, {}, {}, {}, { played = true },
+                SportsBrowseContent(state.value, Instant.now(), "All sports", {}, "Now & next", {}, "", {},
+                    { state.value = state.value.copy(channel = null, restoreBrowseFocus = true) }, {}, {}, { played = true },
+                    chooseStreams = { state.value = state.value.copy(channel = it) },
                     openChannel = { played = true }, toggleChannelFlag = { item ->
                         val flags = if (item.key in state.value.channelFlags) store.clear(item.key) else store.flag(item.key, SportsFlagReason.MANUAL)
                         state.value = state.value.copy(channelFlags = flags)
@@ -446,7 +465,7 @@ class SportsHubDeviceTest {
             hold()
             await("Flag action is available on hold") { focused("Add to Favourites") && find("Flag as unavailable") != null }
             assertTrue(store.flags().isEmpty())
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("D-pad reaches flag action") { focused("Flag as unavailable") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Flagged tile regains focus") { focused("Fixture A") && find("Flagged unavailable") != null }
@@ -462,7 +481,7 @@ class SportsHubDeviceTest {
             await("Down enters flagged results") { focused("Fixture A") }
             hold()
             await("Flag can be removed") { find("Remove flag") != null }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Remove focused") { focused("Remove flag") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Last result removed and focus recovers") { find("0 channels") != null && find("Fixture A") == null && focused("Availability: Flagged only") }
@@ -502,6 +521,59 @@ class SportsHubDeviceTest {
         } finally { ins.runOnMainSync { activity.finish() } }
     }
 
+    @Test fun tapStartsFirstAvailableStreamAndHoldWaitsForSelection() {
+        val activity = host()
+        val store = androidx.lifecycle.ViewModelStore()
+        val event = SportsEvent("1", "Test match", "test-event", "Cricket", "Series", "", "A", "B", null, null, emptyList())
+        val valid = SportsStream("https://fixture.invalid/first.m3u8", "First")
+        val alternate = valid.copy(link = "https://fixture.invalid/alternate.m3u8", title = "Alternate")
+        var links = listOf(valid, alternate)
+        val repository = object : SportsCatalogueRepository {
+            override val transport = SportsTransport { _, _ -> error("No network expected") }
+            override val servers = kotlinx.coroutines.flow.MutableStateFlow(SportsServersState())
+            override suspend fun events(refresh: Boolean) = listOf(event)
+            override suspend fun categories(refresh: Boolean) = emptyList<SportsCategory>()
+            override suspend fun channels(category: SportsCategory, refresh: Boolean) = emptyList<SportsChannel>()
+            override suspend fun eventFilters(refresh: Boolean) = emptyList<SportsEventFilter>()
+            override suspend fun detail(slug: String, refresh: Boolean) = SportsChannelDetail(links)
+            override suspend fun checkServers() = Unit
+            override suspend fun selectServer(base: String?) = Unit
+        }
+        lateinit var vm: SportsViewModel
+        try {
+            ins.runOnMainSync {
+                vm = SportsViewModel(activity.application, catalogue = repository)
+                store.put("sports", vm)
+                vm.open(event)
+            }
+            await("Tap resolves the first stream") { vm.state.value.playing?.link == valid.link }
+            ins.runOnMainSync { vm.back() }
+            assertNull(vm.state.value.selected)
+            ins.runOnMainSync { vm.chooseStreams(event.asChannel()) }
+            await("Manual choices are ready") { vm.state.value.streams.size == 2 }
+            assertFalse(vm.state.value.playback.active)
+            ins.runOnMainSync { vm.play(1) }
+            await("Manual selection resolves the chosen link") { vm.state.value.playing?.link == alternate.link }
+            ins.runOnMainSync {
+                vm.back()
+                assertNotNull(vm.state.value.selected)
+                vm.back()
+                links = listOf(valid.copy(type = 1), alternate)
+                vm.openChannel(event.asChannel())
+            }
+            await("Unavailable first link falls back") { vm.state.value.playing?.link == alternate.link }
+            ins.runOnMainSync {
+                vm.back()
+                links = emptyList()
+                vm.open(event)
+            }
+            await("No links leaves the sheet open for retry") {
+                vm.state.value.selected != null && !vm.state.value.loadingStreams && vm.state.value.streams.isEmpty()
+            }
+            assertNull(vm.state.value.playing)
+        } finally { ins.runOnMainSync { store.clear(); activity.finish() } }
+    }
+
     @Test fun liveHubMetadataAndSelectedSportsSourceUseTheExistingPlayer() {
         val activity = host()
         val audio = ins.targetContext.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
@@ -517,7 +589,7 @@ class SportsHubDeviceTest {
             await("Sports directory", 45_000) { !vm.state.value.loading }
             assertNull(vm.state.value.error); assertTrue(vm.state.value.channels.isNotEmpty()); assertNull(vm.state.value.playing)
             val willow = vm.state.value.channels.firstOrNull { it.slug == "willow-" } ?: vm.state.value.channels.first()
-            ins.runOnMainSync { vm.openChannel(willow) }
+            ins.runOnMainSync { vm.chooseStreams(willow) }
             await("Channel detail", 35_000) { !vm.state.value.loadingStreams }
             assertNull(vm.state.value.streamError); assertTrue(vm.state.value.streams.isNotEmpty()); assertTrue(vm.state.value.detail.related.isNotEmpty())
             ins.runOnMainSync { vm.play(0) }

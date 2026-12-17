@@ -23,6 +23,7 @@ internal data class SportsState(
     val event: SportsEvent? = null,
     val streams: List<SportsStream> = emptyList(),
     val loadingStreams: Boolean = false,
+    val autoPlay: Boolean = false,
     val streamError: String? = null,
     val resolving: Int? = null,
     val playing: SportsStream? = null,
@@ -49,11 +50,16 @@ internal data class SportsState(
 ) {
     val navigationIndex: Int? get() = resolving ?: playingIndex
     val selected: SportsChannel? get() = channel ?: event?.asChannel()
-    val route: String get() = selected?.let { "detail:${it.key}" }
-        ?: if (favouritesOnly) "favourites:${tab.name}" else collection?.let { "collection:${it.id}" } ?: "tab:${tab.name}"
+    val route: String get() = selected?.let { "detail:${it.key}" } ?: browseRoute
+    val browseRoute: String get() = if (favouritesOnly) "favourites:${tab.name}" else collection?.let { "collection:${it.id}" } ?: "tab:${tab.name}"
 }
 
-internal class SportsViewModel(application: Application, val source: SportsCatalogueSource = SportsCatalogueSource.CRICFY, val unified: Boolean = false) : AndroidViewModel(application) {
+internal class SportsViewModel @JvmOverloads constructor(
+    application: Application,
+    val source: SportsCatalogueSource = SportsCatalogueSource.CRICFY,
+    val unified: Boolean = false,
+    private val catalogue: SportsCatalogueRepository? = null,
+) : AndroidViewModel(application) {
     private val users = com.nikhil.niktv.data.UserSyncStore.get(application)
     private val owner = users.selectedScope.value
     private fun permittedSources() = SportsHubPreferences.allowed(com.nikhil.niktv.data.ProfilePortalAccess.hidden(getApplication(), owner))
@@ -63,7 +69,8 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         SportsCatalogueSource.CRICFY to SportsRepository(country = { sportsDeviceCountry(application) }, endpointStore = SportsEndpointPreferences(application)),
         SportsCatalogueSource.PLAYFY to PlayfyRepository(country = { sportsDeviceCountry(application) }, endpointStore = SportsEndpointPreferences(application, "playfy_catalogue_endpoints_v1")),
         SportsCatalogueSource.FLIXQUEST_LIVE to FlixQuestLiveRepository(playlist = { withContext(Dispatchers.IO) { application.assets.open("flixquest-live/ganga.m3u").bufferedReader().use { it.readText() } } }))
-    private val repository: SportsCatalogueRepository = if (unified) SportsUnifiedRepository(sourceRepositories, ::activeSources) else sourceRepositories.getValue(source)
+    private val repository: SportsCatalogueRepository = catalogue ?: if (unified) SportsUnifiedRepository(sourceRepositories,
+        SportsTileCache.forViewer(owner, sportsDeviceCountry(application)), ::activeSources) else sourceRepositories.getValue(source)
     val servers = repository.servers
     private var serverCheckJob: Job? = null
     private val webResolver = SportsWebResolver(application, source.storagePrefix)
@@ -162,7 +169,7 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         viewModelScope.launch {
             playback.state.collect(::applyPlayback)
         }
-        refresh()
+        refresh(false)
     }
 
     fun refreshIfStale() {
@@ -266,9 +273,13 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
             try {
                 // Await any first-run/schema-upgrade sync before decoding encrypted catalogues.
                 // Existing configurations retain the shared daily request throttle.
-                try { com.nikhil.niktv.data.RemoteCredentials.refresh(getApplication()) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { /* Cached credentials may still be usable offline. */ }
+                val tiles = repository as? SportsUnifiedRepository
+                val cached = if (origin.collection == null) tiles?.lastFetch(origin.tab) else null
+                if (catalogue == null && (force || sportsCatalogueNeedsRefresh(cached, System.currentTimeMillis()))) {
+                    try { com.nikhil.niktv.data.RemoteCredentials.refresh(getApplication()) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* Cached credentials may still be usable offline. */ }
+                }
                 val result = when {
                     origin.collection != null -> origin.copy(collectionChannels = collectionChannels(origin.collection, force))
                     origin.tab == SportsTab.EVENTS -> {
@@ -283,35 +294,53 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
                     else -> origin.copy(categories = repository.categories(refresh = force))
                 }
                 if (generation == catalogueGeneration) {
-                    val time = System.currentTimeMillis(); checked[origin.route] = time
+                    val time = if (origin.collection == null) tiles?.lastFetch(origin.tab) else null
+                    val checkedAt = time ?: System.currentTimeMillis()
+                    // Revisiting a cached route must not postpone the next live refresh.
+                    val failures = tiles?.failures?.value?.filterKeys { it in activeSources() }.orEmpty()
+                    checked[origin.route] = if (failures.isEmpty()) checkedAt else System.currentTimeMillis() - 90_000
                     mutable.update { it.copy(events = result.events, filters = result.filters, channels = result.channels,
-                        categories = result.categories, collectionChannels = result.collectionChannels, loading = false, lastCheckedAt = time,
-                        error = (repository as? SportsUnifiedRepository)?.failures?.value?.filterKeys { it in activeSources() }?.values?.takeIf { it.isNotEmpty() }?.joinToString(" ")) }
+                        categories = result.categories, collectionChannels = result.collectionChannels, loading = false, lastCheckedAt = checkedAt,
+                        error = failures.values.takeIf { it.isNotEmpty() }?.joinToString(" ")) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                if (generation == catalogueGeneration) mutable.update { it.copy(loading = false, error = message(failure)) }
+                if (generation == catalogueGeneration) {
+                    val expired = repository is SportsUnifiedRepository && origin.collection == null
+                    mutable.update { it.copy(loading = false, error = message(failure),
+                        events = if (expired && origin.tab == SportsTab.EVENTS) emptyList() else it.events,
+                        categories = if (expired && origin.tab == SportsTab.CHANNELS) emptyList() else it.categories) }
+                }
             }
         }
     }
 
-    fun open(event: SportsEvent) = openChannel(event.asChannel(), event)
+    fun open(event: SportsEvent) = openChannel(event.asChannel(), event, autoPlay = true)
 
-    fun openChannel(channel: SportsChannel) = openChannel(channel, mutable.value.events.firstOrNull { it.slug == channel.slug })
+    private fun eventFor(channel: SportsChannel) = mutable.value.events.firstOrNull {
+        it.slug == channel.slug && sportsOrigin(it.catalogue, it.slug) == sportsOrigin(channel)
+    }
 
-    private fun openChannel(channel: SportsChannel, event: SportsEvent?, fresh: Boolean = false) {
+    fun openChannel(channel: SportsChannel) = openChannel(channel, eventFor(channel), autoPlay = true)
+
+    fun chooseStreams(channel: SportsChannel) = openChannel(channel, eventFor(channel))
+
+    private fun openChannel(channel: SportsChannel, event: SportsEvent?, fresh: Boolean = false, autoPlay: Boolean = false) {
         if (unified && (if (event == null) SportsTab.CHANNELS else SportsTab.EVENTS) !in visibleTabs()) return
         val generation = ++selectionGeneration
         selectionJob?.cancel()
         catalogueJob?.cancel(); catalogueGeneration++
         playback.stop()
-        mutable.update { it.copy(event = event, channel = channel, detail = SportsChannelDetail(), streams = emptyList(), loadingStreams = true,
+        mutable.update { it.copy(event = event, channel = channel, autoPlay = autoPlay, detail = SportsChannelDetail(), streams = emptyList(), loadingStreams = true,
             loading = false, streamError = null, resolving = null, playing = null, playingIndex = null, playback = playback.state.value) }
         selectionJob = viewModelScope.launch {
             try {
                 val detail = loadDetail(channel, fresh)
-                if (generation == selectionGeneration && mutable.value.selected?.key == channel.key)
+                if (generation == selectionGeneration && mutable.value.selected?.key == channel.key) {
                     mutable.update { it.copy(streams = detail.streams, detail = detail, loadingStreams = false) }
+                    // The playback controller owns expiry, resolution and bounded failover.
+                    if (autoPlay && detail.streams.isNotEmpty()) play(0)
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (generation == selectionGeneration && mutable.value.selected?.key == channel.key)
@@ -381,12 +410,17 @@ internal class SportsViewModel(application: Application, val source: SportsCatal
         mutable.update { it.copy(streamError = null) }
     }
 
+    fun showStreamChoices() {
+        mutable.update { it.copy(autoPlay = false) }
+        back()
+    }
+
     fun back(): Boolean {
         val current = mutable.value
         if (current.selected != null) {
-            val returningToSources = current.playing != null || current.resolving != null
+            val returningToSources = !current.autoPlay && current.playing != null
             cancelSelection()
-            mutable.update { it.copy(event = current.event.takeIf { returningToSources }, channel = current.channel.takeIf { returningToSources },
+            mutable.update { it.copy(autoPlay = false, event = current.event.takeIf { returningToSources }, channel = current.channel.takeIf { returningToSources },
                 streams = if (returningToSources) current.streams else emptyList(), loadingStreams = false,
                 streamError = null, resolving = null, playing = null, playingIndex = null, playback = playback.state.value, restoreBrowseFocus = !returningToSources) }
             return true

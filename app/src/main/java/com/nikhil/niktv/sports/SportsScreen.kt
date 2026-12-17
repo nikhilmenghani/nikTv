@@ -84,18 +84,18 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
         state.streamError?.let { error -> SportsPlaybackErrorDialog(error,
             exhausted = error.startsWith("The available sources could not play.") ||
                 error == SPORTS_EXPIRED_LINK_MESSAGE || error == SPORTS_AUTHORIZATION_MESSAGE,
-            retry = model::retryPlayback, choose = { model.back() }, close = model::dismissStreamError) }
+            retry = model::retryPlayback, choose = model::showStreamChoices, close = model::dismissStreamError) }
         return
     }
     val hub = LocalSportsHub.current
     val provider = state.selectedSources.singleOrNull()
     var switching by remember { mutableStateOf(false) }
-    val selector = if (!unified) hub else if (state.selected != null || provider == null) null else hub?.copy(
+    val selector = if (!unified) hub else if (provider == null) null else hub?.copy(
         selected = provider, available = hub.available.filter { it in state.allowedSources },
         select = { switching = true; model.selectSources(setOf(it)) },
         pendingFocus = switching, focused = { switching = false }, showTabs = true)
     CompositionLocalProvider(LocalSportsHub provides selector) {
-    pages.SaveableStateProvider("${provider ?: source}:${state.route}") {
+    pages.SaveableStateProvider("${provider ?: source}:${state.browseRoute}") {
         val entryFocus = remember { portalEntryFocus.takeUnless { enteredFromPortal } }
         SideEffect { enteredFromPortal = true }
         var search by rememberSaveable { mutableStateOf("") }
@@ -106,7 +106,7 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
         defaults = defaults,
         saveDefaultSport = { browsePreferences.setSport(it); defaults = browsePreferences.read(); sport = it },
         saveDefaultStatus = { browsePreferences.setStatus(it); defaults = browsePreferences.read(); status = it },
-        selectTab = model::selectTab, openCategory = model::openCategory, openChannel = model::openChannel,
+        selectTab = model::selectTab, openCategory = model::openCategory, openChannel = model::openChannel, chooseStreams = model::chooseStreams,
         toggleFavourite = model::toggleFavourite, toggleFavourites = model::toggleFavourites,
         addPlaylist = model::addPlaylist, importPlaylist = model::importPlaylist, removePlaylist = model::removePlaylist,
         dismissLibraryError = model::dismissLibraryError,

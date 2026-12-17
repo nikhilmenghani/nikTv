@@ -3,6 +3,8 @@ package com.nikhil.niktv.sports
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -17,7 +19,7 @@ class SportsUnifiedRepositoryTest {
         var rows = listOf(SportsChannel("one", "Willow", slug, group = "Cricket", direct = SportsStream(
             "https://fixture.invalid/live.mpd", "HD", headers = mapOf("Referer" to "https://fixture.invalid"), drmType = "clearkey", drmLicense = "00:11")))
         override suspend fun events(refresh: Boolean): List<SportsEvent> {
-            eventsCalls++; failure?.let { throw it }
+            eventsCalls++; delay(5); failure?.let { throw it }
             return listOf(SportsEvent("one", "India vs Pakistan", slug, "Cricket", "Test", "", "India", "Pakistan", null, null, emptyList()))
         }
         override suspend fun eventFilters(refresh: Boolean): List<SportsEventFilter> { filterCalls++; error("Use fetched events") }
@@ -29,6 +31,45 @@ class SportsUnifiedRepositoryTest {
     }
     private fun fixtures() = linkedMapOf(SportsCatalogueSource.CRICFY to Source("cricket"),
         SportsCatalogueSource.PLAYFY to Source("playfy-cricket"), SportsCatalogueSource.FLIXQUEST_LIVE to Source("fql-awash-cricket"))
+
+    @Test fun newScreenReusesListingsWithoutExtendingExpiryOrSharingPlaybackLinks() = runBlocking {
+        var now = 10_000L
+        val cache = SportsTileCache { now }
+        val sources = fixtures()
+        val first = SportsUnifiedRepository(sources, cache) { sources.keys }
+        val second = SportsUnifiedRepository(sources, cache) { sources.keys }
+        val pending = async { first.events() }
+        assertEquals(second.events(), pending.await())
+        assertTrue(sources.values.all { it.eventsCalls == 1 })
+        now += 119_999
+        assertEquals(3, second.events().size)
+        assertEquals(10_000L, second.lastFetch(SportsTab.EVENTS))
+        assertTrue(sources.values.all { it.eventsCalls == 1 })
+        now++
+        first.events()
+        assertTrue(sources.values.all { it.eventsCalls == 2 })
+        second.events(true)
+        assertTrue(sources.values.all { it.eventsCalls == 3 })
+        first.detail("cricket"); second.detail("cricket")
+        assertEquals(2, sources.getValue(SportsCatalogueSource.CRICFY).detailCalls.size)
+        val other = SportsUnifiedRepository(sources) { sources.keys }
+        other.events()
+        assertTrue(sources.values.all { it.eventsCalls == 4 })
+    }
+
+    @Test fun oldLiveTilesAreNotReturnedIndefinitelyWhenOffline() = runBlocking {
+        var now = 1L
+        val sources = fixtures()
+        val hub = SportsUnifiedRepository(sources, SportsTileCache { now }) { sources.keys }
+        hub.events()
+        sources.values.forEach { it.failure = IllegalStateException() }
+        now += 121_000
+        assertEquals(3, hub.events().size)
+        assertEquals(sources.keys, hub.failures.value.keys)
+        now += 600_000
+        try { hub.events(); fail("Do not show expired live events") } catch (_: SportsException) { }
+        Unit
+    }
 
     @Test fun onePermittedProviderLoadsAndSwitchingBackUsesFreshCache() = runBlocking {
         val sources = fixtures()

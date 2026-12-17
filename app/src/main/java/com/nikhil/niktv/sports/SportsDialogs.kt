@@ -42,20 +42,6 @@ import com.nikhil.niktv.ui.*
     }
 }
 
-@Composable internal fun SportsItemDialog(channel: SportsChannel, favourite: Boolean, toggle: () -> Unit, close: () -> Unit,
-    flag: SportsChannelFlag? = null, toggleFlag: () -> Unit = {}) {
-    val first = remember { FocusRequester() }
-    NikMenuSheet(true, close, title = channel.title, initialFocus = first) {
-        if (flag != null) Text(sportsFlagDescription(flag), color = SportsMuted)
-        NikDropdownMenuItem(text = { Text(if (favourite) "Remove from Favourites" else "Add to Favourites") },
-            onClick = toggle, modifier = Modifier.focusRequester(first),
-            leadingIcon = { Icon(if (favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null) })
-        NikDropdownMenuItem(text = { Text(if (flag == null) "Flag as unavailable" else "Remove flag") },
-            onClick = toggleFlag,
-            leadingIcon = { Icon(if (flag == null) Icons.Default.Flag else Icons.Default.Clear, null, tint = SportsWarning) })
-    }
-}
-
 @Composable internal fun SportsAvailabilityFilterDialog(selected: SportsAvailabilityFilter, choose: (SportsAvailabilityFilter) -> Unit, close: () -> Unit) {
     val first = remember { FocusRequester() }
     NikMenuSheet(true, close, title = "Channel availability", initialFocus = first) {
