@@ -49,15 +49,22 @@ internal class EpisodeCompletionGate {
 }
 
 /** Count only eligible foreground/startup time, not user pauses or focus loss. */
-internal class PlaybackStartupDeadline(private val limitMillis: Long = 25_000L) {
+internal class PlaybackStartupDeadline(private val limitMillis: Long = 25_000L,
+    private val maximumMillis: Long = limitMillis) {
     private var sampledAt: Long? = null
     private var elapsed = 0L
-    fun expired(now: Long, eligible: Boolean, ready: Boolean): Boolean {
-        if (ready) { sampledAt = null; elapsed = 0L; return false }
+    private var lastProgressAt = 0L
+    private var highWater = 0L
+    fun expired(now: Long, eligible: Boolean, ready: Boolean, downloaded: Long = 0L): Boolean {
+        if (ready) { sampledAt = null; elapsed = 0L; lastProgressAt = 0L; highWater = 0L; return false }
         if (!eligible) { sampledAt = null; return false }
         sampledAt?.let { elapsed += (now - it).coerceAtLeast(0L) }
         sampledAt = now
-        return elapsed >= limitMillis
+        if (downloaded > highWater) {
+            highWater = downloaded
+            lastProgressAt = elapsed
+        }
+        return elapsed >= maximumMillis || elapsed - lastProgressAt >= limitMillis
     }
 }
 

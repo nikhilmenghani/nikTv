@@ -737,6 +737,7 @@ fun PlayerScreen(
     var playbackError by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf<String?>(null) }
     var decoderFailurePending by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf(false) }
     var playbackFailureCode by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf<Int?>(null) }
+    var previewingCaptions by remember { mutableStateOf(false) }
     var subtitleDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
     var subtitleTracks by remember(media.progressKey) { mutableStateOf<List<Media3SubtitleTrack>>(emptyList()) }
     var audioDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
@@ -902,6 +903,8 @@ fun PlayerScreen(
         }
         val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(media.streamRequestHeaders)
+        // The loopback server may be waiting for a missing hash-verified piece.
+        if (torrentDownloadEnabled) http.setReadTimeoutMs((com.nikhil.niktv.torrent.TORRENT_RANGE_WAIT_MS + 5_000L).toInt())
         val upstream = androidx.media3.datasource.DefaultDataSource.Factory(context, http)
         val captionUpstream = androidx.media3.datasource.DefaultDataSource.Factory(context,
             androidx.media3.datasource.DefaultHttpDataSource.Factory()
@@ -1680,13 +1683,15 @@ fun PlayerScreen(
             }
         }
     }
+    val torrentStartupProgress = LocalPlaybackDownloadProgress.current
     LaunchedEffect(player, attemptReadiness) {
-        val deadline = PlaybackStartupDeadline()
+        val deadline = if (torrentDownloadEnabled) PlaybackStartupDeadline(100_000L, 600_000L)
+            else PlaybackStartupDeadline()
         while (!playbackHasBeenReady && playbackError == null) {
             if (deadline.expired(android.os.SystemClock.elapsedRealtime(),
                     playbackRequested && playbackLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                         player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
-                    playbackState == Player.STATE_READY)) {
+                    playbackState == Player.STATE_READY, torrentStartupProgress?.value?.downloadedBytes ?: 0L)) {
                 startupTimedOut = true
                 controlsVisible = true
                 player.pause()
@@ -2279,7 +2284,7 @@ fun PlayerScreen(
             },
             update = { playerView ->
                 if (playerView.player !== player) playerView.player = player
-                playerView.subtitleView?.applySubtitleAppearance(subtitleAppearance, bottomInsetDp = if (controlsVisible) 118 else 24)
+                playerView.subtitleView?.applySubtitleAppearance(subtitleAppearance, bottomInsetDp = if (controlsVisible && !previewingCaptions) 118 else 24)
                 val mpvPlayer = player as? MpvPlayerAdapter
                 if (mpvSupportedSdk(android.os.Build.VERSION.SDK_INT)) mpvPlayer?.setVideoSizing(resizeMode)
                 val requestedResizeMode = if (mpvPlayer != null) AspectRatioFrameLayout.RESIZE_MODE_FILL else when (resizeMode) {
@@ -2315,7 +2320,7 @@ fun PlayerScreen(
             delayMs = subtitleDelayMs,
             enabled = externalSubtitleEnabled && externalSubtitleFile?.extension?.let(::downloadedSubtitleUsesOverlay) == true,
             appearance = subtitleAppearance,
-            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
+            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible && !previewingCaptions) 118.dp else 24.dp)
         )
         // Keep the video focus target mounted while controls are visible.
         // Back must transfer ownership before removing the focused controls;
@@ -2379,7 +2384,7 @@ fun PlayerScreen(
             }
         )
         }
-        PlayerControlsLayer(transition = controlsTransition, openingFocus = controlsOpeningFocus,
+        PlayerControlsLayer(transition = controlsTransition, previewingCaptions = previewingCaptions, openingFocus = controlsOpeningFocus,
             entryRequester = playPauseFocusRequester,
             entryAllowed = controlsVisible && !playerOptionsOpen && returnControlFocus == null &&
                 !restorePlayerSwitchFocus && playbackError == null && !startupTimedOut && !watching.awaiting) {
@@ -3266,10 +3271,12 @@ fun PlayerScreen(
 
             }
         }
-        val failure = playbackError ?: if (startupTimedOut) "The stream did not start within 25 seconds." else null
+        val failure = playbackError ?: if (startupTimedOut) {
+            if (torrentDownloadEnabled) "Torrent startup timeout" else "The stream did not start within 25 seconds."
+        } else null
         if (failure != null) {
             val restartSession = retryWithoutRefreshingSource(playbackFailureCode, decoderFailurePending, startupTimedOut)
-            PlayerErrorPanel(failure, errorRetryFocusRequester, Modifier.align(Alignment.Center).padding(16.dp)) {
+            PlayerErrorPanel(failure, errorRetryFocusRequester, Modifier.align(Alignment.Center).padding(16.dp), torrent = torrentDownloadEnabled) {
                     PlayerErrorActions(
                         compact = compactPlayerSpacing,
                         canNavigate = hasPlaybackQueue,
@@ -3368,6 +3375,9 @@ fun PlayerScreen(
         }
         if (subtitleDialogOpen) {
             SubtitleSelectionDialog(
+                onSyncVisibility = { previewingCaptions = it },
+                playbackClock = { player.currentPosition.takeIf { it >= 0L } ?: position },
+                activeCueFile = externalSubtitleFile.takeIf { externalSubtitleEnabled },
                 sidecarSubtitles = media.sidecarSubtitles,
                 downloadedSubtitlePath = externalSubtitleFile?.absolutePath,
                 tracks = buildList {

@@ -304,6 +304,7 @@ internal fun VlcPlayerScreen(
     var sourceChooserWasOpen by remember(media.progressKey, media.url, media.playbackAttemptId) { mutableStateOf(false) }
     val playerOptionsOpen = extraControlsOpen || gestureSettingsVisible || speedPickerVisible || playerPickerVisible || pictureModePickerVisible || resizePickerVisible || pictureEditorVisible || alternateSourceChooserOpen || introSettings.editorOpen || cricketScores.pickerOpen || cricketScores.moving || cricketScores.badgeHasFocus
     val currentPlayerOptionsOpen by rememberUpdatedState(playerOptionsOpen)
+    var previewingCaptions by remember { mutableStateOf(false) }
     var subtitleDialogOpen by remember(media.media.id) { mutableStateOf(false) }
     var subtitleTracks by remember(media.media.id) { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var audioDialogOpen by remember(media.media.id) { mutableStateOf(false) }
@@ -1007,7 +1008,7 @@ internal fun VlcPlayerScreen(
     LaunchedEffect(player, media.playbackAttemptId, playbackRequested) {
         if (playbackRequested) {
             delay(20_000L)
-            if (com.nikhil.niktv.ui.vlcInitialStartupTimedOut(media.catalogType == CatalogType.LIVE_TV, channelHasPlayed, streamWasPlaying, playbackRequested, error != null)) {
+            if (!torrentDownloadEnabled && com.nikhil.niktv.ui.vlcInitialStartupTimedOut(media.catalogType == CatalogType.LIVE_TV, channelHasPlayed, streamWasPlaying, playbackRequested, error != null)) {
                 buffering = false
                 error = "VLC did not start this source. Retry, switch player or choose another source."
                 controlsVisible = true
@@ -1193,20 +1194,23 @@ internal fun VlcPlayerScreen(
         }
     }
 
+    val torrentStartupProgress = LocalPlaybackDownloadProgress.current
     LaunchedEffect(player) {
-        val deadline = PlaybackStartupDeadline()
+        val deadline = if (torrentDownloadEnabled) PlaybackStartupDeadline(100_000L, 600_000L)
+            else PlaybackStartupDeadline()
         while (!streamWasPlaying && error == null) {
             val foreground = !tvBackgroundPolicy || playbackLifecycleOwner.lifecycle.currentState.isAtLeast(
                 androidx.lifecycle.Lifecycle.State.STARTED)
             if (deadline.expired(android.os.SystemClock.elapsedRealtime(),
-                    foreground && playbackRequested && focus.shouldPlay, streamWasPlaying)) {
+                    foreground && playbackRequested && focus.shouldPlay, streamWasPlaying,
+                    torrentStartupProgress?.value?.downloadedBytes ?: 0L)) {
                 preparedSession.retireAfterFailure()
                 preparedSession.command { it.stop() }
                 streamTerminated = true
                 val reconnecting = media.catalogType == CatalogType.LIVE_TV && channelHasPlayed && !liveRecovery.exhausted
                 buffering = reconnecting
                 if (!reconnecting) {
-                    error = "The stream did not start within 25 seconds. Retry or switch player."
+                    error = if (torrentDownloadEnabled) "Torrent startup timeout" else "The stream did not start within 25 seconds. Retry or switch player."
                     controlsVisible = true
                 }
                 break
@@ -1597,7 +1601,7 @@ internal fun VlcPlayerScreen(
             delayMs = subtitleDelayMs,
             enabled = externalSubtitleEnabled && downloadedUsesOverlay,
             appearance = subtitleAppearance,
-            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
+            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible && !previewingCaptions) 118.dp else 24.dp)
         )
         // Keep the video focus target mounted while controls are visible.
         // Back must transfer ownership before removing the focused controls;
@@ -1661,13 +1665,13 @@ internal fun VlcPlayerScreen(
         )
 
         }
-        PlayerControlsLayer(transition = controlsTransition, openingFocus = controlsOpeningFocus,
+        PlayerControlsLayer(transition = controlsTransition, previewingCaptions = previewingCaptions, openingFocus = controlsOpeningFocus,
             entryRequester = playRequester,
             entryAllowed = controlsVisible && !playerOptionsOpen && returnControlFocus == null &&
                 !focusPlayerSwitchOnEnter && error == null && !watching.awaiting) {
-            DisposableEffect(videoView) {
+            DisposableEffect(videoView, previewingCaptions) {
                 val captionLayout = videoView as? VlcCaptionSafeLayout
-                captionLayout?.setControlsMounted(true)
+                captionLayout?.setControlsMounted(!previewingCaptions)
                 onDispose { captionLayout?.setControlsMounted(false) }
             }
             val topDownRequester = if (seekable) progressRequester else if (hideTransportForSettings) extraControlsRequester else playRequester
@@ -2484,7 +2488,7 @@ internal fun VlcPlayerScreen(
             Text(if (restoringInitialPosition) "Restoring playback position…" else "Connecting to stream…", color = Color.White)
         }
         error?.let {
-            PlayerErrorPanel(it, errorRetryRequester, Modifier.align(Alignment.Center).padding(16.dp)) {
+            PlayerErrorPanel(it, errorRetryRequester, Modifier.align(Alignment.Center).padding(16.dp), torrent = torrentDownloadEnabled) {
                     PlayerErrorActions(
                         compact = compactPlayerSpacing,
                         canNavigate = hasPlaybackQueue,
@@ -2560,6 +2564,9 @@ internal fun VlcPlayerScreen(
         }
         if (subtitleDialogOpen) {
             SubtitleSelectionDialog(
+                onSyncVisibility = { previewingCaptions = it },
+                playbackClock = { player.time.takeIf { it >= 0L } ?: position },
+                activeCueFile = externalSubtitleFile.takeIf { externalSubtitleEnabled },
                 sidecarSubtitles = media.sidecarSubtitles,
                 downloadedSubtitlePath = externalSubtitleFile?.absolutePath,
                 downloadedSubtitleTrackId = "downloaded",

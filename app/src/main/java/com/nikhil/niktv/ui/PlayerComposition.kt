@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
@@ -85,11 +86,12 @@ internal fun BoxScope.PlayerControlsLayer(
     openingFocus: PlayerControlsOpeningFocus? = null,
     entryRequester: androidx.compose.ui.focus.FocusRequester? = null,
     entryAllowed: Boolean = true,
+    previewingCaptions: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     AnimatedVisibility(
         visibleState = transition,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(if (previewingCaptions) Modifier.alpha(0f) else Modifier),
         enter = fadeIn(tween(240, easing = FastOutSlowInEasing)),
         exit = fadeOut(tween(200, easing = FastOutSlowInEasing))
     ) {

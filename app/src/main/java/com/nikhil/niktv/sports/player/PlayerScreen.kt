@@ -703,6 +703,7 @@ fun PlayerScreen(
     var videoDetails by remember(media.progressKey) { mutableStateOf("") }
     var playbackError by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf<String?>(null) }
     var decoderFailurePending by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf(false) }
+    var previewingCaptions by remember { mutableStateOf(false) }
     var subtitleDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
     var subtitleTracks by remember(media.progressKey) { mutableStateOf<List<Media3SubtitleTrack>>(emptyList()) }
     var audioDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
@@ -2252,7 +2253,7 @@ fun PlayerScreen(
             delayMs = subtitleDelayMs,
             enabled = externalSubtitleEnabled,
             appearance = subtitleAppearance,
-            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
+            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible && !previewingCaptions) 118.dp else 24.dp)
         )
         // Keep the video focus target mounted while controls are visible.
         // Back must transfer ownership before removing the focused controls;
@@ -2316,7 +2317,7 @@ fun PlayerScreen(
             }
         )
         }
-        PlayerControlsLayer(transition = controlsTransition, openingFocus = controlsOpeningFocus,
+        PlayerControlsLayer(transition = controlsTransition, previewingCaptions = previewingCaptions, openingFocus = controlsOpeningFocus,
             entryRequester = if (playbackError != null || startupTimedOut) errorRetryFocusRequester else playPauseFocusRequester,
             entryAllowed = controlsVisible && !playerOptionsOpen && returnControlFocus == null &&
                 !restorePlayerSwitchFocus && !watching.awaiting) {
@@ -3237,6 +3238,9 @@ fun PlayerScreen(
         }
         if (subtitleDialogOpen) {
             SubtitleSelectionDialog(
+                onSyncVisibility = { previewingCaptions = it },
+                playbackClock = { player.currentPosition.takeIf { it >= 0L } ?: position },
+                activeCueFile = externalSubtitleFile.takeIf { externalSubtitleEnabled },
                 tracks = buildList {
                     addAll(subtitleTracks.map { track ->
                         SubtitleTrackOption(track.id, track.label, !externalSubtitleEnabled && track.group.isTrackSelected(track.trackIndex))

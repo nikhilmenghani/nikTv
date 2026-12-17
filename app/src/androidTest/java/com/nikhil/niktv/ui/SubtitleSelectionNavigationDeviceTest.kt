@@ -42,6 +42,37 @@ class SubtitleSelectionNavigationDeviceTest {
     private val focusEvents = CopyOnWriteArrayList<String>()
     private val selected = mutableStateOf<String?>(null)
     private val delay = mutableStateOf(0L)
+    @Volatile private var clock = 0L
+
+    @Test fun syncMatchesVoiceAndCaptionAndRestoresFocus() = fixture(1, "track-1", landscape = true) {
+        await("Initial subtitle") { focused(trackLabel(1)) }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Timing row") { focused("Show subtitles earlier") }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Sync action") { focused("Sync") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Voice marker") { focused("Mark voice") }
+        clock = 1_000L
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Caption marker") { focused("Mark caption") }
+        clock = 691_000L
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Move a late caption earlier by eleven and a half minutes") { delay.value == -690_000L }
+        await("Exact offset shown") { node("Subtitle sync   -690.000 s") != null }
+        NavigationAuditEvidence.capture("caption-match")
+        key(KeyEvent.KEYCODE_BACK)
+        await("Sync retains focus") { focused("Sync") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Fine-tuning reachable") { focused("Show subtitles later") }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Fine tuning still works") { delay.value == -689_750L }
+        ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+        SystemClock.sleep(1150)
+        ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        await("Holding the remote repeats") { delay.value >= -689_250L }
+    }
     private val appearance = mutableStateOf(SubtitleAppearancePreset.STANDARD)
 
     @Test fun compactLandscapeManyTracksOffTimingAndDismissStayReachable() = fixture(
@@ -231,6 +262,7 @@ class SubtitleSelectionNavigationDeviceTest {
                     }
                     if (open.value) SubtitleSelectionDialog(
                         tracks = (1..trackCount).map { SubtitleTrackOption("track-$it", trackLabel(it), selected.value == "track-$it") },
+                        playbackClock = { clock },
                         delayMs = delay.value,
                         onSelect = { selected.value = it },
                         onDelayChange = { delay.value = it },

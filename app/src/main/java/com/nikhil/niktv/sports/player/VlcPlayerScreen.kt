@@ -294,6 +294,7 @@ internal fun VlcPlayerScreen(
     var sourceChooserWasOpen by remember(media.progressKey, media.url, media.playbackAttemptId) { mutableStateOf(false) }
     val playerOptionsOpen = extraControlsOpen || gestureSettingsVisible || playerPickerVisible || pictureModePickerVisible || resizePickerVisible || pictureEditorVisible || alternateSourceChooserOpen || introSettings.editorOpen || cricketScores.pickerOpen || cricketScores.moving || cricketScores.badgeHasFocus
     val currentPlayerOptionsOpen by rememberUpdatedState(playerOptionsOpen)
+    var previewingCaptions by remember { mutableStateOf(false) }
     var subtitleDialogOpen by remember(media.media.id) { mutableStateOf(false) }
     var subtitleTracks by remember(media.media.id) { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var audioDialogOpen by remember(media.media.id) { mutableStateOf(false) }
@@ -1551,7 +1552,7 @@ internal fun VlcPlayerScreen(
             delayMs = subtitleDelayMs,
             enabled = externalSubtitleEnabled && downloadedUsesOverlay,
             appearance = subtitleAppearance,
-            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible) 118.dp else 24.dp)
+            modifier = Modifier.fillMaxSize().padding(bottom = if (controlsVisible && !previewingCaptions) 118.dp else 24.dp)
         )
         // Keep the video focus target mounted while controls are visible.
         // Back must transfer ownership before removing the focused controls;
@@ -1615,7 +1616,7 @@ internal fun VlcPlayerScreen(
         )
 
         }
-        PlayerControlsLayer(transition = controlsTransition, openingFocus = controlsOpeningFocus,
+        PlayerControlsLayer(transition = controlsTransition, previewingCaptions = previewingCaptions, openingFocus = controlsOpeningFocus,
             entryRequester = if (error != null) errorRetryRequester else playRequester,
             entryAllowed = controlsVisible && !playerOptionsOpen && returnControlFocus == null &&
                 !focusPlayerSwitchOnEnter && !watching.awaiting) {
@@ -2421,6 +2422,9 @@ internal fun VlcPlayerScreen(
         }
         if (subtitleDialogOpen) {
             SubtitleSelectionDialog(
+                onSyncVisibility = { previewingCaptions = it },
+                playbackClock = { player.time.takeIf { it >= 0L } ?: position },
+                activeCueFile = externalSubtitleFile.takeIf { externalSubtitleEnabled },
                 tracks = subtitleTracks.map { (id, label) ->
                     SubtitleTrackOption(id.toString(), label, !externalSubtitleEnabled && selectedSubtitleTrackId == id)
                 } + if (externalSubtitleFile != null) listOf(

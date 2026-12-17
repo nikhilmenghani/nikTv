@@ -5,6 +5,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackSessionPolicyTest {
+    @Test fun torrentStartupProgressExtendsWaitButDoesNotChangeOtherSources() {
+        val wait = PlaybackStartupDeadline(100_000L, 600_000L)
+        assertFalse(wait.expired(0, true, false))
+        assertFalse(wait.expired(95_000, true, false, 10))
+        assertFalse(wait.expired(185_000, true, false, 20))
+        assertTrue(wait.expired(285_000, true, false, 20))
+        assertTrue(wait.expired(600_000, true, false, 200))
+        val standard = PlaybackStartupDeadline()
+        assertFalse(standard.expired(0, true, false))
+        assertTrue(standard.expired(25_000, true, false, 10))
+    }
+    @Test fun subtitleMarksAccountForPriorDelayAndSupportBothDirections() {
+        assertEquals(-690_000L, matchedSubtitleOffset(1000, 691250, 250))
+        assertEquals(90_000L, matchedSubtitleOffset(92000, 1000, -1000))
+        assertEquals(6_000_000L, subtitleOffset(6_000_000L))
+        assertEquals(250L, subtitleHoldStep(500))
+        assertTrue(subtitleHoldStep(7000) > subtitleHoldStep(1500))
+    }
+
     @Test fun pagesAndMetadataArrivingDuringResolutionAreNotLostOrReorderedByPins() {
         val a = com.nikhil.niktv.model.MediaItem("A", "Old A", null, null)
         val b = a.copy(id = "B")

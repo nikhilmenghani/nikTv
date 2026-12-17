@@ -48,6 +48,7 @@ internal fun PlayerPreviewOverlay(
     subtitle: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    alignTop: Boolean = false,
     actions: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -67,7 +68,7 @@ internal fun PlayerPreviewOverlay(
         DisposableEffect(view, hiddenBars, margin) {
             val window = (view.parent as? DialogWindowProvider)?.window
             window?.apply {
-                setGravity(Gravity.BOTTOM)
+                setGravity(if (alignTop) Gravity.TOP else Gravity.BOTTOM)
                 setDimAmount(0f)
                 clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 attributes = attributes.apply { x = 0; y = margin }

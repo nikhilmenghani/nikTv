@@ -2,6 +2,9 @@ package com.nikhil.niktv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -93,7 +96,10 @@ internal fun SubtitleSelectionDialog(
     limitationMessage: String? = null,
     sidecarSubtitles: List<PlaybackSidecarSubtitle> = emptyList(),
     downloadedSubtitlePath: String? = null,
-    downloadedSubtitleTrackId: String = "niktv:downloaded"
+    downloadedSubtitleTrackId: String = "niktv:downloaded",
+    playbackClock: (() -> Long)? = null,
+    activeCueFile: File? = null,
+    onSyncVisibility: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val included = sidecarSubtitles.takeIf { onExternalSubtitle != null }.orEmpty().distinctBy { it.id }
@@ -136,6 +142,9 @@ internal fun SubtitleSelectionDialog(
     val searchFocusRequester = remember { FocusRequester() }
     val earlierFocusRequester = remember { FocusRequester() }
     val laterFocusRequester = remember { FocusRequester() }
+    val syncFocus = remember { FocusRequester() }
+    var syncOpen by remember { mutableStateOf(false) }
+    var returnToSync by remember { mutableStateOf(false) }
     val resetFocusRequester = remember { FocusRequester() }
     val appearanceFocusRequester = remember { FocusRequester() }
     val deleteFocusRequester = remember { FocusRequester() }
@@ -291,6 +300,17 @@ internal fun SubtitleSelectionDialog(
         }
     }
 
+    if (syncOpen && hasDelayControls && playbackClock != null) {
+        DisposableEffect(Unit) {
+            onSyncVisibility(true)
+            onDispose { onSyncVisibility(false) }
+        }
+        SubtitleSyncOverlay(delayMs, playbackClock, activeCueFile, onDelayChange) {
+            returnToSync = true
+            syncOpen = false
+        }
+        return
+    }
     NikContentSheet(onDismissRequest = ::back,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = editing == null && !searchMode),
         sheetMaxWidth = 480.dp) {
@@ -343,7 +363,7 @@ internal fun SubtitleSelectionDialog(
                 contentColor = Color.White
             ) {
                 Column(
-                    Modifier.initialFocusEntry(initialTrackRequester)
+                    Modifier.initialFocusEntry(if (returnToSync && hasDelayControls) syncFocus else initialTrackRequester)
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -545,13 +565,12 @@ internal fun SubtitleSelectionDialog(
                     if (!searchMode) sidecarError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
-                    if (!searchMode && hasDelayControls && !compact) Text("Subtitle timing")
+                    if (!searchMode && hasDelayControls && !compact) Text("Subtitle timing · Hold + or − to adjust faster")
                     if (!searchMode && hasDelayControls) Row(
                         Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = { onDelayChange((delayMs - 250L).coerceAtLeast(-10_000L)) },
+                        TimingButton(delayMs, -1, onDelayChange,
                             modifier = Modifier.focusRequester(earlierFocusRequester).focusProperties {
                                 canFocus = true
                                 left = earlierFocusRequester; right = laterFocusRequester
@@ -574,12 +593,11 @@ internal fun SubtitleSelectionDialog(
                                 }
                             }.playerControlFocus(CircleShape, scaleOnFocus = false)
                         ) { Icon(Icons.Default.Remove, "Show subtitles earlier") }
-                        Text(if (delayMs == 0L) "0 ms" else "%+d ms".format(delayMs))
-                        IconButton(
-                            onClick = { onDelayChange((delayMs + 250L).coerceAtMost(10_000L)) },
+                        Text(subtitleOffsetLabel(delayMs), Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+                        TimingButton(delayMs, 1, onDelayChange,
                             modifier = Modifier.focusRequester(laterFocusRequester).focusProperties {
                                 canFocus = true
-                                left = earlierFocusRequester; right = laterFocusRequester
+                                left = earlierFocusRequester; right = if (playbackClock != null) syncFocus else laterFocusRequester
                                 down = when {
                                     delayMs != 0L -> resetFocusRequester
                                     hasAppearanceControl -> appearanceFocusRequester
@@ -594,16 +612,25 @@ internal fun SubtitleSelectionDialog(
                                         else -> laterFocusRequester
                                     })
                                     Key.DirectionLeft -> focusControl(earlierFocusRequester)
-                                    Key.DirectionRight -> focusControl(laterFocusRequester)
+                                    Key.DirectionRight -> focusControl(if (playbackClock != null) syncFocus else laterFocusRequester)
                                     else -> false
                                 }
                             }.playerControlFocus(CircleShape, scaleOnFocus = false)
                         ) { Icon(Icons.Default.Add, "Show subtitles later") }
+                        if (playbackClock != null) NikTvTextActionButton(
+                            onClick = { syncOpen = true },
+                            modifier = Modifier.focusRequester(syncFocus).focusProperties {
+                                left = laterFocusRequester
+                                right = FocusRequester.Cancel
+                                up = trackFocusRequesters.last()
+                            }
+                        ) { Text("Sync") }
                     }
-                    if (!searchMode && hasDelayControls && delayMs != 0L) NikTvTextActionButton(
+                    if (!searchMode && hasDelayControls) NikTvTextActionButton(
+                        enabled = delayMs != 0L,
                         onClick = { focusControl(earlierFocusRequester); onDelayChange(0L) },
                         modifier = Modifier.heightIn(min = 44.dp).focusRequester(resetFocusRequester).focusProperties {
-                            canFocus = true
+                            canFocus = delayMs != 0L
                             up = earlierFocusRequester; down = if (hasAppearanceControl) appearanceFocusRequester else resetFocusRequester
                             left = resetFocusRequester; right = resetFocusRequester
                         }.onPreviewKeyEvent {
@@ -642,6 +669,44 @@ internal fun SubtitleSelectionDialog(
             }
         }
     }
+}
+
+@Composable
+private fun TimingButton(offset: Long, direction: Int, update: (Long) -> Unit, modifier: Modifier,
+    content: @Composable () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val current by rememberUpdatedState(offset)
+    val change by rememberUpdatedState(update)
+    var repeated by remember { mutableStateOf(false) }
+    LaunchedEffect(interactions) {
+        var repeatJob: Job? = null
+        interactions.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    repeatJob?.cancel()
+                    repeated = false
+                    repeatJob = launch {
+                        val start = android.os.SystemClock.uptimeMillis()
+                        delay(500)
+                        while (true) {
+                            repeated = true
+                            change(subtitleOffset(current + direction * subtitleHoldStep(android.os.SystemClock.uptimeMillis() - start)))
+                            delay(100)
+                        }
+                    }
+                }
+                is PressInteraction.Release -> repeatJob?.cancel()
+                is PressInteraction.Cancel -> {
+                    repeatJob?.cancel()
+                    repeated = false
+                }
+            }
+        }
+    }
+    IconButton(onClick = {
+        if (!repeated) change(subtitleOffset(current + direction * 250L))
+        repeated = false
+    }, interactionSource = interactions, modifier = modifier, content = content)
 }
 
 @Composable

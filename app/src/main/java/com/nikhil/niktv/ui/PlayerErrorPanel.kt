@@ -40,7 +40,7 @@ internal fun playbackErrorSummary(message: String): String = when {
 /** All player engines share a restrained recovery panel; technical output is opt-in. */
 @Composable
 internal fun PlayerErrorPanel(message: String, retry: FocusRequester, modifier: Modifier = Modifier,
-    actions: @Composable () -> Unit) {
+    torrent: Boolean = false, actions: @Composable () -> Unit) {
     var details by remember { mutableStateOf(false) }
     var returnPending by remember { mutableStateOf(false) }
     var directionalReturn by remember { mutableStateOf(false) }
@@ -84,7 +84,9 @@ internal fun PlayerErrorPanel(message: String, retry: FocusRequester, modifier: 
                 NikTvActionButton("Details", { returnPending = true; directionalReturn = remote; details = true },
                     Modifier.width(80.dp).height(44.dp).focusRequester(detailOrigin).focusProperties { down = retry })
             }
-            Text(playbackErrorSummary(message), style = MaterialTheme.typography.bodySmall, color = Color(0xFFC6CCD6))
+            Text(if (torrent && (message.contains("timeout", true) || message.contains("timed out", true)))
+                "Still waiting for video pieces. Retry uses the saved pieces for this torrent."
+                else playbackErrorSummary(message), style = MaterialTheme.typography.bodySmall, color = Color(0xFFC6CCD6))
             HorizontalDivider(color = Color(0xFF343945))
             actions()
         }
