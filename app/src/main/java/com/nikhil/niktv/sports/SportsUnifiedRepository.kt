@@ -29,20 +29,27 @@ internal class SportsUnifiedRepository(
     override val servers = sources[SportsCatalogueSource.CRICFY]?.servers ?: MutableStateFlow(SportsServersState())
     val failures = MutableStateFlow<Map<SportsCatalogueSource, String>>(emptyMap())
     private val retained = ConcurrentHashMap<String, List<Any>>()
+    private val loadedAt = ConcurrentHashMap<String, Long>()
     private var lastEvents = emptyList<SportsEvent>()
     private var flixChannels = emptyList<SportsChannel>()
     private val flixGroups = ConcurrentHashMap<String, String>()
     @Suppress("UNCHECKED_CAST")
-    private suspend fun <T : Any> collect(kind: String, fetch: suspend (SportsCatalogueSource, SportsCatalogueRepository) -> List<T>): List<T> = supervisorScope {
+    private suspend fun <T : Any> collect(kind: String, refresh: Boolean, fetch: suspend (SportsCatalogueSource, SportsCatalogueRepository) -> List<T>): List<T> = supervisorScope {
         val rows = enabled().mapNotNull { source -> sources[source]?.let { source to it } }.map { (source, repository) -> async {
             val key = "${source.name}:$kind"
             try {
+                if (!refresh && !sportsCatalogueNeedsRefresh(loadedAt[key], System.currentTimeMillis())) {
+                    retained[key]?.let { return@async it as List<T> }
+                }
                 val found = fetch(source, repository)
+                ensureActive()
                 retained[key] = found
+                loadedAt[key] = System.currentTimeMillis()
                 synchronized(failures) { failures.value = failures.value - source }
                 found
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
+                loadedAt.remove(key)
                 synchronized(failures) { failures.value = failures.value + (source to "${source.label()} is unavailable; other sources remain available.") }
                 retained[key].orEmpty() as List<T>
             }
@@ -51,12 +58,12 @@ internal class SportsUnifiedRepository(
             throw SportsException("Sources could not be updated. Existing data is retained; use Refresh to retry.")
         rows
     }
-    override suspend fun events(refresh: Boolean): List<SportsEvent> = collect("events") { source, repository ->
+    override suspend fun events(refresh: Boolean): List<SportsEvent> = collect("events", refresh) { source, repository ->
         repository.events(refresh).map { it.copy(catalogue = source.name) }
     }.distinctBy { it.catalogue to it.slug }.also { lastEvents = it }
     // Event categories come from the events already fetched, avoiding another provider request.
     override suspend fun eventFilters(refresh: Boolean) = lastEvents.map { SportsEventFilter(it.sport, it.sport) }.filter { it.title.isNotBlank() }.distinctBy { it.title }
-    override suspend fun categories(refresh: Boolean): List<SportsCategory> = collect("categories") { source, repository ->
+    override suspend fun categories(refresh: Boolean): List<SportsCategory> = collect("categories", refresh) { source, repository ->
         if (source != SportsCatalogueSource.FLIXQUEST_LIVE) repository.categories(refresh).map { it.copy(catalogue = source.name) }
         else flixCategories(repository, refresh)
     }.distinctBy { it.catalogue to it.id }

@@ -30,6 +30,21 @@ class SportsUnifiedRepositoryTest {
     private fun fixtures() = linkedMapOf(SportsCatalogueSource.CRICFY to Source("cricket"),
         SportsCatalogueSource.PLAYFY to Source("playfy-cricket"), SportsCatalogueSource.FLIXQUEST_LIVE to Source("fql-awash-cricket"))
 
+    @Test fun onePermittedProviderLoadsAndSwitchingBackUsesFreshCache() = runBlocking {
+        val sources = fixtures()
+        var active = SportsHubPreferences.choose(sources.keys, emptySet())
+        val hub = SportsUnifiedRepository(sources) { active }
+        assertEquals("CRICFY", hub.events().single().catalogue)
+        active = SportsHubPreferences.choose(sources.keys, setOf(SportsCatalogueSource.PLAYFY))
+        assertEquals("PLAYFY", hub.events().single().catalogue)
+        active = SportsHubPreferences.choose(sources.keys - SportsCatalogueSource.PLAYFY, active)
+        assertEquals("CRICFY", hub.events().single().catalogue)
+        assertEquals(listOf(1, 1, 0), sources.values.map { it.eventsCalls })
+        hub.events(true)
+        assertEquals(listOf(2, 1, 0), sources.values.map { it.eventsCalls })
+        assertTrue(SportsHubPreferences.choose(emptySet(), active).isEmpty())
+    }
+
     @Test fun allSourcesKeepTheirIdentityAndDoNotRefetchFilters() = runBlocking {
         val sources = fixtures(); val hub = SportsUnifiedRepository(sources) { sources.keys }
         val events = hub.events()

@@ -37,7 +37,7 @@ class SportsHubDeviceTest {
         }
         val categories = listOf(SportsCategory("cricket", "Cricket channels", catalogue = "CRICFY"), SportsCategory("playfy-news", "News channels", catalogue = "PLAYFY"))
         val channel = SportsChannel("willow", "Willow fixture", "willow", group = "Cricket", catalogue = "CRICFY")
-        val state = mutableStateOf(SportsState(unified = true, allowedSources = sources, events = events, categories = categories, favourites = listOf(channel), loading = false))
+        val state = mutableStateOf(SportsState(unified = true, allowedSources = sources, selectedSources = setOf(sources.first()), events = events.take(1), categories = categories, favourites = listOf(channel), loading = false))
         fun focus(label: String) {
             var node = find(label)
             while (node != null && !node.isFocusable) node = node.parent
@@ -47,34 +47,26 @@ class SportsHubDeviceTest {
         try {
             ins.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
                 val tabs = remember { SportsCatalogueSource.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
-                CompositionLocalProvider(LocalSportsHub provides SportsHubSelection(sources.toList(), SportsCatalogueSource.CRICFY, {}, tabs, unified = true)) {
+                CompositionLocalProvider(LocalSportsHub provides SportsHubSelection(sources.toList(), state.value.selectedSources.single(),
+                    { provider -> state.value = state.value.copy(selectedSources = setOf(provider), events = events.filter { it.catalogue == provider.name }) },
+                    tabs, unified = true, showTabs = true)) {
                     SportsBrowseContent(state.value, now, "All sports", {}, "All events", {}, "", {},
                         back = { state.value = state.value.copy(collection = null, collectionChannels = emptyList(), event = null, channel = null) }, refresh = {},
                         open = { state.value = state.value.copy(event = it, channel = it.asChannel()) }, play = {},
                         selectTab = { state.value = state.value.copy(tab = it, collection = null, collectionChannels = emptyList()) },
-                        openCategory = { state.value = state.value.copy(collection = it, collectionChannels = listOf(channel)) },
-                        selectSources = { state.value = state.value.copy(selectedSources = it) })
+                        openCategory = { state.value = state.value.copy(collection = it, collectionChannels = listOf(channel)) })
                 }
             } } }
             await("Unified events visible") { find(events[0].title) != null }
-            assertNull("No provider tab row", find("Sports source: Cricfy"))
-            focus(events[0].title)
+            assertNull(find(events[1].title))
+            focus("Sports source: Cricfy")
             NavigationAuditEvidence.capture("unified-sports-events-focused")
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right enters another provider event") { focused(events[1].title) }
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Down enters Cricket rail") { focused(events[1].title) }
-            click("Sports options"); await("Menu has source filter") { find("Sources: All enabled") != null }
-            click("Sources: All enabled"); await("Source chooser opened") { find("All enabled sources") != null || find("✓ All enabled sources") != null }
-            key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Source chooser closes on selection") { find("Only sources enabled for this profile appear here.") == null }
-            await("Source chooser returns directly to options") { focused("Sports options") }
-            assertEquals(setOf(SportsCatalogueSource.CRICFY), state.value.selectedSources)
-            click("Sports options"); await("Filtered source menu ready") { find("Sources: Cricfy") != null }
-            click("Sources: Cricfy")
-            await("Reopened chooser focuses the selected source") { focused("✓ Cricfy") }
-            key(KeyEvent.KEYCODE_BACK)
-            await("Back from chooser returns to options") { focused("Sports options") }
+            await("Right reaches Playfy") { focused("Sports source: Playfy") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Only Playfy events") { find(events[1].title) != null && find(events[0].title) == null }
+            click("Sports source: Cricfy")
+            await("Cricfy restored") { find(events[0].title) != null }
             click("Channels"); await("Channel rails mounted") { find("Pinned channels") != null && find("Willow fixture") != null }
             focus("Willow fixture"); NavigationAuditEvidence.capture("unified-sports-channels-focused")
             key(KeyEvent.KEYCODE_DPAD_DOWN)

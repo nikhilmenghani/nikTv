@@ -47,8 +47,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     removePlaylist: (SportsCategory) -> Unit = {}, dismissLibraryError: () -> Unit = {},
     toggleChannelFlag: (SportsChannel) -> Unit = {}, setAvailabilityFilter: (SportsAvailabilityFilter) -> Unit = {},
     servers: SportsServersState = SportsServersState(), checkServers: () -> Unit = {},
-    selectServer: (String?) -> Unit = {}, closeServerChecks: () -> Unit = {}, portalEntryFocus: FocusRequester? = null,
-    selectSources: (Set<SportsCatalogueSource>) -> Unit = {}) {
+    selectServer: (String?) -> Unit = {}, closeServerChecks: () -> Unit = {}, portalEntryFocus: FocusRequester? = null) {
     val compact = sportsPhoneLayout()
     val scope = rememberCoroutineScope()
     val tabFocus = remember { SportsTab.entries.associateWith { FocusRequester() } }
@@ -71,7 +70,6 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     var sportOpen by remember { mutableStateOf(false) }
     var resolverOpen by remember { mutableStateOf(false) }
     var serversOpen by remember { mutableStateOf(false) }
-    var sourcesOpen by remember { mutableStateOf(false) }
     val resolverContext = LocalContext.current
     val resolverPreferences = remember(resolverContext, state.source) { SportsResolverPreferences(resolverContext, state.source.storagePrefix) }
     var resolverMode by remember { mutableStateOf(resolverPreferences.read()) }
@@ -118,8 +116,6 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         .initialFocusEntry(initial, enabled = !searchOpen, entryHandled = searchOpen)) {
         val headerActions = buildList {
             if (!state.unified) add(SportsHeaderAction("Categories", Icons.Default.Category, state.tab == SportsTab.CATEGORIES) { selectTab(SportsTab.CATEGORIES) })
-            if (state.unified && selected == null && state.tab != SportsTab.HIGHLIGHTS) add(SportsHeaderAction(
-                "Sources: " + (state.selectedSources.singleOrNull()?.label() ?: "All enabled"), Icons.Default.Tune, state.selectedSources.isNotEmpty()) { sourcesOpen = true })
             if (selected == null) add(SportsHeaderAction(if (state.source == SportsCatalogueSource.FLIXQUEST_LIVE) "Search channels" else "Search sports", Icons.Default.Search, searchOpen) {
                 if (searchOpen) closeSearch() else { editing = true; searchOpen = true }
             })
@@ -192,8 +188,10 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                     state.events.filter { sportsEventMatches(it, sport, status, activeQuery, now) && state.availabilityFilter.includes(state.channelFlags[it.slug]) }
                         .sortedWith(compareByDescending<SportsEvent> { it.isHot }.thenBy { if (it.status(now) == SportsStatus.LIVE) 0 else 1 }.thenBy { it.start })
                 }
-                val sections = remember(visible, state.filters, sport, state.unified) {
-                    if (state.unified) sportsProviderEventSections(visible)
+                val sections = remember(visible, state.filters, sport, state.unified, state.selectedSources) {
+                    if (state.unified && state.selectedSources.size == 1)
+                        visible.groupBy { it.sport.ifBlank { "Events" } }.map { (name, matches) -> SportsEventSection(name, matches) }
+                    else if (state.unified) sportsProviderEventSections(visible)
                     else sportsEventSections(visible, state.filters, sport)
                 }
                 SportsBrowseStatus(state, visible.size, "event", refresh)
@@ -284,7 +282,6 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     if (state.libraryError != null && !addOpen) AlertDialog(onDismissRequest = dismissLibraryError, containerColor = SportsSurface,
         title = { Text("Unable to update playlists") }, text = { Text(state.libraryError) },
         confirmButton = { NikTvSecondaryActionButton(dismissLibraryError) { Text("Close") } })
-    if (sourcesOpen) SportsSourceFilter(state, close = { runCatching { optionsAction.requestFocus() }; sourcesOpen = false }, select = selectSources)
 
 }
 

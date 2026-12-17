@@ -14,7 +14,7 @@ class SportsHubTest {
         assertTrue(availableSportsSources(all).isEmpty())
         assertFalse(ProfilePortalAccess.sportsAllowed(all))
         assertTrue(ProfilePortalAccess.sportsAllowed(all - ProfilePortalAccess.CRICBUZZ))
-        assertEquals("Highlights", SportsTab.HIGHLIGHTS.hubTitle(SportsCatalogueSource.CRICFY))
+        assertEquals("Cricbuzz", SportsTab.HIGHLIGHTS.hubTitle(SportsCatalogueSource.CRICFY))
         assertEquals(listOf(SportsTab.EVENTS, SportsTab.CHANNELS, SportsTab.HIGHLIGHTS), sportsMainTabs(SportsCatalogueSource.FLIXQUEST_LIVE))
     }
 }

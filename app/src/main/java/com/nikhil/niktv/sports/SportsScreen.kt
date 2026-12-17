@@ -87,7 +87,15 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
             retry = model::retryPlayback, choose = { model.back() }, close = model::dismissStreamError) }
         return
     }
-    pages.SaveableStateProvider("${source.name}:${state.route}") {
+    val hub = LocalSportsHub.current
+    val provider = state.selectedSources.singleOrNull()
+    var switching by remember { mutableStateOf(false) }
+    val selector = if (!unified) hub else if (state.selected != null || provider == null) null else hub?.copy(
+        selected = provider, available = hub.available.filter { it in state.allowedSources },
+        select = { switching = true; model.selectSources(setOf(it)) },
+        pendingFocus = switching, focused = { switching = false }, showTabs = true)
+    CompositionLocalProvider(LocalSportsHub provides selector) {
+    pages.SaveableStateProvider("${provider ?: source}:${state.route}") {
         val entryFocus = remember { portalEntryFocus.takeUnless { enteredFromPortal } }
         SideEffect { enteredFromPortal = true }
         var search by rememberSaveable { mutableStateOf("") }
@@ -104,5 +112,6 @@ internal fun SportsScreen(onClose: () -> Unit, vm: SportsViewModel? = null, sour
         dismissLibraryError = model::dismissLibraryError,
         toggleChannelFlag = model::toggleChannelFlag, setAvailabilityFilter = model::setAvailabilityFilter,
         servers = servers, checkServers = model::checkServers, selectServer = model::selectServer,
-        closeServerChecks = model::closeServerChecks, portalEntryFocus = entryFocus, selectSources = model::selectSources) }
+        closeServerChecks = model::closeServerChecks, portalEntryFocus = entryFocus) }
+    }
 }
