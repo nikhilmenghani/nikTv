@@ -649,6 +649,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 listOfNotNull(source.kind.label, source.quality, source.sizeLabel,
                                     source.availabilityLabel, source.provider).joinToString(" · "),
                                 entryModifier("source:${source.key}"),
+                                wrapTitle = !television && configuration.smallestScreenWidthDp < 600,
                                 actionIcon = if (source.playable) Icons.Default.PlayArrow else Icons.Default.Download,
                                 onClick = { if (source.playable) model.source(source) else model.download(source) },
                                 onLongClick = { sourceOptions = source })
@@ -1428,7 +1429,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
 @Composable private fun TorrentListCard(title: String, detail: String, modifier: Modifier = Modifier,
     artwork: String? = null, uniform: Boolean = false, onLongClick: (() -> Unit)? = null,
     actionIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.PlayArrow,
-    transferSource: String? = null, onClick: () -> Unit) {
+    transferSource: String? = null, wrapTitle: Boolean = false, onClick: () -> Unit) {
     val download = observedMediaDownloadBadge(source = transferSource)
     var focused by remember { mutableStateOf(false) }
     Surface(modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
@@ -1441,7 +1442,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 .clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                    minLines = if (uniform || transferSource != null) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    minLines = if (uniform || transferSource != null) 2 else 1,
+                    maxLines = if (wrapTitle) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                 if (detail.isNotBlank() || uniform) Text(listOfNotNull(download?.label, detail.takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, lineHeight = 14.sp,
                     color = if (download != null) Color(0xFFAAE8D8) else Color.White.copy(alpha = .65f),
                     minLines = if (transferSource != null) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)

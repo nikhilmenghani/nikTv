@@ -21,7 +21,8 @@ internal data class TorrentDownloadJob(
     val seeders: Int = 0, val leechers: Int = 0, val bytesPerSecond: Long = 0,
     val generation: Long = 0, val workId: String = id, val destinationPath: String = "NikTV",
     val publicationName: String? = null, val parentJobId: String? = null, val cleanupPending: Boolean = false,
-    val setup: TorrentDownloadSetup? = null, val streamCacheKey: String? = null
+    val setup: TorrentDownloadSetup? = null, val streamCacheKey: String? = null,
+    val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val extension get() = fileName.substringAfterLast('.', if (genericFile) "bin" else "mp4").lowercase()
         .takeIf { it.matches(Regex("[a-z0-9]{1,12}")) } ?: "bin"
@@ -133,9 +134,10 @@ internal object TorrentOfflineDownloads {
     }
     fun jobs(context: Context, owner: UserScope): List<TorrentDownloadJob> =
         File(context.filesDir, "torrent_download_jobs").listFiles().orEmpty()
-            .filter { it.extension == "json" }.sortedByDescending { it.lastModified() }
+            .filter { it.extension == "json" }
             .mapNotNull { load(context, it.nameWithoutExtension) }
             .filter { it.owner == owner && (it.state != "cancelled" || it.cleanupPending) }
+            .sortedWith(compareByDescending<TorrentDownloadJob> { it.createdAtMillis }.thenBy { it.id })
 
     /** Parent recovery includes paused/stopped/removal tombstones, even before onQueued journaled a handle. */
     fun children(context: Context, parentId: String, owner: UserScope): List<TorrentDownloadJob> {
@@ -457,7 +459,10 @@ internal object TorrentOfflineDownloads {
     internal fun load(context: Context, id: String): TorrentDownloadJob? = synchronized(lock) {
         validId(id) ?: return null
         runCatching {
-            val json = JSONObject(AtomicFile(File(context.filesDir, "torrent_download_jobs/$id.json")).openRead().bufferedReader().use { it.readText() })
+            val record = AtomicFile(File(context.filesDir, "torrent_download_jobs/$id.json"))
+            val json = JSONObject(record.openRead().bufferedReader().use { it.readText() })
+            // Older records have no creation time. Freeze their current order on the next write.
+            val createdAt = json.optLong("createdAtMillis").takeIf { it > 0 } ?: record.baseFile.lastModified()
             TorrentDownloadJob(id, json.getString("identity"), json.getString("title"), json.getString("source"),
                 json.getInt("fileIndex"), json.getString("fileName"), json.getLong("sizeBytes"),
                 UserScope(json.getString("accountId"), json.getString("profileId")), json.optString("state", "queued"), json.optLong("bytes"), json.optString("error").takeIf(String::isNotBlank),
@@ -469,7 +474,7 @@ internal object TorrentOfflineDownloads {
                 json.optString("parentJobId").takeIf(String::isNotBlank)?.let { requireNotNull(validId(it)) },
                 json.optBoolean("cleanupPending"), json.optString("setup").takeIf(String::isNotBlank)
                     ?.let { Json.decodeFromString<TorrentDownloadSetup>(it) },
-                json.optString("streamCacheKey").takeIf(String::isNotBlank))
+                json.optString("streamCacheKey").takeIf(String::isNotBlank), createdAt)
         }.getOrNull()
     }
     private fun save(context: Context, job: TorrentDownloadJob) {
@@ -477,6 +482,7 @@ internal object TorrentOfflineDownloads {
         val root = File(context.filesDir, "torrent_download_jobs").apply { mkdirs() }
         val atomic = AtomicFile(File(root, "${job.id}.json"))
         val json = JSONObject().put("identity", job.identity).put("title", job.title).put("source", job.source)
+            .put("createdAtMillis", job.createdAtMillis)
             .put("fileIndex", job.fileIndex).put("fileName", job.fileName).put("sizeBytes", job.sizeBytes)
             .put("accountId", job.owner.accountId).put("profileId", job.owner.profileId).put("state", job.state)
             .put("bytes", job.bytes).put("error", job.error.orEmpty()).put("genericFile", job.genericFile)

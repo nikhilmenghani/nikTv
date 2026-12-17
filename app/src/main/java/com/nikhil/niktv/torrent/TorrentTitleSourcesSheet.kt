@@ -105,7 +105,8 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val checked = (total - sources.pending.size).coerceAtLeast(0)
     val density = LocalDensity.current
     val television = rememberPlayerTvDevice()
-    val portraitPhone = !television && config.smallestScreenWidthDp < 600 && config.screenWidthDp < config.screenHeightDp
+    val mobile = !television && config.smallestScreenWidthDp < 600
+    val portraitPhone = mobile && config.screenWidthDp < config.screenHeightDp
     val directional = playerUsesDirectionalInput()
     val rowHeight = (if (television) 108.dp else 100.dp) * density.fontScale.coerceAtLeast(1f)
     val gap = with(density) { 8.dp.roundToPx() }
@@ -144,7 +145,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
         properties = DialogProperties(dismissOnClickOutside = panel == null),
         bodyHeightAtWidth = ::bodyHeight,
         preferFullWidth = television,
-        maxHeightFraction = if (television) .92f else .75f,
+        maxHeightFraction = if (television || mobile) .92f else .75f,
         modifier = Modifier.initialFocusEntry(closeFocus, enabled = playerUsesDirectionalInput()), header = {
             Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 8.dp)) {
@@ -220,9 +221,10 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val width = with(density) { maxWidth.roundToPx() }
             val columns = columnsAt(width)
-            val viewportHeight = minOf(bodyHeight(width), constraints.maxHeight)
+            // The sheet already bounds the grid between the header and footer.
+            // Let it measure wrapped filenames instead of capping a single result at one fixed row.
             LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
-                modifier = Modifier.fillMaxWidth().height(with(density) { viewportHeight.toDp() }),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (short) item(key = "torrent-source-prefix:$session", span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -234,8 +236,10 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                     val variants = transfers[source.infoHash.lowercase()]
                     val indexInPack = source.addon?.fileIndex
                     val offline = variants?.singleOrNull { indexInPack == null || it.first.endsWith(":$indexInPack") }?.second
-                    TorrentSourceChoice(source, offline, television, selected = source.key == picked?.key, recommended = source.key == best?.key,
-                        modifier = sourceModifier(source).height(rowHeight).focusRequester(sourceRequester(source.key))
+                    TorrentSourceChoice(source, offline, television, mobile, selected = source.key == picked?.key, recommended = source.key == best?.key,
+                        modifier = sourceModifier(source)
+                            .then(if (mobile) Modifier.heightIn(min = rowHeight) else Modifier.height(rowHeight))
+                            .focusRequester(sourceRequester(source.key))
                             .onPreviewKeyEvent { event ->
                                 val rowEnd = index % columns == columns - 1 || index == rows.lastIndex
                                 if (rowEnd && event.key == Key.DirectionRight) {
@@ -315,7 +319,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
 }
 
 @Composable
-private fun TorrentSourceChoice(source: TorrentSource, offline: String?, television: Boolean, selected: Boolean, recommended: Boolean,
+private fun TorrentSourceChoice(source: TorrentSource, offline: String?, television: Boolean, mobile: Boolean, selected: Boolean, recommended: Boolean,
     modifier: Modifier, select: () -> Unit, options: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val directionalInput = playerUsesDirectionalInput()
@@ -335,7 +339,8 @@ private fun TorrentSourceChoice(source: TorrentSource, offline: String?, televis
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(source.title, fontSize = if (television) 12.sp else 13.sp,
                     lineHeight = if (television) 15.sp else 16.sp, fontWeight = FontWeight.Medium,
-                    minLines = 2, maxLines = if (television) 3 else 2, overflow = TextOverflow.Ellipsis)
+                    minLines = 2, maxLines = when { mobile -> Int.MAX_VALUE; television -> 3; else -> 2 },
+                    overflow = TextOverflow.Ellipsis)
                 Text(source.releaseDetails,
                     fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color(0xFFB8C0CE))
                 Text(offline ?: download?.label ?: (if (recommended) "Recommended · " else "") + source.provider,

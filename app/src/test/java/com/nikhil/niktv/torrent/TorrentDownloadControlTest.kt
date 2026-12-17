@@ -60,6 +60,17 @@ class TorrentDownloadControlTest {
         return requireNotNull(TorrentOfflineDownloads.load(context, id))
     }
 
+    @Test fun legacyDownloadKeepsItsTimestampAfterProgressAndReload() {
+        val context = RuntimeEnvironment.getApplication()
+        val old = saved()
+        TorrentOfflineDownloads.update(context, old.id, "downloading", bytes = 900)
+        val record = File(context.filesDir, "torrent_download_jobs/${old.id}.json")
+        assertTrue(record.setLastModified(old.createdAtMillis + 60_000))
+        val restored = requireNotNull(TorrentOfflineDownloads.load(context, old.id))
+        assertEquals(900L, restored.bytes)
+        assertEquals(old.createdAtMillis, restored.createdAtMillis)
+    }
+
     @Test fun backgroundPackPersistsChoicesAndRejectsAStaleWorker() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val old = saved()

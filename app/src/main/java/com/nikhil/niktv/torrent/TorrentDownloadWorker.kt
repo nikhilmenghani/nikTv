@@ -147,7 +147,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(if (waiting) "Queued · ${job.title}" else "Downloading ${job.title}")
-            .torrentDownloadProgress(applicationContext, downloaded, job.sizeBytes, waiting, seeders, leechers, speed)
+            .torrentDownloadProgress(applicationContext, job, downloaded, waiting, seeders, leechers, speed)
             .setOnlyAlertOnce(true).setOngoing(true)
             .addAction(0, "Cancel", cancel).build()
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(22_000 + (id.hashCode() and 0xFFFF), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -167,8 +167,13 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
 // zero is a valid byte count for a transfer that has just started.
 private const val PROGRESS_STEPS = 10_000
 
-internal fun NotificationCompat.Builder.torrentDownloadProgress(context: Context, downloaded: Long?, total: Long,
+internal fun NotificationCompat.Builder.torrentDownloadProgress(context: Context, job: TorrentDownloadJob, downloaded: Long?,
     waiting: Boolean = false, seeders: Int = 0, leechers: Int = 0, speed: Long = 0): NotificationCompat.Builder {
+    // Builders default to "now", which reorders simultaneous transfers on every progress tick.
+    // Android sorts keys lexically ascending, so invert time to match newest-first timestamps.
+    setWhen(job.createdAtMillis)
+    setSortKey((Long.MAX_VALUE - job.createdAtMillis).toString().padStart(19, '0') + ":" + job.id)
+    val total = job.sizeBytes
     if (waiting || downloaded == null || total <= 0) {
         val status = if (waiting) "Waiting for a download slot" else "Preparing download…"
         return setContentText(status).setProgress(PROGRESS_STEPS, 0, true)

@@ -33,7 +33,7 @@ class TorrentSourceSheetDeviceTest {
             "magnet:?xt=urn:btih:$hash", null, 2_000_000_000, seeds, quality, "Fixture provider")
         val best = row("a".repeat(40), "Fixture movie with a long release name 1080p WEB-DL x265", 44, "1080p")
         val weak = row("b".repeat(40), "Fixture movie 2160p BluRay", 2, "2160p")
-        val other = row("c".repeat(40), "Fixture movie 720p WEB-DL", 12, "720p").copy(provider = "Second fixture provider")
+        val other = row("c".repeat(40), "Torrentio 720p · Fixture.Movie.2026.720p.WEB-DL.x264.Extended.Edition.English.Hindi.DDP5.1-GROUP.mkv", 12, "720p").copy(provider = "Second fixture provider")
         assertEquals(best, recommendedTorrentPlaybackSource(listOf(weak, best, other)))
         val unknown = other.copy(infoHash = "e".repeat(40), magnetUri = "magnet:?xt=urn:btih:${"e".repeat(40)}", seeders = -1, sizeBytes = 0)
         val big = weak.copy(sizeBytes = 5_000_000_000)

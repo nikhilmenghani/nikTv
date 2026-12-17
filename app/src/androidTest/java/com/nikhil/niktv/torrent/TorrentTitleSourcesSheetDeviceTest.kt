@@ -10,6 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.TmdbEpisode
@@ -30,8 +33,12 @@ class TorrentTitleSourcesSheetDeviceTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
             lateinit var model: TorrentPortalViewModel
             lateinit var data: MutableStateFlow<TorrentPortalState>
-            val row = TorrentSource("fixture", if (layout == "tv")
-                "Fixture Movie (2026) 1080p AMZN WEB-DL DDP5.1 H.264 Multi Audio English + Hindi Extended Edition" else "Fixture episode source", "magnet:?xt=urn:btih:fixture",
+            val release = when (layout) {
+                "tv" -> "Fixture Movie (2026) 1080p AMZN WEB-DL DDP5.1 H.264 Multi Audio English + Hindi Extended Edition"
+                "phone" -> "Torrentio 1080p · Fixture.Series.S01E1423.2026.1080p.WEB-DL.H.264.Multi.Audio.English.Hindi.Extended.Edition.DDP5.1-GROUP.mkv"
+                else -> "Fixture episode source"
+            }
+            val row = TorrentSource("fixture", release, "magnet:?xt=urn:btih:fixture",
                 null, 1234, 10, "1080p", "Fixture")
             fun nodes(): List<AccessibilityNodeInfo> {
                 ins.uiAutomation.clearCache()
@@ -106,6 +113,25 @@ class TorrentTitleSourcesSheetDeviceTest {
                 val after = android.graphics.Rect().also { rect -> nodes().first { it.isFocused && contains(it, row.title) }.getBoundsInScreen(rect) }
                 assertEquals("Source progress must not resize the focused card", before, after)
                 NavigationAuditEvidence.capture("torrent-title-sources-$layout")
+                if (layout == "phone" && android.os.Build.VERSION.SDK_INT >= 29) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    ins.runOnMainSync {
+                        fun visit(view: android.view.View) {
+                            if (view is ViewRootForTest && view.hasWindowFocus()) {
+                                view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).forEach { node ->
+                                    if (node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == release })
+                                        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                                }
+                            }
+                            if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                        }
+                        android.view.inspector.WindowInspector.getGlobalWindowViews().forEach(::visit)
+                    }
+                    assertTrue("Source title is laid out", layouts.isNotEmpty())
+                    assertTrue("Every filename including the card must fit without ellipsis", layouts.all {
+                        !it.hasVisualOverflow && (0 until it.lineCount).none(it::isLineEllipsized)
+                    })
+                }
                 if (layout == "tv") {
                     ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Selecting a source goes directly to Play") { focused("Play") }

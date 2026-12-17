@@ -3,6 +3,7 @@ package com.nikhil.niktv.torrent
 import android.app.Application
 import android.app.Notification
 import androidx.core.app.NotificationCompat
+import com.nikhil.niktv.data.UserScope
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,12 +16,30 @@ import org.robolectric.annotation.Config
 class TorrentDownloadNotificationTest {
     private val total = 4_790_000_000L
 
-    private fun notification(bytes: Long?, size: Long = total, waiting: Boolean = false): Notification {
+    private val first = TorrentDownloadJob("a", "movie", "Fixture", "source-a", 0, "movie.mkv", total,
+        UserScope("account", "profile"), createdAtMillis = 1_700_000_000_000L)
+
+    private fun notification(bytes: Long?, size: Long = total, waiting: Boolean = false,
+        job: TorrentDownloadJob = first): Notification {
         val context = RuntimeEnvironment.getApplication()
         return NotificationCompat.Builder(context, "test")
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .torrentDownloadProgress(context, bytes, size, waiting, seeders = 8, leechers = 3)
+            .torrentDownloadProgress(context, job.copy(sizeBytes = size), bytes, waiting, seeders = 8, leechers = 3)
             .build()
+    }
+
+    @Test fun concurrentSourcesKeepTheirQueueOrderAcrossAlternatingUpdates() {
+        val second = first.copy(id = "b", source = "source-b", createdAtMillis = first.createdAtMillis + 1)
+        val a = notification(null, waiting = true)
+        val b = notification(null, waiting = true, job = second)
+        assertTrue(b.sortKey < a.sortKey)
+        for (job in listOf(first, second, first, second)) {
+            val updated = notification(if (job == first) total / 2 else total / 4, job = job)
+            assertEquals(job.createdAtMillis, updated.`when`)
+            assertEquals(if (job == first) a.sortKey else b.sortKey, updated.sortKey)
+            assertEquals(if (job == first) 5000 else 2500, updated.extras.getInt(Notification.EXTRA_PROGRESS))
+        }
+        assertNotEquals(a.sortKey, notification(0, job = second.copy(createdAtMillis = first.createdAtMillis)).sortKey)
     }
 
     @Test fun onlyPendingOrUnknownSizeUsesMovingIndicator() {
