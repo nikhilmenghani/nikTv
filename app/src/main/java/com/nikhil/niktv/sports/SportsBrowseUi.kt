@@ -38,7 +38,6 @@ internal fun SportsStreamSheet(state: SportsState, scroll: LazyGridState, lastSo
     close: () -> Unit, refresh: () -> Unit, play: (Int) -> Unit,
     toggleFavourite: (SportsChannel) -> Unit, toggleFlag: (SportsChannel) -> Unit) {
     val channel = state.selected ?: return
-    val auto = state.autoPlay && state.streamError == null && (state.loadingStreams || state.resolving != null)
     val favourite = state.favourites.any { it.key == channel.key }
     val flag = state.channelFlags[channel.key]
     val controls = remember { FocusRequester() }
@@ -49,13 +48,12 @@ internal fun SportsStreamSheet(state: SportsState, scroll: LazyGridState, lastSo
     val compact = sportsPhoneLayout()
     val sheetWidth = when {
         compact -> tileActionSheetWidth()
-        auto -> 420.dp
         choices.size in 1..2 -> 520.dp
         else -> 680.dp
     }
     NikContentSheet(close, sheetMaxWidth = sheetWidth) {
         var moved by remember { mutableStateOf(false) }
-        val entry = if (auto || state.loadingStreams) dismiss else initial ?: controls
+        val entry = if (state.loadingStreams) dismiss else initial ?: controls
         Column(Modifier.fillMaxWidth().padding(16.dp)
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) moved = true
@@ -64,18 +62,12 @@ internal fun SportsStreamSheet(state: SportsState, scroll: LazyGridState, lastSo
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (auto) "Starting playback" else "Choose a stream",
+                    Text("Choose a stream",
                         color = SportsMuted, style = MaterialTheme.typography.labelMedium)
                     Text(channel.title, color = Color.White, style = MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 TileSheetCloseButton(close, Modifier.focusRequester(dismiss), label = "Close streams", size = 40.dp)
-            }
-            if (auto) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(if (state.loadingStreams) "Finding streams…" else "Connecting to source ${(state.resolving ?: 0) + 1}…",
-                    color = SportsMuted)
-                return@Column
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.focusProperties { up = dismiss; initial?.let { down = it } }) {
@@ -132,6 +124,10 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     val searchFocus = remember { FocusRequester() }
     val gridEntry = remember { FocusRequester() }
     val selected = state.selected
+    // A tap keeps focus on the catalogue until the player takes over. Include the
+    // handoff between receiving links and the resolver starting its first attempt.
+    val startingPlayback = selected != null && state.autoPlay && state.streamError == null &&
+        (state.loadingStreams || state.resolving != null || (state.streams.isNotEmpty() && !state.playback.active))
     val browseChannels = if (state.favouritesOnly) state.favourites else if (state.collection != null) state.collectionChannels else state.channels
     val groups = remember(browseChannels) { listOf("All groups") + browseChannels.map { it.group }.filter(String::isNotBlank).distinct() }
     val sports = remember(state.events, state.filters, sport) { sportsEventFilterChoices(state.events, state.filters, sport) }
@@ -232,7 +228,19 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                     }) { keyboard?.hide(); selectTab(tab) }
             }, query = query, setQuery = setQuery, searchFocus = searchFocus, closeSearch = ::closeSearch,
             searchPlaceholder = if (state.tab == SportsTab.EVENTS && !state.favouritesOnly) "Find a team or event" else "Find a channel or category")
-      Column(Modifier.weight(1f).padding(horizontal = if (compact) 14.dp else 24.dp).padding(top = 10.dp),
+        // Use two dp of the existing gap, so a slow lookup never moves the grid.
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            if (startingPlayback) key(selected.key) {
+                val showProgress by produceState(false) {
+                    kotlinx.coroutines.delay(400)
+                    value = true
+                }
+                if (showProgress) LinearProgressIndicator(
+                    Modifier.fillMaxSize()
+                        .semantics { contentDescription = "Starting playback" })
+            }
+        }
+      Column(Modifier.weight(1f).padding(horizontal = if (compact) 14.dp else 24.dp).padding(top = 8.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.collection != null || state.favouritesOnly) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (state.favouritesOnly) "Favourites" else state.collection?.title.orEmpty(), Modifier.weight(1f), color = Color.White,
@@ -306,7 +314,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                   availableKeys.none { state.availabilityFilter.includes(state.channelFlags[it]) }) optionsAction
               else if (availableKeys.isNotEmpty()) gridEntry else null, portalEntryFocus = portalEntryFocus)
     }
-    if (selected != null) key(selected.key) {
+    if (selected != null && !startingPlayback) key(selected.key) {
         SportsStreamSheet(state, streamsScroll, lastSource, back, refresh, play, toggleFavourite, toggleChannelFlag)
     }
     if (resolverOpen) SportsResolverModeDialog(resolverMode, {
