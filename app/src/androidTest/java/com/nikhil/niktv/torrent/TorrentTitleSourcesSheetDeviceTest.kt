@@ -30,7 +30,8 @@ class TorrentTitleSourcesSheetDeviceTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
             lateinit var model: TorrentPortalViewModel
             lateinit var data: MutableStateFlow<TorrentPortalState>
-            val row = TorrentSource("fixture", "Fixture episode source", "magnet:?xt=urn:btih:fixture",
+            val row = TorrentSource("fixture", if (layout == "tv")
+                "Fixture Movie (2026) 1080p AMZN WEB-DL DDP5.1 H.264 Multi Audio English + Hindi Extended Edition" else "Fixture episode source", "magnet:?xt=urn:btih:fixture",
                 null, 1234, 10, "1080p", "Fixture")
             fun nodes(): List<AccessibilityNodeInfo> {
                 ins.uiAutomation.clearCache()
@@ -59,14 +60,17 @@ class TorrentTitleSourcesSheetDeviceTest {
             try {
                 ins.setInTouchMode(false)
                 ins.runOnMainSync {
-                    model = TorrentPortalViewModel(ins.targetContext.applicationContext as Application)
+                    model = TorrentPortalViewModel(ins.targetContext.applicationContext as Application,
+                        collectionSource = { _, _, _, _ -> error("Unexpected fixture collection lookup") })
                     model.viewModelScope.coroutineContext[Job]!!.cancelChildren()
                     @Suppress("UNCHECKED_CAST")
                     data = TorrentPortalViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
                         .get(model) as MutableStateFlow<TorrentPortalState>
                     data.value = TorrentPortalState(title = DiscoveryCard(999999, true, "Fixture series"),
                         seasons = listOf(1), season = 1, episode = TmdbEpisode(1, 1423, "Fixture episode", null, null, null),
-                        sources = TorrentSearchSnapshot(listOf(row)), sourcesOpen = true)
+                        sources = TorrentSearchSnapshot(if (layout != "tv") listOf(row) else listOf(row) + (1..13).map {
+                            row.copy(infoHash = "extra$it", title = "Fixture release $it · 1080p WEB-DL · English", seeders = 1)
+                        }), sourcesOpen = true)
                     host.setContent {
                         val config = Configuration(LocalConfiguration.current).apply {
                             screenWidthDp = if (layout == "phone") 390 else 1000
@@ -82,7 +86,10 @@ class TorrentTitleSourcesSheetDeviceTest {
                     }
                 }
                 await("Torrent results open in the sheet with Close focused") { visible("Torrent playback sources") && focused("Close torrent sources") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                if (layout == "tv") {
+                    val source = nodes().first { contains(it, row.title) && it.isFocusable }
+                    assertTrue(source.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                } else ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                 await("Down reaches source result") { focused(row.title) }
                 var previous: android.graphics.Rect? = null
                 var stableFrames = 0
@@ -99,6 +106,14 @@ class TorrentTitleSourcesSheetDeviceTest {
                 val after = android.graphics.Rect().also { rect -> nodes().first { it.isFocused && contains(it, row.title) }.getBoundsInScreen(rect) }
                 assertEquals("Source progress must not resize the focused card", before, after)
                 NavigationAuditEvidence.capture("torrent-title-sources-$layout")
+                if (layout == "tv") {
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Selecting a source goes directly to Play") { focused("Play") }
+                    assertNull(data.value.playing)
+                    NavigationAuditEvidence.capture("tv-source-play")
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                    await("Left returns to that source") { focused(row.title) }
+                }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 await("Back closes only the sheet and keeps series controls") { !visible("Torrent playback sources") && visible("Season 1") }
                 assertFalse(data.value.sourcesOpen)

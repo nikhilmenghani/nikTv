@@ -37,6 +37,8 @@ internal fun ProgressiveOptionsSheet(
     properties: DialogProperties = DialogProperties(),
     bodyFocus: FocusRequester? = null,
     bodyHeightAtWidth: ((Int) -> Int)? = null,
+    preferFullWidth: Boolean = false,
+    maxHeightFraction: Float = .75f,
     header: @Composable () -> Unit,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -48,7 +50,7 @@ internal fun ProgressiveOptionsSheet(
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val paintedWidth = remember { mutableIntStateOf(0) }
     val dismiss by rememberUpdatedState(close)
-    TileOptionsSheet(close, maxHeightFraction = .75f, sheetMaxWidth = maxWidth,
+    TileOptionsSheet(close, maxHeightFraction = maxHeightFraction, sheetMaxWidth = maxWidth,
         properties = properties,
         scrollContent = false, containerColor = Color.Transparent, contentPadding = PaddingValues(0.dp),
         modifier = Modifier.pointerInput(properties.dismissOnClickOutside) {
@@ -83,7 +85,7 @@ internal fun ProgressiveOptionsSheet(
                 val gap = 10.dp.roundToPx()
                 val limit = constraints.maxWidth
                 val maxHeight = constraints.maxHeight
-                val candidates = if (portraitPhone) listOf(limit) else (1..3).map { columns ->
+                val candidates = if (portraitPhone || preferFullWidth) listOf(limit) else (1..3).map { columns ->
                     val width = if (columns == 1) (360.dp * fontScale).roundToPx()
                         else (280.dp * fontScale * columns + 8.dp * (columns - 1)).roundToPx() + padding * 2
                     width.coerceAtMost(limit)

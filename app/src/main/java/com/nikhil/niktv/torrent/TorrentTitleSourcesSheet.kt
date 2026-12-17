@@ -106,7 +106,8 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val density = LocalDensity.current
     val television = rememberPlayerTvDevice()
     val portraitPhone = !television && config.smallestScreenWidthDp < 600 && config.screenWidthDp < config.screenHeightDp
-    val rowHeight = 100.dp * density.fontScale.coerceAtLeast(1f)
+    val directional = playerUsesDirectionalInput()
+    val rowHeight = (if (television) 108.dp else 100.dp) * density.fontScale.coerceAtLeast(1f)
     val gap = with(density) { 8.dp.roundToPx() }
     val rowHeightPx = with(density) { rowHeight.roundToPx() }
     val textMeasurer = rememberTextMeasurer()
@@ -116,7 +117,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val selectedStyle = LocalTextStyle.current.copy(fontSize = 12.sp, lineHeight = 16.sp)
     val emptyLabel = if (searching) "Results appear as each provider responds." else "Try another filter or refresh in Source options."
     fun columnsAt(width: Int) = sheetActionColumns(with(density) { width.toDp().value }, density.fontScale, portraitPhone)
-        .coerceAtMost(rows.size.coerceAtLeast(1))
+        .coerceAtMost(if (television) rows.size.coerceIn(1, 2) else rows.size.coerceAtLeast(1))
     fun textHeight(text: String, width: Int, style: androidx.compose.ui.text.TextStyle) =
         textMeasurer.measure(text, style = style, constraints = Constraints(maxWidth = width)).size.height
     fun bodyHeight(width: Int): Int {
@@ -142,6 +143,8 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     ProgressiveOptionsSheet({ if (panel != null) backPanel() else close() },
         properties = DialogProperties(dismissOnClickOutside = panel == null),
         bodyHeightAtWidth = ::bodyHeight,
+        preferFullWidth = television,
+        maxHeightFraction = if (television) .92f else .75f,
         modifier = Modifier.initialFocusEntry(closeFocus, enabled = playerUsesDirectionalInput()), header = {
             Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 8.dp)) {
@@ -231,7 +234,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                     val variants = transfers[source.infoHash.lowercase()]
                     val indexInPack = source.addon?.fileIndex
                     val offline = variants?.singleOrNull { indexInPack == null || it.first.endsWith(":$indexInPack") }?.second
-                    TorrentSourceChoice(source, offline, selected = source.key == picked?.key, recommended = source.key == best?.key,
+                    TorrentSourceChoice(source, offline, television, selected = source.key == picked?.key, recommended = source.key == best?.key,
                         modifier = sourceModifier(source).height(rowHeight).focusRequester(sourceRequester(source.key))
                             .onPreviewKeyEvent { event ->
                                 val rowEnd = index % columns == columns - 1 || index == rows.lastIndex
@@ -242,7 +245,13 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                                     }
                                     true
                                 } else false
-                            }, select = { select(source) }, options = { select(source); options(source) })
+                            }, select = {
+                                select(source)
+                                if (directional && source.playable) {
+                                    playReturnKey = source.key
+                                    playFocus.requestFocus()
+                                }
+                            }, options = { select(source); options(source) })
                 }
                 if (rows.isEmpty()) item(key = "torrent-source-empty", span = { GridItemSpan(maxLineSpan) }) {
                     Text(emptyLabel, Modifier.padding(vertical = 12.dp), style = titleStyle, color = Color(0xFFB8C0CE))
@@ -306,7 +315,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
 }
 
 @Composable
-private fun TorrentSourceChoice(source: TorrentSource, offline: String?, selected: Boolean, recommended: Boolean,
+private fun TorrentSourceChoice(source: TorrentSource, offline: String?, television: Boolean, selected: Boolean, recommended: Boolean,
     modifier: Modifier, select: () -> Unit, options: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val directionalInput = playerUsesDirectionalInput()
@@ -319,12 +328,14 @@ private fun TorrentSourceChoice(source: TorrentSource, offline: String?, selecte
         .semantics { this.selected = selected; contentDescription = "${source.title}, ${source.quality ?: "Auto"}, ${source.sizeLabel}, ${source.availabilityLabel}" },
         shape = shape, color = if (selected) Color(0xFF3B2730) else Color(0xFF272D39),
         border = BorderStroke(2.dp, when { showFocus -> Color.White; selected -> NikColors.primary; else -> Color(0xFF414B5D) })) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = if (television) 6.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null,
                 Modifier.size(18.dp), tint = if (selected) NikColors.primary else Color(0xFF8D98AA))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(source.title, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
-                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(source.title, fontSize = if (television) 12.sp else 13.sp,
+                    lineHeight = if (television) 15.sp else 16.sp, fontWeight = FontWeight.Medium,
+                    minLines = 2, maxLines = if (television) 3 else 2, overflow = TextOverflow.Ellipsis)
                 Text(source.releaseDetails,
                     fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color(0xFFB8C0CE))
                 Text(offline ?: download?.label ?: (if (recommended) "Recommended · " else "") + source.provider,
