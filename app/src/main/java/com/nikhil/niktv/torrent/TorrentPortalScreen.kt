@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String, onProfiles: () -> Unit, onClose: () -> Unit,
     portalEntryFocus: FocusRequester? = null, seriesMetadataSource: DiscoveryDataSource? = null,
+    onSettings: (() -> Unit)? = null,
     offlineDownloads: (@Composable (close: () -> Unit) -> Unit)? = null) {
     val raw by model.state.collectAsState()
     val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
@@ -114,9 +115,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     var categories by remember { mutableStateOf(false) }
     var configure by remember { mutableStateOf(false) }
     var browseMenu by remember { mutableStateOf(false) }
-    var searchExpanded by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(state.query.isNotBlank() && state.title == null) }
     val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
-    val legacySearchPage = !phone && !modernSearch && searchExpanded && state.title == null
     val searchActivationState = remember { PortalSearchActivation() }
     var searchActivation by remember { mutableIntStateOf(0) }
     var searchOwnsFocus by remember { mutableStateOf(false) }
@@ -186,7 +186,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val downloadsScroll = rememberLazyListState()
     var queueOpen by rememberSaveable(state.downloadsOpen) { mutableStateOf(false) }
     val transferOpen = state.transfer != null || state.files.isNotEmpty()
-    val browsingFeeds = !legacySearchPage && state.title == null && state.browsingFeeds
+    val browsingFeeds = !searchExpanded && state.title == null && state.browsingFeeds
     val homeHeroes = remember(state.homeData.shelves, torrentCurrentDate()) { state.homeData.heroes }
     val homeHero = homeHeroes.getOrNull(state.homeData.heroIndex) ?: homeHeroes.firstOrNull()
     val reduceMotion = Settings.Global.getFloat(LocalContext.current.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -404,18 +404,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 PortalOptionsMenu(browseMenu, { browseMenu = false }) {
                     NikDropdownMenuItem(text = { Text("Open magnet or torrent") }, leadingIcon = { Icon(Icons.Default.Link, null) },
                         onClick = { browseMenu = false; manual = true })
-                    NikDropdownMenuItem(text = { Text("Search titles (TMDB)") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        trailingIcon = if (!state.advancedSearch) ({ Icon(Icons.Default.Check, null) }) else null,
-                        onClick = { browseMenu = false; model.advancedSearch(false); search() })
-                    NikDropdownMenuItem(text = { Text("Search torrent websites") },
-                        leadingIcon = { Icon(Icons.Default.ManageSearch, null) },
-                        trailingIcon = if (state.advancedSearch) ({ Icon(Icons.Default.Check, null) }) else null,
-                        onClick = { browseMenu = false; model.advancedSearch(true); search() })
-                    NikDropdownMenuItem(text = { Text("TMDB categories") }, leadingIcon = { Icon(Icons.Default.Category, null) },
+                    NikDropdownMenuItem(text = { Text("Customize categories") }, leadingIcon = { Icon(Icons.Default.Category, null) },
                         onClick = { browseMenu = false; categories = true })
                     NikDropdownMenuItem(text = { Text("Torrent downloads") }, leadingIcon = { Icon(Icons.Default.Download, null) },
                         onClick = { browseMenu = false; navigate(model::openDownloads) })
+                    if (onSettings != null) NikDropdownMenuItem(text = { Text("Settings") },
+                        leadingIcon = { Icon(Icons.Default.Settings, null) }, onClick = { browseMenu = false; onSettings() })
                 }
             }
         }
@@ -515,9 +509,29 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             else if (phone) 16.dp else if (short) 12.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (browsingFeeds && !searchExpanded && !phoneDetails) 0.dp else if (short) 6.dp else 10.dp)) {
             if (state.title == null) {
-                if (legacySearchPage && state.query.isBlank()) {
+                val modePicker = searchExpanded && state.homeCollection == null && state.libraryPage == null && !state.downloadsOpen
+                if (modePicker) {
+                    val titlesLabel = when {
+                        state.surface == DashboardSurface.MOVIES || "Series" in blocked -> "Movies"
+                        state.surface == DashboardSurface.SERIES || "Movies" in blocked -> "Series"
+                        else -> "Movies & Series"
+                    }
+                    Row(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(titlesLabel, "Torrents").forEachIndexed { index, label ->
+                            val direct = index == 1
+                            TorrentButton(label, null, Modifier.weight(1f).height(44.dp).semantics {
+                                selected = state.advancedSearch == direct
+                                contentDescription = label
+                            },
+                                primary = state.advancedSearch == direct) {
+                                if (state.advancedSearch != direct) model.advancedSearch(direct)
+                            }
+                        }
+                    }
+                }
+                if (modePicker && (state.query.isBlank() || state.awaitingSubmit)) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopStart) {
-                        Text("Search movies or series", style = MaterialTheme.typography.titleMedium, color = Color.LightGray)
+                        Text(if (state.advancedSearch) "Search torrent websites by name" else "Search by title or year", style = MaterialTheme.typography.titleMedium, color = Color.LightGray)
                     }
                 } else if (state.downloadsOpen) {
                     if (!phone) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

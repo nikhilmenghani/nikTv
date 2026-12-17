@@ -40,7 +40,7 @@ internal data class TorrentPortalState(
     val sources: TorrentSearchSnapshot? = null, val selectedSource: TorrentSource? = null,
     val sourcesOpen: Boolean = false,
     val sourceSearchStopped: Boolean = false,
-    val advancedSearch: Boolean = false, val directSources: TorrentSearchSnapshot? = null,
+    val awaitingSubmit: Boolean = true, val advancedSearch: Boolean = false, val directSources: TorrentSearchSnapshot? = null,
     val directSearchRevision: Long = 0,
     val fileDownloads: List<TorrentDownloadJob> = emptyList(),
     val files: List<TorrentVideoFile> = emptyList(), val transfer: TorrentStreamStatus? = null,
@@ -291,7 +291,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
     fun advancedSearch(enabled: Boolean) {
         job?.cancel(); generation++
-        mutable.update { it.copy(advancedSearch = enabled, directSources = null, titles = emptyList(), loading = null, error = null) }
+        mutable.update { it.copy(awaitingSubmit = true, advancedSearch = enabled, directSources = null, titles = emptyList(), loading = null, error = null) }
     }
     private fun permitted(series: Boolean): Boolean {
         val access = com.nikhil.niktv.data.ProfilePortalAccess
@@ -307,7 +307,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         job?.cancel(); generation++
         pauseHomeLoading()
         pendingResume = null; libraryPlayback = false
-        mutable.update { it.copy(home = false, rootSurface = if (series) DashboardSurface.SERIES else DashboardSurface.MOVIES,
+        mutable.update { it.copy(awaitingSubmit = true, home = false, rootSurface = if (series) DashboardSurface.SERIES else DashboardSurface.MOVIES,
             homeCollection = null, libraryPage = null, downloadsOpen = false, series = series, title = null,
             sources = null, directSources = null, query = "", error = null, titles = emptyList(), loading = null, returnFocus = null) }
         applyDiscoveryConfiguration(mutable.value.surface)
@@ -317,7 +317,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         cancelLibraryMetadata()
         job?.cancel(); generation++
         pendingResume = null; libraryPlayback = false
-        mutable.update { it.copy(home = true, rootSurface = DashboardSurface.HOME, series = false,
+        mutable.update { it.copy(awaitingSubmit = true, home = true, rootSurface = DashboardSurface.HOME, series = false,
             homeCollection = null, libraryPage = null, downloadsOpen = false, title = null, sources = null,
             titles = emptyList(), directSources = null, query = "", loading = null, error = null, returnFocus = null) }
         applyDiscoveryConfiguration(DashboardSurface.HOME)
@@ -327,7 +327,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         require(surface in discoveryConfigurations)
         cancelLibraryMetadata(); job?.cancel(); generation++; pauseHomeLoading()
         pendingResume = null; libraryPlayback = false
-        mutable.update { it.copy(rootSurface = surface, home = surface == DashboardSurface.HOME,
+        mutable.update { it.copy(awaitingSubmit = true, rootSurface = surface, home = surface == DashboardSurface.HOME,
             series = surface == DashboardSurface.SERIES, query = "", titles = emptyList(), title = null,
             homeCollection = null, libraryPage = null, downloadsOpen = false, sources = null, directSources = null,
             loading = null, error = null, returnFocus = "search") }
@@ -959,6 +959,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             applyDiscoveryConfiguration(mutable.value.surface)
             return
         }
+        mutable.update { it.copy(awaitingSubmit = false) }
         if (current.advancedSearch) {
             mutable.update { it.copy(directSources = TorrentSearchSnapshot(), directSearchRevision = it.directSearchRevision + 1,
                 title = null, sources = null, titles = emptyList()) }

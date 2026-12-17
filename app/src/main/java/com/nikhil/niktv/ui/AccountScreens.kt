@@ -364,13 +364,21 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
         openProfiles()
         viewerSetup = profile.takeIf { edit }
     }
+    fun openRequestedSettings() {
+        openProfiles()
+        settingsEntered = false
+        vm.openAccountSettings()
+        showSettings = true
+    }
     suspend fun restoreViewer(cached: AccountSyncState, atLaunch: Boolean) {
         val id = cached.accountId ?: return
         if (!cached.initialized || cached.reconnectRequired || restoredAccount == id) return
         restoringViewer = true
         try {
             val request = PortalNavigationRequests.pending.value
-            if (request?.key == PortalNavigationRequests.PROFILE_CHOOSER && PortalNavigationRequests.pending.compareAndSet(request, null)) {
+            if (request?.key == PortalNavigationRequests.SETTINGS && PortalNavigationRequests.pending.compareAndSet(request, null)) {
+                openRequestedSettings()
+            } else if (request?.key == PortalNavigationRequests.PROFILE_CHOOSER && PortalNavigationRequests.pending.compareAndSet(request, null)) {
                 openProfiles()
             } else {
                 store.rememberedProfileId(id)?.let { profileId ->
@@ -419,6 +427,10 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
         openingConfiguredViewer, viewerSetup) {
         val requested = requestedPortal ?: return@LaunchedEffect
         if (!launchComplete || restoringViewer || !account.initialized || openingConfiguredViewer != null || viewerSetup != null) return@LaunchedEffect
+        if (requested.key == PortalNavigationRequests.SETTINGS) {
+            if (PortalNavigationRequests.pending.compareAndSet(requested, null)) openRequestedSettings()
+            return@LaunchedEffect
+        }
         if (requested.key == PortalNavigationRequests.PROFILE_CHOOSER) {
             PortalNavigationRequests.pending.compareAndSet(requested, null)
             openProfiles()

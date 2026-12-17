@@ -238,6 +238,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     } else if (loadedHidden != null && ProfilePortalAccess.TORRENTS !in hidden)
                         browserState.SaveableStateProvider("torrent-browser") {
                             TorrentPortalScreen(model, viewer?.name ?: "Profile", { openMain(PortalNavigationRequests.PROFILE_CHOOSER) }, ::finish, entryFocus,
+                                onSettings = { openMain(PortalNavigationRequests.SETTINGS) },
                                 offlineDownloads = { close ->
                                     OfflineDownloadsScreen(alternateState, play = { entry ->
                                         if (entry.profileKey == TORRENT_OFFLINE_PROFILE) model.playDownload(entry)
