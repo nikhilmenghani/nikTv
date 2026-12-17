@@ -50,11 +50,11 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
     val transfer = state.transfer
     val failure = state.error ?: transfer?.error
     val checking = transfer?.stage?.startsWith("Checking", ignoreCase = true) == true
-    val choosing = state.files.isNotEmpty() && state.loading == null
+    val choosing = state.files.isNotEmpty() && state.loading == null && failure == null
     val download = state.transferPurpose == TorrentTransferPurpose.DOWNLOAD
     val stage = transfer?.stage ?: state.loading.orEmpty()
     val buffering = !checking && transfer?.startupTargetBytes?.let { it > 0 } == true
-    val progressCheckpoint = if (buffering) transfer?.startupReadyBytes else transfer?.downloadedBytes
+    val progressCheckpoint = transfer?.downloadedBytes to transfer?.startupReadyBytes
     var elapsed by remember(stage) { mutableStateOf(0) }
     var stalled by remember(stage, progressCheckpoint) { mutableStateOf(0) }
     LaunchedEffect(stage, state.loading != null, failure) {
@@ -118,7 +118,7 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                             if (state.loading != null && failure == null && !checking) {
                                 val explanation = when {
                                     stage.startsWith("Resolving") -> "Getting the magnet link and optional download sources from the provider."
-                                    buffering -> "Waiting for the first video pieces to arrive and finish writing to disk."
+                                    buffering -> "Waiting for the start of the video. Other pieces may arrive first."
                                     stage.contains("metadata", true) || stage.contains("Connecting", true) -> "Finding peers and retrieving the torrent's file list."
                                     else -> "Preparing the selected file for playback."
                                 }
@@ -127,7 +127,8 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                                     else if (stalled >= 20 && !checking && !stage.startsWith("Resolving")) {
                                         if (transfer?.peers == 0) "No peers connected yet. This source may be unavailable; cancel and try another source."
                                         else "No new pieces received recently. Connected peers may not have the pieces needed to start."
-                                    } else "Automatic limits: metadata/checks 90s; buffer 90s (60s per stalled piece). Cancel anytime.",
+                                    } else if (buffering) "Keeping downloaded pieces while buffering. Cancel anytime."
+                                    else "Finding and checking the torrent can take up to 90 seconds.",
                                     fontSize = 11.sp, color = if (stalled >= 20) Color(0xFFFFD79A) else Color.White.copy(alpha = .55f))
                             }
                             failure?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }

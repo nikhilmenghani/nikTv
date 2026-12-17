@@ -69,6 +69,129 @@ class TorrentStreamCacheDeviceTest {
         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { playerView(view.getChildAt(it)) }
         else -> null
     }
+    private suspend fun assertDecodes(url: String, offline: Boolean) {
+        val context = ins.targetContext
+        var host: PlaybackFixtureHostActivity? = null
+        try {
+            host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+            val activity = checkNotNull(host)
+            main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                PlayerScreen(PlayingMedia(MediaItem("cached-replay", "Verified cache replay", null, null), url, CatalogType.MOVIES, externalPlayback = true, offlinePlayback = offline),
+                    onBack = {}, onRetry = {}, onRetryAlternateDecoder = {}, onPlaybackAuthorizationFailure = {}, onPlayPrevious = {}, onPlayNext = {},
+                    onProgress = { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3, startFullscreen = true, controlsTimeoutSeconds = 0)
+            } } }
+            withTimeout(15_000) {
+                while (true) {
+                    var decoded = false
+                    main {
+                        val player = playerView(activity.window.decorView)?.player as? androidx.media3.exoplayer.ExoPlayer
+                        player?.videoDecoderCounters?.ensureUpdated()
+                        decoded = player?.isPlaying == true && (player.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 10
+                    }
+                    if (decoded) break
+                    delay(100)
+                }
+            }
+        } finally {
+            host?.let { main { it.finish() } }
+        }
+    }
+
+    @Test fun partialStreamMovesToResumeWorkerWithoutCopying() = runBlocking {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val person = com.nikhil.niktv.data.UserScope("14012", UUID.randomUUID().toString())
+        val owner = "${person.accountId}|${person.profileId}"
+        val lease = requireNotNull(TorrentStreamCache.acquire(context, owner, "v1_" + "2".repeat(40)))
+        val video = TorrentVideoFile(0, "folder/film.mp4", 8192)
+        val id = UUID.randomUUID().toString()
+        val request = TorrentOfflineDownloads.PREFIX + id
+        val job = TorrentDownloadJob(id, "partial", "Fixture", "fixture", 0, video.name, video.sizeBytes,
+            person, "paused", streamCacheKey = lease.key)
+        val bytes = ByteArray(4096) { it.toByte() }
+        try {
+            TorrentStreamCache.select(lease, video)
+            val file = File(lease.directory, video.name)
+            file.parentFile!!.mkdirs()
+            file.writeBytes(bytes)
+            assertTrue(TorrentOfflineDownloads.attachStream(context, job))
+            assertTrue(TorrentOfflineDownloads.recordStream(context, job, bytes.size.toLong(), null))
+            assertNull(TorrentOfflineDownloads.playableUri(context, request))
+        } finally {
+            TorrentOfflineDownloads.detachStream(id)
+            TorrentStreamCache.release(lease)
+        }
+        try {
+            assertEquals(50f, TorrentOfflineDownloads.info(context, request).percent)
+            var queued = false
+            TorrentOfflineDownloads.resume(context, request, person, scheduled = { false }, enqueue = {
+                assertNull(it.streamCacheKey)
+                assertEquals(4096L, it.bytes)
+                assertFalse(File(lease.directory, video.name).exists())
+                assertArrayEquals(bytes, File(context.filesDir, "torrent_partial/$id/${video.name}").readBytes())
+                queued = true
+            })
+            assertTrue(queued)
+        } finally {
+            TorrentOfflineDownloads.removeForOwner(context, request, person)
+            TorrentStreamCache.clearEntry(context, owner, lease.key)
+        }
+        Unit
+    }
+
+    @Test fun stalledPreparationResumesSameSessionAndPromotesVerifiedStream() = runBlocking {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val args = InstrumentationRegistry.getArguments()
+        val port = args.getString("torrent_peer_port")?.toIntOrNull()
+        assumeTrue("Controlled loopback peer required", port != null)
+        val person = com.nikhil.niktv.data.UserScope("14012", UUID.randomUUID().toString())
+        val descriptor = File(context.filesDir, "torrent-fixture.torrent")
+        val owner = "${person.accountId}|${person.profileId}"
+        val clock = java.util.concurrent.atomic.AtomicLong(0)
+        val engine = TorrentStreamEngine(context, TorrentEngineOptions(discovery = false, peerHost = "127.0.0.1",
+            peerPort = port!!, allowLocalDescriptor = true, streamCacheOwner = owner, interactiveBuffer = true,
+            downloadLimitBytesPerSecond = 262144, bufferClock = clock::get))
+        val id = UUID.randomUUID().toString()
+        val request = TorrentOfflineDownloads.PREFIX + id
+        try {
+            val video = engine.prepare(descriptor.toURI().toString()).single()
+            val key = checkNotNull(engine.cacheKey)
+            val job = TorrentDownloadJob(id, "test", "Fixture", descriptor.toURI().toString(), video.index,
+                video.name, video.sizeBytes, person, "paused", streamCacheKey = key)
+            assertTrue(TorrentOfflineDownloads.attachStream(context, job))
+            val start = async { runCatching { engine.play(video.index) } }
+            withTimeout(30000) { while (engine.status.value.startupReadyBytes == 0L) delay(100) }
+            val ready = engine.status.value.startupReadyBytes
+            clock.set(601000)
+            assertTrue(withTimeout(5000) { start.await() }.isFailure)
+            assertEquals(video, engine.stalledFile)
+            assertNull(engine.status.value.error)
+            assertTrue(TorrentOfflineDownloads.recordStream(context, job, ready, null))
+            assertEquals(ready, TorrentOfflineDownloads.info(context, request).bytesDownloaded)
+            assertNull(TorrentOfflineDownloads.playableUri(context, request))
+            withTimeout(45000) { engine.play(video.index) }
+            assertEquals(key, engine.cacheKey)
+            assertNull(engine.stalledFile)
+            withTimeout(45000) { while (engine.status.value.verifiedRanges.sumOf { it.endExclusiveBytes - it.startBytes } < video.sizeBytes) delay(200) }
+            val verified = requireNotNull(engine.verifiedStreamFile(video))
+            assertFalse(TorrentOfflineDownloads.recordStream(context, job, video.sizeBytes, verified))
+            assertNotNull(TorrentOfflineDownloads.playableUri(context, request))
+            assertTrue(verified.isFile)
+            engine.closeAndAwait()
+            assertTrue(TorrentStreamCache.clearEntry(context, owner, key))
+            val uri = android.net.Uri.parse(requireNotNull(TorrentOfflineDownloads.playableUri(context, request)))
+            val hash = MessageDigest.getInstance("SHA-256").digest(File(requireNotNull(uri.path)).readBytes())
+            assertEquals(args.getString("series_download_sha256"), hash.joinToString("") { "%02x".format(it) })
+            assertEquals(100f, TorrentOfflineDownloads.info(context, request).percent)
+            assertDecodes(uri.toString(), offline = true)
+        } finally {
+            engine.closeAndAwait()
+            TorrentOfflineDownloads.detachStream(id)
+            TorrentOfflineDownloads.removeForOwner(context, request, person)
+        }
+    }
+
     @Test fun replayReusesVerifiedOwnerCacheWithoutAnyPeer() = runBlocking {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
@@ -85,7 +208,6 @@ class TorrentStreamCacheDeviceTest {
             allowLocalDescriptor = true, streamCacheOwner = owner, downloadLimitBytesPerSecond = 1048576,
             trace = { firstTrace.appendText(it + "\n") }))
         var second: TorrentStreamEngine? = null
-        var host: PlaybackFixtureHostActivity? = null
         var cacheKey: String? = null
         val copiedDescriptor = File(context.filesDir, "cached-replay-${UUID.randomUUID()}.torrent")
         fun prefix(url: String): String {
@@ -121,25 +243,7 @@ class TorrentStreamCacheDeviceTest {
             val url = withTimeout(20_000) { replay.play(reopened.index) }
             assertEquals("Different source URI, same validated infohash and exact video", args.getString("torrent_prefix_sha256"), prefix(url))
             assertEquals("No DHT, trackers or injected peer on replay", 0, replay.status.value.peers)
-            host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
-            val activity = checkNotNull(host)
-            main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
-                PlayerScreen(PlayingMedia(MediaItem("cached-replay", "Verified cache replay", null, null), url, CatalogType.MOVIES, externalPlayback = true),
-                    onBack = {}, onRetry = {}, onRetryAlternateDecoder = {}, onPlaybackAuthorizationFailure = {}, onPlayPrevious = {}, onPlayNext = {},
-                    onProgress = { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3, startFullscreen = true, controlsTimeoutSeconds = 0)
-            } } }
-            withTimeout(15_000) {
-                while (true) {
-                    var decoded = false
-                    main {
-                        val player = playerView(activity.window.decorView)?.player as? androidx.media3.exoplayer.ExoPlayer
-                        player?.videoDecoderCounters?.ensureUpdated()
-                        decoded = player?.isPlaying == true && (player.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 10
-                    }
-                    if (decoded) break
-                    delay(100)
-                }
-            }
+            assertDecodes(url, offline = false)
             withTimeout(3000) { while (replay.status.value.verifiedRanges.isEmpty()) delay(100) }
             assertEquals(0L, replay.status.value.verifiedRanges.first().startBytes)
             assertTrue(replay.status.value.verifiedRanges.all { it.startBytes >= 0 && it.endExclusiveBytes <= video.sizeBytes })
@@ -147,7 +251,6 @@ class TorrentStreamCacheDeviceTest {
         } catch (failure: Throwable) {
             File(evidence, "failure.txt").writeText(failure.stackTraceToString()); throw failure
         } finally {
-            host?.let { main { it.finish() } }
             first.closeAndAwait(); second?.closeAndAwait()
             cacheKey?.let { TorrentStreamCache.acquire(context, owner, it)?.let { lease -> lease.discard = true; TorrentStreamCache.release(lease) } }
             copiedDescriptor.delete()

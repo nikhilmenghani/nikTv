@@ -21,7 +21,7 @@ internal data class TorrentDownloadJob(
     val seeders: Int = 0, val leechers: Int = 0, val bytesPerSecond: Long = 0,
     val generation: Long = 0, val workId: String = id, val destinationPath: String = "NikTV",
     val publicationName: String? = null, val parentJobId: String? = null, val cleanupPending: Boolean = false,
-    val setup: TorrentDownloadSetup? = null
+    val setup: TorrentDownloadSetup? = null, val streamCacheKey: String? = null
 ) {
     val extension get() = fileName.substringAfterLast('.', if (genericFile) "bin" else "mp4").lowercase()
         .takeIf { it.matches(Regex("[a-z0-9]{1,12}")) } ?: "bin"
@@ -77,11 +77,44 @@ internal object TorrentOfflineDownloads {
         handle
     }
 
+    private val streaming = mutableSetOf<String>()
+
+    /** No worker, second swarm or second copy while playback owns the stream. */
+    internal fun attachStream(context: Context, job: TorrentDownloadJob) = synchronized(lock) {
+        require(job.streamCacheKey != null && job.state == "paused")
+        val previous = load(context, job.id)
+        if (previous != null && previous != job) return@synchronized false
+        if (job.id in cancelled || !streaming.add(job.id)) return@synchronized false
+        save(context, job)
+        true
+    }
+
+    internal fun detachStream(id: String) = synchronized(lock) { streaming.remove(id) }
+
+    internal fun recordStream(context: Context, job: TorrentDownloadJob, bytes: Long, verified: File?): Boolean = synchronized(lock) {
+        val latest = load(context, job.id) ?: return@synchronized false
+        if (latest.generation != job.generation || latest.state != "paused" || job.id !in streaming ||
+            latest.streamCacheKey != job.streamCacheKey || job.id in cancelled) return@synchronized false
+        if (verified != null) {
+            TorrentStreamCache.promote(context, job, verified)
+            save(context, latest.copy(state = "complete", bytes = job.sizeBytes))
+            return@synchronized false
+        }
+        if (latest.bytes != bytes) save(context, latest.copy(bytes = bytes.coerceIn(0L, latest.sizeBytes)))
+        true
+    }
+
     fun info(context: Context, requestId: String): OfflineDownloadInfo {
         val job = load(context, requestId.removePrefix(PREFIX)) ?: return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
         if (synchronized(lock) { job.id in cancelled }) return OfflineDownloadInfo(OfflineDownloadStatus.FAILED)
         if (job.state == "complete") return if (completedUri(context, job) != null) OfflineDownloadInfo(OfflineDownloadStatus.COMPLETE, 100f, job.sizeBytes, job.sizeBytes)
             else OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
+        if (job.streamCacheKey != null && job.state == "paused") {
+            val live = synchronized(lock) { job.id in streaming }
+            val bytes = if (live || TorrentStreamCache.cachedFile(context, job) != null) job.bytes else 0L
+            return OfflineDownloadInfo(if (live) OfflineDownloadStatus.DOWNLOADING else OfflineDownloadStatus.PAUSED,
+                (bytes * 100.0 / job.sizeBytes).toFloat().coerceIn(0f, 99f), bytes, job.sizeBytes)
+        }
         val state = when (job.state) {
             "failed", "cancelled", "stopped" -> OfflineDownloadStatus.FAILED
             "paused" -> OfflineDownloadStatus.PAUSED
@@ -206,6 +239,7 @@ internal object TorrentOfflineDownloads {
             // before releasing. Read its final URI after the drain.
             val stopped = requireNotNull(load(context, id))
             stopped.outputUri?.let { SeriesDownloadFiles.deleteUri(context, it) }
+            if (job.streamCacheKey != null) TorrentStreamCache.cancelPromotion(context, job)
             val output = ownedOutput(context, job)
             check(!output.exists() || output.delete()) { "Could not remove the offline download" }
             deletePartial(context, id)
@@ -272,7 +306,8 @@ internal object TorrentOfflineDownloads {
             val next = synchronized(lock) {
                 val current = owned(context, requestId, owner)
                 if (current.generation != previous.generation || current.state in setOf("complete", "cancelled")) return@withContext
-                current.copy(state = "queued", generation = current.generation + 1,
+                if (current.streamCacheKey != null) TorrentStreamCache.cachedFile(context, current, take = true)
+                current.copy(state = "queued", streamCacheKey = null, generation = current.generation + 1,
                     workId = UUID.randomUUID().toString(), error = null, bytesPerSecond = 0).also { save(context, it) }
             }
             try { enqueue(next) }
@@ -384,7 +419,7 @@ internal object TorrentOfflineDownloads {
     }
 
     fun migrateCompleted(context: Context, owner: UserScope) {
-        jobs(context, owner).filter { (it.state == "complete" && it.outputUri == null) ||
+        jobs(context, owner).filter { (it.state == "complete" && it.outputUri == null && it.streamCacheKey == null) ||
             (it.state == "publishing" && it.source.isBlank()) }.forEach { job ->
             val claimed = claim(context, job.id) ?: return@forEach
             try { runCatching { recoverCompleted(context, claimed) } }
@@ -395,6 +430,7 @@ internal object TorrentOfflineDownloads {
     private fun completedUri(context: Context, job: TorrentDownloadJob): String? {
         if (job.state != "complete") return null
         job.outputUri?.let { return it.takeIf { TorrentDownloadExport.exists(context, it, job.sizeBytes) } }
+        if (job.streamCacheKey != null) return TorrentStreamCache.offlineFile(context, job)?.let { Uri.fromFile(it).toString() }
         return ownedOutput(context, job).takeIf { it.isFile && it.length() == job.sizeBytes }?.let { Uri.fromFile(it).toString() }
     }
 
@@ -424,7 +460,8 @@ internal object TorrentOfflineDownloads {
                 json.optString("publicationName").takeIf(String::isNotBlank),
                 json.optString("parentJobId").takeIf(String::isNotBlank)?.let { requireNotNull(validId(it)) },
                 json.optBoolean("cleanupPending"), json.optString("setup").takeIf(String::isNotBlank)
-                    ?.let { Json.decodeFromString<TorrentDownloadSetup>(it) })
+                    ?.let { Json.decodeFromString<TorrentDownloadSetup>(it) },
+                json.optString("streamCacheKey").takeIf(String::isNotBlank))
         }.getOrNull()
     }
     private fun save(context: Context, job: TorrentDownloadJob) {
@@ -439,7 +476,7 @@ internal object TorrentOfflineDownloads {
             .put("bytesPerSecond", job.bytesPerSecond).put("generation", job.generation)
             .put("workId", job.workId).put("destinationPath", job.destinationPath)
             .put("publicationName", job.publicationName.orEmpty()).put("parentJobId", job.parentJobId.orEmpty())
-            .put("cleanupPending", job.cleanupPending)
+            .put("cleanupPending", job.cleanupPending).put("streamCacheKey", job.streamCacheKey.orEmpty())
         job.setup?.let { json.put("setup", Json.encodeToString(it)) }
         val output = atomic.startWrite()
         try { output.write(json.toString().toByteArray(Charsets.UTF_8)); atomic.finishWrite(output) }

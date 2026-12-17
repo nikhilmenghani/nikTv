@@ -46,7 +46,9 @@ internal data class TorrentEngineOptions(
     val persistentCacheId: String? = null,
     val preserveCacheOnClose: Boolean = false,
     val streamCacheOwner: String? = null,
-    val allowDownloadFiles: Boolean = false
+    val allowDownloadFiles: Boolean = false,
+    val interactiveBuffer: Boolean = false,
+    val bufferClock: (() -> Long)? = null
 )
 
 /** One playback-owned torrent. The player only receives hash-verified, flushed file ranges. */
@@ -76,6 +78,9 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
     private var lastDiskCheck = 0L
     private var hasRetainedPayload = false
     private var selected: TorrentVideoFile? = null
+    @Volatile var stalledFile: TorrentVideoFile? = null
+        private set
+    private class BufferStalled : IOException("Still waiting for the first video pieces. Continue with the saved data or choose another source.")
     private var selectedOffset = 0L
     private var pieceLength = 0
     private var server: TorrentRangeServer? = null
@@ -278,6 +283,10 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
 
     private suspend fun playSelected(fileIndex: Int, streaming: Boolean = true): String = withContext(Dispatchers.IO) {
         ensureOpen()
+        if (streaming && stalledFile?.index == fileIndex && mutable.value.error == null) {
+            stalledFile = null
+            return@withContext bufferAndServe(fileIndex, recheck = false)
+        }
         check(prepared && selected == null) { "Choose a new torrent source to restart playback." }
         val metadata = requireNotNull(info)
         val files = metadata.files()
@@ -348,21 +357,29 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             mutable.update { it.copy(stage = "Downloading", storageWarning = null) }
             return@withContext ""
         }
+        bufferAndServe(fileIndex, recheck = hasRetainedPayload)
+    }
+
+    private suspend fun bufferAndServe(fileIndex: Int, recheck: Boolean): String {
+        val files = requireNotNull(info).files()
+        val size = files.fileSize(fileIndex)
         // A real initial buffer, not an overall torrent percentage, determines readiness.
         val startupEnd = minOf(size, 2L * 1024 * 1024)
-        mutable.update { it.copy(startupTargetBytes = startupEnd, startupReadyBytes = 0) }
+        mutable.update { it.copy(stage = "Buffering", startupTargetBytes = startupEnd) }
         // Do not give the whole steady-state window critical deadlines while a
         // capped background transfer is still trying to finish its first buffer.
-        try {
-            if (hasRetainedPayload) recheckRetainedSelection(fileIndex)
-            prioritize(selectedOffset, startupEnd)
+        return try {
+            if (recheck) recheckRetainedSelection(fileIndex)
+            val ready = mutable.value.startupReadyBytes
+            prioritize(selectedOffset + ready, startupEnd - ready)
+            val wait = if (options.interactiveBuffer) TorrentBufferWait(options.bufferClock?.invoke() ?: activeTimeMillis(), mutable.value.downloadedBytes) else null
             val startupDeadline = activeTimeMillis() + 90_000
             run {
                 val operation = currentCoroutineContext()[Job]
-                var offset = 0L
+                var offset = ready
                 while (offset < startupEnd) {
                     ensureOpen()
-                    awaitVerifiedAndFlushed(((selectedOffset + offset) / pieceLength).toInt(), null, operation, startupDeadline)
+                    awaitVerifiedAndFlushed(((selectedOffset + offset) / pieceLength).toInt(), null, operation, startupDeadline, startup = wait)
                     offset = minOf(startupEnd, ((selectedOffset + offset) / pieceLength + 1) * pieceLength - selectedOffset)
                     mutable.update { it.copy(startupReadyBytes = offset) }
                 }
@@ -378,6 +395,11 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             mutable.update { if (closed.get()) it else it.copy(stage = "Streaming") }
             trace("stream-ready downloaded=${mutable.value.downloadedBytes}")
             opened.url
+        } catch (stalled: BufferStalled) {
+            // Keep the native session, metadata, verified pieces and flush state alive.
+            // Only a user cancellation or a hard failure should release this lease.
+            stalledFile = selected
+            throw stalled
         } catch (cancelled: CancellationException) { close(); throw cancelled }
         catch (error: Throwable) {
             val message = if (error is LinkageError) "Torrent streaming is unavailable on this device."
@@ -492,6 +514,28 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                 }
             }
         }
+    }
+
+    internal val cacheKey get() = streamLease?.key
+    internal val streamingFile get() = selected
+
+    /** Require every selected piece and a disk flush. File lengths alone can be sparse. */
+    internal suspend fun verifiedStreamFile(file: TorrentVideoFile): File? = withContext(Dispatchers.IO) {
+        if (file != selected || closed.get() || streamLease == null) return@withContext null
+        val first = (selectedOffset / pieceLength).toInt()
+        val last = ((selectedOffset + file.sizeBytes - 1) / pieceLength).toInt()
+        val complete = synchronized(nativeLock) {
+            ensureOpen()
+            val bits = requireNotNull(handle).status(TorrentHandle.QUERY_PIECES).pieces()
+            last < bits.size() && (first..last).all { bits.getBit(it) }
+        }
+        if (!complete) return@withContext null
+        synchronized(flushLock) {
+            flushed.remove(last)
+            inFlightFlush = inFlightFlush?.minus(last)
+        }
+        awaitVerifiedAndFlushed(last, null, currentCoroutineContext()[Job], fatalTimeout = false)
+        File(requireNotNull(cache), file.name).takeIf { it.isFile && it.length() == file.sizeBytes }
     }
 
     /** For background jobs: return only after every selected byte is verified and persisted. */
@@ -610,8 +654,9 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
 
     /** A verified piece may still be in libtorrent's write cache. Wait for its flush completion. */
     private fun awaitVerifiedAndFlushed(piece: Int, generation: Long?, operation: Job? = null,
-        deadlineActiveTime: Long = Long.MAX_VALUE, cancelled: (() -> Boolean)? = null, fatalTimeout: Boolean = true) {
-        val until = minOf(activeTimeMillis() + 60_000, deadlineActiveTime)
+        deadlineActiveTime: Long = Long.MAX_VALUE, cancelled: (() -> Boolean)? = null, fatalTimeout: Boolean = true,
+        startup: TorrentBufferWait? = null) {
+        val until = minOf(activeTimeMillis() + if (generation != null) TORRENT_RANGE_WAIT_MS else 60_000L, deadlineActiveTime)
         var lastTrace = 0L
         while (true) {
             ensureOpen()
@@ -619,7 +664,17 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             if (cancelled?.invoke() == true) throw IOException("Subtitle request cancelled")
             if (generation != null && generation != requestGeneration.get()) throw IOException("Playback moved to another range")
             mutable.value.error?.let { throw IOException(it) }
-            if (activeTimeMillis() >= until) {
+            val now = activeTimeMillis()
+            if (startup != null) {
+                when (startup.check(options.bufferClock?.invoke() ?: now, mutable.value.downloadedBytes, piece)) {
+                    TorrentBufferWait.Action.STALL -> throw BufferStalled()
+                    TorrentBufferWait.Action.REPRIORITIZE -> {
+                        val offset = mutable.value.startupReadyBytes
+                        prioritize(selectedOffset + offset, mutable.value.startupTargetBytes - offset)
+                    }
+                    TorrentBufferWait.Action.WAIT -> Unit
+                }
+            } else if (now >= until) {
                 val message = "Timed out waiting for torrent pieces. Try another source."
                 if (fatalTimeout) fail(message)
                 throw IOException(message)
@@ -662,7 +717,8 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                 if (done || offset > end) return -1
                 val absolute = selectedOffset + offset
                 val piece = (absolute / pieceLength).toInt()
-                awaitVerifiedAndFlushed(piece, generation)
+                // A single slow HTTP range must not poison the entire torrent.
+                awaitVerifiedAndFlushed(piece, generation, fatalTimeout = false)
                 val length = minOf(count.toLong(), end - offset + 1, pieceLength - absolute % pieceLength).toInt()
                 val reader = file ?: RandomAccessFile(path, "r").also { file = it }
                 reader.seek(offset)

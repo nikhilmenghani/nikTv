@@ -39,12 +39,101 @@ internal object TorrentStreamCache {
         }
     }
 
+    // Only move an inactive payload to a worker. A live reader always keeps
+    // its own path and the explicitly requested download gets a verified copy.
+    fun cachedFile(context: Context, job: TorrentDownloadJob, take: Boolean = false): File? = synchronized(lock) {
+        val id = job.streamCacheKey ?: return null
+        val owner = "${job.owner.accountId}|${job.owner.profileId}"
+        require(entryName.matches(id) && id.startsWith(ownerHash(owner) + "_"))
+        val root = File(context.filesDir, "torrent_stream_cache").canonicalFile
+        val dir = File(root, id).canonicalFile
+        require(dir.parentFile == root && dir.name == id)
+        val file = File(dir, job.fileName).canonicalFile
+        require(file.path.startsWith(dir.path + File.separator))
+        if (!file.isFile) return null
+        if (!take) return file
+        check(dir.path !in active) { "This stream is still open." }
+        val partial = File(context.filesDir, "torrent_partial/${job.id}").canonicalFile
+        val target = File(partial, job.fileName).canonicalFile
+        require(target.path.startsWith(partial.path + File.separator))
+        target.parentFile?.mkdirs()
+        check(!target.exists() && file.renameTo(target))
+        target
+    }
+
+    // Keep the native reader's path stable until shutdown. Journal the transfer
+    // first so eviction after a process restart can finish the same atomic move.
+    private val outputPattern = Regex("[0-9a-f-]{36}[.][a-z0-9]{1,12}")
+
+    fun promote(context: Context, job: TorrentDownloadJob, verified: File) = synchronized(lock) {
+        require(verified.canonicalFile == cachedFile(context, job) && verified.length() == job.sizeBytes)
+        require(outputPattern.matches(job.outputName))
+        val root = File(context.filesDir, "torrent_stream_cache")
+        val manifest = File(root, "${job.streamCacheKey}.json")
+        val metadata = checkNotNull(read(manifest))
+        val pending = metadata.optJSONObject("pending") ?: JSONObject()
+        check(pending.optString(job.fileName, job.outputName) == job.outputName)
+        metadata.put("pending", pending.put(job.fileName, job.outputName))
+        write(manifest, metadata)
+        check(read(manifest)?.optJSONObject("pending")?.optString(job.fileName) == job.outputName)
+        val dir = File(root, requireNotNull(job.streamCacheKey))
+        if (dir.canonicalPath !in active) finishPromotions(dir)
+    }
+
+    fun cancelPromotion(context: Context, job: TorrentDownloadJob) = synchronized(lock) {
+        val key = job.streamCacheKey ?: return@synchronized
+        require(entryName.matches(key))
+        val manifest = File(context.filesDir, "torrent_stream_cache/$key.json")
+        val metadata = read(manifest) ?: return@synchronized
+        val pending = metadata.optJSONObject("pending") ?: return@synchronized
+        if (pending.optString(job.fileName) == job.outputName) {
+            pending.remove(job.fileName)
+            write(manifest, metadata)
+            check(read(manifest)?.optJSONObject("pending")?.has(job.fileName) != true)
+        }
+    }
+
+    fun offlineFile(context: Context, job: TorrentDownloadJob): File? = synchronized(lock) {
+        val output = File(context.filesDir, "torrent_downloads/${job.outputName}")
+        fun complete() = output.takeIf { it.isFile && it.length() == job.sizeBytes }
+        complete()?.let { return it }
+        val cached = cachedFile(context, job) ?: return null
+        val dir = File(context.filesDir, "torrent_stream_cache/${job.streamCacheKey}")
+        val metadata = read(File(dir.parentFile, "${dir.name}.json"))
+        if (metadata?.optJSONObject("pending")?.optString(job.fileName) != job.outputName) return null
+        if (dir.canonicalPath !in active && finishPromotions(dir)) return complete()
+        cached.takeIf { it.length() == job.sizeBytes }
+    }
+
+    // False protects an outstanding move from cleanup and new native writers.
+    private fun finishPromotions(dir: File): Boolean {
+        val manifest = File(dir.parentFile, "${dir.name}.json")
+        val metadata = read(manifest) ?: return true
+        val pending = metadata.optJSONObject("pending") ?: return true
+        if (pending.length() == 0) return true
+        val downloads = File(requireNotNull(dir.parentFile?.parentFile), "torrent_downloads")
+        downloads.mkdirs()
+        for (name in pending.keys().asSequence().toList()) {
+            val outputName = pending.optString(name)
+            if (!outputPattern.matches(outputName)) continue
+            val target = File(downloads, outputName)
+            val source = File(dir, name).canonicalFile
+            if (!source.path.startsWith(dir.canonicalPath + File.separator)) continue
+            val size = metadata.optJSONObject("files")?.optLong(name, -1) ?: -1
+            if (size <= 0) continue
+            if (source.isFile && source.length() == size && !target.exists()) source.renameTo(target)
+            if (target.isFile && target.length() == size) pending.remove(name)
+        }
+        write(manifest, metadata)
+        return pending.length() == 0
+    }
+
     fun clearEntry(context: Context, owner: String, id: String): Boolean = synchronized(lock) {
         require(entryName.matches(id) && id.startsWith(ownerHash(owner) + "_")) { "This stream belongs to another profile." }
         val root = File(context.filesDir, "torrent_stream_cache").canonicalFile
         val directory = File(root, id).canonicalFile
         require(directory.parentFile == root && directory.name == id) { "Unsafe stream cache path." }
-        if (directory.path in active) return false
+        if (directory.path in active || !finishPromotions(directory)) return false
         check(!directory.exists() || deleteCacheTree(directory)) { "Could not clear this stream." }
         File(root, "$id.json").delete()
         true
@@ -59,7 +148,7 @@ internal object TorrentStreamCache {
         val key = "${ownerHash}_$nativeHash"
         val directory = File(root, key).canonicalFile
         check(directory.parentFile == root)
-        if (directory.path in active) return null // A second engine must never mutate a live directory.
+        if (directory.path in active || !finishPromotions(directory)) return null // A second engine must never mutate a live directory.
         val manifest = File(root, "$key.json")
         val saved = read(manifest)
         if (directory.exists() && saved?.optString("key") != key) {
@@ -89,6 +178,7 @@ internal object TorrentStreamCache {
     /** Called only after the owning native session and disk workers have stopped. */
     fun release(lease: Lease) = synchronized(lock) {
         active.remove(lease.directory.path)
+        if (!finishPromotions(lease.directory)) return@synchronized
         if (lease.discard) {
             lease.directory.deleteRecursively(); lease.manifest.delete()
         } else {
@@ -101,7 +191,7 @@ internal object TorrentStreamCache {
         val root = File(context.filesDir, "torrent_stream_cache").canonicalFile
         var removed = 0L
         root.listFiles().orEmpty().filter { it.isDirectory && entryName.matches(it.name) && it.canonicalFile.parentFile == root }
-            .filter { it.canonicalPath !in active }.forEach { entry ->
+            .filter { it.canonicalPath !in active && finishPromotions(it) }.forEach { entry ->
                 val bytes = allocatedBytes(entry)
                 if (entry.deleteRecursively()) { removed += bytes; File(root, "${entry.name}.json").delete() }
             }
@@ -112,7 +202,7 @@ internal object TorrentStreamCache {
         val now = System.currentTimeMillis()
         val entries = root.listFiles().orEmpty().filter {
             it.isDirectory && entryName.matches(it.name) && it.canonicalFile.parentFile == root
-        }.sortedBy { it.lastModified() }
+        }.filter { it.canonicalPath in active || finishPromotions(it) }.sortedBy { it.lastModified() }
         var total = entries.sumOf(::allocatedBytes)
         for (entry in entries) {
             if (entry.canonicalPath in active) continue
