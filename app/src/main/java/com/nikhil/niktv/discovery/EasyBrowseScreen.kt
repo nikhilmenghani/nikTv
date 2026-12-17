@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -515,10 +516,32 @@ internal fun EasyCategoriesPage(state: NikTvState, type: CatalogType, home: () -
         if (it.id in pinned) Icons.Default.PushPin else destination.icon, opensList = true) },
         if (loading) "Loading categories…" else "No categories available.", home = home,
         open = { id -> categories.firstOrNull { it.id == id }?.let(select) }) {
-        NikTvSecondaryActionButton(edit, Modifier.weight(1f)) { Text("Edit categories") }
-        NikTvSecondaryActionButton({ arranging = true }, enabled = categories.size > 1) { Icon(Icons.Default.SwapVert, "Arrange categories") }
-        NikTvSecondaryActionButton({ if (!loading) refresh() }, Modifier.weight(1f)) {
-            Text(if (loading) "Refreshing…" else "Refresh categories")
+        val stacked = LocalConfiguration.current.screenWidthDp < 360 * LocalDensity.current.fontScale
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Composable
+            fun RowScope.action(label: String, description: String, icon: ImageVector,
+                enabled: Boolean = true, busy: Boolean = false, click: () -> Unit) {
+                NikTvSecondaryActionButton(click, Modifier.weight(1f).fillMaxHeight().semantics {
+                    contentDescription = description
+                }, enabled = enabled, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
+                    @Composable fun glyph() {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+                        else Icon(icon, null, Modifier.size(18.dp))
+                    }
+                    if (stacked) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        glyph()
+                        Text(label, style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        glyph()
+                        Spacer(Modifier.width(5.dp))
+                        Text(label, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            action("Edit", "Edit categories", Icons.Default.Edit, click = edit)
+            action("Reorder", "Arrange categories", Icons.Default.SwapVert, enabled = categories.size > 1) { arranging = true }
+            action("Refresh", if (loading) "Refreshing categories" else "Refresh categories",
+                Icons.Default.Refresh, busy = loading) { if (!loading) refresh() }
         }
     }
     if (arranging) CategoryOrderDialog(portalKey, type, categories) { arranging = false }

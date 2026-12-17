@@ -280,6 +280,14 @@ class EasyHomeDeviceTest {
                     find("Fixture news") != null
             }
             await("The first channel category is focused") { control("Fixture news")?.isFocused == true }
+            val tools = listOf("Edit categories", "Arrange categories", "Refresh categories")
+            await("All category actions are visible") { tools.all { find(it) != null } }
+            val bounds = tools.map { title ->
+                android.graphics.Rect().also { requireNotNull(find(title)).getBoundsInScreen(it) }
+            }
+            assertTrue(bounds.maxOf { it.width() } - bounds.minOf { it.width() } <= 1)
+            assertTrue(bounds.all { it.top == bounds.first().top && it.bottom == bounds.first().bottom })
+            NavigationAuditEvidence.capture("easy-category-tools")
             tap("Edit categories")
             await("Easy Live TV can edit IPTV categories") { appVm.state.value.categoryManagerOpen && control("Cancel") != null }
             tap("Cancel")
@@ -379,6 +387,8 @@ class EasyHomeDeviceTest {
             }
             ins.runOnMainSync { appState.update { it.copy(searchServerLoading = false, searchHasMore = false) } }
             await("The single IPTV result is visible") { control("Fixture Series") != null }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down reaches the selected search filter") { control("All")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down reaches the IPTV result") { control("Fixture Series")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
