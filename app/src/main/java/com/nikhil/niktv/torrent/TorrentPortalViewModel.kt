@@ -110,6 +110,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     private var explicitSourceChoice = false
     internal var alternateStarter: ((com.nikhil.niktv.ui.AlternateSourceRequest, (com.nikhil.niktv.ui.AlternateAutoplayOutcome) -> Unit) -> Unit)? = null
     internal var torrentSourcesLookup: suspend (DiscoveryCard, TmdbEpisode?, (TorrentSearchSnapshot) -> Unit) -> TorrentSearchSnapshot = repository::searchSources
+    internal var reopenTorrent: (String) -> Unit = ::prepare
     internal var detailSeasonsLookup: suspend (DiscoveryCard) -> List<Int> = repository::seasons
     internal var detailEpisodesLookup: suspend (DiscoveryCard, Int) -> List<TmdbEpisode> = repository::episodes
     internal var alternateDownloadStarter: ((com.nikhil.niktv.ui.AlternateSourceRequest,
@@ -233,6 +234,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         fun publish(transfer: TorrentStreamStatus) {
             if (engine !== selected) return
             mutable.update { it.copy(transfer = transfer) }
+            if (transfer.stage.startsWith("Checking")) return
             val current = mutable.value
             if (!tracking && current.transferPurpose == TorrentTransferPurpose.STREAM &&
                 transfer.startupTargetBytes > 0 && transfer.downloadedBytes > 0 && selected.cacheKey != null) {
@@ -579,7 +581,9 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val card = metadata.card
         if (card == null) {
             val known = mutable.value.library.continueWatching.firstOrNull { it.key == metadata.key }
-            val resume = requestedPosition.takeIf { it > 0 } ?: known?.positionMillis ?: 0L
+            val resume = requestedPosition.takeIf { it > 0 } ?: known?.takeIf {
+                metadata.infoHash == null || it.infoHash == metadata.infoHash && it.fileName == metadata.fileName && it.sizeBytes == metadata.sizeBytes
+            }?.positionMillis ?: 0L
             pendingResume = null
             mutable.update { it.copy(title = null, episode = null, sources = null, files = emptyList(), transfer = null,
                 playing = makePlaying(entry.media, uri, lastFile!!, resume, null, null).copy(offlinePlayback = true),
@@ -599,7 +603,9 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             sequence.episodes.map(TorrentOfflineEpisode::episode) else listOfNotNull(episode)
         val known = mutable.value.library.continueWatching.firstOrNull { it.key == metadata.key &&
             (!metadata.series || it.season == metadata.season && it.episode == metadata.episode) }
-        val resume = requestedPosition.takeIf { it > 0 } ?: known?.positionMillis ?: 0L
+        val resume = requestedPosition.takeIf { it > 0 } ?: known?.takeIf {
+            metadata.infoHash == null || it.infoHash == metadata.infoHash && it.fileName == metadata.fileName && it.sizeBytes == metadata.sizeBytes
+        }?.positionMillis ?: 0L
         pendingResume = null
         val keepEpisodes = existing.title?.key == card.key && episode != null && episodeCache.containsKey(card.id to episode.seasonNumber)
         mutable.update { it.copy(title = card, episode = episode, season = episode?.seasonNumber,
@@ -618,7 +624,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             val active = mutable.value.playing?.progressKey
             libraryMetadataJob = viewModelScope.launch {
                 try {
-                    val seasons = repository.seasons(card)
+                    val seasons = detailSeasonsLookup(card)
                     val episodes = episodesFor(card, episode.seasonNumber)
                     if (mutable.value.playing?.progressKey != active) return@launch
                     mutable.update { it.copy(seasons = seasons, episodes = episodes,
@@ -846,10 +852,13 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         cancelLibraryMetadata()
         pauseHomeLoading()
         pendingResume = entry; libraryPlayback = true
+        explicitSourceChoice = false
+        downloadTarget = null
         titleOrigin = originKey ?: "home:continue:${entry.key}"
         val card = entry.card
         mutable.update { it.copy(title = card, seasons = emptyList(), episodes = emptyList(), season = entry.season,
-            episode = entry.tmdbEpisode, sources = null, selectedSource = null, error = null, returnFocus = null) }
+            episode = entry.tmdbEpisode, sources = null, selectedSource = null, error = null, returnFocus = null,
+            sourcesOpen = false, transferPurpose = TorrentTransferPurpose.STREAM) }
         if (card == null) {
             launch("Reopening torrent…") { token ->
                 val captured = owner
@@ -868,17 +877,17 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 if (source != null) prepare(source)
                 else mutable.update { it.copy(error = "Open the torrent link again to resume this video.", returnFocus = "manual") }
             }
-        } else if (!card.series) sources()
+        } else if (!card.series) resumeCatalog(entry, card)
         else {
             val savedEpisode = entry.tmdbEpisode
             mutable.update { it.copy(seasons = listOfNotNull(entry.season), episodes = listOfNotNull(savedEpisode)) }
             // Saved identity is sufficient for source lookup. Refresh the full
             // season list alongside it instead of delaying resume on metadata.
-            if (savedEpisode != null) sources()
+            if (savedEpisode != null) resumeCatalog(entry, card)
             libraryMetadataJob?.cancel()
             libraryMetadataJob = viewModelScope.launch {
                 try {
-                    val seasons = repository.seasons(card)
+                    val seasons = detailSeasonsLookup(card)
                     val number = entry.season?.takeIf { it in seasons } ?: seasons.firstOrNull()
                     val episodes = number?.let { episodesFor(card, it) }.orEmpty()
                     if (mutable.value.title?.key != card.key) return@launch
@@ -888,6 +897,43 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { /* Keep the usable saved episode when metadata is unavailable. */ }
             }
+        }
+    }
+
+    // History is a request to reopen this exact cut. Do not run alternate
+    // providers or pick another completed encode of the same movie.
+    private fun resumeCatalog(entry: TorrentLibraryEntry, card: DiscoveryCard) {
+        val hash = validatedTorrentHash(entry.infoHash)
+        if (hash == null || entry.fileName == null || entry.sizeBytes == null) {
+            sources()
+            return
+        }
+        val captured = owner ?: return
+        val app = getApplication<Application>()
+        launch("Checking saved stream…") { token ->
+            val rows = ProfileStore(app).scoped(captured).offlineDownloads.first()
+            val local = withContext(Dispatchers.IO) {
+                rows.firstNotNullOfOrNull { row ->
+                    if (!torrentOfflineMatches(row, card, entry.tmdbEpisode) ||
+                        !row.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return@firstNotNullOfOrNull null
+                    val job = TorrentOfflineDownloads.load(app, row.requestId.removePrefix(TorrentOfflineDownloads.PREFIX))
+                        ?: return@firstNotNullOfOrNull null
+                    if (job.owner != captured || job.state != "complete") return@firstNotNullOfOrNull null
+                    val variant = row.torrentVariant ?: TorrentOfflineLibrary.legacyVariant(app, captured, row)
+                    val file = TorrentVideoFile(job.fileIndex, job.fileName, job.sizeBytes)
+                    if (!torrentCanResume(entry, card, entry.tmdbEpisode, file, variant?.substringBefore(':')))
+                        return@firstNotNullOfOrNull null
+                    TorrentOfflineDownloads.playableUri(app, row.requestId)?.let { row to it }
+                }
+            }
+            if (token != generation || owner != captured) return@launch
+            if (local != null) {
+                playDownloadInternal(local.first, local.second, token, entry.positionMillis)
+                return@launch
+            }
+            val stored = TorrentLibraryStore.source(app, captured, entry.key)
+            if (token != generation || owner != captured) return@launch
+            reopenTorrent(matchingTorrentMagnet(stored, hash) ?: torrentMagnet(hash, entry.title))
         }
     }
 
@@ -952,12 +998,12 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         if (!force && progressSavedAt != 0L && now - progressSavedAt < 30_000) return
         progressSavedAt = now
         val app = getApplication<Application>()
-        val localSource = lastSource.takeIf { entry.card == null }
+        val localSource = lastSource.takeIf { entry.card == null || (entry.infoHash != null && torrentMagnetHash(it.orEmpty()) == entry.infoHash) }
         // These writes cannot delay Next or teardown, and survive this VM's
         // disposal. They retain their captured viewing owner throughout.
         persistenceScope.launch {
             runCatching {
-                if (localSource != null) TorrentLibraryStore.rememberSource(app, captured, entry.key, localSource)
+                if (localSource != null) runCatching { TorrentLibraryStore.rememberSource(app, captured, entry.key, localSource) }
                 TorrentLibraryStore.progress(app, captured, entry)
                 AccountSyncManager.get(app).requestProfileSync(captured.accountId)
             }
@@ -1299,10 +1345,12 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             return
         }
         launch("Checking offline copy…") { token ->
-            val offline = if (explicitSourceChoice) null else completedDownload(card, current.episode, source)
+            val hash = validatedTorrentHash(source.infoHash) ?: torrentMagnetHash(source.source)
+            pendingResume = torrentResumeForSelection(current.library.continueWatching, card, current.episode, hash)
+            val offline = completedDownload(card, current.episode, source)
             if (token != generation) return@launch
-            if (offline != null) playDownloadInternal(offline.first, offline.second, token, pendingResume?.positionMillis ?: 0L)
-            else prepare(source.source)
+            if (offline != null) playDownloadInternal(offline.first, offline.second, token)
+            else reopenTorrent(source.source)
         }
     }
     fun copyMagnet(source: TorrentSource) {
@@ -1424,9 +1472,15 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 file.name.substringAfterLast('/').substringAfterLast('\\') == saved.fileName && file.sizeBytes == saved.sizeBytes
             } }
             val addon = mutable.value.selectedSource?.takeIf { it.source == source.trim() }?.addon
-            val automatic = if (addon != null) selectStremioTorrentFile(files, addon, episode)
+            val restoring = pendingResume?.takeIf { libraryPlayback && !explicitSourceChoice && it.card != null &&
+                it.infoHash != null && mutable.value.selectedSource == null }
+            val automatic = if (restoring != null) {
+                remembered?.takeIf { torrentCanResume(restoring, mutable.value.title, episode, it, selected.sourceInfoHash) }
+                    ?: throw java.io.IOException("The saved video is no longer available from this torrent. Choose another source.")
+            } else if (addon != null) selectStremioTorrentFile(files, addon, episode)
                 ?: throw java.io.IOException("The add-on's selected media file is not available in this torrent.")
-                else if (episode != null) matching?.singleOrNull() else remembered ?: files.singleOrNull()
+            else if (remembered != null && pendingResume?.infoHash == selected.sourceInfoHash) remembered
+            else if (episode != null) matching?.singleOrNull() else files.singleOrNull()
             if (automatic != null && (automatic.media || mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD))
                 selectFile(selected, automatic, token)
         }
@@ -1503,6 +1557,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                     OfflineDownloadSnapshots.requestRefresh()
                     selected.status.first { progress ->
                         if (progress.stage == "Closed" || progress.error != null) return@first true
+                        if (progress.stage.startsWith("Checking")) return@first false
                         val bytes = progress.verifiedRanges.sumOf { it.endExclusiveBytes - it.startBytes }
                         val complete = if (bytes == file.sizeBytes) selected.verifiedStreamFile(file) else null
                         !TorrentOfflineDownloads.recordStream(app, job, bytes, complete)
@@ -1756,6 +1811,17 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         downloaded.value = null
     }
     fun cancelTransfer() { exitPlayer(); explicitSourceChoice = true }
+    fun chooseAfterFailure() {
+        if (mutable.value.title == null) return
+        generation++
+        job?.cancel()
+        stopTransfer()
+        explicitSourceChoice = true
+        mutable.update { it.copy(transfer = null, error = null, files = emptyList(), loading = null,
+            transferPurpose = TorrentTransferPurpose.STREAM) }
+        torrentSources()
+    }
+
     fun retryTransfer() {
         if (mutable.value.loading != null) return
         val active = engine

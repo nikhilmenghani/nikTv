@@ -166,8 +166,8 @@ internal object TorrentStreamCache {
         require(Regex("v1_[0-9a-f]{40}|v2_[0-9a-f]{64}").matches(nativeHash))
         val ownerHash = ownerHash(owner)
         val root = File(context.filesDir, "torrent_stream_cache").apply { mkdirs() }.canonicalFile
-        prune(root)
         val key = "${ownerHash}_$nativeHash"
+        prune(root, key)
         val directory = File(root, key).canonicalFile
         check(directory.parentFile == root)
         if (directory.path in active || !finishPromotions(directory)) return null // A second engine must never mutate a live directory.
@@ -206,7 +206,7 @@ internal object TorrentStreamCache {
         } else {
             lease.directory.setLastModified(System.currentTimeMillis())
         }
-        prune(requireNotNull(lease.directory.parentFile))
+        prune(requireNotNull(lease.directory.parentFile), lease.key)
     }
 
     fun clearInactive(context: Context): Long = synchronized(lock) {
@@ -220,16 +220,24 @@ internal object TorrentStreamCache {
         removed
     }
 
-    private fun prune(root: File) {
+    // Keep a single recent stream playable even when it alone exceeds the cache
+    // budget. An empty lease (e.g. metadata lookup) must not evict that stream.
+    internal fun shouldEvict(total: Long, age: Long, retained: Boolean) =
+        age > MAX_AGE || (!retained && total > QUOTA)
+
+    private fun prune(root: File, preferredKey: String) {
         val now = System.currentTimeMillis()
         val entries = root.listFiles().orEmpty().filter {
             it.isDirectory && entryName.matches(it.name) && it.canonicalFile.parentFile == root
         }.filter { it.canonicalPath in active || finishPromotions(it) }.sortedBy { it.lastModified() }
-        var total = entries.sumOf(::allocatedBytes)
+        val sizes = entries.associateWith(::allocatedBytes)
+        val retained = entries.firstOrNull { it.name == preferredKey && sizes.getValue(it) > 0 }
+            ?: entries.lastOrNull { it.canonicalPath !in active && sizes.getValue(it) > 0 }
+        var total = sizes.values.sum()
         for (entry in entries) {
             if (entry.canonicalPath in active) continue
-            if (total <= QUOTA && now - entry.lastModified() <= MAX_AGE) continue
-            val bytes = allocatedBytes(entry)
+            if (!shouldEvict(total, now - entry.lastModified(), entry == retained)) continue
+            val bytes = sizes.getValue(entry)
             if (entry.deleteRecursively()) {
                 File(root, "${entry.name}.json").delete()
                 total = (total - bytes).coerceAtLeast(0)

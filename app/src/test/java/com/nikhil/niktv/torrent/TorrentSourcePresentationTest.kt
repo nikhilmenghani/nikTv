@@ -105,6 +105,48 @@ class TorrentSourcePresentationTest {
         Dispatchers.resetMain()
         runBlocking { UserSyncStore.get(RuntimeEnvironment.getApplication()).disconnect() }
     }
+    @Test fun continueMovieReopensChosenMagnetAndOnlyOffersSearchOnRequest() = runTest(scheduler) {
+        val hash = "a".repeat(40)
+        val saved = torrentLibraryEntry(DiscoveryCard(88, false, "Film"), null,
+            TorrentVideoFile(2, "folder/film.mkv", 90000), hash, 25000, 80000)
+        val app = RuntimeEnvironment.getApplication()
+        val owner = requireNotNull(UserSyncStore.get(app).selectedScope.value)
+        val magnet = "magnet:?xt=urn:btih:$hash&dn=original"
+        TorrentLibraryStore.rememberSource(app, owner, saved.key, magnet)
+        val opened = mutableListOf<String>()
+        model.reopenTorrent = { opened.add(it); throw java.io.IOException("Fixture unavailable") }
+        model.resumeLibrary(saved)
+        model.state.first { it.loading == null }
+        assertEquals(listOf(magnet), opened)
+        assertEquals("Fixture unavailable", data.value.error)
+        assertEquals(0, alternateCalls)
+        assertEquals(0, torrentCalls)
+        model.chooseAfterFailure()
+        scheduler.runCurrent()
+        assertEquals(0, alternateCalls)
+        assertEquals(1, torrentCalls)
+        assertTrue(data.value.sourcesOpen)
+    }
+
+    @Test fun continueEpisodeUsesSyncedHashAndIgnoresStaleLocalMagnet() = runTest(scheduler) {
+        val hash = "b".repeat(40)
+        val saved = torrentLibraryEntry(data.value.title, episode,
+            TorrentVideoFile(2, "pack/ep.mkv", 90000), hash, 25000, 80000)
+        val app = RuntimeEnvironment.getApplication()
+        val owner = requireNotNull(UserSyncStore.get(app).selectedScope.value)
+        TorrentLibraryStore.rememberSource(app, owner, saved.key, torrentMagnet("c".repeat(40), "Old"))
+        model.detailSeasonsLookup = { listOf(1) }
+        model.detailEpisodesLookup = { _, _ -> listOf(episode) }
+        var reopened: String? = null
+        model.reopenTorrent = { reopened = it }
+        model.resumeLibrary(saved)
+        model.state.first { it.loading == null }
+        assertEquals(hash, torrentMagnetHash(reopened.orEmpty()))
+        assertEquals(episode.episodeNumber, data.value.episode?.episodeNumber)
+        assertEquals(0, alternateCalls)
+        assertEquals(0, torrentCalls)
+    }
+
     @Test fun alternateSearchAndCancellationNeverCreateATorrentResultsPage() = runTest(scheduler) {
         model.episode(episode)
         model.state.first { it.loading == null }

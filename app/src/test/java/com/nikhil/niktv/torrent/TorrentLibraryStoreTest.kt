@@ -64,6 +64,15 @@ class TorrentLibraryStoreTest {
         assertTrue(library().saved.isEmpty())
     }
 
+    @Test fun switchingToAlternatePlaybackDropsThePreviousTorrentIdentity() = runBlocking {
+        val saved = torrentLibraryEntry(movie(), null, TorrentVideoFile(0, "film.mkv", 90000),
+            "a".repeat(40), 25000, 80000)
+        TorrentLibraryStore.progress(context, family(), saved)
+        TorrentLibraryStore.progress(context, family(), saved.copy(infoHash = null, fileName = null,
+            sizeBytes = null, updatedAt = saved.updatedAt + 1))
+        assertNull(library().continueWatching.single().infoHash)
+    }
+
     @Test fun completedEpisodesStayRecordedAndOlderCallbacksCannotResurrectThem() = runBlocking {
         val show = movie().copy(series = true)
         val first = torrentLibraryEntry(show, TmdbEpisode(1, 5000, "Episode 5000", null, "2026-01-01", null),

@@ -323,7 +323,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             requireNotNull(handle).apply {
                 prioritizeFiles(Array(files.numFiles()) { if (it == fileIndex) Priority.NORMAL else Priority.IGNORE })
                 // Keep the transfer read-only until the retained pieces have been checked.
-                if (!streaming && hasRetainedPayload) unsetFlags(TorrentFlags.AUTO_MANAGED)
+                if (hasRetainedPayload) unsetFlags(TorrentFlags.AUTO_MANAGED)
                 else unsetFlags(TorrentFlags.UPLOAD_MODE.or_(TorrentFlags.AUTO_MANAGED))
                 setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
                 if (backgroundPaused.get()) pause() else resume()
@@ -369,7 +369,13 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
         // Do not give the whole steady-state window critical deadlines while a
         // capped background transfer is still trying to finish its first buffer.
         return try {
-            if (recheck) recheckRetainedSelection(fileIndex)
+            if (recheck) {
+                recheckRetainedSelection(fileIndex)
+                synchronized(nativeLock) {
+                    ensureOpen()
+                    requireNotNull(handle).unsetFlags(TorrentFlags.UPLOAD_MODE)
+                }
+            }
             val ready = mutable.value.startupReadyBytes
             prioritize(selectedOffset + ready, startupEnd - ready)
             val wait = if (options.interactiveBuffer) TorrentBufferWait(options.bufferClock?.invoke() ?: activeTimeMillis(), mutable.value.downloadedBytes) else null
@@ -410,7 +416,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
 
     private suspend fun recheckRetainedSelection(fileIndex: Int) {
         mutable.update { if (closed.get()) it else it.copy(stage = "Checking downloaded parts") }
-        val deadline = activeTimeMillis() + if (options.persistentCacheId != null) 600_000L else 90_000L
+        val deadline = activeTimeMillis() + 600_000L
         suspend fun waitFor(label: String, complete: (TorrentHandle) -> Boolean) {
             while (true) {
                 currentCoroutineContext().ensureActive()

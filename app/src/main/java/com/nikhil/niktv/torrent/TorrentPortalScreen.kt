@@ -1055,7 +1055,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             stop = model::stopTorrentSourceSearch, options = { sourceOptions = it },
             sourceModifier = { entryModifier("source:${it.key}") })
     }
-    if (transferOpen) TorrentPreparationDialog(state, model::cancelTransfer, model::retryTransfer, model::file)
+    if (transferOpen) TorrentPreparationDialog(state, model::cancelTransfer, model::retryTransfer, model::file, model::chooseAfterFailure)
     if (categories) TorrentCategoriesDialog(state.surface, state.homeCollection?.section, ::closeCategories,
         customize = { categories = false; configure = true }) { section ->
         closeCategories()

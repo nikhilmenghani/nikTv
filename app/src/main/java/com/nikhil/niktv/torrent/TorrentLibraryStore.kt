@@ -98,7 +98,9 @@ internal object TorrentLibraryStore {
             // must not resurrect an older episode/position after it finished.
             if (old != null && old.updatedAt > next.updatedAt) return@withLock
             val enriched = next.enriched(old ?: decode(prefs.getString("saved:${next.key}", null)))
-            save(prefs, "progress:", enriched)
+            // Artwork can be enriched from older metadata. Source identity must
+            // always belong to the latest playback, including a switch to HTTP.
+            save(prefs, "progress:", enriched.copy(infoHash = next.infoHash, fileName = next.fileName, sizeBytes = next.sizeBytes))
         }
     }
 

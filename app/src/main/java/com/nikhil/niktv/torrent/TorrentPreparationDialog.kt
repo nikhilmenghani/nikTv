@@ -38,11 +38,12 @@ internal fun torrentPreparationFileName(path: String): String = path.substringAf
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> Unit,
-    retry: () -> Unit, select: (TorrentVideoFile) -> Unit) {
+    retry: () -> Unit, select: (TorrentVideoFile) -> Unit, chooseSource: (() -> Unit)? = null) {
     val configuration = LocalConfiguration.current
     val short = configuration.screenHeightDp < 480
     val cancelFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
+    val sourcesFocus = remember { FocusRequester() }
     val filesScroll = rememberLazyListState()
     val targets = remember { mutableMapOf<Int, FocusRequester>() }
     var lastFocusedFile by remember { mutableStateOf<Int?>(null) }
@@ -107,7 +108,7 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                             }
                             transfer?.let {
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Saved data ${torrentSize(it.downloadedBytes)} / ${torrentSize(it.totalBytes)}", fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
+                                    if (!checking && it.totalBytes > 0) Text("Saved data ${torrentSize(it.downloadedBytes)} / ${torrentSize(it.totalBytes)}", fontSize = 12.sp, color = Color.White.copy(alpha = .7f))
                                     if (!checking) Text("${torrentSize(it.downloadBytesPerSecond)}/s · ${it.seeds} seeders · ${(it.peers - it.seeds).coerceAtLeast(0)} leechers connected",
                                         fontSize = 12.sp, color = Color.White.copy(alpha = .6f))
                                 }
@@ -148,12 +149,18 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (checking) "Reusing saved parts" else if (state.files.isNotEmpty())
+                    val canChange = failure != null && !download && state.title != null && chooseSource != null
+                    if (canChange) NikTvSecondaryActionButton(requireNotNull(chooseSource),
+                        Modifier.weight(1f).heightIn(min = 40.dp).focusRequester(sourcesFocus).footerNavigation()
+                            .focusProperties { right = retryFocus; down = FocusRequester.Cancel },
+                        contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text("Sources", fontSize = 13.sp)
+                    } else Text(if (checking && failure == null) "Reusing saved parts" else if (state.files.isNotEmpty())
                         "${state.files.size} ${if (state.files.size == 1) "file" else "files"}" else "",
                         Modifier.weight(1f), fontSize = 11.sp, color = Color.White.copy(alpha = .55f), maxLines = 2)
                     if (failure != null) NikTvSecondaryActionButton(retry,
                         Modifier.heightIn(min = 40.dp).focusRequester(retryFocus).footerNavigation()
-                            .focusProperties { right = cancelFocus; down = FocusRequester.Cancel }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            .focusProperties { if (canChange) left = sourcesFocus; right = cancelFocus; down = FocusRequester.Cancel }, contentPadding = PaddingValues(horizontal = 12.dp)) {
                         Icon(Icons.Default.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Retry", fontSize = 13.sp)
                     }
                     NikTvSecondaryActionButton(cancel, Modifier.heightIn(min = 40.dp).focusRequester(cancelFocus).footerNavigation()
