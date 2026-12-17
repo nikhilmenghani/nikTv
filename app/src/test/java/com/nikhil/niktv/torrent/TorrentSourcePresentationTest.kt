@@ -105,8 +105,9 @@ class TorrentSourcePresentationTest {
         Dispatchers.resetMain()
         runBlocking { UserSyncStore.get(RuntimeEnvironment.getApplication()).disconnect() }
     }
-    @Test fun alternateSearchAndCancellationNeverCreateATorrentResultsPage() {
-        model.episode(episode); scheduler.runCurrent()
+    @Test fun alternateSearchAndCancellationNeverCreateATorrentResultsPage() = runTest(scheduler) {
+        model.episode(episode)
+        model.state.first { it.loading == null }
         assertEquals(1, alternateCalls)
         assertEquals(0, torrentCalls)
         assertNull(data.value.sources)
@@ -117,9 +118,11 @@ class TorrentSourcePresentationTest {
         assertFalse(data.value.sourcesOpen)
         assertEquals(0, torrentCalls)
     }
-    @Test fun exhaustedServersOpenTorrentSheetAndDismissReopenDoesNotRepeatLookup() {
-        model.episode(episode); scheduler.runCurrent()
-        finishAlternate(AlternateAutoplayOutcome.UNAVAILABLE); scheduler.runCurrent()
+    @Test fun exhaustedServersOpenTorrentSheetAndDismissReopenDoesNotRepeatLookup() = runTest(scheduler) {
+        model.episode(episode)
+        model.state.first { it.loading == null }
+        finishAlternate(AlternateAutoplayOutcome.UNAVAILABLE)
+        model.state.first { it.sources?.pending == setOf("Fixture") }
         assertEquals(1, torrentCalls)
         assertTrue(data.value.sourcesOpen)
         assertEquals(setOf("Fixture"), data.value.sources!!.pending)
@@ -147,9 +150,10 @@ class TorrentSourcePresentationTest {
         model.torrentSources(); scheduler.runCurrent()
         assertEquals(2, torrentCalls)
     }
-    @Test fun anotherEpisodeStartsWithCleanServerStateInsteadOfOldTorrentResults() {
+    @Test fun anotherEpisodeStartsWithCleanServerStateInsteadOfOldTorrentResults() = runTest(scheduler) {
         data.value = data.value.copy(episode = episode, sources = TorrentSearchSnapshot(listOf(source)), sourcesOpen = true)
-        model.episode(episode.copy(episodeNumber = 1424)); scheduler.runCurrent()
+        model.episode(episode.copy(episodeNumber = 1424))
+        model.state.first { it.loading == null }
         assertNull(data.value.sources)
         assertFalse(data.value.sourcesOpen)
         assertEquals(1424, data.value.episode!!.episodeNumber)
