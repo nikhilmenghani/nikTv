@@ -103,7 +103,7 @@ class XtreamContentSettingsDeviceTest {
             bitmap.recycle()
         }
     }
-    private fun fixture(tv: Boolean, landscape: Boolean = false) {
+    private fun fixture(tv: Boolean, landscape: Boolean = false, pane: Boolean = false) {
         val context = i.targetContext
         check(context.packageName.endsWith(".regression"))
         val users = UserSyncStore.get(context)
@@ -141,9 +141,9 @@ class XtreamContentSettingsDeviceTest {
                     } }
                     var selected by remember { mutableStateOf(family.profileId) }
                     CompositionLocalProvider(LocalConfiguration provides configuration, LocalSettingsPage provides SettingsPage.XTREAM_CONTENT,
-                        LocalSettingsTv provides tv) {
+                        LocalSettingsTv provides tv, LocalRemoteFocusMargin provides if (pane) 6.dp else 0.dp) {
                         Surface(Modifier.fillMaxSize()) {
-                            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp)) {
+                            Column(Modifier.then(if (pane) Modifier.wrapContentSize().size(730.dp, 350.dp) else Modifier.fillMaxSize()).safeDrawingPadding().padding(20.dp)) {
                                 XtreamContentSettings(selected, listOf(portal)) { selected = it }
                             }
                         }
@@ -168,6 +168,24 @@ class XtreamContentSettingsDeviceTest {
             screenshot(if (tv) "xtream-filters-tv-focused.png" else "xtream-filters-focused.png")
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches English") { button("English")?.isFocused == true }
+            if (pane) {
+                val row = settledBounds("English", focused = true)
+                NavigationAuditEvidence.capture("tv-language-grid")
+                assertEquals("Same-row navigation keeps the viewport still", bounds.top, row.top)
+                for ((code, label) in listOf(KeyEvent.KEYCODE_DPAD_DOWN to "Tamil",
+                    KeyEvent.KEYCODE_DPAD_DOWN to "Marathi", KeyEvent.KEYCODE_DPAD_DOWN to "Arabic",
+                    KeyEvent.KEYCODE_DPAD_UP to "Marathi", KeyEvent.KEYCODE_DPAD_LEFT to "Malayalam")) {
+                    i.sendKeyDownUpSync(code)
+                    val rect = settledBounds(label, focused = true)
+                    assertEquals("Fully visible row: $label", row.height(), rect.height())
+                }
+                val still = settledBounds("Malayalam", focused = true)
+                repeat(5) {
+                    Thread.sleep(100)
+                    assertEquals(still, Rect().also { button("Malayalam")!!.getBoundsInScreen(it) })
+                }
+                return
+            }
             click("Sports")
             // Reveal below-fold choices through the real scroll container before
             // checking remote traversal. Short landscape windows cannot show them all.
@@ -214,6 +232,7 @@ class XtreamContentSettingsDeviceTest {
             throw failure
         } finally { i.runOnMainSync { host.finish() } }
     }
+    @Test fun televisionSettingsPaneDoesNotBounce() = fixture(true, pane = true)
     @Test fun touchAndRemoteNavigationInDeviceLayout() = fixture(false)
     @Test fun remoteNavigationInTelevisionPresentation() = fixture(true)
     @Test fun touchAndRemoteNavigationInMobileLandscape() = fixture(false, landscape = true)

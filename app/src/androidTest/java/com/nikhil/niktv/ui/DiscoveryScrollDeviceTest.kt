@@ -208,7 +208,7 @@ class DiscoveryScrollDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         try {
             instrumentation.setInTouchMode(false)
-            instrumentation.runOnMainSync { host.setContent { MaterialTheme {
+            instrumentation.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val profile = PortalProfile("Fixture", "https://example.invalid", "")
                 CategoryManagerDialog(NikTvState(savedProfile = profile, categoryManagerType = CatalogType.MOVIES,
                     rawCategoriesByType = mapOf(CatalogType.MOVIES to (1..24).map { Category("$it", "Category $it", CatalogType.MOVIES) }),
@@ -227,6 +227,7 @@ class DiscoveryScrollDeviceTest {
             while (!hasFocusedCategory(instrumentation.uiAutomation.rootInActiveWindow) && SystemClock.uptimeMillis() < deadline) Thread.sleep(30)
             assertTrue("Popup enters the selected category, including offscreen selections", hasFocusedCategory(instrumentation.uiAutomation.rootInActiveWindow))
             Thread.sleep(100)
+            NavigationAuditEvidence.capture("tv-category-grid")
             assertFalse("Search must not receive transient focus", focusEvents.any { it.contains("Search categories") })
         } finally {
             instrumentation.uiAutomation.setOnAccessibilityEventListener(null)

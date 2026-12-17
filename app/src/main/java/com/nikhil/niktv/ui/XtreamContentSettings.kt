@@ -2,6 +2,9 @@ package com.nikhil.niktv.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -85,6 +88,10 @@ internal fun XtreamContentSettings(profileId: String?, portals: List<PortalProfi
     val policy = draft
     fun change(next: XtreamContentPolicy) { draft = next; dirty = true; message = null }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // A TV pivot and a second expanded bring-into-view rectangle competed on
+    // every horizontal key. This viewport only reveals clipped controls.
+    StableTileFocusViewport {
+    CompositionLocalProvider(LocalRemoteFocusMargin provides 0.dp) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
     SettingsSection("${profile.name} · Xtream", page = SettingsPage.XTREAM_CONTENT) {
         val profilePicker: @Composable () -> Unit = { SettingsPickerRow("Profile", profiles.map { it.id to it.name }, profile.id, selectProfile) }
@@ -182,6 +189,8 @@ internal fun XtreamContentSettings(profileId: String?, portals: List<PortalProfi
         }
     }
     }
+    }
+    }
     if (policy != null) {
             HorizontalDivider(color = SettingsOutline)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -243,21 +252,33 @@ internal fun ContentFilterChoices(options: List<Pair<String, String>>, selected:
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (id, title) ->
                         val checked = id in selected
-                        Surface(onClick = { change(if (checked) selected - id else selected + id) },
-                            modifier = Modifier.weight(1f).settingsFocusEntry().semantics { role = Role.Checkbox; toggleableState = if (checked) ToggleableState.On else ToggleableState.Off }
-                                .remoteFocusFrame(RoundedCornerShape(10.dp)),
-                            shape = RoundedCornerShape(10.dp), color = if (checked) Color(0xFF35171C) else Color(0xFF1B1E24),
-                            border = BorderStroke(1.dp, if (checked) Color(0xFFAC3945) else SettingsOutline)) {
-                            Row(Modifier.heightIn(min = 46.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                if (checked) Icon(Icons.Default.Check, null, Modifier.size(17.dp)) else Spacer(Modifier.size(17.dp))
-                                Text(title, style = MaterialTheme.typography.bodyMedium)
-                            }
+                        ContentChoiceTile(title, checked, Modifier.weight(1f).settingsFocusEntry()) {
+                            change(if (checked) selected - id else selected + id)
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+    }
+}
+
+/** Shared, fixed checkmark gutter prevents a change in selection from moving the title. */
+@Composable
+internal fun ContentChoiceTile(title: String, checked: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Surface(onClick = onClick, modifier = modifier
+        .semantics { role = Role.Checkbox; toggleableState = if (checked) ToggleableState.On else ToggleableState.Off }
+        .onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape),
+        shape = shape, color = if (checked) Color(0xFF35171C) else Color(0xFF1B1E24),
+        contentColor = Color.White,
+        border = BorderStroke(1.dp, if (checked) Color(0xFFAC3945) else SettingsOutline)) {
+        Row(Modifier.heightIn(min = 46.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (checked) Icon(Icons.Default.Check, null, Modifier.size(17.dp)) else Spacer(Modifier.size(17.dp))
+            Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).then(if (focused) Modifier.basicMarquee() else Modifier))
         }
     }
 }

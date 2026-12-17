@@ -239,18 +239,13 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                 } else CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (television) 40.dp else 48.dp) {
                 StableTileFocusViewport {
                     LazyVerticalGrid(GridCells.Fixed(columns), state = grid, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        contentPadding = PaddingValues(2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(filtered, key = { _, item -> item.id }) { index, category ->
-                            var focused by remember { mutableStateOf(false) }
                             val checked = category.id in selected
-                            Surface(onClick = { draft = (if (checked) selected - category.id else selected + category.id).toList() },
-                                shape = RoundedCornerShape(8.dp),
-                                color = when { focused -> Color(0xFF303A49); checked -> accent.copy(alpha = .13f); else -> Color(0xFF1B1E26) },
-                                border = BorderStroke(if (focused) 2.dp else 1.dp,
-                                    when { focused -> Color.White; checked -> accent.copy(alpha = .6f); else -> Color.White.copy(alpha = .12f) }),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = if (television) 40.dp else 48.dp).focusRequester(requesters.getValue(category.id))
-                                    .semantics { this.selected = checked; role = Role.Checkbox }
-                                    .onFocusChanged { focused = it.isFocused; if (focused) lastFocused = category.id }
+                            ContentChoiceTile(category.title, checked, Modifier.fillMaxWidth()
+                                    .focusRequester(requesters.getValue(category.id))
+                                    .semantics { this.selected = checked }
+                                    .onFocusChanged { if (it.isFocused) lastFocused = category.id }
                                     .onPreviewKeyEvent { event ->
                                         val direction = when (event.key) { Key.DirectionUp -> CategoryPickerDirection.UP; Key.DirectionDown -> CategoryPickerDirection.DOWN
                                             Key.DirectionLeft -> CategoryPickerDirection.LEFT; Key.DirectionRight -> CategoryPickerDirection.RIGHT; else -> null }
@@ -261,14 +256,7 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                                             true
                                         }
                                     }) {
-                                Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(if (checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, null,
-                                        Modifier.size(20.dp), tint = if (checked) accent else Color(0xFF8D93A1))
-                                    Text(category.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodyMedium, fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                                        modifier = Modifier.weight(1f).then(if (focused) Modifier.basicMarquee() else Modifier))
-                                }
+                                draft = (if (checked) selected - category.id else selected + category.id).toList()
                             }
                         }
                     }
