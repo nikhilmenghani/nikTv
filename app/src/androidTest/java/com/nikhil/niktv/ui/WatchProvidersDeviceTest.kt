@@ -11,6 +11,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import com.nikhil.niktv.data.*
+import com.nikhil.niktv.model.DashboardSurface
+import com.nikhil.niktv.model.TmdbHomeSection
+import com.nikhil.niktv.torrent.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -49,6 +55,183 @@ class WatchProvidersDeviceTest {
         val context = test.targetContext; check(context.packageName.endsWith(".regression"))
         return test.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
     }
+    private fun key(code: Int) { test.sendKeyDownUpSync(code); test.waitForIdleSync() }
+
+    @Test fun tvBackFromLoadingGenrePreservesHomeMenu() {
+        org.junit.Assume.assumeTrue(test.targetContext.isTvLikeDevice(test.targetContext.resources.configuration))
+        val activity = host()
+        test.setInTouchMode(false)
+        val shared = SharedDiscoveryHeader()
+        val open = mutableStateOf(false)
+        val gate = CompletableDeferred<Unit>()
+        val cards = (1..12).map { DiscoveryCard(it, false, "Late film $it") }
+        try {
+            test.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalSharedDiscoveryHeader provides shared, LocalDiscoveryExperiment provides true) {
+                    val tab = remember { FocusRequester() }
+                    val tile = remember { FocusRequester() }
+                    Column {
+                        DiscoveryTopNavigation(DashboardSurface.HOME, "Test", tab, tile, {}, {}, {}, {}, false, {}, null,
+                            shareAcrossTabs = true)
+                        DiscoveryAction("Comedy genre", modifier = Modifier.focusRequester(tile).onPreviewKeyEvent {
+                            it.key == Key.DirectionUp && it.type == KeyEventType.KeyDown &&
+                                shared.entryRequester(tab).requestFocus()
+                        }) { open.value = true }
+                    }
+                    LaunchedEffect(open.value) { if (!open.value) tile.requestFocus() }
+                    val back = { open.value = false }
+                    if (open.value) androidx.compose.ui.window.Dialog(back,
+                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                        DiscoveryLibraryScreen(NikTvState(), DiscoveryLibraryDestination.PROVIDERS, back,
+                            select = { back() }, navigate = { back() }, focusNavigationOnEntry = false) {
+                            FilteredTmdbCollection(WatchProvider(35, "Comedy"), "Hollywood",
+                                TmdbCollectionSpec(false, genre = 35), back, true, { _, _ -> },
+                                pageSource = { _, _, _, _ -> gate.await(); WatchProviderPage(cards, 1, 1) })
+                        }
+                    }
+                }
+            } } }
+            await("Home genre focused") { focused("Comedy genre") }
+            val home = requireNotNull(shared.focusTargets["Home"])
+            repeat(2) { visit ->
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Reach parent Home tab") { focused("Home") }
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Reenter genre tile") { focused("Comedy genre") }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Enter genre while loading") { open.value && node("Comedy genre") == null && focused("Home") }
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Navigate to Movies before results arrive") { focused("Movies") }
+                if (visit == 1) {
+                    gate.complete(Unit)
+                    await("Results load") { node("Late film 1") != null }
+                    test.waitForIdleSync()
+                    assertTrue(focused("Movies"))
+                }
+                key(KeyEvent.KEYCODE_BACK)
+                await("Back restores genre") { focused("Comedy genre") }
+                assertSame(home, shared.focusTargets["Home"])
+            }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Reach Home after second visit") { focused("Home") }
+            NavigationAuditEvidence.capture("genre-return-home")
+        } finally { gate.cancel(); test.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun tvTorrentGenreMenuAndReturn() {
+        org.junit.Assume.assumeTrue(test.targetContext.isTvLikeDevice(test.targetContext.resources.configuration))
+        val activity = host()
+        test.setInTouchMode(false)
+        val context = test.targetContext
+        val users = UserSyncStore.get(context)
+        val account = "8" + SystemClock.uptimeMillis()
+        runBlocking {
+            users.selectAccount(account)
+            val profile = users.createProfile("Genre fixture")
+            users.setProfileEnabled(profile.id, true)
+            users.selectProfile(profile.id)
+            ProfilePortalAccess.setAllowed(context, UserScope(account, profile.id), ProfilePortalAccess.TORRENTS, true)
+        }
+        val store = androidx.lifecycle.ViewModelStore()
+        val cards = (1..24).map { DiscoveryCard(it, false, "Torrent film $it", date = "2020-01-01") }
+        val comedy = WatchProvider(35, "Comedy")
+        lateinit var model: TorrentPortalViewModel
+        fun openGenre() = model.homeCollection(TorrentHomeCollection("genre", "Comedy", false,
+            genre = comedy, market = GenreMarket.HOLLYWOOD), "home:genres:HOLLYWOOD:35")
+        try {
+            test.runOnMainSync {
+                model = TorrentPortalViewModel(activity.application,
+                    collectionSource = { _, _, _, _ -> WatchProviderPage(cards, 1, 1) })
+                store.put("genre", model)
+                @Suppress("UNCHECKED_CAST")
+                val state = TorrentPortalViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
+                    .get(model) as kotlinx.coroutines.flow.MutableStateFlow<TorrentPortalState>
+                state.value = state.value.copy(homeData = TorrentHomeState(
+                    shelves = listOf(TorrentHomeShelf(TmdbHomeSection.TRENDING_MOVIES, cards.map { it.copy(title = "Home film") }, loaded = true)),
+                    genres = listOf(comedy), genresLoaded = true))
+                activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                    TorrentPortalScreen(model, "Test", {}, {})
+                } }
+            }
+            repeat(2) { visit ->
+                if (visit == 0) {
+                    await("Home ready") { node("Open") != null }
+                    action("Open", AccessibilityNodeInfo.ACTION_FOCUS)
+                    await("Home hero focused") { focused("Open") }
+                    repeat(12) { if (!focused("Comedy")) { key(KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(200) } }
+                    await("Reach Comedy rail") { focused("Comedy") }
+                    key(KeyEvent.KEYCODE_DPAD_CENTER)
+                } else test.runOnMainSync { openGenre() }
+                await("Torrent genre loaded") { model.state.value.homeCollection != null && node("Torrent film 1") != null }
+                await("First poster is ready") { node("Torrent film 1")?.isVisibleToUser == true }
+                action("Torrent film 1", AccessibilityNodeInfo.ACTION_FOCUS)
+                await("Torrent film focused") { focused("Torrent film 1") }
+                repeat(2) { key(KeyEvent.KEYCODE_DPAD_UP) }
+                await("Reach menu from Torrent collection") { focused("Home") || focused("Search") }
+                if (focused("Search")) key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Reach Torrent Home tab") { focused("Home") }
+                Thread.sleep(250)
+                NavigationAuditEvidence.capture("torrent-genre-menu")
+                if (visit == 0) {
+                    key(KeyEvent.KEYCODE_BACK)
+                    await("Torrent returns to genre") { model.state.value.homeCollection == null && model.state.value.returnFocus == null && focused("Comedy") }
+                    repeat(14) { if (!focused("Home") && !focused("Search")) { key(KeyEvent.KEYCODE_DPAD_UP); Thread.sleep(180) } }
+                    await("Reach menu from Torrent Home") { focused("Home") || focused("Search") }
+                    NavigationAuditEvidence.capture("torrent-genre-return")
+                } else {
+                    key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("Reach Movies") { focused("Movies") }
+                    key(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Open Movies") { model.state.value.homeCollection == null && model.state.value.surface == DashboardSurface.MOVIES }
+                }
+            }
+        } finally { test.runOnMainSync { activity.finish(); store.clear() } }
+    }
+
+    @Test fun tvGenreGridReturnsToMenuAndActivatesEachDestination() {
+        org.junit.Assume.assumeTrue(test.targetContext.isTvLikeDevice(test.targetContext.resources.configuration))
+        val activity = host()
+        test.setInTouchMode(false)
+        val route = mutableStateOf("")
+        val visit = mutableIntStateOf(0)
+        val cards = (1..24).map { DiscoveryCard(it, false, "Comedy film $it") }
+        try {
+            test.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                val shared = remember { SharedDiscoveryHeader() }
+                CompositionLocalProvider(
+                    LocalSharedDiscoveryHeader provides shared, LocalDiscoveryExperiment provides true) {
+                    key(visit.intValue) {
+                        val back = { route.value = "Back" }
+                        if (route.value.isEmpty()) androidx.compose.ui.window.Dialog(back,
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                            DiscoveryLibraryScreen(NikTvState(), DiscoveryLibraryDestination.PROVIDERS, back,
+                                select = { route.value = it.trialTitle() }, navigate = { route.value = it },
+                                focusNavigationOnEntry = false) {
+                                FilteredTmdbCollection(WatchProvider(35, "Comedy"), "Hollywood",
+                                    TmdbCollectionSpec(false, genre = 35), back, true, { _, _ -> },
+                                    pageSource = { _, _, _, _ -> WatchProviderPage(cards, 1, 1) })
+                            }
+                        }
+                    }
+                }
+            } } }
+            for ((offset, destination) in listOf(0 to "Home", -2 to "Back", 1 to "Movies",
+                2 to "Series", 3 to "Live TV", 4 to "My List")) {
+                test.runOnMainSync { route.value = ""; visit.intValue++ }
+                await("Genre opens on a film") { focused("Comedy film 1") }
+                if (offset == 0) NavigationAuditEvidence.capture("genre-first-film")
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                if (!focused("Home")) key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Up reaches the Home tab from the genre") { focused("Home") }
+                if (offset == 0) NavigationAuditEvidence.capture("genre-home-menu")
+                repeat(kotlin.math.abs(offset)) { key(if (offset < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT) }
+                await("Reach $destination") { focused(destination) }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Activate $destination") { route.value == destination }
+            }
+        } finally { test.runOnMainSync { activity.finish() } }
+    }
+
     @Test fun lazyRowsSupportRemotePagingTouchFiltersAndBoundedMetadata() {
         val activity = host(); test.setInTouchMode(false)
         var model: WatchProvidersModel? = null

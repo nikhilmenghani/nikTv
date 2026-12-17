@@ -31,8 +31,13 @@ internal fun Modifier.discoveryHeaderFocusEntry(selected: FocusRequester, enable
     val portalReturn = LocalPortalFocusReturn.current
     return focusProperties {
         onEnter = {
-            if (enabled && !entry.hasFocus && entry.redirect(requestedFocusDirection) && !runCatching { (portalReturn.preferred ?: selectedNow()).requestFocus() }.getOrDefault(false))
-                cancelFocusChange()
+            if (enabled && !entry.hasFocus && entry.redirect(requestedFocusDirection)) {
+                // A remembered button may have left composition with a sheet or search.
+                // If neither handle is attached, let spatial search enter the visible menu.
+                val preferred = portalReturn.preferred ?: selectedNow()
+                if (!runCatching { preferred.requestFocus() }.getOrDefault(false) && preferred !== selected)
+                    runCatching { selected.requestFocus() }
+            }
         }
     }.onFocusChanged { entry.hasFocus = it.hasFocus }.focusGroup()
 }

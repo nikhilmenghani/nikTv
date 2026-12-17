@@ -125,7 +125,12 @@ internal fun DiscoveryGlassPanel(modifier: Modifier, artwork: String?, backdropB
     baseColor: Color = Color(0x77171B24), artworkOpacity: Float = .68f, tint: Color = Color(0x71101520),
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(10.dp),
     drawBorder: Boolean = true,
+    plain: Boolean = false,
     content: @Composable BoxScope.() -> Unit) {
+    if (plain) {
+        Box(modifier, content = content)
+        return
+    }
     val hasArtwork = !artwork.isNullOrBlank() && artworkOpacity > 0f
     val painter = if (hasArtwork) {
         val context = LocalContext.current

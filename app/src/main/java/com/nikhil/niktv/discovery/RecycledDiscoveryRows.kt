@@ -631,7 +631,12 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     private fun adjacent(row: String, step: Int) {
         val list = rowAdapter.currentList
         val source = pending?.first ?: row
-        val index = list.indexOfFirst { it.id == source } + step
+        var index = list.indexOfFirst { it.id == source } + step
+        // A saved genre can be below shelves that are still loading on return.
+        // Down waits for the next shelf, but Up must always offer a way out.
+        if (step < 0 && retainFocusWhileLoading) {
+            while (index >= 0 && list[index].loading && list[index].items.isEmpty()) index--
+        }
         if (index < 0) onUp()
         else list.getOrNull(index)?.let {
             if (retainFocusWhileLoading && it.loading && it.items.isEmpty()) {

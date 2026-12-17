@@ -62,6 +62,7 @@ internal fun ProfilePortalMenu(profile: String, modifier: Modifier, backdrop: St
         val short = LocalConfiguration.current.usesShortWideLayout(context.isTvLikeDevice(LocalConfiguration.current))
         val showClock = !short && maxWidth >= discoveryProfileHeaderWidth(clock = true)
         DiscoveryGlassPanel(Modifier.fillMaxSize(), backdrop, bounds,
+            plain = context.isTvLikeDevice(LocalConfiguration.current) && backdrop == null,
             fitArtwork = backdrop != null && LocalMobileGlassFit.current,
             topAligned = backdrop != null && LocalMobileGlassTopAligned.current,
             fillWidth = backdrop != null && LocalMobileGlassFillWidth.current) {

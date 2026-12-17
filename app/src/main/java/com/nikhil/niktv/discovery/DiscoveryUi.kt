@@ -1933,7 +1933,14 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
     val headerSize = discoveryHeaderActionSize()
     val contentInset = if (compactMenu) if (shortWide) 8.dp else 10.dp else if (headerSizing) if (shortWide) 8.dp else 12.dp else if (iconOnly || collapsible) 10.dp else horizontalPadding
     val fixedIcon = iconOnly || (television && collapsible)
-    val actionColor = containerColor ?: if (selected) {
+    val tvMenu = unifiedMenu && television
+    val actionColor = containerColor ?: if (tvMenu) {
+        when {
+            selected -> Accent
+            focused -> Color(0xFF353D4D)
+            else -> Color.Transparent
+        }
+    } else if (selected) {
         if (unifiedMenu) Color.White.copy(alpha = .14f) else Accent
     } else if (focused) Color.White
         else if (mobileGlass || unifiedMenu) Color.Transparent
@@ -1941,7 +1948,11 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
     val actionBorder = if (mobileGlass) null
         else if (unifiedMenu) BorderStroke(2.dp, if (focused) Color.White else Color.Transparent)
         else BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF454B58))
-    val actionContentColor = if (focused && !selected && containerColor == null) Color.Black else Color.White
+    val actionContentColor = when {
+        tvMenu && !focused && !selected -> Color(0xFFD0D5DE)
+        !tvMenu && focused && !selected && containerColor == null -> Color.Black
+        else -> Color.White
+    }
     Box {
     DiscoveryMobileGlassContainer(focused = focused) {
     Surface(onClick = { showHint = false; hintActivity++; onClick() }, enabled = enabled, modifier = modifier.heightIn(min = if (headerSizing) headerSize else if (mobileGlass || heroSizing) detailSize else if (shortWide) 36.dp else 40.dp)

@@ -3,6 +3,8 @@ package com.nikhil.niktv.discovery
 import com.nikhil.niktv.ui.NikMenuSheet
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -43,7 +45,9 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
     content: @Composable RowScope.() -> Unit) {
     val connectSearch = attachedSearch && connectedResults
     val configuration = LocalConfiguration.current
-    val short = configuration.usesShortWideLayout(LocalContext.current.isTvLikeDevice(configuration))
+    val television = LocalContext.current.isTvLikeDevice(configuration)
+    val short = configuration.usesShortWideLayout(television)
+    val tvBar = unified && television && !attachedSearch
     val fontScale = LocalDensity.current.fontScale
     val density = LocalDensity.current
     val sharedHeader = LocalSharedDiscoveryHeader.current
@@ -57,7 +61,10 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
         bottom = if (attachedSearch) 0.dp else if (short) 6.dp else 12.dp).then(modifier)) {
         val profileWidth = profileWithClock.coerceAtMost((maxWidth * .4f).coerceAtLeast(profileWithoutClock))
         val menuWidth = (maxWidth - profileWidth - gap).coerceAtLeast(0.dp)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val barShape = RoundedCornerShape(16.dp)
+        val bar = if (tvBar) Modifier.background(Color(0xED171B25), barShape)
+            .border(1.dp, Color(0x405F697D), barShape) else Modifier
+        Row(Modifier.fillMaxWidth().then(bar), verticalAlignment = Alignment.CenterVertically) {
             if (unified) {
                 Image(painterResource(R.drawable.niktv_logo_foreground), "NikTV", Modifier.size(height))
                 Spacer(Modifier.width(8.dp))
@@ -69,6 +76,7 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
                     if (unified && !attachedSearch) sharedHeader?.menuWidth = with(density) { size.width.toDp() }
                 }, null, Rect.Zero,
                 shape = if (connectSearch) RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp) else RoundedCornerShape(10.dp),
+                plain = tvBar,
                 drawBorder = !connectSearch,
                 baseColor = if (attachedSearch) Color(0xF2171B24) else Color(0xD9171B24)) {
                 CompositionLocalProvider(LocalDiscoveryGlassButtons provides true, LocalDiscoveryHeaderActionSizing provides true,

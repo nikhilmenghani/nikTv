@@ -38,6 +38,8 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var entered by rememberSaveable { mutableStateOf(false) }
+    val libraryEntry = LocalLibraryBodyEntry.current
+    val initialNavigation = remember(libraryEntry) { libraryEntry?.navigationSequence }
     val shown = remember(row.cards, query) { row.cards.filter { it.title.contains(query.trim(), ignoreCase = true) } }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -100,7 +102,11 @@ internal fun WatchProviderCollection(provider: WatchProvider, region: String, se
             else repeat(30) {
                 if (entered) return@LaunchedEffect
                 withFrameNanos { }
-                if (entered) return@LaunchedEffect
+                // A delayed first page must not pull focus out of a menu the viewer entered.
+                if (entered || libraryEntry?.navigationSequence != initialNavigation) {
+                    entered = true
+                    return@LaunchedEffect
+                }
                 if (host.hasWindowFocus() && runCatching { requesters[row.cards.first().key]?.requestFocus() ?: false }.getOrDefault(false)) {
                     entered = true; return@LaunchedEffect
                 }

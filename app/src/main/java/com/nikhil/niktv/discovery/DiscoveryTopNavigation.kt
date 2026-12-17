@@ -192,32 +192,45 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
     var menuSurface by remember { mutableStateOf(surface) }
     var menuLibrary by remember { mutableStateOf(library) }
     if (query == null) { menuSurface = surface; menuLibrary = library }
-    val searchOwner = LocalSharedDiscoveryHeader.current
-    val stableSearch = searchOwner?.searchRequester ?: remember { FocusRequester() }
+    // A dialog may be composed over the still-mounted Home menu. Only its movable
+    // header owns the shared focus registry. Dialog targets die with their window.
+    val searchActivationOwner = LocalSharedDiscoveryHeader.current
+    val stableSearch = shared?.searchRequester ?: remember { FocusRequester() }
     val backTarget = remember { FocusRequester() }
     val optionsTarget = remember { FocusRequester() }
-    searchOwner?.focusTargets?.apply {
-        put("Back", backTarget); put("Options", optionsTarget)
-        labels.forEachIndexed { index, label -> put(label, tabTargets[index]) }
+    DisposableEffect(shared, tabTargets) {
+        val targets = labels.zip(tabTargets).toMap() + mapOf("Back" to backTarget, "Options" to optionsTarget)
+        shared?.focusTargets?.putAll(targets)
+        onDispose {
+            targets.forEach { (label, requester) ->
+                if (shared?.focusTargets?.get(label) === requester) shared.focusTargets.remove(label)
+            }
+        }
     }
     LaunchedEffect(query == null) {
         // The movable header crosses the search shell. Restore its surviving
         // origin after attachment, without entering through Back or Home.
-        if (query == null && searchOwner?.focusedTab == "Search") stableSearch.requestFocus()
+        if (query == null && shared?.focusedTab == "Search") stableSearch.requestFocus()
     }
+    val activeLabel = when (library) {
+        DiscoveryLibraryDestination.LIVE_TV -> "Live TV"
+        DiscoveryLibraryDestination.MY_LIST -> "My List"
+        DiscoveryLibraryDestination.PROVIDERS, null -> surface.trialTitle()
+    }
+    val entry = if (activeLabel in labels) tabRequester else tabTargets.firstOrNull() ?: backTarget
     PortalWideHeader(profile, { navigate("Profile") },
-        Modifier.discoveryHeaderFocusEntry(if (searchOwner?.focusedTab == "Search") stableSearch else tabRequester,
-            enabled = query == null, selectedNow = { searchOwner?.entryRequester(tabRequester) ?: tabRequester }), unified = true, attachedSearch = query != null, connectedResults = true) {
+        Modifier.discoveryHeaderFocusEntry(entry,
+            enabled = query == null, selectedNow = { shared?.entryRequester(entry) ?: entry }), unified = true, attachedSearch = query != null, connectedResults = true) {
         DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true, focusHint = false,
             modifier = Modifier.focusRequester(backTarget).focusProperties { right = stableSearch },
-            onFocus = { searchOwner?.focusedTab = "Back"; headerFocus() }, onClick = back)
+            onFocus = { shared?.focusedTab = "Back"; headerFocus() }, onClick = back)
         DiscoveryAction("Search", Icons.Default.Search, iconOnly = true, selected = searchActive, horizontalPadding = 10.dp,
             focusHint = false, modifier = Modifier.focusRequester(stableSearch).focusProperties {
                 left = backTarget
                 right = if (query == null) tabTargets.firstOrNull() ?: optionsTarget else playRequester
             },
             onFocus = { shared?.focusedTab = "Search"; headerFocus() }) {
-                searchOwner?.let { it.searchActivation++ }
+                searchActivationOwner?.let { it.searchActivation++ }
                 if (query == null) navigate("Search")
             }
         Box(Modifier.weight(1f, fill = query != null).fillMaxHeight().onPlaced { if (query != null) searchReady?.invoke() }, contentAlignment = Alignment.CenterStart) {
@@ -268,7 +281,7 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
         }
         DiscoveryBrowseMenu(menu, changeMenu, surface, navigate, customize,
             modifier = Modifier.focusRequester(optionsTarget).focusProperties { canFocus = query == null; left = tabTargets.lastOrNull() ?: stableSearch },
-            onFocus = { searchOwner?.focusedTab = "Options"; headerFocus() })
+            onFocus = { shared?.focusedTab = "Options"; headerFocus() })
         }
         if (query != null) Box(Modifier.matchParentSize().portalSearchReveal(searchReveal)) { query() }
         }

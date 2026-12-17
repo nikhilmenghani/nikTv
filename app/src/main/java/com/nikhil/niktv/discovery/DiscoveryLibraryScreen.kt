@@ -18,13 +18,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.*
 
 internal enum class DiscoveryLibraryDestination { LIVE_TV, MY_LIST, PROVIDERS }
 
-internal class LibraryBodyEntry { var requester: FocusRequester? = null }
+internal class LibraryBodyEntry {
+    var requester: FocusRequester? = null
+    var navigationSequence = 0
+}
 internal val LocalLibraryBodyEntry = staticCompositionLocalOf<LibraryBodyEntry?> { null }
 
 /** Register an explicit content entry instead of relying on geometric focus search under the header. */
@@ -53,8 +57,10 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     val tv = context.isTvLikeDevice(configuration)
     val phone = usesDiscoveryPhoneLayout(configuration, tv)
     val trialCollection = state.discoveryExperiment && state.discoverySurface != null && state.modernTmdbSection != null
-    val navigationSurface = if (trialCollection) requireNotNull(state.discoverySurface) else DashboardSurface.HOME
-    val navigationLibrary = destination.takeUnless { trialCollection }
+    // Providers and genres are children of a browse tab, never tabs of their own.
+    val collection = destination == DiscoveryLibraryDestination.PROVIDERS || trialCollection
+    val navigationSurface = if (collection) state.discoverySurface ?: DashboardSurface.HOME else DashboardSurface.HOME
+    val navigationLibrary = destination.takeUnless { collection }
     var glassSource by remember(destination, state.savedProfile?.cacheKey()) { mutableStateOf<MobileGlassSource?>(null) }
     val publishGlass: (MobileGlassSource?) -> Unit = remember(destination, state.savedProfile?.cacheKey()) { { glassSource = it } }
     val tab = remember(destination) { FocusRequester() }
@@ -76,7 +82,7 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     val options = remember(destination) { DiscoveryLibraryOptions(destination == DiscoveryLibraryDestination.LIVE_TV) }
     var menu by remember(destination) { mutableStateOf(false) }
     val remote = tv || LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val sharedHeader = LocalSharedDiscoveryHeader.current
+    val sharedHeader = LocalSharedDiscoveryHeader.current.takeUnless { collection }
     // Closing Search explicitly marks its surviving icon as the return origin.
     // Preserve that intent when the library reattaches; historical tab names
     // must still never stand in for actual focus ownership on normal entry.
@@ -86,6 +92,11 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
     // Observe the attached group before an entry effect can reclaim the selected tab.
     Box(Modifier.fillMaxSize().background(Color(0xFF090B10))
         .onFocusEvent { if (it.hasFocus) entryObservedFocus = true }
+        .onPreviewKeyEvent {
+            // Automatic focus on window attach is not a deliberate move during loading.
+            if (collection && it.type == KeyEventType.KeyDown) bodyEntry.navigationSequence++
+            false
+        }
         .initialFocusEntry(entryTarget,
             enabled = atTabRoot && focusNavigationOnEntry && remote && !trialCollection && !state.searchOpen &&
                 state.modernIptvCategory == null,
@@ -104,8 +115,8 @@ internal fun DiscoveryLibraryScreen(state: NikTvState, destination: DiscoveryLib
         if (phone) DiscoveryPhoneNavigation(navigationSurface, tab, body, back, select, navigateFromLibrary,
             menu, { menu = it }, library = navigationLibrary, profile = state.savedProfile?.displayName.orEmpty())
         else DiscoveryTopNavigation(navigationSurface, state.savedProfile?.displayName.orEmpty(), tab, body,
-            back, select, navigateFromLibrary, {}, menu, { menu = it }, null, library = navigationLibrary,
-            shareAcrossTabs = !trialCollection && destination != DiscoveryLibraryDestination.PROVIDERS)
+            back, select, navigateFromLibrary, {}, menu, { menu = it }, null,
+            library = navigationLibrary, shareAcrossTabs = !collection)
     }, content = {
         Box(Modifier.fillMaxSize().focusRequester(body).focusProperties {
             onEnter = {

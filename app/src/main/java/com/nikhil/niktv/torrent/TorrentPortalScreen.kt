@@ -205,13 +205,18 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     }
     val entryPending = !transferOpen && (state.returnFocus != null || explicitEntry != null || (!view.isInTouchMode && enteringRoute))
     val entryPolicy = remember(routeEntry, entryPending) { InitialFocusEntry() }
+    val targetKey = when {
+        !easy && browsingFeeds && state.title == null && routeEntry.startsWith("home:") && routeEntry != "home:hero" -> "home:native"
+        phone && !easy && myListSelected && routeEntry.startsWith("library:") -> "library-native"
+        else -> routeEntry
+    }
+    fun finishRouteEntry() {
+        enteringRoute = false
+        explicitEntry = null
+        if (state.returnFocus != null) model.focusRestored()
+    }
     fun requestRouteEntry(): Boolean {
         if (searchOwnsFocus || !entryPending || !windowFocused || routeEntry == "search" && imeVisible) return false
-        val targetKey = when {
-            !easy && browsingFeeds && state.title == null && routeEntry.startsWith("home:") && routeEntry != "home:hero" -> "home:native"
-            phone && !easy && myListSelected && routeEntry.startsWith("library:") -> "library-native"
-            else -> routeEntry
-        }
         val target = requesters[targetKey] ?: return false
         // onPlaced and SideEffect can still hold the previous composition's
         // pending target after a successful handoff. They must share the same
@@ -220,11 +225,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             val success = if (targetKey == "home:native") homeFocusRestorer.restore()
                 else runCatching { target.requestFocus() }.getOrDefault(false)
             traceTorrentFocus { "entry target=$targetKey success=$success explicit=$explicitEntry returning=${state.returnFocus}" }
-            if (success) {
-                enteringRoute = false
-                explicitEntry = null
-                if (state.returnFocus != null) model.focusRestored()
-            }
+            if (success) finishRouteEntry()
             success
         }
     }
@@ -659,8 +660,17 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         titleOptions = { card, key -> alternateOptions = torrentAlternateRequest(card) to key }) }
                     TorrentHomeContent(state.homeData, state.library, actions,
                         TorrentHomeFocus(::entryModifier, ::requester,
-                            placed = { key -> if (entryPending && routeEntry == key) requestRouteEntry() },
-                            focused = { focusedHome = it; feedFocused = true }, handoff = ::handoff),
+                            placed = { key -> if (entryPending && targetKey == key) requestRouteEntry() },
+                            focused = {
+                                focusedHome = it
+                                feedFocused = true
+                                // The recycler may finish restoring a tile on a later layout pass.
+                                // Once it owns focus, never pull the user back from the menu.
+                                if (entryPending && targetKey == "home:native") {
+                                    entryPolicy.request { true }
+                                    finishRouteEntry()
+                                }
+                            }, handoff = ::handoff),
                         state.returnFocus ?: explicitEntry, Modifier.weight(1f),
                         configuration = state.discoveryConfiguration, series = state.surface == DashboardSurface.SERIES,
                         showLibrary = state.surface == DashboardSurface.HOME, displayed = presentedCard,
@@ -676,7 +686,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack,
                             Modifier.size(40.dp).then(entryModifier("collection-back")), iconOnly = true, onClick = ::back)
                         Column(Modifier.weight(1f)) {
-                            Text(collection.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                            Text(collection.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 2,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(browseOptions.sort.label, style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
                         }
