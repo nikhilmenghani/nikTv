@@ -3,6 +3,10 @@ package com.nikhil.niktv.torrent
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.nikhil.niktv.data.TmdbEpisode
+import com.nikhil.niktv.data.ProfilePortalAccess
+import com.nikhil.niktv.data.UserProfilePreferences
+import com.nikhil.niktv.data.UserProfileType
+import com.nikhil.niktv.data.UserSyncStore
 import com.nikhil.niktv.discovery.DiscoveryCard
 import com.nikhil.niktv.ui.AlternateAutoplayOutcome
 import kotlinx.coroutines.*
@@ -68,8 +72,20 @@ class TorrentSourcePresentationTest {
         null, 1234, 10, "1080p", "Fixture")
 
     @Before fun setup() {
+        // Match the real portal entry. Anonymous viewers cannot open torrent titles.
+        val app = RuntimeEnvironment.getApplication()
+        val users = UserSyncStore.get(app)
+        runBlocking {
+            val account = "8630"
+            users.selectAccount(account)
+            users.initializeDefaults(account)
+            users.selectProfile(UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))
+            val owner = requireNotNull(users.selectedScope.value)
+            UserProfilePreferences.warm(app, owner)
+            ProfilePortalAccess.setAllowed(app, owner, ProfilePortalAccess.TORRENTS, true)
+        }
         Dispatchers.setMain(StandardTestDispatcher(scheduler))
-        model = TorrentPortalViewModel(RuntimeEnvironment.getApplication())
+        model = TorrentPortalViewModel(app)
         model.viewModelScope.coroutineContext[Job]!!.cancelChildren()
         @Suppress("UNCHECKED_CAST")
         data = TorrentPortalViewModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
@@ -87,6 +103,7 @@ class TorrentSourcePresentationTest {
         model.viewModelScope.cancel()
         pending.cancel()
         Dispatchers.resetMain()
+        runBlocking { UserSyncStore.get(RuntimeEnvironment.getApplication()).disconnect() }
     }
     @Test fun alternateSearchAndCancellationNeverCreateATorrentResultsPage() {
         model.episode(episode); scheduler.runCurrent()
