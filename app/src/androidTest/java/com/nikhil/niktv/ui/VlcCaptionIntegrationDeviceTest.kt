@@ -10,6 +10,12 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -40,6 +46,39 @@ class VlcCaptionIntegrationDeviceTest {
     private var subtitleBoundsInScreen: RectF? = null
     private var topSubtitlePixels = 0
     private var bottomSubtitlePixels = 0
+
+    @Test fun torrentMovieWaitingForDurationDoesNotShowLive() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        // Hold a loopback request open, like the torrent gateway waiting for initial pieces.
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { gateway ->
+            gateway.soTimeout = 10_000
+            val media = PlayingMedia(MediaItem("torrent-start", "Torrent movie", null, null),
+                "http://127.0.0.1:${gateway.localPort}/movie.mkv", CatalogType.MOVIES,
+                progressKey = "torrent-start", profileKey = "caption-fixture", externalPlayback = true)
+            val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+            try {
+                main { host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+                await("Fixture window") { host.hasWindowFocus() }
+                main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                    VlcPlayerScreen(media, rememberCricketScoreController(), rememberIntroSkipSettings(media),
+                        initialResumePosition = 0L, onBack = {}, onPlayPrevious = {}, onPlayNext = {},
+                        onPlayItem = {}, onProgress = { _, _, _ -> }, onRetry = {}, onPlaybackAuthorizationFailure = {},
+                        onSelectPlayer = { _, _ -> }, configuredEngine = PlaybackEngine.VLC,
+                        startFullscreen = false, controlsTimeoutSeconds = 0, torrentDownloadEnabled = true)
+                } } }
+                gateway.accept().use {
+                    ins.waitForIdleSync()
+                    screenshot(File(host.externalCacheDir, "torrent-duration-unknown.png"))
+                    await("Movie controls during startup") { node("More controls") != null || node("Pause") != null }
+                    assertNull("Pending movie duration must never imply Live TV", node("LIVE"))
+                }
+            } finally {
+                main { host.finish() }
+            }
+        }
+    }
 
     @Test fun embeddedSelectionPaintsNativeSubtitleSurfaceAndOffClearsIt() = fixture(false) { host, player, folder, _ ->
         pauseAt(player, 3_000, decodeFromStart = true)
@@ -117,12 +156,29 @@ class VlcCaptionIntegrationDeviceTest {
         assertEquals(before, surfaceBounds(video))
     }
 
-    @Test fun downloadedOverlayTimingAppearanceAndOffUseProductionVlcControls() = fixture(true) { _, player, _, settings ->
+    @Test fun downloadedOverlayTimingAppearanceAndOffUseProductionVlcControls() = fixture(true) { host, player, _, settings ->
         pauseAt(player, 3_000)
-        val cue = "Overlay timing cue"
-        await("Downloaded SRT is rendered over native video") { node(cue) != null }
+        // The full-screen remote target sits above the video and hides noninteractive
+        // captions from UiAutomation on some devices. Inspect the actual Compose layout.
+        fun cueHeight(): Int {
+            var height = 0
+            main {
+                fun visit(view: View) {
+                    if (view is ViewRootForTest) {
+                        val cue = view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).firstOrNull { item ->
+                            item.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Overlay timing cue" }
+                        }
+                        if (cue != null) height = cue.boundsInWindow.height.toInt()
+                    }
+                    if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                }
+                visit(host.window.decorView)
+            }
+            return height
+        }
+        await("Downloaded SRT is rendered over native video") { cueHeight() > 0 }
         assertEquals("The overlay suppresses embedded native subtitles", -1, player.spuTrack)
-        val standardBounds = Rect().also { requireNotNull(node(cue)).getBoundsInScreen(it) }
+        val standardHeight = cueHeight()
 
         openCaptions()
         for (step in 1..8) {
@@ -130,15 +186,15 @@ class VlcCaptionIntegrationDeviceTest {
             await("Later applies timing step $step") { settings.get()?.delay == step * 250L }
         }
         key(KeyEvent.KEYCODE_BACK)
-        await("Positive delay removes a cue before its shifted start") { node(cue) == null }
+        await("Positive delay removes a cue before its shifted start") { cueHeight() == 0 }
         openCaptions()
         activate("Reset timing")
         await("Reset restores zero timing") { settings.get()?.delay == 0L }
-        // Reset removes itself and transfers focus to Earlier. Wait for that
-        // layout before navigating; a stale accessibility focus action can race
-        // this removal and send OK to the surviving timing control instead.
-        await("Reset finishes its focus and layout handoff") {
-            node("Reset timing") == null && focused("Show subtitles earlier")
+        // Reset stays mounted to keep the sheet stable, but hands focus to Earlier.
+        await("Reset stays disabled and transfers focus to Earlier") {
+            val reset = generateSequence(node("Reset timing")) { it.parent }
+                .firstOrNull { it.isClickable || !it.isEnabled }
+            reset?.isEnabled == false && focused("Show subtitles earlier")
         }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Earlier Down reaches the mounted appearance action") { focused("Appearance: Standard") }
@@ -147,16 +203,15 @@ class VlcCaptionIntegrationDeviceTest {
             settings.get()?.appearance == SubtitleAppearancePreset.LARGE && node("Appearance: Large") != null
         }
         key(KeyEvent.KEYCODE_BACK)
-        await("Reset restores the visible downloaded cue") { node(cue) != null }
-        val largeBounds = Rect().also { requireNotNull(node(cue)).getBoundsInScreen(it) }
-        assertTrue("Large changes the rendered caption size", largeBounds.height() > standardBounds.height())
+        await("Reset restores the visible downloaded cue") { cueHeight() > 0 }
+        assertTrue("Large changes the rendered caption size", cueHeight() > standardHeight)
         assertEquals("Overlay changes never enable embedded captions", -1, player.spuTrack)
 
         openCaptions()
         selectOffFrom("Downloaded subtitle")
         await("Off updates downloaded selection") { settings.get()?.enabled == false }
         key(KeyEvent.KEYCODE_BACK)
-        await("Off removes the actual overlay") { node(cue) == null && node("Close") == null }
+        await("Off removes the actual overlay") { cueHeight() == 0 && node("Close") == null }
         assertEquals(-1, player.spuTrack)
         assertTrue("Overlay popup restores Subtitles", focused("Subtitles"))
     }
