@@ -174,10 +174,17 @@ class MandatoryUpdateNavigationDeviceTest {
     @Test fun fullWindowPreviewKeepsSizeAndActionsVisible() {
         fixture(shortViewport = false) { state, _, _, _, _ ->
             await("Full window starts on Download") { focused("Download & Install") }
+            assertEqualUpdateButtons("Download & Install")
             NavigationAuditEvidence.capture("modern-update-full-window")
             instrumentation.runOnMainSync { state.value = UpdateDownloadState.Downloading(1, update.version, update.downloadUrl, 30L * 1024 * 1024, update.totalBytes, 33) }
             await("Progress is visible in the full window") { label("30 MB / 90 MB · 60 MB remaining") != null && focused("Cancel download") }
+            assertEqualUpdateButtons("Cancel download")
             NavigationAuditEvidence.capture("modern-update-full-window-progress")
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right from Cancel reaches settings") { focused("Update settings") }
+            assertEqualUpdateButtons("Cancel download")
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left from settings returns to Cancel") { focused("Cancel download") }
         }
     }
 
@@ -249,6 +256,19 @@ class MandatoryUpdateNavigationDeviceTest {
         } finally {
             runCatching { instrumentation.runOnMainSync { activity.finish() }; instrumentation.waitForIdleSync() }
         }
+    }
+
+    private fun assertEqualUpdateButtons(action: String) {
+        fun bounds(text: String) = android.graphics.Rect().also {
+            owner(requireNotNull(label(text))).getBoundsInScreen(it)
+        }
+        val left = bounds(action)
+        val right = bounds("Update settings")
+        assertTrue("Actions must have equal widths: $left / $right",
+            left.width() > 0 && kotlin.math.abs(left.width() - right.width()) <= 1)
+        assertEquals("Align top edges", left.top, right.top)
+        assertEquals("Align bottom edges", left.bottom, right.bottom)
+        assertTrue("Actions must be separate on one row", left.right < right.left)
     }
 
     private fun key(code: Int) { instrumentation.sendKeyDownUpSync(code); instrumentation.waitForIdleSync() }
