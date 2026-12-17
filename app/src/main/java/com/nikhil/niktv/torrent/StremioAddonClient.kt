@@ -22,7 +22,7 @@ import kotlin.coroutines.resumeWithException
 /** Separate transport metadata: direct video URLs are never interpreted as .torrent downloads. */
 internal data class StremioPlayback(val id: String, val fileIndex: Int? = null, val url: String? = null,
     val headers: Map<String, String> = emptyMap(), val subtitles: List<PlaybackSidecarSubtitle> = emptyList(),
-    val fileName: String? = null) {
+    val fileName: String? = null, val releaseOrigin: String? = null) {
     override fun toString() = "StremioPlayback($id, fileIndex=$fileIndex, http=${url != null})"
 }
 
@@ -110,6 +110,18 @@ internal class StremioAddonClient(private val http: OkHttpClient) {
     }
 }
 
+// Torrentio often supplies these only in a human-readable line below the filename.
+private val listedSize = Regex("""(?i)(?<![\d,])(\d{1,6}(?:[.,]\d{1,3})?)\s*([KMGT])i?B\b""")
+private val listedSeeds = Regex("""(?i)(?:👤\uFE0F?|(?:seeds?|seeders?)\s*[:=])\s*(\d{1,8})\b""")
+private fun listedBytes(text: String): Long? {
+    val marker = text.lastIndexOf("💾")
+    val size = if (marker >= 0) listedSize.find(text, marker) else listedSize.findAll(text).lastOrNull()
+    size ?: return null
+    val quantity = size.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+    val exponent = "KMGT".indexOf(size.groupValues[2].uppercase()) + 1
+    return (quantity * (1L shl (10 * exponent))).toLong().takeIf { it > 0 }
+}
+
 internal fun parseStremioStream(row: JsonObject, addon: StremioAddon, card: DiscoveryCard): TorrentSource? {
     val url = row.text("url")?.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }?.toString()
     // A debrid/direct URL takes precedence; never start P2P when the add-on supplied HTTP playback.
@@ -140,9 +152,22 @@ internal fun parseStremioStream(row: JsonObject, addon: StremioAddon, card: Disc
     val fileIdentity = "$hash|$index|$url|$headers" + fileName?.takeIf { hash != null && index == null }?.let { "|$it" }.orEmpty()
     val identity = addon.id + ":" + MessageDigest.getInstance("SHA-256").digest(fileIdentity.toByteArray())
         .joinToString("") { "%02x".format(it) }
-    return TorrentSource(hash.orEmpty(), description, magnet, null,
-        hint?.long("videoSize")?.coerceAtLeast(0) ?: 0, -1, torrentQuality(description), addon.label,
-        kind = TorrentContentKind.VIDEO, addon = StremioPlayback(identity, index, if (hash == null) url else null, headers, subtitles, fileName))
+    val details = listOfNotNull(row.text("description"), row.text("title"), row.text("name")).joinToString("\n")
+    val size = hint?.long("videoSize")?.takeIf { it > 0 } ?: row.long("size")?.takeIf { it > 0 }
+        ?: listedBytes(details) ?: fileName?.let(::listedBytes) ?: 0L
+    val seeds = row.int("seeders")?.takeIf { it >= 0 }
+        ?: listedSeeds.find(details)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+    val origin = if (addon.id == "torrentio") details.substringAfter("⚙", "").substringBefore('\n')
+        .trim(' ', '\uFE0F').take(64).ifBlank { null } else null
+    val label = if (addon.id == "torrentio") {
+        val name = row.text("name")?.replace('\n', ' ')
+        val release = (row.text("description") ?: row.text("title"))?.lineSequence()
+            ?.joinToString(" ")?.substringBefore("👤")?.substringBefore("💾")?.substringBefore("⚙")?.trim()?.ifBlank { null }
+        listOfNotNull(name, release ?: fileName ?: card.title).joinToString(" · ").take(400)
+    } else description
+    return TorrentSource(hash.orEmpty(), label, magnet, null,
+        size, seeds, torrentQuality(description), addon.label,
+        kind = TorrentContentKind.VIDEO, addon = StremioPlayback(identity, index, if (hash == null) url else null, headers, subtitles, fileName, origin))
 }
 
 /** The add-on identifies a file in a pack. Never silently substitute another episode. */

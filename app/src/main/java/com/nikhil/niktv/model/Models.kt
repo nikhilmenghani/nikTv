@@ -501,9 +501,11 @@ data class OfflineMediaDownload(
     val series: MediaItem? = null,
     val fileType: String = "",
     val alternateTarget: com.nikhil.niktv.data.AlternateSourceTarget? = null,
-    @EncodeDefault val queuedAtMillis: Long = System.currentTimeMillis()
+    @EncodeDefault val queuedAtMillis: Long = System.currentTimeMillis(),
+    // Optional for pre-existing records and managed series jobs, which retain their original keys.
+    val torrentVariant: String? = null
 ) {
-    val key: String get() = "$profileKey:${catalogType.name}:${media.id}"
+    val key: String get() = "$profileKey:${catalogType.name}:${media.id}" + (torrentVariant?.let { ":$it" } ?: "")
 }
 
 @Serializable

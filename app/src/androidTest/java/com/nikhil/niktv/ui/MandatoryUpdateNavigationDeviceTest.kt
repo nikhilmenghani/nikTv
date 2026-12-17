@@ -27,6 +27,27 @@ class MandatoryUpdateNavigationDeviceTest {
     private val update = UpdateInfo("999.0", "https://updates.fixture.invalid/NikTV.apk", totalBytes = 90L * 1024 * 1024)
     private val apk = Uri.parse("content://fixture.invalid/NikTV.apk")
 
+    @Test fun progressShowsIntermediatePercentagesWithoutInventingBytes() {
+        val ins = instrumentation
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val target = mutableStateOf(10)
+        val observed = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        try {
+            ins.runOnMainSync { host.setContent {
+                val percent = steppedUpdatePercent(5L, target.value)
+                androidx.compose.runtime.SideEffect { if (observed.lastOrNull() != percent) observed.add(percent) }
+            } }
+            await("Starts at the actual reading") { observed.lastOrNull() == 10 }
+            ins.runOnMainSync { target.value = 16 }
+            await("Catches up to the reported progress") { observed.lastOrNull() == 16 }
+            assertEquals((10..16).toList(), observed.toList())
+            ins.runOnMainSync { target.value = 0 }
+            await("A restarted transfer clears progress") { observed.lastOrNull() == 0 }
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun downloadRetryInstallAndSettingsHaveCompleteRemotePathsInShortViewport() {
         fixture { state, checking, enforcement, downloads, installs ->
             await("Download is the initial action") { focused("Download & Install") }

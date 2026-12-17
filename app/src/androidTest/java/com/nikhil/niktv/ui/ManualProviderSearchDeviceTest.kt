@@ -155,6 +155,7 @@ class ManualProviderSearchDeviceTest {
         }
         val searches = requests.filter { it.contains("action=get_ordered_list") }
         assertEquals("One wildcard and one enabled category", 2, searches.size)
+        assertTrue("Movies must not search live TV or series", searches.all { it.contains("type=vod") })
         assertFalse(searches.any { it.contains("category=disabled") })
         assertTrue(state.value.searchResults.all { it.portalCategoryId == movies.id })
     }

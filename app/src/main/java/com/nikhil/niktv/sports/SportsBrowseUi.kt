@@ -62,7 +62,18 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     val sports = remember(state.events, state.filters, sport) { sportsEventFilterChoices(state.events, state.filters, sport) }
     val headerFocus = if (compact || state.tab == SportsTab.CATEGORIES) optionsAction else tabFocus.getValue(state.tab)
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotBlank()) }
-    var editing by remember { mutableStateOf(false) }
+    val eventSearch = state.tab == SportsTab.EVENTS && !state.favouritesOnly
+    val catalogueSearch = state.unified && state.tab == SportsTab.CHANNELS && state.collection == null && !state.favouritesOnly
+    val scopeFocus = remember { FocusRequester() }
+    val scopes = when {
+        eventSearch -> listOf("All events", "Live", "Upcoming", "Recent")
+        catalogueSearch -> listOf("All", "Categories", "Favourites")
+        state.tab == SportsTab.CATEGORIES && state.collection == null -> listOf("Categories")
+        else -> listOf("All", "Channel name", "Group")
+    }
+    var searchScope by rememberSaveable(state.tab, state.collection?.id, state.favouritesOnly, searchOpen) { mutableStateOf(scopes.first()) }
+    val activeScope = searchScope.takeIf { it in scopes } ?: scopes.first()
+    val effectiveStatus = if (searchOpen && eventSearch) activeScope else status
     var addOpen by rememberSaveable { mutableStateOf(false) }
     var groupsOpen by remember { mutableStateOf(false) }
     var availabilityOpen by remember { mutableStateOf(false) }
@@ -87,15 +98,15 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         apply()
         statusOpen = false; sportOpen = false; availabilityOpen = false; groupsOpen = false
     }
-    fun closeSearch() { editing = false; searchOpen = false; setQuery(""); keyboard?.hide(); if (compact) restore(optionsAction) }
+    fun closeSearch() { searchOpen = false; setQuery(""); keyboard?.hide(); if (compact) restore(optionsAction) }
     BackHandler(searchOpen && selected == null) { closeSearch() }
-    LaunchedEffect(searchOpen) { if (compact && searchOpen) { withFrameNanos { }; runCatching { searchFocus.requestFocus() }; if (editing) keyboard?.show() } }
+
     LaunchedEffect(state.collection?.id, state.importing, state.libraryError) {
         if (addOpen && !state.importing && state.libraryError == null && state.collection?.custom == true) addOpen = false
     }
     val availableKeys = if (state.favouritesOnly) state.favourites.map { it.key }
         else when { state.collection != null -> state.collectionChannels.map { it.key }
-            state.tab == SportsTab.EVENTS -> state.events.filter { sportsEventMatches(it, sport, status, query, now) }.map { it.slug }
+            state.tab == SportsTab.EVENTS -> state.events.filter { sportsEventMatches(it, sport, effectiveStatus, query, now) }.map { it.slug }
             state.unified && state.tab == SportsTab.CHANNELS -> (state.categories + state.customPlaylists).map { it.id } + state.favourites.map { it.key }
             state.tab == SportsTab.CHANNELS || state.tab == SportsTab.HIGHLIGHTS -> state.channels.map { it.key }
             else -> (state.categories + state.customPlaylists).map { it.id } }
@@ -107,7 +118,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     val sourceEntry = remember(state.source, state.route, hub?.available) {
         hub?.takeIf { it.pendingFocus }?.selectedSourceTabFocus()
     }
-    val contentUp = hub.selectedSourceTabFocus() ?: headerFocus
+    val contentUp = if (searchOpen && selected == null) scopeFocus else hub.selectedSourceTabFocus() ?: headerFocus
     val contentEntry = if (selected != null) sourceFocus.firstOrNull() ?: optionsAction else gridEntry
     val headerDown = hub.selectedSourceTabFocus() ?: contentEntry
     val initial = sourceEntry ?: portalEntryFocus ?: if (selected != null) sourceFocus.getOrNull(lastSource ?: 0) ?: backFocus else if (restoreOrigin) originFocus else headerFocus
@@ -117,7 +128,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         val headerActions = buildList {
             if (!state.unified) add(SportsHeaderAction("Categories", Icons.Default.Category, state.tab == SportsTab.CATEGORIES) { selectTab(SportsTab.CATEGORIES) })
             if (selected == null) add(SportsHeaderAction(if (state.source == SportsCatalogueSource.FLIXQUEST_LIVE) "Search channels" else "Search sports", Icons.Default.Search, searchOpen) {
-                if (searchOpen) closeSearch() else { editing = true; searchOpen = true }
+                if (searchOpen) closeSearch() else searchOpen = true
             })
             val favourite = selected != null && state.favourites.any { it.key == selected.key }
             add(SportsHeaderAction(if (selected == null) "Favourites" else if (favourite) "Remove favourite" else "Add favourite",
@@ -172,20 +183,18 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (state.collection?.custom == true) DiscoveryAction("Playlist options", Icons.Default.MoreHoriz, iconOnly = true) { contextCategory = state.collection }
             }
-            if (compact && searchOpen) Box(Modifier.fillMaxWidth()) {
-                SeriesEpisodeSearchField(query, setQuery, ::closeSearch, readOnly = !editing,
-                modifier = Modifier.focusRequester(searchFocus).onPreviewKeyEvent {
-                    if (!editing && it.type == KeyEventType.KeyUp && it.key in listOf(Key.DirectionCenter, Key.Enter)) { editing = true; keyboard?.show(); true } else false
-                }, options = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                actions = KeyboardActions(onSearch = { editing = false; keyboard?.hide() }),
-                placeholder = if (state.tab == SportsTab.EVENTS && !state.favouritesOnly) "Find a team or event" else "Find a channel or category", closeLabel = "Close sports search")
-                if (!editing) Box(Modifier.matchParentSize().padding(end = 40.dp).focusProperties { canFocus = false }
-                    .clickable { editing = true; keyboard?.show() })
+            if (compact && searchOpen) {
+                com.nikhil.niktv.discovery.PortalSearchField(query, setQuery,
+                    if (eventSearch) "Find a team or event" else "Find a channel or category",
+                    Modifier.fillMaxWidth().focusRequester(searchFocus),
+                    androidx.compose.ui.text.input.KeyboardType.Text, activationRequest = 1, submit = {})
             }
+            if (searchOpen) com.nikhil.niktv.discovery.components.PortalSearchScopes(
+                scopes, activeScope, selectedFocus = scopeFocus) { searchScope = it }
             val activeQuery = query.takeIf { searchOpen }.orEmpty()
             if (state.tab == SportsTab.EVENTS && !state.favouritesOnly) {
-                val visible = remember(state.events, sport, status, activeQuery, now.epochSecond, state.channelFlags, state.availabilityFilter) {
-                    state.events.filter { sportsEventMatches(it, sport, status, activeQuery, now) && state.availabilityFilter.includes(state.channelFlags[it.slug]) }
+                val visible = remember(state.events, sport, effectiveStatus, activeQuery, now.epochSecond, state.channelFlags, state.availabilityFilter) {
+                    state.events.filter { sportsEventMatches(it, sport, effectiveStatus, activeQuery, now) && state.availabilityFilter.includes(state.channelFlags[it.slug]) }
                         .sortedWith(compareByDescending<SportsEvent> { it.isHot }.thenBy { if (it.status(now) == SportsStatus.LIVE) 0 else 1 }.thenBy { it.start })
                 }
                 val sections = remember(visible, state.filters, sport, state.unified, state.selectedSources) {
@@ -201,8 +210,8 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                         click = { lastTile = rowKey; open(event) }, menu = { contextItem = event.asChannel(); restoreTile = tileRequester(rowKey) }, flag = state.channelFlags[event.slug], modern = state.unified)
                 }
             } else if (state.unified && state.tab == SportsTab.CHANNELS && state.collection == null && !state.favouritesOnly) {
-                val categories = (state.categories + state.customPlaylists).filter { activeQuery.isBlank() || it.title.contains(activeQuery, true) }
-                val pinned = state.favourites.filter { it.category != "Live Events" }.filter { activeQuery.isBlank() || it.title.contains(activeQuery, true) }
+                val categories = if (searchOpen && activeScope == "Favourites") emptyList() else (state.categories + state.customPlaylists).filter { activeQuery.isBlank() || it.title.contains(activeQuery, true) }
+                val pinned = if (searchOpen && activeScope == "Categories") emptyList() else state.favourites.filter { it.category != "Live Events" }.filter { activeQuery.isBlank() || it.title.contains(activeQuery, true) }
                 val sections = remember(categories, pinned) { sportsChannelSections(categories, pinned) }
                 SportsBrowseStatus(state, categories.size, "category", refresh)
                 SportsBrowseRows(sections, Modifier.weight(1f), compact, contentUp, gridEntry, { tileRequester(it) }, { it.key }) { item, rowKey, modifier ->
@@ -223,9 +232,10 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                 }
             } else {
                 val channels = browseChannels
-                val visible = remember(channels, activeQuery, group, state.channelFlags, state.availabilityFilter) { channels.filter {
+                val visible = remember(channels, activeQuery, activeScope, group, state.channelFlags, state.availabilityFilter) { channels.filter {
                     state.availabilityFilter.includes(state.channelFlags[it.key]) && (group == "All groups" || it.group == group) &&
-                        (activeQuery.isBlank() || it.title.contains(activeQuery.trim(), true) || it.group.contains(activeQuery.trim(), true))
+                        (activeQuery.isBlank() || activeScope != "Group" && it.title.contains(activeQuery.trim(), true) ||
+                            activeScope != "Channel name" && it.group.contains(activeQuery.trim(), true))
                 } }
                 SportsBrowseStatus(state, visible.size, "channel", refresh)
                 SportsGrid(visible, { it.key }, eventsScroll, 190, Modifier.weight(1f), contentUp,

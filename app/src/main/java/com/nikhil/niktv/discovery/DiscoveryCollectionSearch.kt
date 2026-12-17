@@ -1,6 +1,7 @@
 package com.nikhil.niktv.discovery
 
 import androidx.activity.compose.BackHandler
+import com.nikhil.niktv.ui.isTvLikeDevice
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -40,6 +41,8 @@ import kotlinx.coroutines.launch
 /** Browsing focus never starts editing. Only activation expands the editor. */
 @Composable
 internal fun DiscoveryCollectionSearch(query: String, change: (String) -> Unit, compact: Boolean, onActivate: () -> Unit = {}) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val tv = view.context.isTvLikeDevice(androidx.compose.ui.platform.LocalConfiguration.current)
     var expanded by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var filterFocused by remember { mutableStateOf(false) }
@@ -55,7 +58,6 @@ internal fun DiscoveryCollectionSearch(query: String, change: (String) -> Unit, 
         editing = false
         imeSeen = false
         keyboard?.hide()
-        scope.launch { withFrameNanos { }; if (expanded && !editing) runCatching { browsingField.requestFocus() } }
     }
     fun close() {
         editing = false
@@ -74,6 +76,9 @@ internal fun DiscoveryCollectionSearch(query: String, change: (String) -> Unit, 
         if (expanded && editing) {
             withFrameNanos { }
             if (runCatching { field.requestFocus() }.getOrDefault(false)) keyboard?.show()
+        } else if (expanded) {
+            withFrameNanos { }
+            browsingField.requestFocus()
         }
     }
     val width by animateDpAsState(if (expanded) (if (compact) 160.dp else 240.dp) else 44.dp,
@@ -126,6 +131,6 @@ internal fun DiscoveryCollectionSearch(query: String, change: (String) -> Unit, 
             }
         }
         else DiscoveryAction("Search titles", Icons.Default.Search, iconOnly = true,
-            modifier = Modifier.focusRequester(icon)) { onActivate(); expanded = true; editing = true }
+            modifier = Modifier.focusRequester(icon)) { onActivate(); expanded = true; editing = !tv && view.isInTouchMode }
     }
 }

@@ -5564,7 +5564,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             current.openSearchNavigation().copy(
                 searchType = effectiveType,
                 searchServerLoading = false,
-                searchScopeLocked = tabType != null,
+                searchScopeLocked = false,
                 searchResults = emptyList(),
                 searchLocalLoading = current.searchQuery.isNotBlank(),
                 searchUsedServer = false,
@@ -5606,6 +5606,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             it.copy(
                 searchType = type,
                 searchServerLoading = false,
+                searchProviderMessage = null,
+                searchActivityTitle = null, searchActivityDetail = null, searchActivityProgress = null,
                 searchResults = emptyList(),
                 searchLocalLoading = snapshot.searchQuery.isNotBlank(),
                 searchUsedServer = false,
@@ -5685,16 +5687,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     .orEmpty()
             }
 
-        val raw =
-            if (cached.isNotEmpty() || !_state.value.automaticProviderSearch) {
-                cached
-            } else {
-                runCatching {
-                    withAutomaticSessionRetry(session) { activeSession ->
-                        portal.categories(activeSession, catalogType)
-                    }
-                }.getOrDefault(emptyList())
-            }
+        // Choosing a scope is a local action. Provider catalogue discovery belongs to submission.
+        val raw = cached
 
         val filtered =
             filterCategories(

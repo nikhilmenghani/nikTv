@@ -123,7 +123,7 @@ internal suspend fun prepareTorrentEpisode(
             scope.launch {
                 try {
                     engine.status.collect { status ->
-                        if (!adopted.get() && selectedFile?.sizeBytes == status.totalBytes) onProgress(status, candidate.infoHash)
+                        if (!adopted.get() && selectedFile?.sizeBytes == status.totalBytes) onProgress(status, candidate.key)
                         if (!adopted.get()) onStatus(if (userPaused?.value == true) "Next episode download paused"
                             else if (status.backgroundPaused) "Paused while the current episode buffers…"
                             else "${status.stage} · ${status.peers} peers · ${status.downloadBytesPerSecond / 1024} KiB/s")

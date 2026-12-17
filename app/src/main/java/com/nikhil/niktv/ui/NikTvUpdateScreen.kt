@@ -61,8 +61,11 @@ internal fun MandatoryNikTvUpdateScreen(
         is UpdateDownloadState.Paused -> downloadState.bytesDownloaded
         else -> 0L
     }
-    val percent = downloadPercent(downloaded, total)
+    val actualPercent = downloadPercent(downloaded, total)
+    val percent = if (downloadState is UpdateDownloadState.Downloading && actualPercent != null)
+        steppedUpdatePercent(downloadState.downloadId, actualPercent) else actualPercent
     val downloading = downloadState is UpdateDownloadState.Downloading
+    val transferring = downloading || downloadState is UpdateDownloadState.Paused
     val installing = downloadState is UpdateDownloadState.Installing
     val ready = downloadState is UpdateDownloadState.Ready || downloadState is UpdateDownloadState.InstallerLaunched
     val problem = actionError ?: externalError ?: (downloadState as? UpdateDownloadState.Failed)?.message
@@ -105,7 +108,7 @@ internal fun MandatoryNikTvUpdateScreen(
                 .initialFocusEntry(actionRequester, enabled = !checking && update != null),
                 shape = RoundedCornerShape(20.dp), color = Color(0xFF1D222D),
                 border = BorderStroke(1.dp, Color(0xFF3C4554))) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Surface(Modifier.size(44.dp), shape = RoundedCornerShape(12.dp), color = Color(0xFF45202D)) {
@@ -116,20 +119,20 @@ internal fun MandatoryNikTvUpdateScreen(
                         Column(Modifier.weight(1f)) {
                             Text(if (checking) "Checking for updates…" else if (onLater != null) "Update available" else "Update required",
                                 color = Color.White, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
-                            if (!checking && update != null) Text("NikTV ${update.version}", color = Color(0xFFBFC9D9),
+                            if (!checking && update != null) Text("NikTV ${BuildConfig.VERSION_NAME} → ${update.version}", color = Color(0xFFBFC9D9),
                                 fontSize = 14.sp, lineHeight = 20.sp)
                         }
                         if (onLater != null) TileSheetCloseButton(onLater, label = if (embedded) "Later" else "Back to profiles", size = 40.dp)
                     }
-                    Text("Installed ${BuildConfig.VERSION_NAME}" + (total?.let { "  ·  APK size: ${formatDownloadBytes(it)}" } ?: ""),
-                        color = Color(0xFFADB8C9), style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider(color = Color(0xFF343E4C))
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(status, Modifier.weight(1f), color = if (problem != null) Color(0xFFFFC277) else Color.White,
                                 style = MaterialTheme.typography.titleSmall)
-                            if (downloading && percent != null) Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            if (transferring && percent != null) Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            else if (!transferring && !checking && total != null) Text("APK size: ${formatDownloadBytes(total)}",
+                                color = Color(0xFFADB8C9), style = MaterialTheme.typography.bodySmall)
                         }
                         if (checking || downloading || downloadState is UpdateDownloadState.Queued || downloadState is UpdateDownloadState.Paused) {
                             val bar = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp))
@@ -138,7 +141,7 @@ internal fun MandatoryNikTvUpdateScreen(
                                     color = Color(0xFFE50925), trackColor = Color(0xFF343E4C), gapSize = 0.dp, drawStopIndicator = {})
                             else LinearProgressIndicator(modifier = bar, color = Color(0xFFE50925), trackColor = Color(0xFF343E4C), gapSize = 0.dp)
                         }
-                        if (downloading || downloadState is UpdateDownloadState.Paused)
+                        if (transferring)
                             Text(updateDownloadSizeText(downloaded, total), color = Color(0xFFCCD4E0), style = MaterialTheme.typography.bodySmall)
                         Text(guidance, color = if (problem != null) Color(0xFFFFC277) else Color(0xFFADB8C9),
                             style = MaterialTheme.typography.bodySmall)
@@ -148,9 +151,12 @@ internal fun MandatoryNikTvUpdateScreen(
                         }
                     }
                     if (!checking && update != null) {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            NikTvPrimaryActionButton(onClick = {
+                        // Keep one focus target across transfer state changes, including Cancel.
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val button = Modifier.weight(1f).heightIn(min = 46.dp).fillMaxHeight()
+                            val inset = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                            NikTvActionSurface(onClick = {
                                 actionError = null
                                 runCatching {
                                     when {
@@ -160,17 +166,16 @@ internal fun MandatoryNikTvUpdateScreen(
                                         else -> if (downloadUpdate != null) downloadUpdate(update) else AppUpdates.downloadAndInstall(context, update)
                                     }
                                 }.onFailure { actionError = it.message ?: "Could not complete the update action. Try again." }
-                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .focusRequester(actionRequester), shape = shape) {
-                                Icon(if (downloading) Icons.Default.Close else if (ready) Icons.Default.InstallMobile else Icons.Default.Download,
-                                    null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(primaryLabel, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2)
+                            }, modifier = button.focusRequester(actionRequester), enabled = true, shape = shape,
+                                emphasis = if (downloading) NikTvActionEmphasis.SECONDARY else NikTvActionEmphasis.PRIMARY,
+                                minHeight = 34.dp, contentPadding = inset) {
+                                Text(primaryLabel, fontSize = 13.sp, lineHeight = 17.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
-                            NikTvTextActionButton(onClick = { restoreSettings = true; settingsOpen = true },
-                                modifier = Modifier.focusRequester(settingsRequester), shape = shape) {
-                                Icon(Icons.Default.Settings, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                                Text("Update settings", fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2)
+                            NikTvSecondaryActionButton(onClick = { restoreSettings = true; settingsOpen = true },
+                                modifier = button.focusRequester(settingsRequester), shape = shape, contentPadding = inset) {
+                                Text("Update settings", fontSize = 13.sp, lineHeight = 17.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
                     }
@@ -186,4 +191,22 @@ internal fun MandatoryNikTvUpdateScreen(
             description = "Turn off to continue without installing an available update.", modifier = Modifier.focusRequester(enforcementRequester)
                 .initialFocusEntry(enforcementRequester), onToggle = { enabled -> setEnforcementEnabled(enabled); if (!enabled) settingsOpen = false })
     }, confirmButton = { NikTvTextActionButton(onClick = { settingsOpen = false }) { Text("Done") } })
+}
+
+/** Android reports in bursts. Only interpolate between confirmed samples. */
+@Composable
+internal fun steppedUpdatePercent(id: Long, target: Int): Int {
+    var displayed by remember(id) { mutableIntStateOf(target) }
+    LaunchedEffect(id, target) {
+        val gap = target - displayed
+        if (gap <= 1) displayed = target
+        else {
+            val stepMs = (650L / gap).coerceIn(16L, 90L)
+            while (displayed < target) {
+                displayed++
+                if (displayed < target) kotlinx.coroutines.delay(stepMs)
+            }
+        }
+    }
+    return minOf(displayed, target)
 }

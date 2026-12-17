@@ -88,7 +88,13 @@ class SearchPresentationDeviceTest {
                 else {
                     assertNotNull("Legacy leaves the menu tabs visible", node("Movies"))
                     assertTrue("Legacy search is below the original menu", closeBounds.top >= originBounds.bottom)
-                    await("Legacy editor opens the keyboard") { SearchTestWindows.keyboardVisible(ins) }
+                    await("Dedicated search focuses the field before editing") {
+                        ins.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                            ?.className?.toString()?.endsWith("EditText") == true
+                    }
+                    assertFalse("D-pad focus alone must not open the keyboard", SearchTestWindows.keyboardVisible(ins))
+                    ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("OK on the dedicated editor opens the keyboard") { SearchTestWindows.keyboardVisible(ins) }
                     assertTrue("Legacy editor accepts the IME Search action", SearchTestWindows.submitSearch(ins, host,
                         android.view.inputmethod.EditorInfo.IME_ACTION_NEXT))
                     await("Legacy query regains input after submit") {

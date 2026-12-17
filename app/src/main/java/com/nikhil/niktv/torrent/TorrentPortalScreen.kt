@@ -120,7 +120,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val searchActivationState = remember { PortalSearchActivation() }
     var searchActivation by remember { mutableIntStateOf(0) }
     var searchOwnsFocus by remember { mutableStateOf(false) }
-    var searchOriginSurface by remember { mutableStateOf(state.surface) }
+    var searchOriginSurface by rememberSaveable { mutableStateOf(state.surface) }
     var presentedCard by remember(state.surface) { mutableStateOf<DiscoveryCard?>(null) }
     var feedFocused by remember { mutableStateOf(false) }
     var sourceOptions by remember { mutableStateOf<TorrentSource?>(null) }
@@ -192,7 +192,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val reduceMotion = Settings.Global.getFloat(LocalContext.current.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     val libraryEntries = if (state.libraryPage == TorrentLibraryPage.CONTINUE_WATCHING) state.library.continueWatching else state.library.saved
     val myListSelected = state.libraryPage == TorrentLibraryPage.MY_LIST && !state.downloadsOpen
-    val browseTab = state.surface.takeUnless { myListSelected }
+    val browseTab = (if (searchExpanded) searchOriginSurface else state.surface).takeUnless { myListSelected }
     val routeEntry = state.returnFocus ?: explicitEntry ?: when {
         state.title?.series == true -> "season"
         state.title?.series == false -> "movie-sources"
@@ -276,7 +276,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     fun back() {
         if (state.title == null && (searchExpanded || state.query.isNotBlank())) {
             finishSearch()
-            if (state.query.isNotBlank()) {
+            if (state.query.isNotBlank() || state.surface != searchOriginSurface || !state.home) {
                 if (state.homeCollection != null || state.libraryPage != null || state.downloadsOpen) model.query("")
                 else model.cancelSearch(searchOriginSurface)
             }
@@ -285,7 +285,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     }
     fun search() {
         if (!searchExpanded) searchOriginSurface = state.surface
-        if (!searchExpanded && !phone && !modernSearch) model.beginSearchPage()
+        if (!searchExpanded && (phone || !modernSearch) && state.homeCollection == null &&
+            state.libraryPage == null && !state.downloadsOpen) model.beginSearchPage()
         searchExpanded = true; searchActivation++
     }
     fun editSearch() {
@@ -466,7 +467,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     searchOwnsFocus = false; searchExpanded = false
                     if (state.homeCollection != null || state.libraryPage != null || state.downloadsOpen) model.query("")
                     else model.cancelSearch(searchOriginSurface)
-                }, query = { fieldModifier ->
+                }, submitSearch = model::search, query = { fieldModifier ->
                     TorrentTextField(state.query, model::query, if (state.advancedSearch) "Search torrent websites" else when (state.surface) {
                         DashboardSurface.MOVIES -> "Search movies"; DashboardSurface.SERIES -> "Search series"; else -> "Search movies or series"
                     }, fieldModifier, KeyboardType.Text, activationRequest = searchActivation,
@@ -511,28 +512,39 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             if (state.title == null) {
                 val modePicker = searchExpanded && state.homeCollection == null && state.libraryPage == null && !state.downloadsOpen
                 if (modePicker) {
-                    val titlesLabel = when {
-                        state.surface == DashboardSurface.MOVIES || "Series" in blocked -> "Movies"
-                        state.surface == DashboardSurface.SERIES || "Movies" in blocked -> "Series"
-                        else -> "Movies & Series"
+                    val scopes = buildList {
+                        if ("Movies" !in blocked && "Series" !in blocked) add("All")
+                        if ("Movies" !in blocked) add("Movies")
+                        if ("Series" !in blocked) add("Series")
+                        add("Torrents")
                     }
-                    Row(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(titlesLabel, "Torrents").forEachIndexed { index, label ->
-                            val direct = index == 1
-                            TorrentButton(label, null, Modifier.weight(1f).height(44.dp).semantics {
-                                selected = state.advancedSearch == direct
-                                contentDescription = label
-                            },
-                                primary = state.advancedSearch == direct) {
-                                if (state.advancedSearch != direct) model.advancedSearch(direct)
+                    val active = when {
+                        state.advancedSearch -> "Torrents"
+                        state.surface == DashboardSurface.MOVIES -> "Movies"
+                        state.surface == DashboardSurface.SERIES -> "Series"
+                        else -> scopes.first()
+                    }
+                    com.nikhil.niktv.discovery.components.PortalSearchScopes(scopes, active) { scope ->
+                        when (scope) {
+                            "Torrents" -> {
+                                model.searchScope(when {
+                                    "Movies" in blocked -> DashboardSurface.SERIES
+                                    "Series" in blocked -> DashboardSurface.MOVIES
+                                    else -> DashboardSurface.HOME
+                                }, direct = true)
                             }
+                            "Movies" -> model.searchScope(DashboardSurface.MOVIES)
+                            "Series" -> model.searchScope(DashboardSurface.SERIES)
+                            else -> model.searchScope(DashboardSurface.HOME)
                         }
                     }
                 }
                 if (modePicker && (state.query.isBlank() || state.awaitingSubmit)) {
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopStart) {
-                        Text(if (state.advancedSearch) "Search torrent websites by name" else "Search by title or year", style = MaterialTheme.typography.titleMedium, color = Color.LightGray)
-                    }
+                    Text(if (state.advancedSearch) "Search torrent websites directly" else when {
+                        state.surface == DashboardSurface.MOVIES || "Series" in blocked -> "Search TMDB for movies"
+                        state.surface == DashboardSurface.SERIES || "Movies" in blocked -> "Search TMDB for series"
+                        else -> "Search TMDB for movies and series"
+                    }, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
                 } else if (state.downloadsOpen) {
                     if (!phone) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Downloads", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)

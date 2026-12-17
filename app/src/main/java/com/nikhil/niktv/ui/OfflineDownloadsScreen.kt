@@ -355,7 +355,12 @@ internal fun OfflineDownloadsScreen(
                         val info = observedOfflineDownloadInfo(entry)
                             ?: com.nikhil.niktv.data.OfflineDownloadInfo(OfflineDownloadStatus.QUEUED)
                         val complete = info.status == OfflineDownloadStatus.COMPLETE
-                        val statusText = when (info.status) {
+                        var choosing by remember(entry.requestId) { mutableStateOf(false) }
+                        if (choosing) com.nikhil.niktv.torrent.TorrentFileSelectionSheet(entry.requestId) {
+                            choosing = false
+                            OfflineDownloadSnapshots.requestRefresh()
+                        }
+                        val statusText = info.preparation ?: when (info.status) {
                             OfflineDownloadStatus.COMPLETE -> "Available offline"
                             OfflineDownloadStatus.DOWNLOADING -> info.percent?.let { "Downloading · ${it.toInt()}%" } ?: "Downloading"
                             OfflineDownloadStatus.QUEUED -> "Queued"
@@ -379,7 +384,8 @@ internal fun OfflineDownloadsScreen(
                                 }, entry.fileType.takeIf { it.isNotBlank() }).joinToString(" · "),
                             icon = Icons.Default.DownloadDone,
                             playable = complete,
-                            resume = if (owner != null && entry.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX) &&
+                            chooseFile = info.needsFile,
+                            resume = if (info.needsFile) ({ choosing = true }) else if (owner != null && entry.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX) &&
                                 info.status in setOf(OfflineDownloadStatus.PAUSED, OfflineDownloadStatus.FAILED)) ({
                                 scope.launch {
                                     try {
@@ -405,7 +411,7 @@ internal fun OfflineDownloadsScreen(
                                 else Toast.makeText(context, "The offline file is not available to share", Toast.LENGTH_SHORT).show()
                             },
                             remove = { pendingRemoval = entry },
-                            redownload = redownload?.let { action -> { action(entry) } },
+                            redownload = redownload?.takeIf { info.preparation == null }?.let { action -> { action(entry) } },
                             progress = info.percent?.takeIf { info.status == OfflineDownloadStatus.DOWNLOADING }
                         )
                     }
@@ -546,7 +552,7 @@ private fun shareOfflineVideo(context: Context, uri: android.net.Uri, title: Str
 private fun OfflineMediaCard(
     title: String, subtitle: String, detail: String, icon: ImageVector,
     playable: Boolean, initialFocus: FocusRequester?, playModifier: Modifier,
-    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, resume: (() -> Unit)? = null, redownload: (() -> Unit)? = null
+    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, resume: (() -> Unit)? = null, redownload: (() -> Unit)? = null, chooseFile: Boolean = false
 ) {
     val playFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
@@ -580,7 +586,7 @@ private fun OfflineMediaCard(
                         .then(if ((playable || resume != null) && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
                         .focusRequester(playFocus).focusProperties { right = if (playable) shareFocus else deleteFocus }) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp)); Text(if (resume != null) "Resume" else "Play", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.width(4.dp)); Text(if (chooseFile) "Choose file" else if (resume != null) "Resume" else "Play", style = MaterialTheme.typography.labelMedium)
                 }
                 NikTvSecondaryActionButton(onClick = share, enabled = playable,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),

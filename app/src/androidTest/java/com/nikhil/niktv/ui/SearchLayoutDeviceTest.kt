@@ -331,8 +331,8 @@ class SearchLayoutDeviceTest {
             await("Query accepts remote focus without opening IME") { queryNode()?.isFocused == true }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down reaches selected filter") { focused("Search type: Series") }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches Movies") { focused("Search type: Movies") }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left reaches Movies") { focused("Search type: Movies") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("OK applies Movies without losing focus") { app.value.searchType == SearchContentType.MOVIES && focused("Search type: Movies") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
@@ -959,8 +959,10 @@ class SearchLayoutDeviceTest {
             }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down reaches the selected underline tab") { focused("Search type: Series") }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left reaches Movies") { focused("Search type: Movies") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches Movies") { focused("Search type: Movies") }
+            await("Right returns to Series") { focused("Search type: Series") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches Live TV") { focused("Search type: Live TV") }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)

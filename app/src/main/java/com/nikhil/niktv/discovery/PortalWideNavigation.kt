@@ -33,7 +33,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     items: List<PortalMenuItem>, backModifier: Modifier = Modifier, searchModifier: Modifier = Modifier,
     searchOpen: Boolean = false, openSearch: (() -> Unit)? = null, closeSearch: () -> Unit = {},
     query: (@Composable (Modifier) -> Unit)? = null,
-    entryWhenNoSelectedTab: FocusRequester? = null,
+    entryWhenNoSelectedTab: FocusRequester? = null, submitSearch: (() -> Unit)? = null,
     options: @Composable (Modifier) -> Unit) {
     val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
     val inlineSearchOpen = searchOpen && modernSearch
@@ -41,6 +41,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     val backTarget = remember { FocusRequester() }
     val optionsTarget = remember { FocusRequester() }
     val closeTarget = remember { FocusRequester() }
+    val submitTarget = remember { FocusRequester() }
     val queryTarget = remember { FocusRequester() }
     val targets = remember(items.map { it.label }) { items.map { FocusRequester() } }
     val selectedIndex = items.indexOfFirst { it.selected }
@@ -134,9 +135,12 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 query(Modifier.weight(1f).focusRequester(queryTarget)
                     .onFocusChanged { if (it.isFocused) owner.focusedTab = "Query" }
-                    .focusProperties { up = owner.searchRequester; right = closeTarget })
+                    .focusProperties { up = owner.searchRequester; right = if (submitSearch == null) closeTarget else submitTarget })
+                if (submitSearch != null) DiscoveryAction("Submit search", Icons.Default.Search, iconOnly = true, focusHint = false,
+                    modifier = Modifier.target("Submit search", submitTarget, left = queryTarget, right = closeTarget),
+                    onClick = { keyboard?.hide(); submitSearch() })
                 DiscoveryAction("Close search", Icons.Default.Close, iconOnly = true, focusHint = false,
-                    modifier = Modifier.target("Close search", closeTarget, left = queryTarget), onClick = ::close)
+                    modifier = Modifier.target("Close search", closeTarget, left = if (submitSearch == null) queryTarget else submitTarget), onClick = ::close)
             }
         }
       }

@@ -99,8 +99,8 @@ import kotlinx.coroutines.launch
 
 private val searchVisibleTypes = listOf(
     SearchContentType.ALL,
-    SearchContentType.SERIES,
     SearchContentType.MOVIES,
+    SearchContentType.SERIES,
     SearchContentType.LIVE_TV
 )
 
@@ -245,7 +245,7 @@ internal fun DiscoverySearchContent(
             .filter {
                 it.type in searchVisibleTypes &&
                     it.profileKey == activeProfileKey &&
-                    (!easy || (it.type == SearchContentType.ALL && it.categoryId == "*")) &&
+                    (state.searchType == SearchContentType.ALL || it.type == state.searchType) &&
                     (!state.searchScopeLocked || it.type == state.searchType)
             }
             .take(8)
@@ -307,8 +307,6 @@ internal fun DiscoverySearchContent(
             (state.searchQuery.isBlank() && visibleRecentSearches.isNotEmpty())
     val belowFiltersRequester = if (hasContentFocusTarget) contentRequester else FocusRequester.Cancel
     val typeBelowSearch = when {
-        inlineHeader != null && state.searchQuery.isBlank() -> belowFiltersRequester
-        easy -> belowFiltersRequester
         state.searchScopeLocked -> categoryRequester
         else -> selectedTypeRequester
     }
@@ -337,7 +335,7 @@ internal fun DiscoverySearchContent(
         // The IME action already belongs to this stable field. Scheduling a
         // redundant request can pull focus back after the user's next arrow.
         restoreQueryFocus = !queryFocused
-        if (state.searchQuery.isNotBlank()) search(easy)
+        if (state.searchQuery.isNotBlank()) search(false)
     }
 
     // Keep the same editor focus target in both navigation and editing mode.
@@ -354,7 +352,10 @@ internal fun DiscoverySearchContent(
     LaunchedEffect(sharedHeader?.searchActivation, inlineHeader != null) {
         if (inlineHeader != null && sharedHeader != null && sharedHeader.searchActivation != sharedHeader.consumedSearchActivation) {
             sharedHeader.consumedSearchActivation = sharedHeader.searchActivation
-            activateSearchField()
+            if (isTv || remoteNavigationActive) {
+                withFrameNanos { }
+                searchRequester.requestFocus()
+            } else activateSearchField()
         }
     }
     val imeVisible = com.nikhil.niktv.discovery.rememberPortalImeVisibility()
@@ -413,14 +414,17 @@ internal fun DiscoverySearchContent(
                 modifier = modifier.focusRequester(categoryRequester).focusProperties {
                 up = searchRequester
                 left = if (state.searchScopeLocked) searchRequester else typeRequesters.getValue(searchVisibleTypes.last())
-                down = if (state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
+                down = if (!easy && state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
                 right = FocusRequester.Cancel
             })
         }
         Column(modifier) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (iconCategory) 4.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!state.searchScopeLocked) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                val fillTabs = iconCategory && LocalConfiguration.current.run {
+                    screenWidthDp >= 84 + searchVisibleTypes.size * 68 * fontScale
+                }
+                if (!state.searchScopeLocked) Row(Modifier.weight(1f).then(if (fillTabs) Modifier else Modifier.horizontalScroll(rememberScrollState())),
                     horizontalArrangement = Arrangement.spacedBy(if (iconCategory || inlineHeader != null) 4.dp else 12.dp)) {
                     searchVisibleTypes.forEachIndexed { index, type ->
                         val count = when {
@@ -430,10 +434,10 @@ internal fun DiscoverySearchContent(
                             state.searchType == type -> state.searchResults.size
                             else -> null
                         }
-                        SearchScopeButton(type, state.searchType == type, { setType(type) }, count,
-                            Modifier.focusRequester(typeRequesters.getValue(type)).focusProperties {
+                        SearchScopeButton(type.title, state.searchType == type, { setType(type) }, count.takeUnless { fillTabs },
+                            (if (fillTabs) Modifier.weight(1f) else Modifier).focusRequester(typeRequesters.getValue(type)).focusProperties {
                                 up = searchRequester
-                                down = if (state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
+                                down = if (!easy && state.searchQuery.isNotBlank()) providerSearchRequester else belowFiltersRequester
                                 left = typeRequesters[searchVisibleTypes.getOrNull(index - 1)] ?: searchRequester
                                 right = typeRequesters[searchVisibleTypes.getOrNull(index + 1)] ?: categoryRequester
                             }, compact = inlineHeader != null)
@@ -598,8 +602,7 @@ internal fun DiscoverySearchContent(
                                             }
                                             Key.DirectionDown -> {
                                                 if (event.type == KeyEventType.KeyDown) {
-                                                    if (easy && state.searchResults.isNotEmpty()) resultsEntryRequest++
-                                                    else runCatching { typeBelowSearch.requestFocus() }
+                                                    runCatching { typeBelowSearch.requestFocus() }
                                                 }
                                                 true
                                             }
@@ -680,7 +683,7 @@ internal fun DiscoverySearchContent(
                 val submit: () -> Unit = {
                     searchEditing = false
                     keyboard?.hide()
-                    if (state.searchQuery.isNotBlank() && !state.searchServerLoading) search(easy)
+                    if (state.searchQuery.isNotBlank() && !state.searchServerLoading) search(false)
                 }
                 val submitModifier = Modifier.focusRequester(submitSearchRequester).onPreviewKeyEvent { event ->
                     if (inlineHeader != null && event.key == Key.DirectionRight) {
@@ -731,10 +734,8 @@ internal fun DiscoverySearchContent(
             .background(Color(0xF2171B24), RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
             .portalSearchOutline(top = false, progress = inlineProgress).padding(12.dp) else Modifier.fillMaxWidth())) {
 
-        if (!easy && (inlineHeader == null || state.searchQuery.isNotBlank())) {
-            if (inlineHeader == null) Spacer(Modifier.height(6.dp))
-            SearchFilters()
-        }
+        if (inlineHeader == null) Spacer(Modifier.height(6.dp))
+        SearchFilters()
         Spacer(Modifier.height(4.dp))
 
         // Keep one provider action mounted throughout loading and empty states.
@@ -946,7 +947,7 @@ internal fun DiscoverySearchContent(
                 toggleFavorite = toggleFavorite,
                 firstItemRequester = contentRequester,
                 entryRequest = resultsEntryRequest,
-                topRequester = if (easy) searchRequester else if (state.searchScopeLocked) categoryRequester else selectedTypeRequester,
+                topRequester = if (state.searchScopeLocked) categoryRequester else selectedTypeRequester,
                 modifier = Modifier.weight(1f), easy = easy,
                 restoreResult = restoreResult, returnResultRequester = returnResultRequester
             )
@@ -1161,7 +1162,24 @@ private fun SyncProgressCard(
 }
 
 @Composable
-private fun SearchScopeButton(type: SearchContentType, selected: Boolean, onClick: () -> Unit,
+internal fun PortalSearchScopes(labels: List<String>, active: String, modifier: Modifier = Modifier,
+    selectedFocus: FocusRequester? = null, select: (String) -> Unit) {
+    val configuration = LocalConfiguration.current
+    val distribute = configuration.screenWidthDp < 600 && labels.size in 2..4 &&
+        labels.all { it.length <= 8 } && configuration.screenWidthDp >= 40 + labels.size * 80 * configuration.fontScale
+    Row(modifier.fillMaxWidth().then(if (distribute) Modifier else Modifier.horizontalScroll(rememberScrollState())),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEach { label ->
+            val selected = label == active
+            SearchScopeButton(label, selected, { if (!selected) select(label) }, null,
+                (if (distribute) Modifier.weight(1f) else Modifier)
+                    .then(if (selected && selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier))
+        }
+    }
+}
+
+@Composable
+internal fun SearchScopeButton(title: String, selected: Boolean, onClick: () -> Unit,
     count: Int?, modifier: Modifier = Modifier, compact: Boolean = false) {
     val remoteFocusColor = LocalRemoteFocusColor.current
     val isTv = LocalContext.current.isSearchTvLikeDevice(LocalConfiguration.current)
@@ -1171,22 +1189,22 @@ private fun SearchScopeButton(type: SearchContentType, selected: Boolean, onClic
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
     Surface(onClick = onClick, color = when {
         compact && showFocus -> Color.White.copy(alpha = .22f)
-        compact && selected -> Color.White.copy(alpha = .14f)
         showFocus -> SearchRaised
-        else -> Color.Transparent
+        selected -> Color(0xFF35202B)
+        else -> SearchSurface
     }, shape = shape,
         border = if (showFocus) BorderStroke(2.dp, remoteFocusColor) else null,
         modifier = modifier.widthIn(min = 48.dp).width(IntrinsicSize.Max).height(if (compact) 34.dp else searchControlHeight()).onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false)
-            .semantics { this.selected = selected; contentDescription = "Search type: ${type.title}" }) {
+            .semantics { this.selected = selected; contentDescription = "Search type: $title" }) {
         Column(Modifier.fillMaxWidth().padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.weight(1f).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(type.title, color = if (selected) Color.White else SearchMuted,
+                Text(title, color = if (selected) Color.White else SearchMuted,
                     style = MaterialTheme.typography.labelMedium, maxLines = 1,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
                 if (!compact) count?.let { Text(it.toString(), color = SearchMuted, style = MaterialTheme.typography.labelSmall) }
             }
-            if (!compact) Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) SearchAccent else Color.Transparent))
+            Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected) SearchAccent else Color.Transparent))
         }
     }
     }

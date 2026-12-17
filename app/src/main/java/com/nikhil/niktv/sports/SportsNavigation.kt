@@ -83,7 +83,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
                     .downFromHeader(), open = { expanded = true })
             PortalOptionsMenu(expanded, { close() },
                 initialFocus = firstAction) {
-                actions.filter { phone || it !== searchAction }.forEachIndexed { index, action ->
+                actions.filterNot { it === searchAction }.forEachIndexed { index, action ->
                     NikDropdownMenuItem(text = { Text(action.label, color = Color.White) },
                         leadingIcon = { Icon(action.icon, null, tint = Color.White) },
                         trailingIcon = { if (action.selected) Icon(Icons.Default.Check, null, tint = Color.White) },
@@ -100,7 +100,7 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
             openSearch = searchAction?.let { action -> { searchActivation++; if (!action.selected) action.onClick() } },
             closeSearch = { closeSearch?.invoke() ?: searchAction?.onClick?.invoke() },
             query = { modifier -> PortalSearchField(query, setQuery, searchPlaceholder,
-                modifier.focusRequester(searchFocus).downFromHeader(), androidx.compose.ui.text.input.KeyboardType.Text,
+                modifier.focusRequester(searchFocus), androidx.compose.ui.text.input.KeyboardType.Text,
                 activationRequest = searchActivation, compact = true, activationState = searchActivationState, submit = {}) },
             entryWhenNoSelectedTab = menuFocus, options = { options(it) })
     } else {
@@ -113,6 +113,12 @@ internal fun SportsHeader(title: String, back: () -> Unit, actions: List<SportsH
             }
             Text(title, Modifier.weight(1f).semantics { contentDescription = "Sports page title" },
                 color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            searchAction?.let { action ->
+                val label = if (action.selected) "Close sports search" else action.label
+                DiscoveryAction(label, if (action.selected) Icons.Default.Close else Icons.Default.Search,
+                    iconOnly = true, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+                    onClick = action.onClick)
+            }
             options()
         }
     }

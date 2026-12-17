@@ -19,7 +19,8 @@ internal fun playerOfflineEntryMatches(entry: OfflineMediaDownload, media: Playi
     if (entry.catalogType != media.catalogType) return false
     val target = media.alternateSource?.target
     return if (media.profileKey == "alternate:torrents" && target?.tmdbId != null)
-        entry.profileKey == TORRENT_OFFLINE_PROFILE && entry.media.externalTmdbId == target.tmdbId &&
+        entry.profileKey == TORRENT_OFFLINE_PROFILE && !entry.requestId.startsWith(TorrentOfflineDownloads.PREFIX) &&
+            entry.media.externalTmdbId == target.tmdbId &&
             (!target.series || (entry.media.seasonNumber == target.season && entry.media.episodeNumber == target.episode))
     else entry.profileKey == media.profileKey && entry.media.id == media.media.id
 }

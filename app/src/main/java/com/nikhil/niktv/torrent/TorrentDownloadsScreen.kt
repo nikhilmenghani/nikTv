@@ -43,7 +43,9 @@ internal data class TransferRow(val key: String, val label: String, val info: Of
 
 internal fun transferRows(state: TorrentPortalState): List<TransferRow> =
     state.downloads.map { TransferRow(it.key, it.media.title, state.downloadInfo[it.key], media = it) } +
-        state.fileDownloads.map { file ->
+        state.fileDownloads.filterNot { file -> file.setup != null && state.downloads.any {
+            it.requestId == TorrentOfflineDownloads.PREFIX + file.id
+        } }.map { file ->
             val status = when (file.state) {
                 "complete" -> COMPLETE
                 "downloading", "publishing" -> DOWNLOADING
@@ -51,7 +53,7 @@ internal fun transferRows(state: TorrentPortalState): List<TransferRow> =
                 "failed", "cancelled", "stopped" -> FAILED
                 else -> QUEUED
             }
-            TransferRow("file:${file.id}", file.title, OfflineDownloadInfo(status,
+            TransferRow("file:${file.id}", file.title, if (file.setup != null) file.preparationInfo(status) else OfflineDownloadInfo(status,
                 (file.bytes * 100f / file.sizeBytes.coerceAtLeast(1)).coerceIn(0f, 100f), file.bytes,
                 file.sizeBytes, file.seeders, file.leechers, file.bytesPerSecond), file = file)
         }
@@ -189,6 +191,8 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
     val more = remember { FocusRequester() }
     var options by remember { mutableStateOf(false) }
     val redownload = LocalRedownloadOffline.current
+    var choose by remember(request) { mutableStateOf(false) }
+    if (choose) TorrentFileSelectionSheet(request) { choose = false; model.refreshTransfers() }
     fun close() { options = false; more.requestFocus() }
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = Color(0xFF191D26),
         border = BorderStroke(1.dp, Color.White.copy(alpha = .11f))) {
@@ -197,7 +201,19 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
             if (poster != null) AsyncImage(poster, null, Modifier.size(76.dp, 114.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(file?.error ?: when (info?.status) {
+                if (media != null && media.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) {
+                    val owner = LocalViewingOwner.current
+                    val context = LocalContext.current
+                    val release by produceState<String?>(null, owner, media.requestId, media.fileType) {
+                        value = owner?.let { TorrentOfflineLibrary.metadata(context, it, media) }
+                            ?.fileName?.substringAfterLast('/')?.takeIf { it != row.label }
+                    }
+                    release?.let {
+                        Text(it, color = muted, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Text(info?.preparation ?: file?.error ?: when (info?.status) {
                     COMPLETE -> "✓  Ready offline"
                     DOWNLOADING -> torrentTransferLabel(info.bytesDownloaded, info.totalBytes, info.bytesPerSecond)
                     FAILED -> "Download interrupted"
@@ -206,7 +222,9 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
                     QUEUED -> "Queued"
                     null -> "Checking download…"
                 }, color = if (done) Color(0xFF9FE6CA) else muted, fontSize = 13.sp, lineHeight = 16.sp)
-                if (info != null) {
+                if (info?.preparation != null && info.status == DOWNLOADING) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
+                } else if (info != null && info.preparation == null) {
                     if (!done) TransferBar((info.percent ?: 0f) / 100, if (resume) muted else NikColors.primary)
                     val total = info.totalBytes?.takeIf { it > 0 }?.let(::torrentSize)
                     val size = listOfNotNull(torrentSize(info.bytesDownloaded), total).joinToString(" / ")
@@ -223,15 +241,18 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 TorrentButton("Download options", Icons.Default.MoreVert, Modifier.size(44.dp).focusRequester(more)
                     .then(if (!controllable && !done) entry else Modifier), iconOnly = true, onClick = { options = true })
-                if (!done && controllable) TorrentButton(if (resume) "Resume" else "Pause",
+                if (info?.needsFile == true) TorrentButton("Choose file", Icons.Default.List,
+                    Modifier.size(44.dp).then(entry), iconOnly = true, onClick = { choose = true })
+                else if (!done && controllable) TorrentButton(if (resume) "Resume" else "Pause",
                     if (resume) Icons.Default.PlayArrow else Icons.Default.Pause,
                     Modifier.size(44.dp).then(entry), iconOnly = true, onClick = { model.controlTransfer(request, resume) })
                 if (done) TorrentButton("Share", Icons.Default.Share, Modifier.size(44.dp), iconOnly = true,
                     onClick = { if (media != null) model.shareDownload(media) else file?.let(model::shareFileDownload) })
                 TileActionsDropdown(options, ::close) {
-                    if (resume && controllable) NikDropdownMenuItem(text = { Text("Resume download") },
+                    if (info?.needsFile == true) NikDropdownMenuItem(text = { Text("Choose file") }, onClick = { close(); choose = true })
+                    else if (resume && controllable) NikDropdownMenuItem(text = { Text("Resume download") },
                         onClick = { close(); model.controlTransfer(request, true) })
-                    if (media != null && redownload != null) NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { close(); redownload(media) })
+                    if (info?.preparation == null && media != null && redownload != null) NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { close(); redownload(media) })
                     if (info?.seeders != null && info.status == DOWNLOADING)
                         Text("${info.seeders} seeders · ${info.leechers ?: 0} leechers", Modifier.padding(12.dp))
                     NikDropdownMenuItem(text = { Text("Delete download") }, onClick = {
@@ -241,6 +262,41 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
                     })
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun TorrentFileSelectionSheet(request: String, close: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalViewingOwner.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val files by produceState<List<TorrentFileChoice>?>(null, request, owner) {
+        value = withContext(Dispatchers.IO) {
+            TorrentOfflineDownloads.load(context, request.removePrefix(TorrentOfflineDownloads.PREFIX))
+                ?.takeIf { it.owner == owner }?.setup?.choices.orEmpty()
+        }
+    }
+    NikMenuSheet(true, close, title = "Choose file") {
+        if (files == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if (files.isNullOrEmpty()) Text("No files awaiting selection.")
+        error?.let { Text(it) }
+        files.orEmpty().forEach { file ->
+            SourcePickerButton("${torrentPreparationFileName(file.name)} · ${torrentSize(file.size)}", {
+                if (!busy && owner != null) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            TorrentOfflineDownloads.chooseFile(context, request, owner, file.index)
+                            close()
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { error = "Could not queue the file. Please try again." }
+                        finally { busy = false }
+                    }
+                }
+            }, Modifier.fillMaxWidth())
         }
     }
 }

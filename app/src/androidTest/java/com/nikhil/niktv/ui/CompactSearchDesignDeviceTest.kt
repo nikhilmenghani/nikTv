@@ -112,6 +112,9 @@ class CompactSearchDesignDeviceTest {
                 }
             } } }
             await("The real search window has laid out its history") { ready.get() && action("History title 1") != null }
+            for (label in listOf("All", "Movies", "Series", "Live TV")) {
+                assertNotNull("Choose $label before typing, including in Easy mode", node("Search type: $label"))
+            }
             val density = ins.targetContext.resources.displayMetrics.density
             val rowBefore = bounds(requireNotNull(action("History title 1")))
             val removeBefore = bounds(requireNotNull(action("Remove History title 1")))
@@ -147,7 +150,7 @@ class CompactSearchDesignDeviceTest {
                     bounds(requireNotNull(action("Choose category") ?: action("All categories"))))
                 ins.runOnMainSync { query.requestFocus() }
                 // The field, filters and first history target form the production focus path.
-                repeat(if (easy) 1 else 2) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+                repeat(2) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
                 await("Directional entry reaches the first recent query") { focused("History title 1") }
                 assertFalse("Directional search/history focus must not open the keyboard", SearchTestWindows.keyboardVisible(ins))
                 assertEquals("Focus border does not resize the first row", rowBefore, bounds(requireNotNull(action("History title 1"))))

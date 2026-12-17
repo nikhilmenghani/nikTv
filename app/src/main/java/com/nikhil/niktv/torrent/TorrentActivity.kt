@@ -182,7 +182,11 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                     model.dismissNotice()
                                 }
                             }
-                            val transferInfo = model.playingDownloadInfo(state)
+                            // Discard the previous request immediately while legacy metadata resolves.
+                            val transferKey by key(state.playing!!.url, state.downloads) {
+                                produceState<String?>(null) { value = model.playingDownloadKey(state) }
+                            }
+                            val transferInfo = transferKey?.let { state.downloadInfo[it] }
                             PlayerScreen(state.playing!!, if (offlineDownloadKey != null) ::finish else model::exitPlayer,
                                 model::retry, model::retryDecoder, model::retry,
                                 {}, model::nextEpisode, model::progress, playbackEngine = state.playbackEngine,
@@ -191,7 +195,9 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                 offlineDownloadPresent = transferInfo?.status == OfflineDownloadStatus.COMPLETE,
                                 offlineDownloadInProgress = transferInfo?.status in setOf(OfflineDownloadStatus.QUEUED, OfflineDownloadStatus.DOWNLOADING),
                                 offlineDownloadProgress = transferInfo?.percent?.div(100f),
-                                offlineDownloadProgressText = transferInfo?.progressLabel(),
+                                offlineDownloadProgressText = transferInfo?.takeIf { it.status == OfflineDownloadStatus.DOWNLOADING }
+                                    ?.progressLabel() ?: state.transfer?.takeIf { it.totalBytes > 0 && !state.playing!!.offlinePlayback }
+                                    ?.let { "Stream cache · ${torrentSize(it.downloadedBytes)} / ${torrentSize(it.totalBytes)}" },
                                 controlsTimeoutSeconds = controlsTimeout, onControlsTimeoutChanged = { seconds ->
                                     controlsTimeout = seconds
                                     lifecycleScope.launch { playerStore.setPlayerControlsTimeoutSeconds(seconds) }

@@ -5,6 +5,7 @@ import com.nikhil.niktv.data.*
 import com.nikhil.niktv.discovery.DiscoveryCard
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
@@ -31,6 +32,23 @@ internal fun torrentOfflineMediaId(card: DiscoveryCard, episode: TmdbEpisode?): 
         else "torrent:tmdb:movie:${card.id}"
 }
 
+/** A title identifies what to watch. The swarm and file index identify which bytes to save. */
+internal fun torrentFileVariant(hash: String?, input: String, index: Int): String {
+    val swarm = validatedTorrentHash(hash) ?: torrentMagnetHash(input)
+        ?: MessageDigest.getInstance("SHA-256").digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
+    return "$swarm:$index"
+}
+
+internal suspend fun matchingTorrentDownload(
+    entries: List<OfflineMediaDownload>, mediaId: String, variant: String,
+    legacyVariant: suspend (OfflineMediaDownload) -> String?
+): OfflineMediaDownload? {
+    val candidates = entries.filter { it.profileKey == TORRENT_OFFLINE_PROFILE && it.media.id == mediaId &&
+        it.requestId.startsWith(TorrentOfflineDownloads.PREFIX) }
+    return candidates.firstOrNull { it.torrentVariant == variant }
+        ?: candidates.firstOrNull { it.torrentVariant == null && legacyVariant(it) == variant }
+}
+
 internal fun torrentOfflineMatches(entry: OfflineMediaDownload, card: DiscoveryCard, episode: TmdbEpisode?): Boolean =
     entry.profileKey == TORRENT_OFFLINE_PROFILE && entry.media.id == torrentOfflineMediaId(card, episode) &&
         entry.catalogType == (if (card.series) CatalogType.SERIES else CatalogType.MOVIES)
@@ -44,19 +62,32 @@ internal object TorrentOfflineLibrary {
         .digest("${owner.accountId}|${owner.profileId}|$request".toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    suspend fun legacyVariant(context: Context, owner: UserScope, entry: OfflineMediaDownload): String? =
+        withContext(Dispatchers.IO) {
+            val job = TorrentOfflineDownloads.load(context, entry.requestId.removePrefix(TorrentOfflineDownloads.PREFIX))
+                ?.takeIf { it.owner == owner } ?: return@withContext null
+            torrentFileVariant(metadata(context, owner, entry)?.infoHash, job.source, job.fileIndex)
+        }
+
     suspend fun register(context: Context, owner: UserScope, handle: OfflineDownloadHandle,
         card: DiscoveryCard, episode: TmdbEpisode?, file: TorrentVideoFile, infoHash: String?, alternateTarget: AlternateSourceTarget? = null,
-        seriesChild: Boolean = false): OfflineMediaDownload = withContext(Dispatchers.IO) {
+        seriesChild: Boolean = false, torrentVariant: String? = null, onlyIfAbsent: Boolean = false): OfflineMediaDownload = withContext(Dispatchers.IO) {
         val metadata = torrentLibraryEntry(card, episode, file, infoHash)
         val title = if (episode == null) card.title else "${card.title} · S${episode.seasonNumber}:E${episode.episodeNumber} · ${episode.name.orEmpty()}"
         val media = card.media.copy(id = torrentOfflineMediaId(card, episode), title = title,
             logo = episode?.stillUrl ?: card.poster, command = null, externalTmdbId = card.id,
             seasonNumber = episode?.seasonNumber, episodeNumber = episode?.episodeNumber,
             episodeAirDate = episode?.airDate, description = episode?.overview ?: card.overview)
+        val profile = ProfileStore(context)
+        // A pre-variant torrent or managed series child may still own the plain title key.
+        val slot = if (seriesChild || handle.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) torrentVariant else {
+            val copies = profile.scoped(owner).offlineDownloads.first().filter { torrentOfflineMatches(it, card, episode) }
+            val server = copies.firstOrNull { !it.requestId.startsWith(TorrentOfflineDownloads.PREFIX) }
+            if (server != null) server.torrentVariant else if (copies.any { it.torrentVariant == null }) "server" else null
+        }
         val entry = OfflineMediaDownload(requestId = handle.requestId, downloadId = handle.downloadId, profileKey = TORRENT_OFFLINE_PROFILE,
             catalogType = if (card.series) CatalogType.SERIES else CatalogType.MOVIES, media = media,
-            series = card.media.takeIf { card.series }, fileType = handle.fileType, alternateTarget = alternateTarget)
-        val profile = ProfileStore(context)
+            series = card.media.takeIf { card.series }, fileType = handle.fileType, alternateTarget = alternateTarget, torrentVariant = slot)
         if (seriesChild) check(profile.registerSeriesEpisode(entry, owner)) { "This episode already has another download" }
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val metadataKey = key(owner, handle.requestId)
@@ -64,11 +95,11 @@ internal object TorrentOfflineLibrary {
         if (!seriesChild || !infoHash.isNullOrBlank() || !preferences.contains(metadataKey)) {
             check(preferences.edit().putString(metadataKey, json.encodeToString(metadata)).commit())
         }
-        if (!seriesChild) check(profile.upsertOfflineDownload(entry, owner))
+        if (!seriesChild) check(profile.upsertOfflineDownload(entry, owner, onlyIfAbsent = onlyIfAbsent))
         entry
     }
     suspend fun registerRaw(context: Context, owner: UserScope, handle: OfflineDownloadHandle,
-        file: TorrentVideoFile, infoHash: String?): OfflineMediaDownload = withContext(Dispatchers.IO) {
+        file: TorrentVideoFile, infoHash: String?, onlyIfAbsent: Boolean = false): OfflineMediaDownload = withContext(Dispatchers.IO) {
         val metadata = torrentLibraryEntry(file = file, infoHash = infoHash,
             titleFallback = file.name.substringAfterLast('/'))
         val media = MediaItem("torrent:raw:${infoHash.orEmpty()}:${file.index}",
@@ -77,8 +108,16 @@ internal object TorrentOfflineLibrary {
             catalogType = CatalogType.MOVIES, media = media, fileType = handle.fileType)
         check(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
             .putString(key(owner, handle.requestId), json.encodeToString(metadata)).commit())
-        check(ProfileStore(context).upsertOfflineDownload(entry, owner))
+        check(ProfileStore(context).upsertOfflineDownload(entry, owner, onlyIfAbsent = onlyIfAbsent))
         entry
+    }
+
+    suspend fun resolveMetadata(context: Context, owner: UserScope, entry: OfflineMediaDownload,
+        file: TorrentVideoFile, hash: String?) = withContext(Dispatchers.IO) {
+        val updated = requireNotNull(metadata(context, owner, entry)).copy(infoHash = hash,
+            fileName = file.name.substringAfterLast('/'), sizeBytes = file.sizeBytes)
+        check(context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString(key(owner, entry.requestId), json.encodeToString(updated)).commit())
     }
 
     suspend fun metadata(context: Context, owner: UserScope, entry: OfflineMediaDownload): TorrentLibraryEntry? = withContext(Dispatchers.IO) {

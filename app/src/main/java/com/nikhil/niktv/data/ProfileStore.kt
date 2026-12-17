@@ -590,6 +590,17 @@ class ProfileStore @JvmOverloads constructor(
     }
     /** Remove only the transfer handles confirmed by the user. A worker may
      * have registered other episodes or replaced the same title in the meantime. */
+    /** Resolve a placeholder only if its owner still has this request. Never replace a sibling release. */
+    internal suspend fun resolveTorrentEntry(owner: UserScope, request: String, variant: String, type: String) {
+        scopedPreferences(owner).editProfileMetadata { prefs ->
+            val current = decodeDownloads(prefs[offlineDownloadsKey])
+            val pending = current.single { it.requestId == request }
+            val resolved = pending.copy(torrentVariant = variant, fileType = type)
+            check(current.none { it.requestId != request && it.key == resolved.key }) { "This file is already in Downloads" }
+            prefs[offlineDownloadsKey] = Json.encodeToString(current.map { if (it.requestId == request) resolved else it })
+        }
+    }
+
     suspend fun removeOfflineDownloads(entries: List<OfflineMediaDownload>, scope: UserScope?): List<OfflineMediaDownload> {
         val expected = entries.associateBy { it.key }
         var removed = emptyList<OfflineMediaDownload>()

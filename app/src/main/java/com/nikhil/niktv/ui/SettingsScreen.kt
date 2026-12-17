@@ -770,7 +770,7 @@ internal fun ModernSettingsScreen(
                     onOpen = openSettingsSearch, clear = { searchEditorRequester.requestFocus(); changeSettingsQuery("") },
                     submit = { rememberSettingsQuery() }, dockRequester = searchDockRequester,
                     editorRequester = searchEditorRequester,
-                    showKeyboardOnEntry = !restoringSearchResults,
+                    showKeyboardOnEntry = !restoringSearchResults && !settingsIsTv && LocalView.current.isInTouchMode,
                     modifier = Modifier.widthIn(max = if (settingsSearchOpen) 680.dp else 400.dp)
                         .fillMaxWidth(if (settingsSearchOpen || !compactSettingsHeader) 1f else .72f)
                         .onGloballyPositioned {

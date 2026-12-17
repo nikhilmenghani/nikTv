@@ -82,6 +82,9 @@ class CollectionSearchNavigationDeviceTest {
             await("Search receives initial focus") { focused("Search titles") }
             assertFalse("Focus does not open keyboard", keyboard())
             key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Search expands with a read-only filter") { node("Close search") != null && focused("Search titles") }
+            assertFalse("Opening the filter with a remote should not start typing", keyboard())
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Explicit activation starts editing") { editable() != null && keyboard() }
             assertTrue(checkNotNull(editable()).performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
                 Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Test") }))

@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 class SearchLayoutPreferencesTest {
     private val context get() = RuntimeEnvironment.getApplication()
     @Before fun reset() { context.getSharedPreferences("niktv_ui_preferences", Context.MODE_PRIVATE).edit().clear().commit() }
-    @Test fun existingDevicesKeepModernSearch() { assertTrue(SearchLayoutPreferences.modern(context)) }
+    @Test fun defaultIsDedicatedSearch() { assertFalse(SearchLayoutPreferences.modern(context)) }
     @Test fun legacyChoicePersistsAndCanBeReverted() {
         SearchLayoutPreferences.setModern(context, false)
         assertFalse(SearchLayoutPreferences.modern(context))

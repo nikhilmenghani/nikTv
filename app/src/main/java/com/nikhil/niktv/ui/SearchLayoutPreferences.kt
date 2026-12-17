@@ -9,7 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 internal object SearchLayoutPreferences {
     private const val KEY = "modern_menu_search"
     private fun prefs(context: Context) = context.getSharedPreferences("niktv_ui_preferences", Context.MODE_PRIVATE)
-    fun modern(context: Context): Boolean = prefs(context).getBoolean(KEY, true)
+    fun modern(context: Context): Boolean = prefs(context).getBoolean(KEY, false)
     fun setModern(context: Context, enabled: Boolean) { prefs(context).edit().putBoolean(KEY, enabled).apply() }
 
     @Composable fun rememberModern(): Boolean {

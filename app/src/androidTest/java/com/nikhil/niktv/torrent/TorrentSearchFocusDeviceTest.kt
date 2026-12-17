@@ -7,6 +7,7 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -24,6 +25,40 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 class TorrentSearchFocusDeviceTest {
+    @Test fun touchActivationOpensKeyboard() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(true)
+            val expanded = mutableStateOf(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                if (expanded.value) TorrentTextField("", {}, "Search movies or series", Modifier.padding(top = 48.dp),
+                    androidx.compose.ui.text.input.KeyboardType.Text, activationRequest = 1, submit = {})
+                else androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    NikTvActionButton("Search", { expanded.value = true })
+                }
+            } } }
+            ins.waitForIdleSync()
+            val view = host.window.decorView
+            val time = SystemClock.uptimeMillis()
+            for (action in 0..1) {
+                val event = android.view.MotionEvent.obtain(time, SystemClock.uptimeMillis(), action,
+                    view.width / 2f, view.height / 2f, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }
+                try { ins.sendPointerSync(event) } finally { event.recycle() }
+            }
+            ins.waitForIdleSync()
+            assertTrue("Tap activated Search", expanded.value)
+            val until = SystemClock.uptimeMillis() + 6_000
+            while (SystemClock.uptimeMillis() < until) {
+                if (host.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) return
+                Thread.sleep(50)
+            }
+            fail("Touch activation did not open the keyboard")
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun arrowsExitReadOnlyFieldAndSecondOkReopensKeyboard() {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))
@@ -93,14 +128,14 @@ class TorrentSearchFocusDeviceTest {
                 Column(Modifier.padding(top = 48.dp)) {
                     TorrentTextField(value, { value = it }, "Search movies or series",
                         Modifier.focusRequester(field).onFocusChanged { if (it.isFocused) focusHistory += "field" },
-                        { submissions.incrementAndGet() })
+                        androidx.compose.ui.text.input.KeyboardType.Text, activationRequest = 1,
+                        submit = { submissions.incrementAndGet() })
                     NikTvActionButton("Next control", {}, Modifier.onFocusChanged { if (it.isFocused) focusHistory += "next" })
                 }
                 }
             } } }
             ins.waitForIdleSync()
-            ins.runOnMainSync { field.requestFocus() }
-            await("Field focused") { focused("field") }
+            await("Opening search via remote focuses the field") { focused("field") }
             assertFalse("Directional focus does not open IME", ime())
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Down exits the read-only editor") { focused("next") }

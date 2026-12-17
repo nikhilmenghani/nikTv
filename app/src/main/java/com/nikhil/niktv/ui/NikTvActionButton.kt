@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
  * FocusRequesters, widths/heights and content remain owned by each screen.
  */
 
-private enum class NikTvActionEmphasis {
+internal enum class NikTvActionEmphasis {
     PRIMARY,
     SECONDARY,
     TEXT
@@ -83,7 +83,7 @@ private fun Modifier.tvActionFocusability(enabled: Boolean): Modifier {
 }
 
 @Composable
-private fun NikTvActionSurface(
+internal fun NikTvActionSurface(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean,

@@ -60,6 +60,24 @@ class TorrentDownloadControlTest {
         return requireNotNull(TorrentOfflineDownloads.load(context, id))
     }
 
+    @Test fun backgroundPackPersistsChoicesAndRejectsAStaleWorker() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val old = saved()
+        val setup = TorrentDownloadSetup(false, null, null, null, false, null, null)
+        val job = old.copy(setup = setup, fileIndex = -1, sizeBytes = 0, bytes = 0)
+        TorrentOfflineDownloads.commitPreparation(context, old, job)
+        val files = listOf(TorrentVideoFile(1, "Show.S02E02.mp4", 101), TorrentVideoFile(3, "Show.S02E03.mp4", 103))
+        assertEquals(files.last(), setup.copy(season = 2, episode = 3).select(files))
+        assertNull(finishTorrentSetup(context, job, files, null))
+        val saved = requireNotNull(TorrentOfflineDownloads.load(context, job.id))
+        assertEquals("paused", saved.state)
+        assertTrue(TorrentOfflineDownloads.info(context, job.id).needsFile)
+        val choice = requireNotNull(saved.setup).choices.last()
+        assertEquals(files.last(), setup.copy(selected = choice).select(files))
+        assertTrue(runCatching { setup.copy(selected = choice).select(files.take(1)) }.isFailure)
+        assertTrue(runCatching { TorrentOfflineDownloads.commitPreparation(context, job, job) }.isFailure)
+    }
+
     @Test fun pausePersistsAndRejectsLateProgressOrCompletionWithoutDeletingPayload() {
         val context = RuntimeEnvironment.getApplication()
         val old = saved()

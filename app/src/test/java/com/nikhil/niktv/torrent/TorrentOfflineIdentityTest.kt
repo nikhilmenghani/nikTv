@@ -15,6 +15,21 @@ class TorrentOfflineIdentityTest {
         catalogType = if (card.series) CatalogType.SERIES else CatalogType.MOVIES,
         media = MediaItem(torrentOfflineMediaId(card, ep), card.title, null, null))
 
+    @Test fun progressAndResumeAreScopedToSwarmAndFileEvenForOldRecords() = kotlinx.coroutines.runBlocking {
+        val old = download(movie)
+        val a = torrentFileVariant("a".repeat(40), "", 0)
+        val b = torrentFileVariant("b".repeat(40), "", 0)
+        val other = old.copy(requestId = "torrent-download:second", torrentVariant = b)
+        val third = other.copy(requestId = "torrent-download:third", torrentVariant = torrentFileVariant("B".repeat(40), "", 1))
+        assertNull(matchingTorrentDownload(listOf(old), old.media.id, b) { a })
+        val rows = listOf(old, other, third)
+        assertEquals(3, rows.distinctBy { it.key }.size)
+        assertEquals(other, matchingTorrentDownload(rows, old.media.id, b) { a })
+        assertEquals(old, matchingTorrentDownload(rows, old.media.id, a) { a })
+        assertNull(matchingTorrentDownload(rows, old.media.id, a) { null })
+        assertEquals(b, torrentFileVariant(null, "magnet:?xt=urn:btih:" + "b".repeat(40), 0))
+    }
+
     @Test fun movieAndSeriesWithSameTmdbNumberNeverShareAFile() {
         assertFalse(torrentOfflineMatches(download(movie), series, episode))
         assertFalse(torrentOfflineMatches(download(series, episode), movie, null))

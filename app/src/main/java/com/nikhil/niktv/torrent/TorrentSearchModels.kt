@@ -59,8 +59,14 @@ internal data class TorrentSource(
     val key: String get() = addon?.id ?: detailUrl ?: infoHash.ifBlank { torrentUrl.orEmpty() }
     val source: String get() = addon?.url ?: magnetUri.ifBlank { torrentUrl ?: detailUrl.orEmpty() }
     val playable: Boolean get() = (addon != null || seeders > 0) && source.isNotBlank()
-    val availabilityLabel: String get() = if (addon?.url != null) "Direct video" else if (seeders < 0) "Peers checked on connection" else "$seeders seeders"
-    val sizeLabel: String get() = if (sizeBytes > 0) torrentSize(sizeBytes) else if (addon?.url != null) "Size not provided" else "Size checked on connection"
+    val availabilityLabel: String get() = if (addon?.url != null) "Direct video" else if (seeders < 0) "Peers checked on connection" else if (seeders == 1) "1 seeder" else "$seeders seeders"
+    val releaseDetails: String get() = listOfNotNull(quality ?: "Auto", sizeLabel, availabilityLabel, addon?.releaseOrigin).joinToString(" · ")
+    val sizeLabel: String get() = when {
+        sizeBytes >= (1L shl 30) && addon != null -> String.format(java.util.Locale.US, "%.2f GB", sizeBytes / 1073741824.0)
+        sizeBytes > 0 -> torrentSize(sizeBytes)
+        addon?.url != null -> "Size not provided"
+        else -> "Size checked on connection"
+    }
 }
 
 internal data class TorrentSearchSnapshot(

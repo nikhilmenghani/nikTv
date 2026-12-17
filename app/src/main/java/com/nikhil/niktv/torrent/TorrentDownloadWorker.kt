@@ -30,7 +30,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val jobId = inputData.getString(KEY_JOB) ?: return@withContext Result.failure()
-        val job = TorrentOfflineDownloads.claim(applicationContext, jobId, inputData.getLong(KEY_GENERATION, 0)) ?: return@withContext Result.failure()
+        var job = TorrentOfflineDownloads.claim(applicationContext, jobId, inputData.getLong(KEY_GENERATION, 0)) ?: return@withContext Result.failure()
         var engine: TorrentStreamEngine? = null
         var discardPartial = false
         var permitAcquired = false
@@ -55,12 +55,18 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             // Queued jobs may outlive a signed download URL. Resolve their stable
             // detail page only when the worker actually starts/retries.
             MyTorrentClubPreferences.load(applicationContext)
+            if (job.setup != null) setForeground(notification(job, 0, 0))
             val source = TorrentSearchRepository().resolveInput(job.source)
             val testOptions = regressionOptions.takeIf { BuildConfig.DEBUG && applicationContext.packageName.endsWith(".regression") }
             val running = TorrentStreamEngine(applicationContext, (testOptions ?: TorrentEngineOptions(downloadLimitBytesPerSecond = 512 * 1024)).copy(
-                cacheLimitBytes = job.sizeBytes, persistentCacheId = jobId, preserveCacheOnClose = true,
+                cacheLimitBytes = if (job.setup != null) Long.MAX_VALUE else job.sizeBytes, persistentCacheId = jobId, preserveCacheOnClose = true,
                 allowDownloadFiles = job.genericFile)).also { engine = it }
             val files = running.prepare(source)
+            if (job.setup != null) {
+                currentCoroutineContext().ensureActive()
+                job = finishTorrentSetup(applicationContext, job, files, running.sourceInfoHash)
+                    ?: return@withContext Result.success()
+            }
             val video = files.firstOrNull { it.index == job.fileIndex && it.name == job.fileName && it.sizeBytes == job.sizeBytes }
                 ?: files.singleOrNull { it.name == job.fileName && it.sizeBytes == job.sizeBytes }
                 ?: error("The chosen video is no longer present in this torrent")
@@ -134,10 +140,15 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
         val cancel = PendingIntent.getBroadcast(applicationContext, id.hashCode(), cancelIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val sizes = "${Formatter.formatFileSize(applicationContext, bytes)} / ${Formatter.formatFileSize(applicationContext, job.sizeBytes)}"
+        val status = when {
+            waiting -> "Waiting for a download slot"
+            job.setup != null -> "Preparing download…"
+            else -> "$sizes · $progress%"
+        }
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(if (waiting) "Queued · ${job.title}" else "Downloading ${job.title}")
-            .setContentText(if (waiting) "Waiting for the current download" else "$sizes · $progress%")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(if (waiting) "Waiting for the current download"
+            .setContentText(status)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (waiting || job.setup != null) status
                 else "$sizes · $progress%\n${Formatter.formatFileSize(applicationContext, speed)}/s · $seeders seeders · $leechers leechers (connected)"))
             .setOnlyAlertOnce(true).setOngoing(true)
             .setProgress(100, progress, progress == 0).addAction(0, "Cancel", cancel).build()
@@ -164,7 +175,11 @@ class TorrentDownloadCancelReceiver : BroadcastReceiver() {
                 try { com.nikhil.niktv.data.SeriesDownloadJobs.cancel(context, job.parentJobId, job.owner) }
                 catch (_: Exception) { /* Keep notification failures out of the app's uncaught handler. */ }
                 finally { pending.finish() }
-            } else TorrentOfflineDownloads.remove(context, TorrentOfflineDownloads.PREFIX + jobId) { pending.finish() }
+            } else try {
+                if (job != null) TorrentOfflineDownloads.cancel(context, TorrentOfflineDownloads.PREFIX + jobId, job.owner)
+            } catch (_: Exception) {
+                // The task may have been removed from Downloads while the notification was visible.
+            } finally { pending.finish() }
         }
     }
 }

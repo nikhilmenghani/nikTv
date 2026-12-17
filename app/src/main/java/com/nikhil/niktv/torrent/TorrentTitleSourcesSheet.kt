@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.window.DialogProperties
+import com.nikhil.niktv.data.OfflineDownloadStatus
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.launch
 
@@ -35,6 +36,32 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     options: (TorrentSource) -> Unit, sourceModifier: (TorrentSource) -> Modifier = { Modifier }) {
     val title = state.title ?: return
     val sources = state.sources ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val owner = LocalViewingOwner.current
+    val entries = remember(state.downloads, title.key, state.episode) {
+        state.downloads.filter { it.requestId.startsWith(TorrentOfflineDownloads.PREFIX) &&
+            (!title.series || state.episode != null) && torrentOfflineMatches(it, title, state.episode) }
+    }
+    val legacy by produceState(emptyMap<String, String>(), entries, owner) {
+        value = if (owner == null) emptyMap() else entries.filter { it.torrentVariant == null }.mapNotNull { entry ->
+            TorrentOfflineLibrary.legacyVariant(context, owner, entry)?.let { entry.requestId to it }
+        }.toMap()
+    }
+    val transfers = remember(entries, state.downloadInfo, legacy) {
+        entries.mapNotNull { entry ->
+            val variant = entry.torrentVariant ?: legacy[entry.requestId] ?: return@mapNotNull null
+            val info = state.downloadInfo[entry.key] ?: return@mapNotNull null
+            val label = info.preparation ?: when (info.status) {
+                OfflineDownloadStatus.COMPLETE -> "Downloaded"
+                OfflineDownloadStatus.DOWNLOADING -> "Downloading"
+                OfflineDownloadStatus.QUEUED -> "Queued"
+                OfflineDownloadStatus.PAUSED -> "Paused"
+                OfflineDownloadStatus.FAILED -> "Interrupted"
+                else -> return@mapNotNull null
+            }
+            variant to (label + if (info.status == OfflineDownloadStatus.COMPLETE) "" else info.percent?.let { " · ${it.toInt()}%" }.orEmpty())
+        }.groupBy { it.first.substringBefore(':') }
+    }
     val config = LocalConfiguration.current
     val short = config.screenHeightDp < 480
     val session = "${title.key}:${state.episode?.seasonNumber}:${state.episode?.episodeNumber}"
@@ -84,7 +111,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     val rowHeightPx = with(density) { rowHeight.roundToPx() }
     val textMeasurer = rememberTextMeasurer()
     val titleLabel = title.title + state.episode?.let { " · S${it.seasonNumber}:E${it.episodeNumber}" }.orEmpty()
-    val selectedLabel = picked?.let { "${it.title} · ${it.quality ?: "Auto"} · ${it.availabilityLabel}" }
+    val selectedLabel = picked?.let { "${it.title} · ${it.releaseDetails}" }
     val titleStyle = LocalTextStyle.current.copy(fontSize = 13.sp, lineHeight = 17.sp)
     val selectedStyle = LocalTextStyle.current.copy(fontSize = 12.sp, lineHeight = 16.sp)
     val emptyLabel = if (searching) "Results appear as each provider responds." else "Try another filter or refresh in Source options."
@@ -153,7 +180,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                 HorizontalDivider(color = Color(0xFF343945))
                 if (!short) Column(Modifier.fillMaxWidth()) {
                     Text(picked?.title ?: "Choose a source", fontSize = 12.sp, lineHeight = 16.sp, softWrap = true)
-                    picked?.let { Text("${it.quality ?: "Auto"} · ${it.availabilityLabel}",
+                    picked?.let { Text(it.releaseDetails,
                         fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE)) }
                 }
                 Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,7 +228,10 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                     }
                 }
                 itemsIndexed(rows, key = { _, source -> source.key }) { index, source ->
-                    TorrentSourceChoice(source, selected = source.key == picked?.key, recommended = source.key == best?.key,
+                    val variants = transfers[source.infoHash.lowercase()]
+                    val indexInPack = source.addon?.fileIndex
+                    val offline = variants?.singleOrNull { indexInPack == null || it.first.endsWith(":$indexInPack") }?.second
+                    TorrentSourceChoice(source, offline, selected = source.key == picked?.key, recommended = source.key == best?.key,
                         modifier = sourceModifier(source).height(rowHeight).focusRequester(sourceRequester(source.key))
                             .onPreviewKeyEvent { event ->
                                 val rowEnd = index % columns == columns - 1 || index == rows.lastIndex
@@ -276,17 +306,17 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
 }
 
 @Composable
-private fun TorrentSourceChoice(source: TorrentSource, selected: Boolean, recommended: Boolean,
+private fun TorrentSourceChoice(source: TorrentSource, offline: String?, selected: Boolean, recommended: Boolean,
     modifier: Modifier, select: () -> Unit, options: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val directionalInput = playerUsesDirectionalInput()
     val showFocus = focused && directionalInput
     val shape = RoundedCornerShape(12.dp)
-    val download = observedSourceDownloadBadge(listOfNotNull(source.source, source.infoHash, source.torrentUrl))
+    val download = observedSourceDownloadBadge(listOf(source.key))
     Surface(modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
         .remoteCombinedClickable(onClick = select, onLongClick = options,
             interactionSource = remember { MutableInteractionSource() }, showIndication = false)
-        .semantics { this.selected = selected; contentDescription = "${source.title}, ${source.quality ?: "Auto"}, ${source.availabilityLabel}" },
+        .semantics { this.selected = selected; contentDescription = "${source.title}, ${source.quality ?: "Auto"}, ${source.sizeLabel}, ${source.availabilityLabel}" },
         shape = shape, color = if (selected) Color(0xFF3B2730) else Color(0xFF272D39),
         border = BorderStroke(2.dp, when { showFocus -> Color.White; selected -> NikColors.primary; else -> Color(0xFF414B5D) })) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,11 +325,11 @@ private fun TorrentSourceChoice(source: TorrentSource, selected: Boolean, recomm
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(source.title, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
                     minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${source.quality ?: "Auto"} · ${source.sizeLabel} · ${source.availabilityLabel}",
+                Text(source.releaseDetails,
                     fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color(0xFFB8C0CE))
-                Text(download?.label ?: (if (recommended) "Recommended · " else "") + source.provider,
+                Text(offline ?: download?.label ?: (if (recommended) "Recommended · " else "") + source.provider,
                     fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (recommended || download != null) Color(0xFFAAE8D8) else Color(0xFFB8C0CE))
+                    color = if (recommended || offline != null || download != null) Color(0xFFAAE8D8) else Color(0xFFB8C0CE))
             }
         }
     }

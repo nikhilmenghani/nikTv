@@ -231,12 +231,17 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         fun publish(transfer: TorrentStreamStatus) {
             if (engine !== selected) return
             mutable.update { it.copy(transfer = transfer) }
-            mutable.value.title?.let { card ->
-                val media = mutable.value.episode?.let { episodeMedia(TorrentEpisodeTarget(card, it)) } ?: card.media
+            val current = mutable.value
+            // Metadata resolution is not a download. Only the durable queue reports
+            // offline progress. Even a fully cached stream can still be evicted.
+            val card = current.title
+            if (card != null && current.transferPurpose == TorrentTransferPurpose.STREAM &&
+                transfer.totalBytes > 0 && transfer.downloadedBytes > 0) {
+                val media = current.episode?.let { episodeMedia(TorrentEpisodeTarget(card, it)) } ?: card.media
                 com.nikhil.niktv.ui.MediaDownloadBadges.publish(owner, media,
                     com.nikhil.niktv.ui.mediaDownloadBadgeState(transfer.downloadedBytes, transfer.totalBytes,
-                        paused = transfer.backgroundPaused, warning = transfer.storageWarning),
-                    source = mutable.value.selectedSource?.infoHash)
+                        warning = transfer.storageWarning).copy(cached = true, complete = false),
+                    source = current.selectedSource?.key?.takeIf { it.isNotBlank() } ?: selected.sourceInfoHash)
             }
             downloaded.value = transfer.takeIf { it.totalBytes > 0 }?.let {
                 PlaybackDownloadedData(it.totalBytes, it.downloadedBytes,
@@ -281,17 +286,32 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         homeShelf(TmdbHomeSection.TRENDING_SERIES)
     }
 
-    fun query(value: String) { mutable.update { it.copy(query = value) } }
-    /** Enter the legacy search page without starting a provider or metadata request. */
+    fun query(value: String) {
+        val current = mutable.value
+        if (value == current.query) return
+        if (current.homeCollection != null || current.libraryPage != null || current.downloadsOpen) {
+            mutable.update { it.copy(query = value) }
+            return
+        }
+        job?.cancel(); generation++
+        mutable.update { it.copy(query = value, awaitingSubmit = true, titles = emptyList(),
+            directSources = null, loading = null, error = null) }
+    }
+
+    fun searchScope(surface: DashboardSurface, direct: Boolean = false) {
+        if (surface == DashboardSurface.MOVIES && !permitted(false) ||
+            surface == DashboardSurface.SERIES && !permitted(true)) return
+        job?.cancel(); generation++
+        mutable.update { it.copy(rootSurface = surface, series = surface == DashboardSurface.SERIES,
+            awaitingSubmit = true, advancedSearch = direct, directSources = null,
+            titles = emptyList(), loading = null, error = null) }
+    }
+    /** Enter the search page without starting a provider or metadata request. */
     fun beginSearchPage() {
         cancelLibraryMetadata(); job?.cancel(); generation++; pauseHomeLoading()
         mutable.update { it.copy(home = false, homeCollection = null, libraryPage = null, downloadsOpen = false,
             title = null, sources = null, directSources = null, titles = emptyList(), loading = null,
             error = null, returnFocus = null) }
-    }
-    fun advancedSearch(enabled: Boolean) {
-        job?.cancel(); generation++
-        mutable.update { it.copy(awaitingSubmit = true, advancedSearch = enabled, directSources = null, titles = emptyList(), loading = null, error = null) }
     }
     private fun permitted(series: Boolean): Boolean {
         val access = com.nikhil.niktv.data.ProfilePortalAccess
@@ -307,7 +327,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         job?.cancel(); generation++
         pauseHomeLoading()
         pendingResume = null; libraryPlayback = false
-        mutable.update { it.copy(awaitingSubmit = true, home = false, rootSurface = if (series) DashboardSurface.SERIES else DashboardSurface.MOVIES,
+        mutable.update { it.copy(awaitingSubmit = true, advancedSearch = false, home = false, rootSurface = if (series) DashboardSurface.SERIES else DashboardSurface.MOVIES,
             homeCollection = null, libraryPage = null, downloadsOpen = false, series = series, title = null,
             sources = null, directSources = null, query = "", error = null, titles = emptyList(), loading = null, returnFocus = null) }
         applyDiscoveryConfiguration(mutable.value.surface)
@@ -317,7 +337,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         cancelLibraryMetadata()
         job?.cancel(); generation++
         pendingResume = null; libraryPlayback = false
-        mutable.update { it.copy(awaitingSubmit = true, home = true, rootSurface = DashboardSurface.HOME, series = false,
+        mutable.update { it.copy(awaitingSubmit = true, advancedSearch = false, home = true, rootSurface = DashboardSurface.HOME, series = false,
             homeCollection = null, libraryPage = null, downloadsOpen = false, title = null, sources = null,
             titles = emptyList(), directSources = null, query = "", loading = null, error = null, returnFocus = null) }
         applyDiscoveryConfiguration(DashboardSurface.HOME)
@@ -327,7 +347,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         require(surface in discoveryConfigurations)
         cancelLibraryMetadata(); job?.cancel(); generation++; pauseHomeLoading()
         pendingResume = null; libraryPlayback = false
-        mutable.update { it.copy(awaitingSubmit = true, rootSurface = surface, home = surface == DashboardSurface.HOME,
+        mutable.update { it.copy(awaitingSubmit = true, advancedSearch = false, rootSurface = surface, home = surface == DashboardSurface.HOME,
             series = surface == DashboardSurface.SERIES, query = "", titles = emptyList(), title = null,
             homeCollection = null, libraryPage = null, downloadsOpen = false, sources = null, directSources = null,
             loading = null, error = null, returnFocus = "search") }
@@ -354,6 +374,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             withContext(Dispatchers.IO) { TorrentOfflineDownloads.migrateCompleted(getApplication(), captured) }
             refreshFileDownloads()
         } }
+    }
+    fun refreshTransfers() {
+        refreshFileDownloads()
+        OfflineDownloadSnapshots.requestRefresh()
     }
     private fun refreshFileDownloads() {
         val captured = owner ?: return
@@ -509,10 +533,20 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     /** Lookup and file validation precede any TMDB/provider network request. */
-    private suspend fun completedDownload(card: DiscoveryCard, episode: TmdbEpisode?): Pair<OfflineMediaDownload, String>? {
+    private suspend fun completedDownload(card: DiscoveryCard, episode: TmdbEpisode?, chosen: TorrentSource? = null): Pair<OfflineMediaDownload, String>? {
         val captured = owner ?: return null
         val entries = ProfileStore(getApplication()).scoped(captured).offlineDownloads.first()
             .filter { torrentOfflineMatches(it, card, episode) }
+            .filter { entry ->
+                if (chosen == null) true
+                else if (!entry.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) false
+                else {
+                    val hash = validatedTorrentHash(chosen.infoHash) ?: torrentMagnetHash(chosen.source) ?: return@filter false
+                    val variant = entry.torrentVariant ?: TorrentOfflineLibrary.legacyVariant(getApplication(), captured, entry)
+                    variant?.substringBefore(':') == hash && (chosen.addon?.fileIndex == null ||
+                        variant.substringAfter(':').toIntOrNull() == chosen.addon.fileIndex)
+                }
+            }
         return withContext(Dispatchers.IO) {
             entries.firstNotNullOfOrNull { entry -> OfflineMediaDownloads.playableUri(getApplication(), entry.requestId, entry.sourceUrl, entry.downloadId)?.let { entry to it } }
         }
@@ -948,6 +982,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         }
     }
     fun search() {
+        if (mutable.value.query.isBlank() || mutable.value.loading != null && !mutable.value.awaitingSubmit) return
         cancelLibraryMetadata()
         val current = mutable.value
         pauseHomeLoading()
@@ -1111,7 +1146,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 try {
                     val app = getApplication<Application>()
                     val existing = ProfileStore(app).scoped(captured).offlineDownloads.first()
-                        .firstOrNull { torrentOfflineMatches(it, card, episode) }
+                        .firstOrNull { !it.requestId.startsWith(TorrentOfflineDownloads.PREFIX) && torrentOfflineMatches(it, card, episode) }
                     if (existing != null && withContext(Dispatchers.IO) {
                         OfflineMediaDownloads.info(app, existing.requestId, existing.downloadId).status
                     } !in setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)) {
@@ -1237,7 +1272,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val card = current.title
         if (card == null) {
             launch("Checking offline copy…") { token ->
-                val offline = mutable.value.downloads.firstOrNull { it.media.id.startsWith("torrent:raw:${source.infoHash}:") }
+                val offline = mutable.value.downloads.firstOrNull { source.infoHash.isNotBlank() && it.media.id.startsWith("torrent:raw:${source.infoHash}:") &&
+                    (source.addon?.fileIndex == null || it.media.id.substringAfterLast(':').toIntOrNull() == source.addon.fileIndex) }
                 val uri = offline?.let { withContext(Dispatchers.IO) {
                     OfflineMediaDownloads.playableUri(getApplication(), it.requestId, it.sourceUrl, it.downloadId)
                 } }
@@ -1248,7 +1284,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
             return
         }
         launch("Checking offline copy…") { token ->
-            val offline = if (explicitSourceChoice) null else completedDownload(card, current.episode)
+            val offline = if (explicitSourceChoice) null else completedDownload(card, current.episode, source)
             if (token != generation) return@launch
             if (offline != null) playDownloadInternal(offline.first, offline.second, token, pendingResume?.positionMillis ?: 0L)
             else prepare(source.source)
@@ -1283,11 +1319,29 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         if (owner == null) { mutable.update { it.copy(error = "Open a profile before downloading.") }; return }
         val episode = mutable.value.episode
         if (card?.series == true && episode == null) return
-        cancelLibraryMetadata()
-        pendingResume = null
-        downloadTarget = TorrentDownloadTarget(card, episode, source)
-        mutable.update { it.copy(selectedSource = source, transferPurpose = TorrentTransferPurpose.DOWNLOAD, returnFocus = "source:${source.key}") }
-        prepare(source.source)
+        val captured = owner
+        val app = getApplication<Application>()
+        val cached = episodeCache.filterKeys { it.first == card?.id }.mapKeys { it.key.second }
+        val seasons = mutable.value.seasons
+        // Independent of navigation and playback. Leaving this screen cannot cancel the request.
+        if (mutable.value.sourcesOpen && mutable.value.transferPurpose == TorrentTransferPurpose.DOWNLOAD) {
+            dismissTorrentSources()
+        }
+        persistenceScope.launch {
+            val message = try {
+                val result = enqueueTorrentSource(app, captured, card, episode, source)
+                if (card?.series == true) runCatching { TorrentOfflineLibrary.rememberSequence(app, captured, card.id, seasons, cached) }
+                result
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { "Could not queue this download. Check Downloads and try again." }
+            withContext(Dispatchers.Main.immediate) {
+                if (viewModelScope.isActive) {
+                    mutable.update { it.copy(notice = message) }
+                    if (mutable.value.downloadsOpen) refreshFileDownloads()
+                    OfflineDownloadSnapshots.requestRefresh()
+                }
+            }
+        }
     }
     fun chooseSource(position: Long) {
         val current = mutable.value
@@ -1374,12 +1428,19 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         queueFile(selected, file, token, downloadTarget ?: return, false)
     }
 
-    fun playingDownloadInfo(snapshot: TorrentPortalState): OfflineDownloadInfo? {
+    suspend fun playingDownloadKey(snapshot: TorrentPortalState): String? {
         if (snapshot.transfer == null || snapshot.playing?.offlinePlayback != false) return null
+        val captured = owner ?: return null
+        val selected = engine ?: return null
+        val file = lastFile ?: return null
+        val input = lastSource ?: return null
+        val hash = selected.sourceInfoHash ?: snapshot.selectedSource?.infoHash.orEmpty()
         val identity = snapshot.title?.let { torrentOfflineMediaId(it, snapshot.episode) }
-            ?: "torrent:raw:${engine?.sourceInfoHash.orEmpty()}:${lastFile?.index}"
-        val entry = snapshot.downloads.firstOrNull { it.media.id == identity } ?: return null
-        return snapshot.downloadInfo[entry.key]
+            ?: "torrent:raw:$hash:${file.index}"
+        val source = snapshot.selectedSource?.let { torrentDownloadInput(it, input) } ?: input
+        return matchingTorrentDownload(snapshot.downloads, identity, torrentFileVariant(hash, source, file.index)) {
+            TorrentOfflineLibrary.legacyVariant(getApplication(), captured, it)
+        }?.key
     }
 
     private var savingStream = false
@@ -1409,7 +1470,11 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val resolved = requireNotNull(lastSource)
         val downloadSource = target.source?.let { torrentDownloadInput(it, resolved) } ?: resolved
         val identity = if (card == null) "torrent:raw:$metadataHash:${file.index}" else torrentOfflineMediaId(card, target.episode)
-        val existing = mutable.value.downloads.firstOrNull { it.media.id == identity && it.profileKey == TORRENT_OFFLINE_PROFILE }
+        val variant = torrentFileVariant(metadataHash, downloadSource, file.index)
+        val existing = if (!file.media) null else matchingTorrentDownload(
+            ProfileStore(app).scoped(captured).offlineDownloads.first(), identity, variant
+        ) { TorrentOfflineLibrary.legacyVariant(app, captured, it) }
+        if (token != generation || engine !== selected) return
         val priorFile = if (!file.media) withContext(Dispatchers.IO) {
             TorrentOfflineDownloads.files(app, captured).firstOrNull { it.identity == identity }
         } else null
@@ -1471,7 +1536,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 registration = when {
                     !file.media -> null
                     card == null -> TorrentOfflineLibrary.registerRaw(app, captured, handle!!, file, metadataHash)
-                    else -> TorrentOfflineLibrary.register(app, captured, handle!!, card, target.episode, file, metadataHash)
+                    else -> TorrentOfflineLibrary.register(app, captured, handle!!, card, target.episode, file, metadataHash,
+                        torrentVariant = if (existing == null) variant else existing.torrentVariant)
                 }
                 if (card?.series == true) TorrentOfflineLibrary.rememberSequence(app, captured, card.id, seasons, cachedSeasons)
             }
@@ -1783,7 +1849,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                 val transfer = prepared.engine.status.value
                 com.nikhil.niktv.ui.MediaDownloadBadges.publish(owner, episodeMedia(target),
                     com.nikhil.niktv.ui.mediaDownloadBadgeState(transfer.downloadedBytes, transfer.totalBytes, ready = true,
-                        paused = transfer.backgroundPaused, warning = transfer.storageWarning), source = prepared.source.infoHash)
+                        paused = transfer.backgroundPaused, warning = transfer.storageWarning), source = prepared.source.key)
                 mutable.update { it.copy(nextReady = true, nextFailed = false, nextStatus = "Next episode is buffered") }
                 if (mutable.value.advanceRequested) switchToPreparedNext()
             } catch (cancel: CancellationException) { throw cancel }
@@ -1864,7 +1930,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         planNextEpisode()
     }
     private fun stopNextPreparation() {
-        mutable.value.nextTarget?.let { com.nikhil.niktv.ui.MediaDownloadBadges.cached(owner, episodeMedia(it), source = nextPrefetchSourceKey ?: preparedNext?.source?.infoHash) }
+        mutable.value.nextTarget?.let { com.nikhil.niktv.ui.MediaDownloadBadges.cached(owner, episodeMedia(it), source = nextPrefetchSourceKey ?: preparedNext?.source?.key) }
         nextPrefetchSourceKey = null
         nextPrepareJob?.cancel(); nextPrepareJob = null
         preparedNext?.close(); preparedNext = null

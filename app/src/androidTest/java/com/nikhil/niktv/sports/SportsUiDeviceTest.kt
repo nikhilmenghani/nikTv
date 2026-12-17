@@ -107,10 +107,10 @@ class SportsUiDeviceTest {
                     assertTrue("Title fits between Back and Options", titleBounds.left >= backBounds.right)
                 }
                 screenshot("sports-header-${destination.name.lowercase()}")
+                assertNotNull(find(if (destination == SportsTab.HIGHLIGHTS) "Search highlights" else "Search sports"))
                 click("Sports options")
                 val refreshLabel = if (destination == SportsTab.HIGHLIGHTS) "Refresh highlights" else "Refresh sports"
                 await("Actions remain reachable on $destination") { find(refreshLabel) != null }
-                assertNotNull(find(if (destination == SportsTab.HIGHLIGHTS) "Search highlights" else "Search sports"))
                 if (destination == SportsTab.CATEGORIES) {
                     assertNotNull(find("Favourites"))
                     click("Add playlist")
@@ -294,24 +294,26 @@ class SportsUiDeviceTest {
                         streams = listOf(SportsStream("https://fixture.invalid/english", "English commentary"),
                             SportsStream("https://fixture.invalid/hindi", "Hindi commentary"))) }, play = { picked = it; model.value = model.value.copy(resolving = it) })
             } } }
-            await("Catalogue renders with the selected tab focused") { focused("Live Events") && find("India vs New Zealand") != null }
+            val phone = com.nikhil.niktv.discovery.usesDiscoveryPhoneLayout(activity.resources.configuration,
+                activity.isTvLikeDevice(activity.resources.configuration))
+            await("Catalogue renders with its header entry focused") {
+                focused(if (phone) "Sports options" else "Events") && find("India vs New Zealand") != null
+            }
             assertTrue("Browsing Sports keeps the display awake", activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
             assertEquals(-1, picked)
-            click("Sports options")
-            click("Search sports")
+            click(if (phone) "Search sports" else "Search")
             await("Search opens on explicit activation") { find("Find a team or event") != null }
-            fun editable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-                if (node == null) return null
-                if (node.isEditable) return node
-                for (i in 0 until node.childCount) editable(node.getChild(i))?.let { return it }
-                return null
+            if (!com.nikhil.niktv.ui.SearchTestWindows.keyboardVisible(instrumentation)) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             }
-            val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "India") }
-            await("Search field accepts input after the options menu closes") {
-                editable(instrumentation.uiAutomation.rootInActiveWindow)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) == true
+            await("OK on the search field accepts keyboard input") {
+                com.nikhil.niktv.ui.SearchTestWindows.keyboardVisible(instrumentation)
             }
+            instrumentation.sendStringSync("India")
             await("Search is local and filters events") { find("1 event") != null && find("United vs City") == null }
-            click("Close sports search")
+            if (com.nikhil.niktv.ui.SearchTestWindows.keyboardVisible(instrumentation))
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            click(if (phone) "Close sports search" else "Close search")
             click("India vs New Zealand")
             await("Compact stream cards appear") { find("English commentary") != null && find("Hindi commentary") != null }
             repeat(8) {

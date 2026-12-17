@@ -148,10 +148,15 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
             scroll.scrollToItem(0); previousCollection = state.collectionId; previousCatalogue = catalogue
         }
     }
-    LaunchedEffect(searchVisible) { if (compact && searchVisible) { withFrameNanos { }; runCatching { search.requestFocus() } } }
+    BackHandler(searchVisible && state.selected == null) { searchVisible = false; query = "" }
+    val scopeFocus = remember { FocusRequester() }
+    val scopes = remember(state.sections) { (listOf("All highlights") + state.sections.map { it.title }).distinct() }
+    var selectedScope by rememberSaveable(searchVisible, state.collectionId) { mutableStateOf(scopes.first()) }
+    val activeScope = selectedScope.takeIf { searchVisible && it in scopes } ?: scopes.first()
     val visible = remember(state.videos, query) { state.videos.filter { it.title.contains(query.trim(), true) } }
-    val sections = remember(state.sections, state.videos, query) {
+    val sections = remember(state.sections, state.videos, query, activeScope) {
         state.sections.ifEmpty { listOf(CricketVideoSection(null, "Featured highlights", state.videos)) }
+            .filter { activeScope == scopes.first() || it.title == activeScope }
             .map { section -> section.copy(videos = section.videos.filter { it.title.contains(query.trim(), true) }) }
             .filter { it.videos.isNotEmpty() }
     }
@@ -204,15 +209,15 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
         if (state.loading) SportsLoading("Loading cricket videos")
         if (state.selected == null) state.error?.let { SportsFailure(it, refresh) }
         if (state.configured) {
-            if (compact && searchVisible) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(search).onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
-                    runCatching { entry.requestFocus() }.getOrDefault(false)
-                } else false
-            }, singleLine = true, label = { Text("Find a team or video") })
+            if (compact && searchVisible) com.nikhil.niktv.discovery.PortalSearchField(query, { query = it },
+                "Find a team or video", Modifier.fillMaxWidth().focusRequester(search),
+                androidx.compose.ui.text.input.KeyboardType.Text, activationRequest = 1, submit = {})
+            if (searchVisible && state.collectionId == null) com.nikhil.niktv.discovery.components.PortalSearchScopes(
+                scopes, activeScope, selectedFocus = scopeFocus) { selectedScope = it }
             if (state.collectionId == null) {
                 if (!state.loading && state.error == null && sections.isEmpty()) SportsEmpty("No matching videos", "Try another team or refresh the catalogue.")
                 key(state.region, state.appVersion) { CricketVideoRows(sections, state.preparingId, Modifier.weight(1f), compact,
-                    if (searchVisible) search else if (compact) menuFocus else contentUp, entry, requesters,
+                    if (searchVisible) scopeFocus else if (compact) menuFocus else contentUp, entry, requesters,
                     onFocused = { lastFocusKey = it }, selectCollection = selectCollection, play = play) }
             } else {
                 if (!state.loading && state.error == null && visible.isEmpty()) SportsEmpty("No matching videos", "Try another team or refresh this category.")

@@ -13,6 +13,7 @@ import com.nikhil.niktv.data.*
 import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -192,7 +193,10 @@ class TorrentOfflineDownloadDeviceTest {
 
     @Test fun twoNativeEpisodeWorkersPublishAndDecodeWithoutAWindow() = checkEpisodeWorkers(headless = true)
 
-    private fun checkEpisodeWorkers(headless: Boolean) = runBlocking {
+    @Test fun separateReleasesOfOneMovieCanPauseAndResumeIndependently() =
+        checkEpisodeWorkers(headless = true, sameTitle = true)
+
+    private fun checkEpisodeWorkers(headless: Boolean, sameTitle: Boolean = false) = runBlocking {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
         val args = InstrumentationRegistry.getArguments()
@@ -203,14 +207,22 @@ class TorrentOfflineDownloadDeviceTest {
         descriptors.forEach { assertTrue("Install both generated descriptors before running this test", it.isFile) }
         if (!headless) (context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
             .setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
-        val owner = UserScope("series-native-fixture", "parallel-owner")
+        val owner = UserScope("series-native-fixture", if (sameTitle) "multi-release" else "parallel-owner")
+        val movie = com.nikhil.niktv.discovery.DiscoveryCard(47, false, "Fixture movie")
+        val entries = mutableListOf<OfflineMediaDownload>()
+        if (sameTitle) {
+            val store = ProfileStore(context)
+            store.removeOfflineDownloads(store.scoped(owner).offlineDownloads.first(), owner)
+        }
+        val hashes = mutableListOf<String>()
         val trace = java.util.concurrent.CopyOnWriteArrayList<String>()
         val settings = TorrentEngineOptions(discovery = false, peerHost = "127.0.0.1", peerPort = port!!,
             allowLocalDescriptor = true, downloadLimitBytesPerSecond = 256 * 1024, trace = { trace.add(it) })
         val videos = descriptors.map { descriptor ->
             val probe = TorrentStreamEngine(context, settings)
-            try { probe.prepare(descriptor.toURI().toString()).single() }
-            finally { probe.closeAndAwait() }
+            try {
+                probe.prepare(descriptor.toURI().toString()).single().also { hashes += requireNotNull(probe.sourceInfoHash) }
+            } finally { probe.closeAndAwait() }
         }
         val handles = mutableListOf<OfflineDownloadHandle>()
         var host: PlaybackFixtureHostActivity? = null
@@ -223,9 +235,43 @@ class TorrentOfflineDownloadDeviceTest {
             val directory = "NikTV/Fixture-owner/Torrents/Generated-series/Season 01"
             descriptors.forEachIndexed { index, descriptor ->
                 val video = videos[index]
-                handles += TorrentOfflineDownloads.enqueue(context, "series-fixture-${index + 1}", "Fixture episode ${index + 1}",
+                val identity = if (sameTitle) torrentOfflineMediaId(movie, null) else "series-fixture-${index + 1}"
+                val variant = torrentFileVariant(hashes[index], "", video.index)
+                if (sameTitle) assertNull(matchingTorrentDownload(entries, identity, variant) {
+                    TorrentOfflineLibrary.legacyVariant(context, owner, it)
+                })
+                if (sameTitle && index == 1) {
+                    // Exercise Download for later without opening the torrent on the UI path.
+                    val source = TorrentSource(hashes[index], movie.title, descriptor.toURI().toString(),
+                        null, 0, 1, "1080p", "Fixture")
+                    assertEquals("Added to Downloads.", enqueueTorrentSource(context, owner, movie, null, source))
+                    val library = ProfileStore(context).scoped(owner).offlineDownloads
+                    val added = library.first().single { it.requestId != handles.first().requestId }
+                    handles += OfflineDownloadHandle(added.requestId, fileType = added.fileType)
+                    entries += added
+                    assertEquals("Already in Downloads.", enqueueTorrentSource(context, owner, movie, null, source))
+                    kotlinx.coroutines.withTimeout(30_000) {
+                        library.first { rows -> rows.any { it.requestId == added.requestId && it.torrentVariant == variant } }
+                    }
+                    return@forEachIndexed
+                }
+                handles += TorrentOfflineDownloads.enqueue(context, identity, "Fixture episode ${index + 1}",
                     descriptor.toURI().toString(), video.index, video.name, video.sizeBytes, owner,
                     destinationPath = directory, publicationName = "S01E0${index + 1} - Generated fixture.mp4")
+                // First emulate an older installation, then save a second release on the new version.
+                if (sameTitle) entries += TorrentOfflineLibrary.register(context, owner, handles.last(), movie, null,
+                    video, hashes[index], torrentVariant = variant.takeIf { index > 0 })
+            }
+            if (sameTitle) {
+                val saved = ProfileStore(context).scoped(owner).offlineDownloads.first()
+                assertEquals(2, saved.map { it.key }.distinct().size)
+                videos.forEachIndexed { index, video ->
+                    val match = matchingTorrentDownload(saved, torrentOfflineMediaId(movie, null),
+                        torrentFileVariant(hashes[index], "", video.index)) {
+                        TorrentOfflineLibrary.legacyVariant(context, owner, it)
+                    }
+                    assertEquals(handles[index].requestId, match?.requestId)
+                }
             }
             // This condition cannot pass with the old single download permit.
             await("Both episode transfers advance concurrently before either finishes", 60_000) {
@@ -295,8 +341,10 @@ class TorrentOfflineDownloadDeviceTest {
                 context.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
                     android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!.use { cursor ->
                     assertTrue(cursor.moveToFirst())
-                    assertTrue(cursor.getString(0).contains("$directory/"))
-                    assertTrue(cursor.getString(1).startsWith("S01E0${index + 1}"))
+                    if (!sameTitle || index == 0) {
+                        assertTrue(cursor.getString(0).contains("$directory/"))
+                        assertTrue(cursor.getString(1).startsWith("S01E0${index + 1}"))
+                    } else assertTrue(cursor.getString(1).endsWith(".mp4"))
                 }
                 if (headless) {
                     val decoder = android.media.MediaMetadataRetriever()
@@ -386,6 +434,11 @@ class TorrentOfflineDownloadDeviceTest {
         } finally {
             TorrentDownloadWorker.regressionOptions = null
             host?.let { main { it.finish() } }
+            if (sameTitle) {
+                // Resolution replaces the temporary key with the confirmed swarm/file index.
+                val store = ProfileStore(context)
+                store.removeOfflineDownloads(store.scoped(owner).offlineDownloads.first(), owner)
+            }
             handles.forEach { TorrentOfflineDownloads.remove(context, it.requestId) }
         }
     }

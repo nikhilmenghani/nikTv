@@ -125,7 +125,14 @@ internal val LocalPortalSearchTrace = staticCompositionLocalOf<((String) -> Unit
         editing = true; editSession++
     }
     LaunchedEffect(activationRequest) {
-        if (activationRequest != activation.consumed && activationRequest > 0) activate()
+        if (activationRequest != activation.consumed && activationRequest > 0) {
+            // Expanding the menu via remote is navigation. Only an OK press on
+            // the field itself should start an editable session on TV.
+            if (television || !view.isInTouchMode) {
+                withFrameNanos { }
+                if (!editing) requester.requestFocus()
+            } else activate()
+        }
         activation.consumed = activationRequest
     }
     LaunchedEffect(editing, editSession) {
