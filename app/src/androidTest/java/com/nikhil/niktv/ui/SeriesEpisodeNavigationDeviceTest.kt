@@ -376,7 +376,7 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
-    @Test fun phoneEpisodeSearchStaysOpenAfterKeyboardHidesAndCanReopen() {
+    @Test fun phoneEpisodeSearchReturnsFocusWhenKeyboardHidesAndCanReopen() {
         val series = MediaItem("phone-search-series", "Phone search series", null, null)
         val state = NikTvState(selectedSeries = series, selectedType = CatalogType.SERIES,
             items = (1..520).map { MediaItem("phone-$it", "Phone episode $it", null, null, seasonNumber = 1, episodeNumber = it) },
@@ -411,12 +411,15 @@ class SeriesEpisodeNavigationDeviceTest {
                 (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
             }
-            await("Phone keyboard hides") { !keyboardVisible() }
-            assertNotNull("Phone search remains expanded", find { it.isEditable })
-            activate("Close episode search")
-            await("Phone search closes explicitly") { find { it.isEditable } == null }
+            await("IME dismissal closes transient search and returns to its trigger") {
+                !keyboardVisible() && find { it.isEditable } == null && focused("Search episodes")
+            }
             activate("Search episodes")
-            await("Phone search opens again") { find { it.isEditable } != null }
+            await("Phone search opens again with keyboard") { find { it.isEditable } != null && keyboardVisible() }
+            activate("Close episode search")
+            await("Explicit close returns to the same trigger") {
+                find { it.isEditable } == null && focused("Search episodes")
+            }
         } finally { finishHost(activity) }
     }
 
@@ -1057,8 +1060,7 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
-    @Test fun tmdbEpisodeSearchSurvivesKeyboardDismissalAndBackClosesItExplicitly() {
-        val context = instrumentation.targetContext
+    @Test fun tmdbEpisodeSearchRestoresTriggerAndKeepsDpadNavigationAfterReopening() {
         val card = DiscoveryCard(0, true, "Phone TMDB search fixture")
         val state = DiscoveryState(profile = "fixture-only", detail = card,
             details = DiscoveryDetails(card, seasons = listOf(1)), season = 1,
@@ -1092,21 +1094,25 @@ class SeriesEpisodeNavigationDeviceTest {
                 (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
                     .hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
             }
-            await("Keyboard is dismissed") { !keyboardVisible() }
-            assertNotNull("Keyboard dismissal preserves the search field", find { it.isEditable })
+            await("Keyboard dismissal restores the TMDB search trigger") {
+                !keyboardVisible() && find { it.isEditable } == null && focused("Search episodes")
+            }
+            NavigationAuditEvidence.capture("tmdb-phone-episode-search-keyboard-dismissed")
+            activate("Search episodes")
+            await("TMDB search reopens with its keyboard") { find { it.isEditable } != null && keyboardVisible() }
             val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "15") }
             assertTrue(find { it.isEditable }!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
-            await("Local search still filters after keyboard dismissal") { label("1 match in loaded episodes") != null }
-            NavigationAuditEvidence.capture("tmdb-phone-episode-search-keyboard-dismissed")
+            await("Local search filters after reopening") { label("1 match in loaded episodes") != null }
             instrumentation.setInTouchMode(false)
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Field Up reaches the search button above it") { focused("Search episodes") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Toolbar Down reaches the expanded field") { find { it.isEditable && it.isFocused } != null }
+            // D-pad navigation deliberately keeps the editor read-only until OK.
+            await("Toolbar Down reaches the expanded field") { focused("15") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("Field Down enters the filtered episode") { focused("Phone TMDB episode 15") }
             key(KeyEvent.KEYCODE_DPAD_UP)
-            await("First episode Up returns to the field above it") { find { it.isEditable && it.isFocused } != null }
+            await("First episode Up returns to the field above it") { focused("15") }
             NavigationAuditEvidence.capture("tmdb-phone-episode-search-dpad-restored")
             instrumentation.runOnMainSync {
                 (activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
@@ -1114,7 +1120,7 @@ class SeriesEpisodeNavigationDeviceTest {
             }
             await("Keyboard is hidden before the explicit search Back") { !keyboardVisible() }
             key(KeyEvent.KEYCODE_BACK)
-            await("Back explicitly closes search") { find { it.isEditable } == null && label("Search episodes") != null }
+            await("Back explicitly closes search") { label("Clear episode search") == null && focused("Search episodes") }
             activate("Search episodes")
             await("Search can be reopened with its previous query") { find { it.isEditable && it.text?.toString() == "15" } != null }
             activate("Clear episode search")

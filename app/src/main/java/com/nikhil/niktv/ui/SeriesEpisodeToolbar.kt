@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
@@ -79,7 +80,6 @@ internal fun SeriesEpisodeToolbar(
     var jumpOpen by remember { mutableStateOf(false) }
     var pendingJump by remember { mutableStateOf<Int?>(null) }
     var hadJump by remember { mutableStateOf(false) }
-    var restoreLayoutFocus by remember { mutableStateOf(false) }
     val selectedSort = remember { FocusRequester() }
     val host = LocalView.current
     var hadSortPopup by remember { mutableStateOf(false) }
@@ -113,15 +113,9 @@ internal fun SeriesEpisodeToolbar(
             }
         }
     }
-    LaunchedEffect(listView) {
-        if (restoreLayoutFocus) {
-            withFrameNanos { }
-            runCatching { sortRequester.requestFocus() }
-            restoreLayoutFocus = false
-        }
-    }
     fun selectLayout(value: Boolean) {
-        if (value != listView) { beforeAction(); restoreLayoutFocus = true; onListView(value) }
+        // The sort menu already returns focus when its window closes.
+        if (value != listView) { beforeAction(); onListView(value) }
     }
     val controlSize = com.nikhil.niktv.discovery.detailActionSize()
     val searchWidth by animateDpAsState(if (searchOpen && !compact) 220.dp + controlSize + 8.dp else controlSize,
@@ -362,9 +356,12 @@ internal fun SeriesEpisodeSearchField(value: String, change: (String) -> Unit, c
     clear: (() -> Unit)? = null, activate: (() -> Unit)? = null) {
     var focused by remember { mutableStateOf(false) }
     var editorFocused by remember { mutableStateOf(false) }
+    val editor = remember { FocusRequester() }
+    val trailing = remember { FocusRequester() }
+    val directional = playerUsesDirectionalInput()
     Surface(Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp), color = Color(0xFF171B23),
         border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF454B58))) {
-        BasicTextField(value, change, modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus; editorFocused = it.isFocused }
+        BasicTextField(value, change, modifier.fillMaxSize().focusRequester(editor).onFocusChanged { focused = it.hasFocus; editorFocused = it.isFocused }
             // Fire TV's floating keyboard need not publish IME insets. Consume
             // its Back sequence before the IME can move focus to another control.
             .onPreInterceptKeyBeforeSoftKeyboard { event ->
@@ -374,7 +371,10 @@ internal fun SeriesEpisodeSearchField(value: String, change: (String) -> Unit, c
                 } else false
             }
             .onPreviewKeyEvent {
-                if (readOnly && editorFocused && activate != null && it.type == KeyEventType.KeyUp &&
+                if (readOnly && editorFocused && it.key == Key.DirectionRight) {
+                    if (it.type == KeyEventType.KeyDown) trailing.requestFocus()
+                    true
+                } else if (readOnly && editorFocused && activate != null && it.type == KeyEventType.KeyUp &&
                     it.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) { activate(); true } else false
             },
             readOnly = readOnly, singleLine = true, textStyle = MaterialTheme.typography.bodySmall.copy(color = Color.White),
@@ -389,11 +389,15 @@ internal fun SeriesEpisodeSearchField(value: String, change: (String) -> Unit, c
                         if (value.isEmpty()) Text(placeholder, color = Color(0xFF9CA3AF), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         input()
                     }
-                    if (clear != null && value.isNotEmpty()) IconButton(clear, Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Backspace, "Clear episode search", Modifier.size(18.dp))
-                    }
-                    else IconButton(close, Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Close, closeLabel, Modifier.size(18.dp))
+                    val clearAction = clear?.takeIf { value.isNotEmpty() }
+                    IconButton({
+                        if (clearAction == null) close() else {
+                            if (directional && !editorFocused) editor.requestFocus()
+                            clearAction()
+                        }
+                    }, Modifier.size(32.dp).focusRequester(trailing).focusProperties { left = editor }) {
+                        if (clearAction != null) Icon(Icons.Default.Backspace, "Clear episode search", Modifier.size(18.dp))
+                        else Icon(Icons.Default.Close, closeLabel, Modifier.size(18.dp))
                     }
                 }
             })

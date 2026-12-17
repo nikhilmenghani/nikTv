@@ -102,8 +102,11 @@ class CompactSearchDesignDeviceTest {
         try {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().onGloballyPositioned { ready.set(true) }) {
-                    DiscoverySearchContent(state.value, {}, {}, {}, {}, {},
-                        useRecent = { opened.incrementAndGet() },
+                    DiscoverySearchContent(state.value, {}, {}, {}, { state.value = state.value.copy(searchQuery = it) }, {},
+                        useRecent = {
+                            opened.incrementAndGet()
+                            state.value = state.value.copy(searchQuery = it.query)
+                        },
                         deleteRecent = { recent ->
                             removed.incrementAndGet()
                             state.value = state.value.copy(recentSearches = state.value.recentSearches.filterNot { it.key == recent.key })
@@ -144,6 +147,13 @@ class CompactSearchDesignDeviceTest {
                 await("The selected category receives native entry focus") { focused("All categories") }
                 assertFalse("Opening a category picker must not activate its search keyboard", SearchTestWindows.keyboardVisible(ins))
                 NavigationAuditEvidence.capture("compact-search-category-$landscape-open")
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                await("Up through category search reaches Close") { focused("Close category picker") }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Down through search restores the chosen category") { focused("All categories") }
+                assertFalse("Moving through a field never starts editing", SearchTestWindows.keyboardVisible(ins))
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 await("Back returns to the category trigger") { node("Close category picker") == null && categoryFocused() }
                 assertEquals("The category trigger keeps its geometry", categoryBounds,
@@ -175,6 +185,12 @@ class CompactSearchDesignDeviceTest {
                 await("Touching a query invokes only its search action") { opened.get() == 1 }
                 assertEquals("Selecting a query does not delete another row", 1, removed.get())
                 assertFalse("History touch actions must not open an unrelated keyboard", SearchTestWindows.keyboardVisible(ins))
+                await("Selected recent query has a clear action") { action("Clear search") != null }
+                tap(bounds(requireNotNull(action("Clear search"))))
+                await("Clearing returns to history") { state.value.searchQuery.isEmpty() && action("History title 2") != null }
+                assertFalse("Clearing does not open the keyboard", SearchTestWindows.keyboardVisible(ins))
+                assertEquals(1, opened.get())
+                assertEquals(1, removed.get())
             }
         } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
     }

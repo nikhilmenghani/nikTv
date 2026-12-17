@@ -186,8 +186,11 @@ class SearchLayoutDeviceTest {
                 await("Left exits the returned editor to Search") { focused("Search") }
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                 await("Right returns to read-only editor in layout $layout") {
-                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className == "android.widget.EditText" &&
-                        !SearchTestWindows.keyboardVisible(instrumentation)
+                    // After IME teardown the window's findFocus can be stale even
+                    // when the editor itself reports native focus. Check the same
+                    // field as on submit, plus both sources of keyboard visibility.
+                    editor()?.let { it.isFocused && it.className == "android.widget.EditText" } == true &&
+                        !WindowInsetsVisible(host)
                 }
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                 await("Right exits the editor to X") { focused("Close search") }
@@ -773,7 +776,11 @@ class SearchLayoutDeviceTest {
         }
     }
 
-    @Test fun deletingRecentSearchKeepsFocusOnReplacementOrPreviousRow() {
+    @Test fun deletingRecentSearchKeepsFocusOnReplacementOrPreviousRow() = exerciseHistory(false)
+
+    @Test fun clearingSelectedRecentSearchKeepsEditorFocus() = exerciseHistory(true)
+
+    private fun exerciseHistory(clearQuery: Boolean) {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))
         val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
@@ -788,7 +795,19 @@ class SearchLayoutDeviceTest {
             searchOpen = true, searchType = SearchContentType.ALL, recentSearches = history))
         val query = AtomicReference<FocusRequester>()
         val opened = AtomicInteger()
+        val previousLayout = SearchLayoutPreferences.modern(context)
+        val frames = java.util.concurrent.CopyOnWriteArrayList<String>()
+        fun recordFocus(view: android.view.View) {
+            if (view is ViewRootForTest) {
+                val focus = view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
+                    .firstOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }
+                frames.add(if (focus?.config?.getOrNull(SemanticsProperties.EditableText) != null)
+                    "editor" else focus?.config?.getOrNull(SemanticsProperties.ContentDescription).toString())
+            }
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) recordFocus(view.getChildAt(i))
+        }
         try {
+            if (clearQuery) SearchLayoutPreferences.setModern(context, false)
             if (!context.isTvLikeDevice(context.resources.configuration))
                 instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
             instrumentation.setInTouchMode(false)
@@ -796,8 +815,16 @@ class SearchLayoutDeviceTest {
                 DiscoverySearchScreen(state.value, {}, {}, {}) {
                     val queryFocus = LocalDiscoverySearchQueryFocus.current
                     SideEffect { query.set(queryFocus) }
-                    DiscoverySearchContent(state.value, {}, setType = {}, setCategory = {}, setQuery = {},
-                        search = {}, useRecent = { opened.incrementAndGet() }, deleteRecent = { recent ->
+                    DiscoverySearchContent(state.value, {}, setType = {}, setCategory = {},
+                        setQuery = {
+                            if (clearQuery && it.isEmpty()) recordFocus(host.window.decorView)
+                            state.value = state.value.copy(searchQuery = it, searchResults = emptyList())
+                        },
+                        search = {}, useRecent = {
+                            opened.incrementAndGet()
+                            state.value = state.value.copy(searchQuery = it.query, searchResults = listOf(
+                                MediaItem("movie", "Recent result", null, null, searchResultType = SearchContentType.MOVIES)))
+                        }, deleteRecent = { recent ->
                             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                                 state.value = state.value.copy(recentSearches = state.value.recentSearches
                                     .filterNot { it.key == recent.key })
@@ -822,6 +849,26 @@ class SearchLayoutDeviceTest {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             }
             await("History receives focus") { focused("Recent fixture 1") }
+            if (clearQuery) {
+                fun editorFocused() = find(root()) { it.className == "android.widget.EditText" && it.isFocused } != null
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Recent query populated") { state.value.searchQuery == history.first().query && editorFocused() }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Right reaches X") { focused("Clear search") }
+                val observer = host.window.decorView.viewTreeObserver
+                val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+                    if (state.value.searchQuery.isEmpty()) recordFocus(host.window.decorView)
+                    true
+                }
+                instrumentation.runOnMainSync { observer.addOnPreDrawListener(listener) }
+                try {
+                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                    await("Clear restores history and query focus") { label("Recent fixture 1") != null && editorFocused() }
+                    instrumentation.waitForIdleSync()
+                    assertTrue("Focus at clear and following frames: $frames", frames.size >= 2 && frames.all { it == "editor" })
+                } finally { instrumentation.runOnMainSync { observer.removeOnPreDrawListener(listener) } }
+                return
+            }
             for (index in 2..8) {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
                 await("Down reaches recent $index") { focused("Recent fixture $index") }
@@ -858,6 +905,7 @@ class SearchLayoutDeviceTest {
             assertTrue(state.value.recentSearches.isEmpty())
             assertEquals("Removing a recent entry must never execute its search", 0, opened.get())
         } finally {
+            if (clearQuery) SearchLayoutPreferences.setModern(context, previousLayout)
             instrumentation.runOnMainSync { host.finish() }
             currentHost = null
             instrumentation.setInTouchMode(true)

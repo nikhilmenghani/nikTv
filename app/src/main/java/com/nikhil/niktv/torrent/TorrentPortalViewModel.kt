@@ -1087,8 +1087,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         open(card, originKey, initialEpisode = watched, startPlayback = false)
     }
 
+    // Browsing a TMDB tile always opens details. Only Continue Watching
+    // (resumeLibrary) or an explicit source action may initiate playback.
     fun open(card: DiscoveryCard, originKey: String? = null, preferAlternate: Boolean = true,
-        initialEpisode: TmdbEpisode? = null, startPlayback: Boolean = true) {
+        initialEpisode: TmdbEpisode? = null, startPlayback: Boolean = false) {
         if (!permitted(card.series)) return
         job?.cancel(); generation++
         visibleEpisodeRows = emptyList(); forcedMetadata.clear()
@@ -1101,7 +1103,8 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val anchor = initialEpisode?.takeIf { card.series }
         mutable.update { it.copy(title = card, seasons = emptyList(), season = anchor?.seasonNumber,
             episodes = listOfNotNull(anchor), episode = anchor,
-            sources = null, loading = null, error = null, returnFocus = anchor?.let { "episode:${it.seasonNumber}:${it.episodeNumber}" },
+            sources = null, sourcesOpen = false, selectedSource = null, sourceSearchStopped = false,
+            loading = null, error = null, returnFocus = anchor?.let { "episode:${it.seasonNumber}:${it.episodeNumber}" },
             transferPurpose = TorrentTransferPurpose.STREAM) }
         if (!card.series) { if (startPlayback) findSources(preferAlternate) } else launch("Loading seasons…") { token ->
             val seasons = detailSeasonsLookup(card)
@@ -1239,7 +1242,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     fun sources() = findSources(preferAlternate = true)
 
     /** An explicit user choice bypasses alternate servers and searches torrents. */
-    fun torrentSources() = findSources(preferAlternate = false)
+    fun torrentSources() {
+        explicitSourceChoice = true
+        findSources(preferAlternate = false)
+    }
 
     fun showTorrentSources() {
         if (mutable.value.sources != null) mutable.update { it.copy(sourcesOpen = true) }
@@ -1277,7 +1283,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val episode = if (card.series && request.episode != null) TmdbEpisode(
             request.season ?: request.item.seasonNumber ?: 1, request.episode,
             request.item.title, request.item.description, request.item.episodeAirDate, request.item.logo) else null
-        if (current.title?.key != card.key) open(card, preferAlternate = false, initialEpisode = episode)
+        if (current.title?.key != card.key) open(card, preferAlternate = false, initialEpisode = episode, startPlayback = true)
         else if (episode != null && current.episode?.seasonNumber == episode.seasonNumber &&
             current.episode.episodeNumber == episode.episodeNumber && current.sources != null) showTorrentSources()
         else if (episode != null) this.episode(episode, preferAlternate = false)

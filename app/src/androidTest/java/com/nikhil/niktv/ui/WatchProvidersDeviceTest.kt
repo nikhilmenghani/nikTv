@@ -200,6 +200,7 @@ class WatchProvidersDeviceTest {
                     key(KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("Remote re-enters the tapped menu") { frames.focus in listOf("Home", "Movies") }
                     assertFalse("Remote flashed Back after touch: ${frames.history}", "Back" in frames.history)
+                    frames.assertStablePosition()
                 } finally { test.runOnMainSync { frames.dispose() } }
                 return
             }

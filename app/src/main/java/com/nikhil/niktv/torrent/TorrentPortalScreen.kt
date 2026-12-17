@@ -312,10 +312,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             browsingFeeds && !easy && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
                 runCatching { requester("home:hero").requestFocus() }.getOrDefault(false)
         }
-        return PortalMenuItem(surface.trialTitle(), icon, browseTab == surface, tab) {
-            // Between a standalone page and a feed the menu changes parents.
-            if (browsingFeeds) openRoot(surface) else handoff(key) { openRoot(surface) }
-        }
+        return PortalMenuItem(surface.trialTitle(), icon, browseTab == surface, tab) { openRoot(surface) }
     }
     fun openMyList() {
         searchOwnsFocus = false
@@ -473,10 +470,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     wideFeedTab(DashboardSurface.MOVIES, Icons.Default.Movie),
                     wideFeedTab(DashboardSurface.SERIES, Icons.Default.Tv),
                     PortalMenuItem("My List", Icons.Default.VideoLibrary, myListSelected,
-                        entryModifier("my-list-tab").focusProperties { if (myListSelected) down = requester("library-back") }) {
-                        // The library body can attach its own Back before the wide menu moves out of the feed.
-                        if (myListSelected) openMyList() else handoff("my-list-tab", ::openMyList)
-                    }).filterNot { it.label in blocked },
+                        entryModifier("my-list-tab").focusProperties { if (myListSelected) down = requester("library-back") },
+                        ::openMyList)).filterNot { it.label in blocked },
                 backModifier = if (state.title != null) entryModifier("details-back") else Modifier,
                 searchModifier = entryModifier("search"), searchOpen = searchExpanded && state.title == null,
                 openSearch = { if (state.title != null) { model.home(); search() } else if (searchExpanded) model.search() else search() },
@@ -493,10 +488,6 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 }, options = tools)
         }
     }
-    // The same header crosses feed/search slots without replacing its editor
-    // or focus targets when an inline query changes the content route.
-    val currentHeader by rememberUpdatedState(headerContent)
-    val header = remember { movableContentOf { currentHeader() } }
     CompositionLocalProvider(LocalPublishMobileGlassSource provides publishGlass,
         LocalPhoneBottomChromeHeight provides bottomChrome,
         LocalMobileGlassArtwork provides glassSource?.artwork,
@@ -514,12 +505,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         .focusProperties { canFocus = parking.canFocus }
         .onFocusChanged { parking.focusChanged(it.isFocused) }.focusTarget()
         .clearAndSetSemantics { hideFromAccessibility() })
-    Column(Modifier.fillMaxSize().then(if (state.title?.series == true) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier.safeDrawingPadding()).focusProperties {
+    TorrentPortalFrame(Modifier.fillMaxSize().then(if (state.title?.series == true) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier.safeDrawingPadding()).focusProperties {
         onEnter = {
             if (!searchOwnsFocus && entryPending && !requestRouteEntry()) cancelFocusChange()
         }
-    }.focusGroup()) {
-        if (!phone && state.title?.series != true && !browsingFeeds) header()
+    }.focusGroup(), overlayKey = state.surface.takeIf { browsingFeeds && !easy && !phone },
+        header = headerContent.takeUnless { phone || state.title?.series == true }) {
         val phoneDetails = phone && state.title != null
         Column(Modifier.weight(1f).fillMaxWidth()
             .padding(top = if (phone && state.title == null && !browsingFeeds && (easy || !myListSelected)) 64.dp else 0.dp)
@@ -695,7 +686,6 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         presentation = { presentedCard = it }, contentFocused = feedFocused,
                         popup = browseMenu || categories || configure || manual || libraryOptions != null || sourceOptions != null || alternateOptions != null,
                         nativeFocusRestorer = homeFocusRestorer, carousel = homeHeroes,
-                        header = header.takeUnless { phone },
                         reduceMotion = reduceMotion)
                     }
                 } else {
@@ -1061,7 +1051,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 else preferred?.let { requester("title:${it.key}") }, requester("home:dock"), entryModifier("my-list-tab"))
         }
     if (phone && state.title == null) Box(Modifier.align(Alignment.TopCenter)
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { header() }
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { headerContent() }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
     }

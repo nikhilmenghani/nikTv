@@ -66,6 +66,9 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
     val scope = rememberCoroutineScope()
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = filtered.indexOfFirst { it.id in selected }.coerceAtLeast(0))
     val search = remember { FocusRequester() }
+    val clearQuery = remember { FocusRequester() }
+    val refreshFocus = remember { FocusRequester() }
+    val arrangeFocus = remember { FocusRequester() }
     val save = remember { FocusRequester() }
     val cancel = remember { FocusRequester() }
     val subcategoriesFocus = remember { FocusRequester() }
@@ -79,12 +82,15 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
     }
     var lastFocused by rememberSaveable(profile, type) { mutableStateOf<String?>(null) }
     var focusJob by remember { mutableStateOf<Job?>(null) }
-    var entered by remember(profile, type) { mutableStateOf(false) }
+    // Choose once. A catalogue arriving late must not override navigation in the sheet.
+    val initialTarget = remember(profile, type) {
+        val first = filtered.firstOrNull { it.id in selected } ?: filtered.firstOrNull()
+        first?.let { requesters[it.id] } ?: cancel
+    }
     var editing by remember { mutableStateOf(false) }
     var refreshRequested by remember { mutableStateOf(false) }
     val refreshing = (profile to type) in state.categoryRefreshes
     var searchFocused by remember { mutableStateOf(false) }
-    var initialFocusHandled by remember(profile, type) { mutableStateOf(false) }
     LaunchedEffect(editing) {
         if (editing) {
             focusJob?.cancel()
@@ -107,14 +113,19 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
         if (filtered.isEmpty()) save.requestFocus()
         else focusCategory(filtered.indexOfFirst { it.id == lastFocused }.takeIf { it >= 0 } ?: 0)
     }
-    LaunchedEffect(raw.isNotEmpty(), type) {
-        withFrameNanos { }
-        if (raw.isNotEmpty() && !entered) {
-            entered = true
-            focusCategory(filtered.indexOfFirst { it.id in selected }.coerceAtLeast(0))
-        } else if (raw.isEmpty()) cancel.requestFocus()
+    val footerUp = Modifier.onPreviewKeyEvent {
+        if (it.type != KeyEventType.KeyDown || it.key != Key.DirectionUp) false else {
+            if (filtered.isEmpty()) search.requestFocus() else enterGrid()
+            true
+        }
     }
-    LaunchedEffect(query) { focusJob?.cancel(); if (filtered.isNotEmpty()) grid.scrollToItem(0) }
+    var previousQuery by remember(profile, type) { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (previousQuery == query) return@LaunchedEffect
+        previousQuery = query
+        focusJob?.cancel()
+        if (filtered.isNotEmpty()) grid.scrollToItem(0)
+    }
     DisposableEffect(Unit) { onDispose { focusJob?.cancel() } }
     BackHandler(editing) { editing = false; keyboard?.hide(); search.requestFocus() }
 
@@ -132,19 +143,8 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
         Surface(modifier = Modifier.fillMaxSize(),
             color = Color.Transparent,
             contentColor = Color.White) {
-            Column(Modifier.fillMaxSize().focusProperties {
-                onEnter = {
-                    if (!initialFocusHandled && television) {
-                        initialFocusHandled = true
-                        val first = filtered.firstOrNull { it.id in selected } ?: filtered.firstOrNull()
-                        val target = first?.let { requesters[it.id] } ?: cancel
-                        if (!runCatching { target.requestFocus() }.getOrDefault(false)) {
-                            initialFocusHandled = false
-                            cancelFocusChange()
-                        }
-                    }
-                }
-            }.focusGroup().then(if (!television) Modifier.safeDrawingPadding() else Modifier).imePadding()
+            Column(Modifier.fillMaxSize().initialFocusEntry(initialTarget, enabled = playerUsesDirectionalInput())
+                .then(if (!television) Modifier.safeDrawingPadding() else Modifier).imePadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -154,8 +154,10 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                             style = MaterialTheme.typography.labelMedium, color = Color(0xFFB6BAC5))
                     }
                     refresh?.let { reload ->
-                        IconButton(onClick = { refreshRequested = true; reload() }, enabled = !refreshing,
-                            modifier = Modifier.size(48.dp).remoteFocusFrame(RoundedCornerShape(12.dp))) {
+                        IconButton(onClick = { if (!refreshing) { refreshRequested = true; reload() } },
+                            modifier = Modifier.size(48.dp).focusRequester(refreshFocus)
+                                .semantics { if (refreshing) { disabled(); contentDescription = "Refreshing categories" } }
+                                .remoteFocusFrame(RoundedCornerShape(12.dp))) {
                             if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             else Icon(Icons.Default.Refresh, "Refresh categories")
                         }
@@ -164,7 +166,7 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                         Modifier.size(48.dp).focusRequester(subcategoriesFocus), contentPadding = PaddingValues(0.dp)) {
                         Icon(Icons.Default.AccountTree, "Choose channel subcategories")
                     }
-                    NikTvSecondaryActionButton({ arranging = true }, Modifier.size(48.dp), enabled = selected.size > 1,
+                    NikTvSecondaryActionButton({ arranging = true }, Modifier.size(48.dp).focusRequester(arrangeFocus), enabled = selected.size > 1,
                         contentPadding = PaddingValues(0.dp)) { Icon(Icons.Default.SwapVert, "Arrange categories") }
                 }
                 if (refreshRequested && !refreshing) state.error?.let {
@@ -172,6 +174,17 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                 }
                 // Focusing search with a remote does not summon the keyboard until Select.
                 val searchField: @Composable () -> Unit = {
+                    val aboveSearch = when {
+                        refresh != null -> refreshFocus
+                        type == CatalogType.LIVE_TV -> subcategoriesFocus
+                        selected.size > 1 -> arrangeFocus
+                        else -> null
+                    }
+                    val rightOfSearch = when {
+                        query.isNotEmpty() -> clearQuery
+                        filtered.isNotEmpty() -> bulk
+                        else -> null
+                    }
                     Surface(modifier = Modifier.pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -186,11 +199,21 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                             BasicTextField(query, { query = it }, singleLine = true, readOnly = television && !editing,
                                 modifier = Modifier.weight(1f).focusRequester(search)
                                     .onFocusChanged { searchFocused = it.isFocused; if (!it.isFocused) { editing = false; keyboard?.hide() } }
-                                    .focusProperties { up = cancel; right = bulk }
+                                    .focusProperties {
+                                        up = aboveSearch ?: FocusRequester.Cancel
+                                        right = rightOfSearch ?: FocusRequester.Cancel
+                                    }
                                     .onPreviewKeyEvent { event ->
                                         when {
+                                            !editing && event.key in listOf(Key.DirectionUp, Key.DirectionRight) -> {
+                                                // A read-only editor still consumes arrows for cursor movement.
+                                                if (event.type == KeyEventType.KeyDown) {
+                                                    (if (event.key == Key.DirectionUp) aboveSearch else rightOfSearch)?.requestFocus()
+                                                }
+                                                true
+                                            }
                                             event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && !editing -> {
-                                                if (inlineTools) enterGrid() else bulk.requestFocus(); true
+                                                if (inlineTools || filtered.isEmpty()) enterGrid() else bulk.requestFocus(); true
                                             }
                                             event.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter) && !editing -> {
                                                 if (event.type == KeyEventType.KeyUp) editing = true; true
@@ -202,14 +225,22 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, showKeyboardOnFocus = false),
                                 keyboardActions = KeyboardActions(onDone = { editing = false; keyboard?.hide(); enterGrid() }),
                                 decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search categories", color = Color(0xFFA7ABB5)); inner() } })
-                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Close, "Clear search") }
+                            if (query.isNotEmpty()) IconButton(onClick = {
+                                if (!searchFocused && !view.isInTouchMode) search.requestFocus()
+                                query = ""
+                            }, modifier = Modifier.size(40.dp).focusRequester(clearQuery).focusProperties {
+                                left = search
+                                right = if (filtered.isEmpty()) FocusRequester.Cancel else bulk
+                            }) { Icon(Icons.Default.Close, "Clear search") }
                         }
                     }
                 }
                 val bulkActions: @Composable () -> Unit = {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NikTvSecondaryActionButton(onClick = { draft = (selected + filtered.map { it.id }).toList() }, enabled = filtered.isNotEmpty(),
-                            modifier = Modifier.weight(1f).focusRequester(bulk).focusProperties { up = if (inlineTools) cancel else search; left = search; right = clear }
+                            modifier = Modifier.weight(1f).focusRequester(bulk).focusProperties {
+                                up = search; left = if (query.isNotEmpty()) clearQuery else search; right = clear
+                            }
                                 .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) { enterGrid(); true } else false }) {
                             Icon(Icons.Default.DoneAll, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                             Text(if (query.isBlank()) "Select all" else "Select results", maxLines = 1, style = MaterialTheme.typography.labelLarge)
@@ -265,10 +296,10 @@ internal fun CategoryManagerDialog(state: NikTvState, close: () -> Unit,
                 HorizontalDivider(color = Color.White.copy(alpha = .10f))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NikTvSecondaryActionButton(onClick = close, modifier = Modifier.weight(1f).focusRequester(cancel).focusProperties { right = save }
-                        .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) { enterGrid(); true } else false }) { Text("Cancel") }
+                        .then(footerUp)) { Text("Cancel") }
                     NikTvPrimaryActionButton(onClick = { applyFilters(mapOf(type to selected.toList())); close() },
                         modifier = Modifier.weight(1f).focusRequester(save).focusProperties { left = cancel }
-                            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) { enterGrid(); true } else false }) {
+                            .then(footerUp)) {
                         Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Save")
                     }
                 }

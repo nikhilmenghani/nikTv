@@ -105,6 +105,40 @@ class TorrentSourcePresentationTest {
         Dispatchers.resetMain()
         runBlocking { UserSyncStore.get(RuntimeEnvironment.getApplication()).disconnect() }
     }
+    @Test fun browsingWatchedMovieOpensDetailsAndWaitsForSources() = runTest(scheduler) {
+        val movie = DiscoveryCard(88, false, "Film", date = "2020-01-01")
+        val saved = torrentLibraryEntry(movie, null, TorrentVideoFile(2, "film.mkv", 90000),
+            "a".repeat(40), 25000, 80000)
+        data.value = TorrentPortalState(library = TorrentLibraryState(continueWatching = listOf(saved)),
+            sourcesOpen = true, selectedSource = source)
+        model.reopenTorrent = { error("Only Continue Watching should reopen a saved source") }
+        model.open(movie, "home:trending:${movie.key}")
+        scheduler.runCurrent()
+        assertEquals(movie, data.value.title)
+        assertNull(data.value.selectedSource)
+        assertFalse(data.value.sourcesOpen)
+        assertEquals(0, alternateCalls)
+        assertEquals(0, torrentCalls)
+        assertNull(data.value.error)
+        assertEquals(saved, data.value.library.continueWatching.single())
+        model.showTorrentSources()
+        scheduler.runCurrent()
+        assertTrue(data.value.sourcesOpen)
+        assertEquals(1, torrentCalls)
+        assertEquals(0, alternateCalls)
+    }
+
+    @Test fun explicitTorrentActionFromAnotherTileStillOpensItsSourcePicker() = runTest(scheduler) {
+        val movie = DiscoveryCard(89, false, "Other film", date = "2020-01-01")
+        data.value = TorrentPortalState(titles = listOf(movie))
+        model.searchTorrents(torrentAlternateRequest(movie))
+        scheduler.runCurrent()
+        assertEquals(movie, data.value.title)
+        assertTrue(data.value.sourcesOpen)
+        assertEquals(1, torrentCalls)
+        assertEquals(0, alternateCalls)
+    }
+
     @Test fun continueMovieReopensChosenMagnetAndOnlyOffersSearchOnRequest() = runTest(scheduler) {
         val hash = "a".repeat(40)
         val saved = torrentLibraryEntry(DiscoveryCard(88, false, "Film"), null,

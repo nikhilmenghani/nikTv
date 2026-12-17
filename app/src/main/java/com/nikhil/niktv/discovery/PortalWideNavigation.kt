@@ -23,6 +23,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.ui.StableTileFocusViewport
+import com.nikhil.niktv.ui.isTvLikeDevice
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 
 internal data class PortalMenuItem(val label: String, val icon: ImageVector, val selected: Boolean,
     val modifier: Modifier = Modifier, val click: () -> Unit)
@@ -38,6 +41,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
     val inlineSearchOpen = searchOpen && modernSearch
     val owner = remember { SharedDiscoveryHeader() }
+    val television = LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
     val backTarget = remember { FocusRequester() }
     val optionsTarget = remember { FocusRequester() }
     val closeTarget = remember { FocusRequester() }
@@ -112,7 +116,13 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                                     left = targets.getOrNull(index - 1) ?: if (openSearch != null) owner.searchRequester else backTarget,
                                     right = targets.getOrNull(index + 1) ?: optionsTarget)
                                     .focusProperties { canFocus = !inlineSearchOpen }
-                                    .semantics { contentDescription = item.label; role = Role.Tab; selected = item.selected }, onClick = item.click)
+                                    .semantics { contentDescription = item.label; role = Role.Tab; selected = item.selected }) {
+                                // A pointer can click a different tab while the remote still owns Home.
+                                val previous = owner.focusedTab
+                                owner.focusedTab = item.label
+                                if (television && previous != item.label) targets[index].requestFocus()
+                                item.click()
+                            }
                         }
                     }
                 }

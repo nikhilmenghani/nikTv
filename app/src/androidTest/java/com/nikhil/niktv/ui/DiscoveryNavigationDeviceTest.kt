@@ -171,14 +171,15 @@ class DiscoveryNavigationDeviceTest {
     @Test fun televisionLandingSkipsFocusedMetadataAndKeepsExplicitActionIdentity() = verifyTelevisionOpen(false)
     @Test fun recycledHomeOpenBackRestoresTheActualHeroAndDpadRows() = verifyTelevisionOpen(true)
     @Test fun sharedIptvMenuKeepsFocusOnEveryTabFrame() = verifyTelevisionOpen(true, switchTabs = true)
-    private fun verifyTelevisionOpen(recycled: Boolean, switchTabs: Boolean = false) {
+    @Test fun xtreamMenuKeepsFocusOnEveryTabFrame() = verifyTelevisionOpen(true, switchTabs = true, portalType = PortalType.XTREAM)
+    private fun verifyTelevisionOpen(recycled: Boolean, switchTabs: Boolean = false, portalType: PortalType = PortalType.STALKER) {
         wakeDisplay()
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))
         val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         fixtureHost = host
-        val profile = PortalProfile("TV landing fixture", "https://tv-landing.invalid", "")
+        val profile = PortalProfile("TV landing fixture", "https://tv-landing.invalid", "", portalType = portalType)
         val category = Category("tv-landing-category", "Fixture IPTV collection", CatalogType.MOVIES)
         val provider = MediaItem("tv-landing-provider", "Fixture IPTV title", null, "fixture-command", portalCategoryId = category.id)
         val providerLookups = java.util.concurrent.atomic.AtomicInteger()
@@ -270,6 +271,7 @@ class DiscoveryNavigationDeviceTest {
                         await("Activated $label") { frames.selected == label && frames.focus == label &&
                             vm.state.value.surface.trialTitle() == label }
                         assertFalse("IPTV $label drew Back: ${frames.history}", "Back" in frames.history)
+                        NavigationAuditEvidence.capture("iptv-${portalType.name}-$label")
                     }
                     repeat(2) {
                         activate(KeyEvent.KEYCODE_DPAD_RIGHT, "Movies")
@@ -288,10 +290,12 @@ class DiscoveryNavigationDeviceTest {
                         await("Tapped $label is displayed") { frames.selected == label && vm.state.value.surface.trialTitle() == label }
                         instrumentation.waitForIdleSync()
                         assertFalse("Tap on $label flashed Back: ${frames.history}", "Back" in frames.history)
+                        assertTrue("After tapping $label the focus stayed on ${frames.focus}", frames.focus == null || frames.focus == label)
                     }
                     key(KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("D-pad returns to tapped menu") { frames.focus in listOf("Home", "Movies") }
                     assertFalse("D-pad re-entry flashed Back", "Back" in frames.history)
+                    frames.assertStablePosition()
                 } finally { instrumentation.runOnMainSync { frames.dispose() } }
                 return
             }

@@ -76,15 +76,17 @@ class TorrentHeaderScrollDeviceTest {
                     val data = remember { TorrentHomeState(shelves = sections.mapIndexed { i, section ->
                         TorrentHomeShelf(section, listOf(DiscoveryCard(i + 1, section.series, "Tile $i", date = "2020-01-01")), loaded = true)
                     }) }
-                    TorrentHomeContent(data, TorrentLibraryState(),
-                        TorrentHomeActions({ _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> }),
-                        TorrentHomeFocus(::modifier, ::request, {}, { focus.set(it) }, { _, action -> action() }),
-                        null, Modifier.fillMaxSize(), TorrentDiscoveryConfiguration(sections, genres = false, providers = false),
-                        series = false, showLibrary = false, presentation = {}, contentFocused = true, popup = false, reduceMotion = true,
+                    TorrentPortalFrame(Modifier.fillMaxSize(), com.nikhil.niktv.model.DashboardSurface.HOME,
                         header = { PortalWideNavigation("Fixture", {}, {},
                             listOf(PortalMenuItem("Home", Icons.Default.Home, true) {}),
                             searchModifier = modifier("search"), openSearch = {},
-                            options = { PortalOptionsButton("More options", modifier = it, open = {}) }) })
+                            options = { PortalOptionsButton("More options", modifier = it, open = {}) }) }) {
+                        TorrentHomeContent(data, TorrentLibraryState(),
+                            TorrentHomeActions({ _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> }),
+                            TorrentHomeFocus(::modifier, ::request, {}, { focus.set(it) }, { _, action -> action() }),
+                            null, Modifier.fillMaxSize(), TorrentDiscoveryConfiguration(sections, genres = false, providers = false),
+                            series = false, showLibrary = false, presentation = {}, contentFocused = true, popup = false, reduceMotion = true)
+                    }
                 } }
             } }
             await("Hero and menu are attached") {

@@ -91,6 +91,129 @@ class DisplayOrderingDeviceTest {
     private fun host() = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
 
+    private fun hasFocus(label: String) = activeCompose { nodes -> nodes.any { node ->
+        node.config.getOrNull(SemanticsProperties.Focused) == true &&
+            (node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } ||
+                label in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
+    } }
+
+    @Test fun categoryArrivalDoesNotOverrideFooterNavigation() = emptyCategoryPicker(true)
+    @Test fun emptyCategoryFooterCanReachSearch() = emptyCategoryPicker(false)
+
+    @Test fun categoryRefreshKeepsItsButtonFocusedAndIgnoresRepeatClicks() {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val host = host()
+        val portal = PortalProfile("Refresh fixture", "https://order.invalid", "")
+        val movies = CatalogType.MOVIES
+        var state by mutableStateOf(NikTvState(savedProfile = portal, categoryManagerType = movies,
+            rawCategoriesByType = mapOf(movies to listOf(Category("a", "Action", movies)))))
+        var calls = 0
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CategoryManagerDialog(state, {}, {}, refresh = {
+                    calls++
+                    state = state.copy(categoryRefreshes = setOf(portal.cacheKey() to movies))
+                })
+            } } }
+            await("Entry on category") { hasFocus("Action") }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up reaches search") { find { it.isFocused && it.className == "android.widget.EditText" } != null }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up reaches refresh") { focused("Refresh categories") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Refresh retains focus") { focused("Refreshing categories") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            ins.waitForIdleSync()
+            assertEquals(1, calls)
+            ins.runOnMainSync { state = state.copy(categoryRefreshes = emptySet()) }
+            await("Refresh completes in place") { focused("Refresh categories") }
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+
+    private fun emptyCategoryPicker(load: Boolean) {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val host = host()
+        val portal = PortalProfile("Category fixture", "https://order.invalid", "")
+        var state by mutableStateOf(NikTvState(savedProfile = portal, categoryManagerType = CatalogType.MOVIES))
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CategoryManagerDialog(state, {}, {})
+            } } }
+            await("Empty categories focus Cancel") { hasFocus("Cancel") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Save reachable") { hasFocus("Save") }
+            if (load) {
+                ins.runOnMainSync { state = state.copy(rawCategoriesByType = mapOf(
+                    CatalogType.MOVIES to listOf(Category("a", "Action", CatalogType.MOVIES)))) }
+                await("Categories arrived") { find { it.text?.toString() == "Action" } != null }
+                ins.waitForIdleSync()
+                assertTrue("Loading stole Save focus", hasFocus("Save"))
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Up enters newly available categories") { hasFocus("Action") }
+            } else {
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Up escapes an empty category grid") {
+                    find { it.isFocused && it.className == "android.widget.EditText" } != null
+                }
+            }
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+
+    @Test fun newEpisodeRefreshDoesNotTakeFocusFromSort() {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val host = host()
+        fun episode(number: Int) = MediaItem("e$number", "Story $number", null, null,
+            seasonNumber = 1, episodeNumber = number)
+        var series by mutableStateOf(WatchedSeries("fixture", MediaItem("s", "Series", null, null),
+            newEpisodes = listOf(episode(2), episode(3))))
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                NewEpisodesSection(listOf(series), "fixture", emptyList(), false, { _, _ -> }, { _, _ -> },
+                    { _, _ -> }, {}, {})
+            } } }
+            await("Series action") { find { it.text?.toString() == "View episodes" } != null }
+            click("View episodes")
+            await("First episode receives entry") { hasFocus("Story 3") }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Sort receives focus") { hasFocus("Latest first") }
+            ins.runOnMainSync { series = series.copy(newEpisodes = listOf(episode(1)) + series.newEpisodes) }
+            await("Updated count") { find { it.text?.toString() == "3 unwatched" } != null }
+            SystemClock.sleep(250)
+            assertTrue("Refreshing episodes stole sort focus", hasFocus("Latest first"))
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+
+    @Test fun backFromNewEpisodesReturnsToTheSameSeriesAction() {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val host = host()
+        val shows = (1..5).map { n ->
+            WatchedSeries("fixture", MediaItem("s$n", "Show $n", null, null),
+                newEpisodes = listOf(MediaItem("e$n", "Story $n", null, null, episodeNumber = 1)))
+        }
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                NewEpisodesSection(shows, "fixture", emptyList(), true, { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {})
+            } } }
+            await("See all action") { find { it.text?.toString() == "See all (5)" } != null }
+            click("See all (5)")
+            await("Group list entry") { hasFocus("Play latest") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Episodes action") { hasFocus("View episodes") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            ins.waitForIdleSync()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Episodes of second series") { hasFocus("Story 2") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to View episodes") { hasFocus("View episodes") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Reopening still selects second series") { hasFocus("Story 2") }
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+
     @Test fun remoteMoveRetainsItemFocusAtBothBoundariesAndBackUnwinds() {
         require(ins.targetContext.packageName.endsWith(".regression"))
         val host = host()

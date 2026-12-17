@@ -51,13 +51,9 @@ internal fun PlayerLiveScheduleSummary(
     val entries = listOfNotNull(current?.let { "NOW" to it }) + next.map { "NEXT" to it }
     val expandRequester = remember { FocusRequester() }
     val closeRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(100L)
-        runCatching { expandRequester.requestFocus() }
-    }
-
     NikChoiceSheet(onDismissRequest = onDismiss,
-        modifier = Modifier.widthIn(min = if (compact) 250.dp else 310.dp, max = if (compact) 310.dp else 400.dp),
+        modifier = Modifier.widthIn(min = if (compact) 250.dp else 310.dp, max = if (compact) 310.dp else 400.dp)
+            .initialFocusEntry(expandRequester, enabled = playerUsesDirectionalInput()),
         properties = DialogProperties(usePlatformDefaultWidth = true),
         title = {
             Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
@@ -96,7 +92,7 @@ internal fun PlayerLiveScheduleSummary(
             NikTvTextActionButton(
                 onClick = onExpand,
                 modifier = Modifier.focusRequester(expandRequester)
-                    .focusProperties { right = closeRequester }
+                    .focusProperties { left = closeRequester }
                     .playerControlFocus(RoundedCornerShape(12.dp)) {},
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Full guide") }
@@ -105,7 +101,7 @@ internal fun PlayerLiveScheduleSummary(
             NikTvTextActionButton(
                 onClick = onDismiss,
                 modifier = Modifier.focusRequester(closeRequester)
-                    .focusProperties { left = expandRequester }
+                    .focusProperties { right = expandRequester }
                     .playerControlFocus(RoundedCornerShape(12.dp)) {},
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Close") }

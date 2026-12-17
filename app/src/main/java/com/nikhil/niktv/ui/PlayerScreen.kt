@@ -4038,12 +4038,8 @@ internal fun PlayerMoreOptionsDialog(
         (configuration.screenHeightDp * if (compactLandscape) .55f else .68f).dp
     val closeRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        delay(100L)
-        runCatching { closeRequester.requestFocus() }
-    }
-
     NikChoiceSheet(onDismissRequest = onDismiss,
+        modifier = Modifier.initialFocusEntry(closeRequester, enabled = playerUsesDirectionalInput()),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Playback information", color = Color.White)

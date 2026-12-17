@@ -659,9 +659,11 @@ internal fun DiscoverySearchContent(
                             val clear: () -> Unit = {
                                 searchEditing = false
                                 keyboard?.hide()
-                                if (inlineHeader != null || easy && remoteNavigationActive) searchRequester.requestFocus()
+                                // X disappears with the query. Transfer focus while both targets
+                                // still exist so the header cannot take it for an intermediate frame.
+                                restoreQueryFocus = false
+                                if (remoteNavigationActive && !queryFocused) searchRequester.requestFocus()
                                 setQuery("")
-                                restoreQueryFocus = inlineHeader == null && (!easy || !remoteNavigationActive)
                             }
                             val clearModifier = Modifier
                                     .width(controlHeight)
@@ -1309,8 +1311,8 @@ private fun SearchCategoryPickerContent(
     val columns = if (isTv || configuration.screenWidthDp >= 700) 2 else 1
     val keyboard = LocalSoftwareKeyboardController.current
     val searchRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    val closeRequester = remember { FocusRequester() }
+    val clearRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val optionRequesters = remember(options) { options.associate { it.id to FocusRequester() } }
     val filteredOptions = remember(options, categoryQuery) {
@@ -1320,16 +1322,25 @@ private fun SearchCategoryPickerContent(
     val entryIndex = remember(filteredOptions, selectedCategoryId) {
         filteredOptions.indexOfFirst { it.id == selectedCategoryId }.takeIf { it >= 0 } ?: 0
     }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = entryIndex)
+    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = entryIndex)
+    // The selection is the initial destination only. Finishing an edit must
+    // leave the field focused until the user explicitly navigates down.
+    val entry = remember(contentType) {
+        filteredOptions.getOrNull(entryIndex)?.let { optionRequesters[it.id] } ?: searchRequester
+    }
+    var movement by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(filteredOptions, columns) { onDispose { movement?.cancel() } }
     fun requestOptionFocus(targetIndex: Int) {
+        movement?.cancel()
         val option = filteredOptions.getOrNull(targetIndex) ?: return
         val requester = optionRequesters.getValue(option.id)
         if (runCatching { requester.requestFocus() }.getOrDefault(false)) return
-        scope.launch {
+        movement = scope.launch {
             if (columns > 1) gridState.scrollToItem(targetIndex) else listState.scrollToItem(targetIndex)
-            repeat(5) { attempt ->
+            repeat(5) {
                 withFrameNanos { }
                 if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@launch
-                kotlinx.coroutines.delay(30L * (attempt + 1))
             }
         }
     }
@@ -1343,23 +1354,16 @@ private fun SearchCategoryPickerContent(
         keyboard?.hide()
         searchRequester.requestFocus()
     }
-    LaunchedEffect(remoteNavigationActive, selectedCategoryId, categoryQuery, categorySearchEditing, columns) {
-        if (!remoteNavigationActive || filteredOptions.isEmpty() || categorySearchEditing) return@LaunchedEffect
-        if (columns > 1) gridState.scrollToItem(entryIndex) else listState.scrollToItem(entryIndex)
-        withFrameNanos { }
-        val requester = optionRequesters.getValue(filteredOptions[entryIndex].id)
-        repeat(4) { attempt ->
-            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-            kotlinx.coroutines.delay(40L * (attempt + 1))
-        }
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = if (isTv) 22.dp else 18.dp, vertical = if (isTv) 18.dp else 8.dp)) {
+    Column(Modifier.fillMaxSize().initialFocusEntry(entry, enabled = remoteNavigationActive,
+        entryHandled = categorySearchEditing, fallback = searchRequester)
+        .padding(horizontal = if (isTv) 22.dp else 18.dp, vertical = if (isTv) 18.dp else 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Choose category", style = if (isTv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("${contentType.title} · ${options.size - 1} available", style = MaterialTheme.typography.bodySmall, color = SearchMuted)
             }
-            IconButton(onClick = close, modifier = Modifier.focusProperties { canFocus = false }) {
+            IconButton(onClick = close, modifier = Modifier.focusRequester(closeRequester)
+                .focusProperties { down = searchRequester }.remoteFocusFrame(CircleShape)) {
                 Icon(Icons.Default.Close, "Close category picker")
             }
         }
@@ -1374,11 +1378,18 @@ private fun SearchCategoryPickerContent(
                     down = filteredOptions.getOrNull(entryIndex)?.let { optionRequesters.getValue(it.id) } ?: FocusRequester.Default
                 }
                 .onFocusChanged {
+                    if (it.isFocused) movement?.cancel()
                     if (it.isFocused && !remoteNavigationActive) categorySearchEditing = true
                     if (!it.isFocused && categorySearchEditing) { categorySearchEditing = false; keyboard?.hide() }
                 }
                 .onPreviewKeyEvent { event ->
-                    if (!categorySearchEditing && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                    if (!categorySearchEditing && event.key == Key.DirectionUp) {
+                        if (event.type == KeyEventType.KeyDown) closeRequester.requestFocus()
+                        true
+                    } else if (!categorySearchEditing && event.key == Key.DirectionRight && categoryQuery.isNotEmpty()) {
+                        if (event.type == KeyEventType.KeyDown) clearRequester.requestFocus()
+                        true
+                    } else if (!categorySearchEditing && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                         if (filteredOptions.isNotEmpty()) requestOptionFocus(entryIndex)
                         true
                     } else if (!categorySearchEditing && event.type == KeyEventType.KeyUp && event.key in listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)) {
@@ -1395,7 +1406,12 @@ private fun SearchCategoryPickerContent(
             placeholder = { Text("Find a category") },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = if (categoryQuery.isNotEmpty()) {{
-                IconButton(onClick = { categoryQuery = "" }, modifier = Modifier.focusProperties { canFocus = false }) {
+                IconButton(onClick = {
+                    if (remoteNavigationActive) searchRequester.requestFocus()
+                    categoryQuery = ""
+                }, modifier = Modifier.focusRequester(clearRequester)
+                    .focusProperties { left = searchRequester; up = closeRequester }
+                    .remoteFocusFrame(CircleShape)) {
                     Icon(Icons.Default.Close, "Clear category search")
                 }
             }} else null,

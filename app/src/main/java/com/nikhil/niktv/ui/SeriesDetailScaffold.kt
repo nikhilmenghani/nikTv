@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
 
 /** Allows the shared artwork host to anchor its fade to the actual episode panel. */
 internal val LocalSeriesEpisodePanelTop = staticCompositionLocalOf<((Float) -> Unit)?> { null }
@@ -110,15 +111,17 @@ internal fun SeriesSearchKeyboardDismiss(editing: Boolean, close: () -> Unit) {
     val visible = WindowInsets.isImeVisible
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     val view = androidx.compose.ui.platform.LocalView.current
-    var shown by remember { mutableStateOf(false) }
-    var editingWindowLost by remember { mutableStateOf(false) }
+    var shown by remember(editing) { mutableStateOf(false) }
+    var editingWindowLost by remember(editing) { mutableStateOf(false) }
     val currentClose by rememberUpdatedState(close)
     LaunchedEffect(editing, visible, windowFocused) {
-        if (!editing) {
-            shown = false
-            editingWindowLost = false
-        } else if (visible) shown = true
+        if (!editing) return@LaunchedEffect
+        if (visible) shown = true
         else if (shown || (windowFocused && editingWindowLost)) {
+            // The IME can briefly report hidden (even with zero insets) while
+            // reopening. A visibility reversal or explicit exit cancels this
+            // effect. Back, X and floating keyboard returns stay immediate.
+            if (shown) delay(120)
             shown = false
             editingWindowLost = false
             currentClose()

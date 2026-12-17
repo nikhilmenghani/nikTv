@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -28,7 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.nikhil.niktv.model.*
-import kotlinx.coroutines.delay
 
 private val EpisodeSurface = Color(0xFF151720)
 private val EpisodeOutline = Color(0xFF2A2D36)
@@ -70,16 +70,15 @@ internal fun NewEpisodesSection(
 
     if (showAll || selectedKey != null) {
         val configuration = LocalConfiguration.current
-        val firstFocus = remember { FocusRequester() }
+        val empty = groups.isEmpty() || selectedKey != null && selected == null
+        // A new panel needs entry focus. Refreshing or reordering its data doesn't.
+        val firstFocus = remember(selectedKey, empty) { FocusRequester() }
+        var returnGroup by rememberSaveable(profileKey) { mutableStateOf<String?>(null) }
         var latestFirst by rememberSaveable(selectedKey) { mutableStateOf(true) }
         val orderedEpisodes = remember(selected?.episodes, latestFirst) {
             selected?.episodes.orEmpty().let { if (latestFirst) it.asReversed() else it }
         }
         fun back() { if (selectedKey != null && showAll) selectedKey = null else close() }
-        LaunchedEffect(selectedKey, selected?.episodes?.firstOrNull()?.id, groups.isEmpty()) {
-            delay(100)
-            runCatching { firstFocus.requestFocus() }
-        }
         NikContentSheet(onDismissRequest = ::back,
             properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = selectedKey == null || !showAll),
             sheetMaxWidth = 720.dp) {
@@ -87,7 +86,8 @@ internal fun NewEpisodesSection(
                     .heightIn(max = (configuration.screenHeightDp * .88f).dp),
             color = Color.Transparent,
             contentColor = Color.White) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.initialFocusEntry(firstFocus, enabled = playerUsesDirectionalInput()).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(selected?.watched?.series?.title ?: "New Episodes", color = Color.White,
                         style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -103,7 +103,7 @@ internal fun NewEpisodesSection(
                             Text(if (latestFirst) "Latest first" else "Earliest first", style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    if (selectedKey != null && selected == null || groups.isEmpty()) {
+                    if (empty) {
                         Text("You're all caught up.", color = Color.White, modifier = Modifier.padding(vertical = 20.dp))
                     } else if (selected != null) {
                         // Start at the new first episode after sorting; keep D-pad focus on the toggle.
@@ -127,16 +127,21 @@ internal fun NewEpisodesSection(
                                 }
                             }
                         }
-                    } else LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(3.dp)) {
-                        items(groups, key = { it.key }) { group ->
-                            NewEpisodeSeriesCard(group, { play(group, group.latest) }, { selectedKey = group.key },
-                                firstActionModifier = if (group.key == groups.first().key) Modifier.focusRequester(firstFocus) else Modifier)
+                    } else {
+                        val returnIndex = groups.indexOfFirst { it.key == returnGroup }
+                        LazyColumn(Modifier.weight(1f, fill = false), state = rememberLazyListState(returnIndex.coerceAtLeast(0)),
+                            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(3.dp)) {
+                            items(groups, key = { it.key }) { group ->
+                                NewEpisodeSeriesCard(group, { play(group, group.latest) },
+                                    { returnGroup = group.key; selectedKey = group.key },
+                                    firstActionModifier = if (returnIndex < 0 && group.key == groups.first().key) Modifier.focusRequester(firstFocus) else Modifier,
+                                    viewModifier = if (group.key == returnGroup) Modifier.focusRequester(firstFocus) else Modifier)
+                            }
                         }
                     }
                     NikTvSecondaryActionButton(
                         onClick = ::back,
-                        modifier = Modifier.fillMaxWidth().then(if (groups.isEmpty() || selectedKey != null && selected == null) Modifier.focusRequester(firstFocus) else Modifier)
+                        modifier = Modifier.fillMaxWidth().then(if (empty) Modifier.focusRequester(firstFocus) else Modifier)
                     ) { Text(if (selectedKey != null && showAll) "Back to series" else "Close") }
                 }
             }
@@ -150,7 +155,8 @@ private fun NewEpisodeSeriesCard(
     play: () -> Unit,
     viewEpisodes: () -> Unit,
     modifier: Modifier = Modifier,
-    firstActionModifier: Modifier = Modifier
+    firstActionModifier: Modifier = Modifier,
+    viewModifier: Modifier = Modifier
 ) {
     val next = group.latest
     val returningPlay = rememberReturningTile(play)
@@ -179,7 +185,7 @@ private fun NewEpisodeSeriesCard(
                     Spacer(Modifier.width(4.dp))
                     Text("Play latest", maxLines = 1, style = MaterialTheme.typography.labelLarge)
                 }
-                NikTvSecondaryActionButton(viewEpisodes, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
+                NikTvSecondaryActionButton(viewEpisodes, Modifier.weight(1f).then(viewModifier), contentPadding = PaddingValues(8.dp)) {
                     Text("View episodes", maxLines = 1, style = MaterialTheme.typography.labelLarge)
                 }
             }

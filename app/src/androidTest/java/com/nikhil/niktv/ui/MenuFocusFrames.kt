@@ -12,6 +12,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 internal class MenuFocusFrames(activity: Activity) : ViewTreeObserver.OnPreDrawListener {
     private val decor = activity.window.decorView
     val history = CopyOnWriteArrayList<String>()
+    private val positions = CopyOnWriteArrayList<Map<String, androidx.compose.ui.geometry.Rect>>()
+    private val tracked = setOf("Home", "Movies", "Series")
+    fun assertStablePosition() {
+        check(positions.size == 1) { "Menu moved during tab changes: ${positions.take(6)}" }
+    }
     @Volatile private var tabs = emptyMap<String, androidx.compose.ui.geometry.Rect>()
     @Volatile var selected: String? = null
     @Volatile var focus: String? = null
@@ -46,6 +51,11 @@ internal class MenuFocusFrames(activity: Activity) : ViewTreeObserver.OnPreDrawL
             }
         }
         if (current != null && history.lastOrNull() != current) history += current
+        val frame = bounds.filterKeys { it in tracked }
+        if (frame.keys == tracked && frame != positions.lastOrNull()) {
+            android.util.Log.i("MenuPosition", "active=$active focus=$current $frame")
+            positions += frame
+        }
         tabs = bounds
         focus = current
         selected = active

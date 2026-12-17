@@ -11,6 +11,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +32,7 @@ import com.nikhil.niktv.discovery.*
 import com.nikhil.niktv.model.TmdbHomeSection
 import com.nikhil.niktv.ui.isTvLikeDevice
 import com.nikhil.niktv.ui.usesPhoneLayout
+import com.nikhil.niktv.ui.usesShortWideLayout
 import kotlinx.coroutines.delay
 
 internal data class TorrentHomeActions(
@@ -62,6 +67,35 @@ private data class HomeRail(val key: String, val title: String, val entries: Lis
 
 }
 
+/** Keep the same menu slot and coordinate space across feeds, My List and search.
+ * Only a scrolling hero can translate it. The outgoing feed can't offset the next tab. */
+@Composable
+internal fun TorrentPortalFrame(
+    modifier: Modifier, overlayKey: com.nikhil.niktv.model.DashboardSurface?, header: (@Composable () -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val density = LocalDensity.current
+    val device = LocalConfiguration.current
+    val short = device.usesShortWideLayout(LocalContext.current.isTvLikeDevice(device))
+    val overlay = header != null && overlayKey != null
+    val scroll = remember(overlayKey) { mutableFloatStateOf(0f) }
+    val publish = remember(scroll) { { value: Float -> scroll.floatValue = value.coerceAtLeast(0f) } }
+    var height by remember(short, density) { mutableStateOf(if (short) 58.dp else 80.dp) }
+    Box(modifier.clipToBounds()) {
+        if (header != null) Box(Modifier.fillMaxWidth().zIndex(1f)
+            .onSizeChanged { height = with(density) { it.height.toDp() } }
+            .graphicsLayer { translationY = if (overlay) -scroll.floatValue.coerceAtMost(size.height) else 0f }) {
+            header()
+        }
+        CompositionLocalProvider(
+            LocalHeroNavigationInset provides if (overlay) height else 0.dp,
+            LocalDiscoveryHeaderScroll provides if (overlay) publish else null
+        ) {
+            Column(Modifier.fillMaxSize().padding(top = if (header != null && !overlay) height else 0.dp), content = content)
+        }
+    }
+}
+
 /** Pure public-metadata Home, built with the same hero, fades and poster tiles as IPTV. */
 @Composable
 internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibraryState, actions: TorrentHomeActions, focus: TorrentHomeFocus,
@@ -70,8 +104,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     displayed: DiscoveryCard? = null,
     presentation: (DiscoveryCard?) -> Unit, contentFocused: Boolean, popup: Boolean, reduceMotion: Boolean,
     nativeFocusRestorer: NativeDiscoveryFocusRestorer? = null,
-    carousel: List<DiscoveryCard>? = null,
-    header: (@Composable () -> Unit)? = null) {
+    carousel: List<DiscoveryCard>? = null) {
     val device = LocalConfiguration.current
     val television = LocalContext.current.isTvLikeDevice(device)
     val phone = device.usesPhoneLayout(television)
@@ -124,7 +157,6 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     val rows = remember(history, shelves, genres, providers) { listOfNotNull(history) + shelves + genres + listOfNotNull(providers) }
     if (com.nikhil.niktv.ui.LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY) {
         Column(modifier.fillMaxWidth()) {
-            header?.invoke()
             EasyTorrentFeed(rows, focus, returnKey, phone)
         }
         return
@@ -184,7 +216,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     // Match IPTV Home: retain native row/card pools and viewport state instead of
     // composing whole poster rails as they enter a nested LazyColumn/LazyRow.
     val feed: @Composable (Modifier) -> Unit = { feedModifier ->
-    val navigationInset = if (header == null) 0.dp else LocalHeroNavigationInset.current
+    val navigationInset = LocalHeroNavigationInset.current
     RecycledDiscoveryRows(nativeRows, feedModifier.fillMaxSize().onPlaced { focus.placed("home:native") },
         focusEntry = focus.requester("home:native"),
         focusRestorer = nativeFocusRestorer,
@@ -197,7 +229,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
         retainFocusWhileLoading = true,
         // A measured header/search inset must not become an AndroidView key.
         // Let this hero measure its reserved navigation space in the same host.
-        heroHeightPx = if (header == null) with(density) { heroHeight.roundToPx() } else null,
+        heroHeightPx = if (navigationInset == 0.dp) with(density) { heroHeight.roundToPx() } else null,
         focused = { row, item -> selected(row, item) },
         heroActivity = { activity = it },
         heroFocusEntry = { runCatching { focus.requester("home:hero").requestFocus() }.getOrDefault(false) },
@@ -221,15 +253,9 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
             }
         })
     }
-    if (header == null) feed(modifier) else Box(modifier.fillMaxSize()) {
-        DiscoveryArtworkShell(overlay = true, phone = false, header = header, content = {
-            Box(Modifier.fillMaxSize()) {
-                // The wide feed owns one backdrop, as before; only the header's
-                // position now follows the existing native hero scroll offset.
-                DiscoveryBackdrop(hero, reduceMotion = reduceMotion)
-                feed(Modifier)
-            }
-        })
+    if (LocalHeroNavigationInset.current == 0.dp) feed(modifier) else Box(modifier.fillMaxSize().background(Color(0xFF090B10))) {
+        DiscoveryBackdrop(hero, reduceMotion = reduceMotion)
+        feed(Modifier)
     }
     LaunchedEffect(configuration.sections) { configuration.sections.take(2).forEach(actions.shelf) }
 }

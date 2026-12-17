@@ -57,6 +57,33 @@ class SharedSeriesControlsDeviceTest {
         return android.graphics.Rect().also { requireNotNull(node).getBoundsInScreen(it) }
     }
 
+    @Test fun clearingEpisodeSearchReturnsToEditorWithoutClosingOrOpeningKeyboard() {
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        var query by mutableStateOf("Story")
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme {
+                val field = remember { FocusRequester() }
+                Column(Modifier.fillMaxSize().initialFocusEntry(field)) {
+                    NikTvSecondaryActionButton({}) { Text("Header") }
+                    SeriesEpisodeSearchField(query, {}, { fail("Clear must not close") },
+                        modifier = Modifier.focusRequester(field), readOnly = true, clear = { query = "" })
+                }
+            } } }
+            fun editorFocused() = root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className == "android.widget.EditText"
+            await("Editor receives entry") { editorFocused() }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right reaches Clear") { focused("Clear episode search") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Clear returns to editor") { query.isEmpty() && editorFocused() }
+            assertFalse(SearchTestWindows.keyboardVisible(ins))
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Next Right reaches Close") { focused("Close episode search") }
+        } finally { ins.runOnMainSync { host.finish() }; ins.setInTouchMode(true) }
+    }
+
     @Test fun thousandEpisodesKeepConstantTimeToolbarAccessOnTabletAndTv() {
         check(ins.targetContext.packageName.endsWith(".regression") || ins.targetContext.packageName.endsWith(".debug"))
         for (television in listOf(false, true)) {
