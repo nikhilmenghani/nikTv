@@ -62,6 +62,30 @@ internal object TorrentOfflineLibrary {
         .digest("${owner.accountId}|${owner.profileId}|$request".toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    suspend fun clearUnfinishedStreams(context: Context, owner: UserScope, entry: TorrentLibraryEntry) =
+        withContext(Dispatchers.IO) {
+            val store = ProfileStore(context)
+            val cacheOwner = "${owner.accountId}|${owner.profileId}"
+            val card = entry.card
+            val episode = entry.tmdbEpisode
+            val id = card?.takeIf { !it.series || episode != null }?.let { torrentOfflineMediaId(it, episode) }
+            val pending = store.scoped(owner).offlineDownloads.first().filter { row ->
+                if (row.profileKey != TORRENT_OFFLINE_PROFILE || !row.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return@filter false
+                if (id != null && row.media.id != id) return@filter false
+                if (id == null && (card != null || metadata(context, owner, row)?.key != entry.key)) return@filter false
+                val job = TorrentOfflineDownloads.load(context, row.requestId.removePrefix(TorrentOfflineDownloads.PREFIX))
+                job != null && job.owner == owner && job.streamCacheKey != null && job.state in setOf("paused", "stopped")
+            }
+            store.deleteOfflineFiles(pending, owner) { row ->
+                TorrentOfflineDownloads.removeForOwner(context, row.requestId, owner, unfinishedStreamOnly = true)
+            }
+            // Include a pre-journal cache, or a separate playback cache for an explicit download.
+            val hash = entry.infoHash ?: return@withContext
+            val name = entry.fileName ?: return@withContext
+            val size = entry.sizeBytes ?: return@withContext
+            TorrentStreamCache.clearPlayedFile(context, cacheOwner, hash, name, size)
+        }
+
     suspend fun legacyVariant(context: Context, owner: UserScope, entry: OfflineMediaDownload): String? =
         withContext(Dispatchers.IO) {
             val job = TorrentOfflineDownloads.load(context, entry.requestId.removePrefix(TorrentOfflineDownloads.PREFIX))

@@ -128,6 +128,28 @@ internal object TorrentStreamCache {
         return pending.length() == 0
     }
 
+    /** Older builds retained only the swarm and leaf name. Never delete an
+     * entire season pack for one episode or guess between ambiguous names. */
+    fun clearPlayedFile(context: Context, owner: String, hash: String, name: String, size: Long) = synchronized(lock) {
+        val version = when (hash.length) { 40 -> "v1"; 64 -> "v2"; else -> return@synchronized }
+        val key = "${ownerHash(owner)}_${version}_$hash"
+        if (!entryName.matches(key)) return@synchronized
+        val root = File(context.filesDir, "torrent_stream_cache").canonicalFile
+        val dir = File(root, key).canonicalFile
+        if (dir.parentFile != root || dir.name != key || dir.path in active || !finishPromotions(dir)) return@synchronized
+        val manifest = File(root, "$key.json")
+        val metadata = read(manifest) ?: return@synchronized
+        val files = metadata.optJSONObject("files") ?: return@synchronized
+        val path = files.keys().asSequence().filter { files.optLong(it) == size &&
+            (it == name || it.substringAfterLast('/') == name) }.singleOrNull() ?: return@synchronized
+        val video = File(dir, path).canonicalFile
+        if (!video.path.startsWith(dir.path + File.separator)) return@synchronized
+        check(!video.exists() || (video.isFile && video.delete())) { "Unable to remove the cached video." }
+        files.remove(path)
+        if (files.length() == 0) clearEntry(context, owner, key) else write(manifest, metadata)
+        Unit
+    }
+
     fun clearEntry(context: Context, owner: String, id: String): Boolean = synchronized(lock) {
         require(entryName.matches(id) && id.startsWith(ownerHash(owner) + "_")) { "This stream belongs to another profile." }
         val root = File(context.filesDir, "torrent_stream_cache").canonicalFile

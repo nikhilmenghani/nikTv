@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.model.*
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -94,6 +95,61 @@ class TorrentStreamCacheDeviceTest {
             }
         } finally {
             host?.let { main { it.finish() } }
+        }
+    }
+
+    @Test fun clearingHistoryDropsOnlyUnfinishedStreamsForThisEpisode() = runBlocking {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val person = com.nikhil.niktv.data.UserScope("14012", UUID.randomUUID().toString())
+        val store = com.nikhil.niktv.data.ProfileStore(context)
+        val owner = "${person.accountId}|${person.profileId}"
+        val card = com.nikhil.niktv.discovery.DiscoveryCard(15, true, "Fixture")
+        val episode = com.nikhil.niktv.data.TmdbEpisode(1, 2, "Test", null, null, null)
+        val video = TorrentVideoFile(0, "folder/film.mp4", 8192)
+        val rows = mutableListOf<OfflineMediaDownload>()
+        val files = mutableListOf<File>()
+        val hashes = listOf("3".repeat(40), "4".repeat(40))
+        try {
+            for ((index, hash) in hashes.withIndex()) {
+                val lease = requireNotNull(TorrentStreamCache.acquire(context, owner, "v1_$hash"))
+                val id = UUID.randomUUID().toString()
+                val request = TorrentOfflineDownloads.PREFIX + id
+                try {
+                    val job = TorrentDownloadJob(id, torrentOfflineMediaId(card, episode), "Test", "fixture", 0,
+                        video.name, video.sizeBytes, person, "paused", streamCacheKey = lease.key)
+                    TorrentStreamCache.select(lease, video)
+                    val file = File(lease.directory, video.name)
+                    file.parentFile!!.mkdirs()
+                    file.writeBytes(ByteArray(if (index == 0) 4096 else 8192))
+                    files += file
+                    if (index == 0) {
+                        val sibling = video.copy(index = 1, name = "folder/other.mp4")
+                        TorrentStreamCache.select(lease, sibling)
+                        File(lease.directory, sibling.name).writeBytes(ByteArray(1234))
+                    }
+                    assertTrue(TorrentOfflineDownloads.attachStream(context, job))
+                    val handle = com.nikhil.niktv.data.OfflineDownloadHandle(request, fileType = "MP4")
+                    rows += TorrentOfflineLibrary.register(context, person, handle, card, episode, video, hash,
+                        torrentVariant = torrentFileVariant(hash, "fixture", 0))
+                    TorrentOfflineDownloads.recordStream(context, job, file.length(), file.takeIf { index == 1 })
+                } finally {
+                    TorrentOfflineDownloads.detachStream(id)
+                    TorrentStreamCache.release(lease)
+                }
+            }
+            val history = torrentLibraryEntry(card, episode, video, hashes.first())
+            TorrentOfflineLibrary.clearUnfinishedStreams(context, person, history.copy(episode = 3, infoHash = null))
+            assertTrue(files.first().exists())
+            TorrentOfflineLibrary.clearUnfinishedStreams(context, person, history)
+            assertFalse(files.first().exists())
+            assertEquals(1234L, File(files.first().parentFile, "other.mp4").length())
+            assertEquals(listOf(rows.last().requestId), store.scoped(person).offlineDownloads.first().map { it.requestId })
+            TorrentOfflineLibrary.clearUnfinishedStreams(context, person, history.copy(infoHash = hashes.last()))
+            assertNotNull(TorrentOfflineDownloads.playableUri(context, rows.last().requestId))
+        } finally {
+            store.deleteOfflineFiles(rows, person)
+            TorrentStreamCache.entries(context, owner).forEach { TorrentStreamCache.clearEntry(context, owner, it.id) }
         }
     }
 

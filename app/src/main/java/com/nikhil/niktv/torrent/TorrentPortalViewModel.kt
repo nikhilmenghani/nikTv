@@ -87,6 +87,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     private var transferJob: Job? = null
     private var engine: TorrentStreamEngine? = null
     private var lastClosingEngine: TorrentStreamEngine? = null
+    private var streamTracking: Job? = null
     private var lastSource: String? = null
     private var retrySource: String? = null
     private var lastFile: TorrentVideoFile? = null
@@ -802,7 +803,15 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
     }
 
     fun removeContinueWatching(entry: TorrentLibraryEntry) {
-        changeLibrary { app, captured -> TorrentLibraryStore.removeProgress(app, captured, entry) }
+        val closing = lastClosingEngine
+        val tracking = streamTracking.takeIf { engine == null }
+        changeLibrary { app, captured ->
+            closing?.closeAndAwait()
+            tracking?.join()
+            TorrentOfflineLibrary.clearUnfinishedStreams(app, captured, entry)
+            TorrentLibraryStore.removeProgress(app, captured, entry)
+            OfflineDownloadSnapshots.requestRefresh()
+        }
     }
 
     fun removeSaved(entry: TorrentLibraryEntry) {
@@ -1466,7 +1475,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
         val variant = torrentFileVariant(hash, source, file.index)
         val seasons = snapshot.seasons
         val cached = episodeCache.filterKeys { it.first == card?.id }.mapKeys { it.key.second }
-        persistenceScope.launch {
+        streamTracking = persistenceScope.launch {
             try {
                 val existing = matchingTorrentDownload(ProfileStore(app).scoped(captured).offlineDownloads.first(), identity, variant) {
                     TorrentOfflineLibrary.legacyVariant(app, captured, it)

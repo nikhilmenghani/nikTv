@@ -1124,7 +1124,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         val manage = buildList {
             reset?.let { action -> add(TileMenuAction("reset", "Reset this tile", Icons.Default.RestartAlt) { close(); action(request) }) }
             if (state.library.continueWatching.any { it.key == entry.key }) add(
-                TileMenuAction("remove-progress", "Remove from Continue Watching", Icons.Default.Delete) { remove(false) { model.removeContinueWatching(entry) } })
+                TileMenuAction("remove-progress", "Remove from Continue Watching", Icons.Default.Delete) { remove(false) {
+                    model.removeContinueWatching(state.library.continueWatching.firstOrNull { it.key == entry.key } ?: entry)
+                } })
         }
         CategorizedTileActionSheet(entry.title, listOfNotNull(
             tileMenuGroup("sources", "Play from another source", Icons.Default.AltRoute, sources),

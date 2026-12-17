@@ -197,9 +197,9 @@ internal object TorrentOfflineDownloads {
         withContext(Dispatchers.IO) { removeOwned(context, childId, parentId, owner, cancelWork) }
 
     /** A profile library keeps its reference until the owned payload and export have been removed. */
-    suspend fun removeForOwner(context: Context, requestId: String, owner: UserScope) = withContext(Dispatchers.IO) {
+    suspend fun removeForOwner(context: Context, requestId: String, owner: UserScope, unfinishedStreamOnly: Boolean = false) = withContext(Dispatchers.IO) {
         require(requestId.startsWith(PREFIX))
-        removeOwned(context, requestId.removePrefix(PREFIX), parentId = null, owner = owner)
+        removeOwned(context, requestId.removePrefix(PREFIX), parentId = null, owner = owner, unfinishedStreamOnly = unfinishedStreamOnly)
     }
 
     private fun cancelScheduledWork(context: Context, workId: String) {
@@ -207,7 +207,7 @@ internal object TorrentOfflineDownloads {
     }
 
     private suspend fun removeOwned(context: Context, id: String, parentId: String?, owner: UserScope?,
-        cancelWork: (Context, String) -> Unit = ::cancelScheduledWork) {
+        cancelWork: (Context, String) -> Unit = ::cancelScheduledWork, unfinishedStreamOnly: Boolean = false) {
         val control = controls.computeIfAbsent(requireNotNull(validId(id))) { kotlinx.coroutines.sync.Mutex() }
         control.lock()
         try {
@@ -227,6 +227,10 @@ internal object TorrentOfflineDownloads {
                     return
                 }
                 require(owner == null || current.owner == owner) { "This download belongs to another profile" }
+                if (unfinishedStreamOnly) check(current.streamCacheKey != null &&
+                    current.state in setOf("paused", "stopped") && current.id !in streaming) {
+                    "This stream is active or has become an offline download."
+                }
                 current.copy(state = "cancelled", source = "", generation = current.generation + 1,
                     bytesPerSecond = 0, cleanupPending = true).also {
                     save(context, it)
@@ -239,7 +243,11 @@ internal object TorrentOfflineDownloads {
             // before releasing. Read its final URI after the drain.
             val stopped = requireNotNull(load(context, id))
             stopped.outputUri?.let { SeriesDownloadFiles.deleteUri(context, it) }
-            if (job.streamCacheKey != null) TorrentStreamCache.cancelPromotion(context, job)
+            if (job.streamCacheKey != null) {
+                TorrentStreamCache.cancelPromotion(context, job)
+                TorrentStreamCache.clearPlayedFile(context, "${job.owner.accountId}|${job.owner.profileId}",
+                    job.streamCacheKey.substringAfterLast('_'), job.fileName, job.sizeBytes)
+            }
             val output = ownedOutput(context, job)
             check(!output.exists() || output.delete()) { "Could not remove the offline download" }
             deletePartial(context, id)
