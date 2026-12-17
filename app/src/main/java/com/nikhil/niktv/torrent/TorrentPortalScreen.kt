@@ -304,6 +304,19 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         searchExpanded = false
         if (surface == DashboardSurface.HOME) model.home() else model.type(surface == DashboardSurface.SERIES)
     }
+    fun wideFeedTab(surface: DashboardSurface, icon: androidx.compose.ui.graphics.vector.ImageVector): PortalMenuItem {
+        val key = "feed-tab:${surface.name}"
+        val tab = entryModifier(key).onPreviewKeyEvent { event ->
+            // Spatial search can skip the visible hero. Leave native navigation
+            // available when the recycled hero is not mounted on a scrolled feed.
+            browsingFeeds && !easy && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
+                runCatching { requester("home:hero").requestFocus() }.getOrDefault(false)
+        }
+        return PortalMenuItem(surface.trialTitle(), icon, browseTab == surface, tab) {
+            // Between a standalone page and a feed the menu changes parents.
+            if (browsingFeeds) openRoot(surface) else handoff(key) { openRoot(surface) }
+        }
+    }
     fun openMyList() {
         searchOwnsFocus = false
         searchExpanded = false
@@ -456,11 +469,14 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                 tools(Modifier)
             } else PortalWideNavigation(profile, onProfiles, ::back,
                 items = listOf(
-                    PortalMenuItem("Home", Icons.Default.Home, browseTab == DashboardSurface.HOME) { openRoot(DashboardSurface.HOME) },
-                    PortalMenuItem("Movies", Icons.Default.Movie, browseTab == DashboardSurface.MOVIES) { openRoot(DashboardSurface.MOVIES) },
-                    PortalMenuItem("Series", Icons.Default.Tv, browseTab == DashboardSurface.SERIES) { openRoot(DashboardSurface.SERIES) },
+                    wideFeedTab(DashboardSurface.HOME, Icons.Default.Home),
+                    wideFeedTab(DashboardSurface.MOVIES, Icons.Default.Movie),
+                    wideFeedTab(DashboardSurface.SERIES, Icons.Default.Tv),
                     PortalMenuItem("My List", Icons.Default.VideoLibrary, myListSelected,
-                        entryModifier("my-list-tab").focusProperties { if (myListSelected) down = requester("library-back") }, ::openMyList)).filterNot { it.label in blocked },
+                        entryModifier("my-list-tab").focusProperties { if (myListSelected) down = requester("library-back") }) {
+                        // The library body can attach its own Back before the wide menu moves out of the feed.
+                        if (myListSelected) openMyList() else handoff("my-list-tab", ::openMyList)
+                    }).filterNot { it.label in blocked },
                 backModifier = if (state.title != null) entryModifier("details-back") else Modifier,
                 searchModifier = entryModifier("search"), searchOpen = searchExpanded && state.title == null,
                 openSearch = { if (state.title != null) { model.home(); search() } else if (searchExpanded) model.search() else search() },
@@ -574,7 +590,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack,
                             Modifier.size(40.dp).then(entryModifier("library-back")), iconOnly = true, onClick = ::back)
                         Text(if (state.libraryPage == TorrentLibraryPage.CONTINUE_WATCHING) "Continue Watching" else "My List",
-                            style = MaterialTheme.typography.titleMedium)
+                            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     }
                     if (libraryEntries.isEmpty()) Text(
                         if (myListSelected) "Use + on a title to add it to My List." else "No titles here yet.",
@@ -670,7 +686,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                     entryPolicy.request { true }
                                     finishRouteEntry()
                                 }
-                            }, handoff = ::handoff),
+                            }, handoff = ::handoff, menuTab = if (phone || state.surface.trialTitle() in blocked) null
+                                else requester("feed-tab:${state.surface.name}")),
                         state.returnFocus ?: explicitEntry, Modifier.weight(1f),
                         configuration = state.discoveryConfiguration, series = state.surface == DashboardSurface.SERIES,
                         showLibrary = state.surface == DashboardSurface.HOME, displayed = presentedCard,

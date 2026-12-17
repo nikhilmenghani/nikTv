@@ -49,7 +49,8 @@ internal data class TorrentHomeFocus(
     val requester: (String) -> FocusRequester,
     val placed: (String) -> Unit,
     val focused: (String) -> Unit,
-    val handoff: (String, () -> Unit) -> Unit
+    val handoff: (String, () -> Unit) -> Unit,
+    val menuTab: FocusRequester? = null
 )
 private data class HomeTile(val key: String, val title: String, val artwork: String?, val subtitle: String = "",
     val visible: (() -> Unit)? = null, val progress: Float? = null, val badge: String? = null,
@@ -187,7 +188,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
     RecycledDiscoveryRows(nativeRows, feedModifier.fillMaxSize().onPlaced { focus.placed("home:native") },
         focusEntry = focus.requester("home:native"),
         focusRestorer = nativeFocusRestorer,
-        up = { runCatching { focus.requester("search").requestFocus() } },
+        up = { runCatching { (focus.menuTab ?: focus.requester("search")).requestFocus() } },
         visible = { key -> rows.firstOrNull { it.key == key }?.load?.invoke() },
         animateFocus = !reduceMotion, cacheTileDrawing = television,
         containedCaptions = true, cardShadows = true, transparentBackground = true,

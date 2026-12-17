@@ -66,27 +66,30 @@ class HeroHeaderFocusDeviceTest {
                             AlternateSourceDialog(AlternateSourcePickerState(request, alternateTargetFor(request), "fixture",
                                 error = "No sources found", automaticPlay = true), { sourceOpen.value = false }, {}, {})
                         }
-                        val tab = remember(surface.value) { FocusRequester() }
-                        val body = remember(surface.value) { FocusRequester() }
-                        val play = remember(surface.value) { FocusRequester() }
-                        DiscoveryArtworkShell(true, false, header = {
-                            DiscoveryTopNavigation(surface.value, "Fixture", tab, body, {}, { surface.value = it },
-                                { if (it == "Series") surface.value = DashboardSurface.SERIES },
-                                { history += shared.focusedTab.orEmpty() }, false, {}, null, shareAcrossTabs = true)
-                        }, content = {
-                            key(surface.value) {
-                                RecycledDiscoveryRows(listOf(NativeDiscoveryRow("continue", "Continue Watching",
-                                    listOf(NativeDiscoveryItem("one", "Fixture tile", onClick = { sourceOpen.value = true })))), Modifier.fillMaxSize(), body,
-                                    up = { runCatching { (if (headerReady.value) shared.entryRequester(tab) else unavailable).requestFocus() } },
-                                    hero = { focused, down, up ->
-                                        DiscoveryHero(DiscoveryCard(1, true, "Fixture series"), null, 260.dp,
-                                            landscape = true, compact = true, detail = false, loading = false, inList = false,
-                                            playRequester = play, infoRequester = info, play = {}, add = {}, info = {},
-                                            onFocus = { focused("play") }, onDown = down, previous = {}, next = {},
-                                            carousel = false, index = 0, count = 1, onUp = { up(); true })
-                                    }, heroFocusEntry = { info.requestFocus() })
-                            }
-                        })
+                        // Match the production host, which replaces the entire saved destination.
+                        androidx.compose.runtime.saveable.rememberSaveableStateHolder().SaveableStateProvider(surface.value.name) {
+                            val tab = remember(surface.value) { FocusRequester() }
+                            val body = remember(surface.value) { FocusRequester() }
+                            val play = remember(surface.value) { FocusRequester() }
+                            DiscoveryArtworkShell(true, false, header = {
+                                DiscoveryTopNavigation(surface.value, "Fixture", tab, body, {}, { surface.value = it },
+                                    { label -> DashboardSurface.entries.firstOrNull { it.trialTitle() == label }?.let { surface.value = it } },
+                                    { history += shared.focusedTab.orEmpty() }, false, {}, null, shareAcrossTabs = true)
+                            }, content = {
+                                key(surface.value) {
+                                    RecycledDiscoveryRows(listOf(NativeDiscoveryRow("continue", "Continue Watching",
+                                        listOf(NativeDiscoveryItem("one", "Fixture tile", onClick = { sourceOpen.value = true })))), Modifier.fillMaxSize(), body,
+                                        up = { runCatching { (if (headerReady.value) shared.entryRequester(tab) else unavailable).requestFocus() } },
+                                        hero = { focused, down, up ->
+                                            DiscoveryHero(DiscoveryCard(1, true, "Fixture series"), null, 260.dp,
+                                                landscape = true, compact = true, detail = false, loading = false, inList = false,
+                                                playRequester = play, infoRequester = info, play = {}, add = {}, info = {},
+                                                onFocus = { focused("play") }, onDown = down, previous = {}, next = {},
+                                                carousel = false, index = 0, count = 1, onUp = { up(); true })
+                                        }, heroFocusEntry = { info.requestFocus() })
+                                }
+                            })
+                        }
                     }
                 }
             } }
@@ -99,10 +102,12 @@ class HeroHeaderFocusDeviceTest {
             await("Movies receives focus") { focused("Movies") }
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Series receives focus") { focused("Series") }
+            history.clear()
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Series activated") { surface.value == DashboardSurface.SERIES }
             i.waitForIdleSync()
             await("Series attached") { focused("Series") && find("Info") != null }
+            assertFalse("IPTV activation flashed through Back: $history", history.contains("Back"))
             i.runOnMainSync { info.requestFocus() }
             await("Info focused") { focused("Info") }
             if (failedTransfer) {

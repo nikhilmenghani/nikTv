@@ -943,7 +943,10 @@ private fun DiscoveryPreviewContent(
                     profile = app.savedProfile?.displayName.orEmpty(), categoryManagerOpen = app.categoryManagerOpen,
                     categoryPopupChanged = { categoryPopup = it })
                 else DiscoveryTopNavigation(surface, app.savedProfile?.displayName.orEmpty(), tabRequester, playRequester,
-                    back = ::closeRoute, select = ::selectRoute, navigate = ::navigateRoute, headerFocus = { restoreNativeSelection = false },
+                    back = ::closeRoute, select = ::selectRoute, navigate = ::navigateRoute, headerFocus = {
+                        restoreNativeSelection = false
+                        if (!portalFocusReturn.waiting) awaitingHeaderFocus = false
+                    },
                     menu = menu, changeMenu = { menu = it }, customize = if (surface == DashboardSurface.HOME) ({ configure = true }) else null,
                     categoryManagerOpen = app.categoryManagerOpen, categoriesEnabled = false,
                     categoryPopupChanged = { categoryPopup = it }, shareAcrossTabs = sharesLandingHeader)
@@ -965,6 +968,9 @@ private fun DiscoveryPreviewContent(
                         }
                         repeat(12) {
                             withFrameNanos { }
+                            // A correctly placed header already owns the transition. A later
+                            // request would undo the user's first horizontal move.
+                            if (menuEntry && sharesLandingHeader && remoteNavigation && !awaitingHeaderFocus) return@LaunchedEffect
                             // The phone bottom bar also participates in Android focus search.
                             // Restore the committed control itself on every detail return;
                             // focusing only the Compose/native bridge leaves the next arrow
@@ -1092,7 +1098,9 @@ private fun DiscoveryPreviewContent(
                         var readinessFrames = 0
                         while (!hostView.hasWindowFocus() && !focusRestoration.canceled && readinessFrames++ < 60) withFrameNanos { }
                         if (focusRestoration.canceled || !ownsFocusRoute()) return
-                        val key = focusRestoration.target.takeUnless { state.detail == null && sharedHeader?.focusedTab == "Search" }
+                        // This lazy layout owns its own header. Search may have left a
+                        // detached requester in the separate shared header.
+                        val key = focusRestoration.target
                         // An attached return tile can focus before the first draw; only
                         // new header/detail entry needs the extra composition frames.
                         if (key == null) { withFrameNanos { }; withFrameNanos { } }
@@ -1106,7 +1114,7 @@ private fun DiscoveryPreviewContent(
                         repeat(20) { attempt ->
                             if (focusRestoration.canceled || !ownsFocusRoute()) return
                             val focused = if (state.detail == null && portalFocusReturn.waiting) portalFocusReturn.restore()
-                                else runCatching { if (state.detail == null) (sharedHeader?.entryRequester(tabRequester) ?: tabRequester).requestFocus() else playRequester.requestFocus() }.getOrDefault(false)
+                                else runCatching { (if (state.detail == null) tabRequester else playRequester).requestFocus() }.getOrDefault(false)
                             if (attempt == 0 || attempt == 19 || focused) navigationTrace?.invoke("entry-focus surface=$surface nav=${app.discoveryNavigationId} handled=$handledNavigationId menuEntry=$menuEntry attempt=$attempt target=${if (state.detail == null) "tab" else "play"} focused=$focused first=${listState.firstVisibleItemIndex} offset=${listState.firstVisibleItemScrollOffset}")
                             if (focused) {
                                 // A restored row can briefly take focus while the lazy header

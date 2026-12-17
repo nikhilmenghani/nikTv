@@ -489,7 +489,10 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         trace("entry")
         ownsRemoteFocus = true
         val resumeViewport = restoreViewportOnEntry && savedAnchorRow.isNotBlank()
-        val enterHero = heroContent != null && !restoreSelection && !resumeViewport
+        // At the top, Down from the menu enters the visible hero. A remembered
+        // poster is only the entry target when restoring a scrolled viewport.
+        val atHero = savedAnchorRow == HERO_ROW && savedAnchorOffset >= -navigationInsetPx
+        val enterHero = heroContent != null && !restoreSelection && (!resumeViewport || atHero)
         val row = if (enterHero) models[HERO_ROW] else
             models[position.row]?.takeIf { it.isHero || it.items.isNotEmpty() }
                 ?: models[savedAnchorRow]?.takeIf { resumeViewport && (it.isHero || it.items.isNotEmpty()) }

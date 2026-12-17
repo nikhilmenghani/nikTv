@@ -170,7 +170,8 @@ class DiscoveryNavigationDeviceTest {
     }
     @Test fun televisionLandingSkipsFocusedMetadataAndKeepsExplicitActionIdentity() = verifyTelevisionOpen(false)
     @Test fun recycledHomeOpenBackRestoresTheActualHeroAndDpadRows() = verifyTelevisionOpen(true)
-    private fun verifyTelevisionOpen(recycled: Boolean) {
+    @Test fun sharedIptvMenuKeepsFocusOnEveryTabFrame() = verifyTelevisionOpen(true, switchTabs = true)
+    private fun verifyTelevisionOpen(recycled: Boolean, switchTabs: Boolean = false) {
         wakeDisplay()
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))
@@ -232,19 +233,68 @@ class DiscoveryNavigationDeviceTest {
                             providerOpens += Triple(type, item.id, queue.map { it.id })
                         }
                     ) { MaterialTheme {
-                        DiscoveryPreviewScreen(NikTvState(savedProfile = profile,
-                            session = PortalSession(profile, "fixture", "https://tv-landing.invalid", "", "", ""),
-                            categoryFilters = mapOf("${profile.cacheKey()}|MOVIES" to listOf(category.id)),
-                            rawCategoriesByType = mapOf(CatalogType.MOVIES to listOf(category)),
-                            tmdbSectionsBySurface = mapOf(DashboardSurface.HOME to emptyList()),
-                            discoverySurface = selectedSurface.value, discoveryNavigationId = navigationId.longValue),
-                            selectedSurface.value, { selectedSurface.value = it; navigationId.longValue++ }, {}, {}, { playedIds += it.id }, { _, _, _ -> }, {}, { _, _ -> },
-                            { favoriteIds += it.media.id }, {}, {}, {}, { _, _ -> }, { _, _ -> }, vm, experiment = recycled)
+                        val scene: @androidx.compose.runtime.Composable () -> Unit = {
+                            DiscoveryPreviewScreen(NikTvState(savedProfile = profile,
+                                session = PortalSession(profile, "fixture", "https://tv-landing.invalid", "", "", ""),
+                                categoryFilters = mapOf("${profile.cacheKey()}|MOVIES" to listOf(category.id)),
+                                rawCategoriesByType = mapOf(CatalogType.MOVIES to listOf(category)),
+                                tmdbSectionsBySurface = mapOf(DashboardSurface.HOME to emptyList()),
+                                discoverySurface = selectedSurface.value, discoveryNavigationId = navigationId.longValue),
+                                selectedSurface.value, { selectedSurface.value = it; navigationId.longValue++ }, {}, { label ->
+                                    selectedSurface.value = trialSurfaces.first { it.trialTitle() == label }
+                                    navigationId.longValue++
+                                }, { playedIds += it.id }, { _, _, _ -> }, {}, { _, _ -> },
+                                { favoriteIds += it.media.id }, {}, {}, {}, { _, _ -> }, { _, _ -> }, vm, experiment = recycled)
+                        }
+                        if (switchTabs) {
+                            val header = remember { SharedDiscoveryHeader() }
+                            androidx.compose.runtime.CompositionLocalProvider(LocalSharedDiscoveryHeader provides header) {
+                                androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                                    .SaveableStateProvider(selectedSurface.value.name, scene)
+                            }
+                        } else scene()
                     } }
                 }
             }
             await("TV entry stays in active header") { focused("Home") }
             await("TV hero feed is ready") { text("Fixture hero one") != null }
+            if (switchTabs) {
+                lateinit var frames: MenuFocusFrames
+                instrumentation.runOnMainSync { frames = MenuFocusFrames(host) }
+                try {
+                    fun activate(direction: Int, label: String) {
+                        key(direction)
+                        await("Move to $label") { frames.focus == label }
+                        frames.history.clear()
+                        key(KeyEvent.KEYCODE_DPAD_CENTER)
+                        await("Activated $label") { frames.selected == label && frames.focus == label &&
+                            vm.state.value.surface.trialTitle() == label }
+                        assertFalse("IPTV $label drew Back: ${frames.history}", "Back" in frames.history)
+                    }
+                    repeat(2) {
+                        activate(KeyEvent.KEYCODE_DPAD_RIGHT, "Movies")
+                        activate(KeyEvent.KEYCODE_DPAD_RIGHT, "Series")
+                        activate(KeyEvent.KEYCODE_DPAD_LEFT, "Movies")
+                        activate(KeyEvent.KEYCODE_DPAD_LEFT, "Home")
+                        await("Home content loads without moving focus") {
+                            text("Fixture hero one") != null && frames.focus == "Home"
+                        }
+                        assertFalse("Loading Home flashed Back", "Back" in frames.history)
+                        NavigationAuditEvidence.capture("iptv-tab-home")
+                    }
+                    for (label in listOf("Series", "Home")) {
+                        frames.history.clear()
+                        frames.tap(instrumentation, label)
+                        await("Tapped $label is displayed") { frames.selected == label && vm.state.value.surface.trialTitle() == label }
+                        instrumentation.waitForIdleSync()
+                        assertFalse("Tap on $label flashed Back: ${frames.history}", "Back" in frames.history)
+                    }
+                    key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("D-pad returns to tapped menu") { frames.focus in listOf("Home", "Movies") }
+                    assertFalse("D-pad re-entry flashed Back", "Back" in frames.history)
+                } finally { instrumentation.runOnMainSync { frames.dispose() } }
+                return
+            }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
             await("TV hero Open") { focused("Open") }
             assertNull("Home keeps trailers on details", text("Watch trailer"))

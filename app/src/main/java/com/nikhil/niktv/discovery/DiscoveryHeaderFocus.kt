@@ -8,10 +8,13 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /** Redirect automatic/spatial entry; preserve explicit popup-origin restoration after entry. */
 internal class DiscoveryHeaderEntry {
     var hasFocus = false
+    var placed = false
+    var pending = false
     private var entered = false
     fun redirect(direction: FocusDirection): Boolean {
         // Horizontal moves can cross the tabs' scroll container while staying
@@ -29,15 +32,28 @@ internal fun Modifier.discoveryHeaderFocusEntry(selected: FocusRequester, enable
     selectedNow: () -> FocusRequester = { selected }): Modifier {
     val entry = remember { DiscoveryHeaderEntry() }
     val portalReturn = LocalPortalFocusReturn.current
+    fun focusDestination(): Boolean {
+        val preferred = portalReturn.preferred ?: selectedNow()
+        return runCatching { preferred.requestFocus() }.getOrDefault(false) ||
+            (preferred !== selected && runCatching { selected.requestFocus() }.getOrDefault(false))
+    }
     return focusProperties {
         onEnter = {
             if (enabled && !entry.hasFocus && entry.redirect(requestedFocusDirection)) {
-                // A remembered button may have left composition with a sheet or search.
-                // If neither handle is attached, let spatial search enter the visible menu.
-                val preferred = portalReturn.preferred ?: selectedNow()
-                if (!runCatching { preferred.requestFocus() }.getOrDefault(false) && preferred !== selected)
-                    runCatching { selected.requestFocus() }
+                // Android may enter the replacement header before its tabs are placed.
+                // Do not let spatial search paint Back in the meantime.
+                if (!entry.placed) {
+                    entry.pending = true
+                    cancelFocusChange()
+                } else focusDestination()
             }
         }
     }.onFocusChanged { entry.hasFocus = it.hasFocus }.focusGroup()
+        .onGloballyPositioned {
+            entry.placed = true
+            if (entry.pending) {
+                entry.pending = false
+                if (enabled && !entry.hasFocus) focusDestination()
+            }
+        }
 }

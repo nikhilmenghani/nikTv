@@ -118,7 +118,10 @@ class WatchProvidersDeviceTest {
         } finally { gate.cancel(); test.runOnMainSync { activity.finish() } }
     }
 
-    @Test fun tvTorrentGenreMenuAndReturn() {
+    @Test fun tvTorrentGenreMenuAndReturn() = torrentMenu(false)
+    @Test fun torrentTabActivationKeepsTheSelectedDestination() = torrentMenu(true)
+
+    private fun torrentMenu(switchTabs: Boolean) {
         org.junit.Assume.assumeTrue(test.targetContext.isTvLikeDevice(test.targetContext.resources.configuration))
         val activity = host()
         test.setInTouchMode(false)
@@ -152,6 +155,53 @@ class WatchProvidersDeviceTest {
                 activity.setContent { MaterialTheme(colorScheme = NikColors) {
                     TorrentPortalScreen(model, "Test", {}, {})
                 } }
+            }
+            if (switchTabs) {
+                await("Home hero ready") { node("Open") != null }
+                val tabs = listOf("Home", "Movies", "Series", "My List")
+                lateinit var frames: MenuFocusFrames
+                test.runOnMainSync { frames = MenuFocusFrames(activity) }
+                action("Home", AccessibilityNodeInfo.ACTION_FOCUS)
+                await("Initial Home focus") { focused("Home") }
+                try {
+                    fun selected(label: String) = if (label == "My List") model.state.value.libraryPage == TorrentLibraryPage.MY_LIST
+                        else model.state.value.libraryPage == null && model.state.value.surface.trialTitle() == label
+                    fun switch(label: String, touch: Boolean = false) {
+                        frames.history.clear()
+                        if (touch) {
+                            frames.tap(test, label)
+                        } else {
+                            await("Reach $label before activation") { frames.focus == label }
+                            key(KeyEvent.KEYCODE_DPAD_CENTER)
+                        }
+                        await("Navigate to $label") { selected(label) }
+                        test.waitForIdleSync()
+                        await("Committed $label") { frames.selected == label }
+                        test.uiAutomation.waitForIdle(100, 3000)
+                        val current = frames.focus
+                        assertFalse("Back flashed on $label: ${frames.history}", "Back" in frames.history)
+                        NavigationAuditEvidence.capture("torrent-tab-${if (touch) "tap" else "ok"}-${label.replace(" ", "-")}")
+                        assertTrue("After $label (touch=$touch), focus moved to $current", current == label || touch && current == null)
+                    }
+                    for (label in tabs.drop(1)) {
+                        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                        switch(label)
+                    }
+                    for (label in tabs.dropLast(1).asReversed()) {
+                        key(KeyEvent.KEYCODE_DPAD_LEFT)
+                        switch(label)
+                    }
+                    key(KeyEvent.KEYCODE_DPAD_DOWN)
+                    await("Home Down reaches hero") { focused("Open") }
+                    key(KeyEvent.KEYCODE_DPAD_UP)
+                    await("Home Up returns to selected tab") { frames.focus == "Home" }
+                    for (label in tabs.drop(1) + "Home") switch(label, touch = true)
+                    frames.history.clear()
+                    key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("Remote re-enters the tapped menu") { frames.focus in listOf("Home", "Movies") }
+                    assertFalse("Remote flashed Back after touch: ${frames.history}", "Back" in frames.history)
+                } finally { test.runOnMainSync { frames.dispose() } }
+                return
             }
             repeat(2) { visit ->
                 if (visit == 0) {

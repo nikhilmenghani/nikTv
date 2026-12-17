@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.discovery.*
@@ -57,6 +58,7 @@ class SearchPresentationDeviceTest {
             for (modern in listOf(true, false)) {
                 SearchLayoutPreferences.setModern(ins.targetContext, modern)
                 val origin = FocusRequester()
+                val homeFocused = java.util.concurrent.atomic.AtomicBoolean()
                 var open by mutableStateOf(false)
                 var activation by mutableIntStateOf(0)
                 var text by mutableStateOf("")
@@ -64,7 +66,8 @@ class SearchPresentationDeviceTest {
                 ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding().initialFocusEntry(origin)) {
                         PortalWideNavigation("Fixture", {}, {}, listOf(
-                            PortalMenuItem("Home", Icons.Default.Home, true, Modifier.focusRequester(origin)) {},
+                            PortalMenuItem("Home", Icons.Default.Home, true, Modifier.focusRequester(origin)
+                                .onFocusChanged { homeFocused.set(it.isFocused) }) {},
                             PortalMenuItem("Movies", Icons.Default.Movie, false) {}),
                             searchOpen = open, openSearch = { open = true; activation++ },
                             closeSearch = { open = false; text = "" },
@@ -76,8 +79,9 @@ class SearchPresentationDeviceTest {
                 } } }
                 ins.setInTouchMode(false)
                 await("Header ready") { node("Search") != null }
-                ins.runOnMainSync { origin.requestFocus() }
-                await("Home receives entry") { focused("Home") }
+                // Let the new layout own entry. Forcing it here races the initial
+                // focus request and can pull the first Left press back from Search.
+                await("Home receives entry") { homeFocused.get() && focused("Home") }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
                 await("Left reaches Search") { focused("Search") }
                 val originBounds = bounds("Search")

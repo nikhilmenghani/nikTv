@@ -159,15 +159,18 @@ internal fun DiscoveryTopNavigation(surface: DashboardSurface, profile: String,
     if (LocalSuppressDiscoveryHeader.current) { Spacer(Modifier.height(80.dp)); return }
     val density = LocalDensity.current
     var retainedHeight by remember { mutableStateOf(80.dp) }
-    if (LocalSearchSceneObscured.current) { Spacer(Modifier.height(retainedHeight)); return }
     val shared = LocalSharedDiscoveryHeader.current.takeIf { shareAcrossTabs }
+    // An independent menu must remember its own Search origin across the retained
+    // overlay without registering its controls in a different window's header.
+    val local = if (shared == null) remember(tabRequester) { SharedDiscoveryHeader() } else null
+    if (LocalSearchSceneObscured.current) { Spacer(Modifier.height(retainedHeight)); return }
     Box(Modifier.onSizeChanged { retainedHeight = with(density) { it.height.toDp() } }) {
     if (shared != null) shared.content(DiscoveryHeaderContent(surface, profile, tabRequester, playRequester,
         back, select, navigate, headerFocus, menu, changeMenu, customize,
         categoryManagerOpen, categoriesEnabled, categoryPopupChanged, library, searchActive))
     else DiscoveryTopNavigationLayout(surface, profile, tabRequester, playRequester, back, select, navigate, headerFocus,
         menu, changeMenu, customize, categoryManagerOpen, categoriesEnabled, categoryPopupChanged,
-        library, searchActive)
+        library, searchActive, local)
     }
 }
 
