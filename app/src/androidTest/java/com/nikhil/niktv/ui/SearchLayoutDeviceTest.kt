@@ -83,6 +83,7 @@ class SearchLayoutDeviceTest {
     }
 
     @Test fun sharedPortalMenusNavigateAndSearchWithoutChangingWidth() {
+        val previous = SearchLayoutPreferences.modern(instrumentation.targetContext)
         SearchTestWindows.observe(instrumentation)
         val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
@@ -99,6 +100,7 @@ class SearchLayoutDeviceTest {
         fun editor() = find(root()) { it.isEditable || it.className?.toString()?.endsWith("EditText") == true }
         val labels = listOf("Home", "Movies", "Series", "My List")
         try {
+            SearchLayoutPreferences.setModern(instrumentation.targetContext, true)
             instrumentation.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val config = Configuration(LocalConfiguration.current).apply {
                     screenWidthDp = if (mode == 1) 800 else 1200
@@ -141,6 +143,7 @@ class SearchLayoutDeviceTest {
                 val menuRight = bounds(clickable(control("Options")!!)).right
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                beginRemoteEditing { editor()?.isFocused == true }
                 await("Search editor opens in layout $layout") { editor()?.isFocused == true && WindowInsetsVisible(host) }
                 assertEquals("Shared Back stays fixed during search", backBefore, bounds(control("Back")!!))
                 assertEquals("Shared Search stays fixed during search", searchBefore, bounds(control("Search")!!))
@@ -148,56 +151,69 @@ class SearchLayoutDeviceTest {
                 editor()!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "friends")
                 })
-                // Real Fire TV uses its own floating IME and is verified on the
-                // device. A TV Configuration override on a tablet is a layout test.
-                if (layout != 2) {
-                    assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
-                    await("Submit hides keyboard without losing editor") { !WindowInsetsVisible(host) && editor()?.isFocused == true }
-                    if (layout == 0) {
-                        instrumentation.runOnMainSync { editorMounted = false }
-                        await("Details remove the search editor") { editor() == null }
-                        instrumentation.runOnMainSync { editorMounted = true }
-                        await("Returning restores the editor") { editor() != null }
-                        instrumentation.waitForIdleSync()
-                        assertFalse("Returning from details must not replay the old keyboard request", WindowInsetsVisible(host))
-                        assertTrue(editor()!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-                        await("Returned query accepts focus without opening keyboard") { editor()?.isFocused == true && !WindowInsetsVisible(host) }
-                    }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("OK reopens keyboard in layout $layout") { WindowInsetsVisible(host) && editor()?.isFocused == true }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                    await("First Back hides only the keyboard in layout $layout") {
-                        !WindowInsetsVisible(host) && expanded && SearchTestWindows.appOwnsInput(instrumentation) && editor()?.isFocused == true
-                    }
-                    assertEquals("friends", editor()?.text?.toString())
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-                    await("Second Back closes search directly to Search") { !expanded && focused("Search") }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("Search can reopen after native Back") { expanded && editor()?.isFocused == true && WindowInsetsVisible(host) }
-                    assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
-                    await("Submit keeps the reopened query available for directional navigation") {
-                        expanded && editor()?.isFocused == true && !WindowInsetsVisible(host) && SearchTestWindows.appOwnsInput(instrumentation)
-                    }
+                assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
+                await("Submit hides keyboard without losing editor") { !WindowInsetsVisible(host) && editor()?.isFocused == true }
+                if (layout == 0) {
+                    instrumentation.runOnMainSync { editorMounted = false }
+                    await("Details remove the search editor") { editor() == null }
+                    instrumentation.runOnMainSync { editorMounted = true }
+                    await("Returning restores the editor") { editor() != null }
+                    instrumentation.waitForIdleSync()
+                    assertFalse("Returning from details must not replay the old keyboard request", WindowInsetsVisible(host))
+                    assertTrue(editor()!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                    await("Returned query accepts focus without opening keyboard") { editor()?.isFocused == true && !WindowInsetsVisible(host) }
                 }
-                if (layout != 2) {
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-                    await("Left exits the returned editor to Search") { focused("Search") }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-                    await("Right returns to read-only editor") { editor()?.isFocused == true && !WindowInsetsVisible(host) }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-                    await("Right exits the editor to X") { focused("Close search") }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                } else assertTrue(clickable(control("Close search")!!).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("OK reopens keyboard in layout $layout") { WindowInsetsVisible(host) && editor()?.isFocused == true }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("First Back hides only the keyboard in layout $layout") {
+                    !WindowInsetsVisible(host) && expanded && SearchTestWindows.appOwnsInput(instrumentation) && editor()?.isFocused == true
+                }
+                assertEquals("friends", editor()?.text?.toString())
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Second Back closes search directly to Search") {
+                    !expanded && focused("Search") && editor() == null && control("Home") != null
+                }
+                instrumentation.waitForIdleSync()
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                beginRemoteEditing { expanded && editor()?.isFocused == true }
+                await("Search can reopen after native Back") { expanded && editor()?.isFocused == true && WindowInsetsVisible(host) }
+                assertTrue("The active editor accepts IME Search", SearchTestWindows.submitSearch(instrumentation, host))
+                await("Submit keeps the reopened query available for directional navigation") {
+                    expanded && editor()?.isFocused == true && !WindowInsetsVisible(host) && SearchTestWindows.appOwnsInput(instrumentation)
+                }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Left exits the returned editor to Search") { focused("Search") }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Right returns to read-only editor in layout $layout") {
+                    root()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.className == "android.widget.EditText" &&
+                        !SearchTestWindows.keyboardVisible(instrumentation)
+                }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Right exits the editor to X") { focused("Close search") }
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("X closes and clears query") { !expanded && query.isEmpty() && focused("Search") }
-                assertEquals("Shared Search stays fixed after closing", searchBefore, bounds(control("Search")!!))
+                await("Shared Search stays fixed after closing") {
+                    control("Search")?.let(::bounds) == searchBefore && SearchTestWindows.appOwnsInput(instrumentation)
+                }
             }
-        } finally { instrumentation.runOnMainSync { host.finish() }; currentHost = null }
+        } finally {
+            instrumentation.runOnMainSync { host.finish() }; currentHost = null
+            SearchLayoutPreferences.setModern(instrumentation.targetContext, previous)
+        }
+    }
+
+    private fun beginRemoteEditing(fieldFocused: () -> Boolean) {
+        await("D-pad entry focuses the field", fieldFocused)
+        assertFalse("Focus alone must not summon the keyboard", SearchTestWindows.keyboardVisible(instrumentation))
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
     }
 
     private fun WindowInsetsVisible(host: ComponentActivity) =
-        host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true || SearchTestWindows.keyboardVisible(instrumentation)
 
     @Test fun inlineTabletSearchKeepsHeaderGeometryAndReturnsFocusWithoutFallback() {
+        val previous = SearchLayoutPreferences.modern(instrumentation.targetContext)
         SearchTestWindows.observe(instrumentation)
         val host = instrumentation.startActivitySync(Intent(instrumentation.targetContext, LandscapeSearchFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
@@ -218,6 +234,7 @@ class SearchLayoutDeviceTest {
         fun control(name: String) = find(root()) { it.contentDescription?.toString() == name }
         fun queryNode() = find(root()) { it.isEditable || it.className?.toString()?.endsWith("EditText") == true }
         try {
+            SearchLayoutPreferences.setModern(instrumentation.targetContext, true)
             instrumentation.setInTouchMode(true)
             instrumentation.uiAutomation.setOnAccessibilityEventListener { event ->
                 if (event.eventType == android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED &&
@@ -278,8 +295,9 @@ class SearchLayoutDeviceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left from Home reaches Search") { shared.focusedTab == "Search" }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            beginRemoteEditing { queryNode()?.isFocused == true }
             await("Search opens its editor and keyboard together") {
-                queryNode()?.isFocused == true && host.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+                queryNode()?.isFocused == true && SearchTestWindows.keyboardVisible(instrumentation)
             }
             assertTrue("Editor stays in the menu row: $menuTop / ${bounds(queryNode()!!).top}", kotlin.math.abs(menuTop - bounds(queryNode()!!).top) <= 12)
             assertEquals("Opening search never remounts the browse scene", 1, sceneMounts.get())
@@ -360,6 +378,7 @@ class SearchLayoutDeviceTest {
             assertFalse("Closing must not focus Back", focusEvents.any { it == "Back" })
             assertFalse("Closing must not focus Home", focusEvents.any { it == "Home" })
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            beginRemoteEditing { app.value.searchOpen && queryNode()?.isFocused == true }
             await("Reopening starts with a blank editable search and its own keyboard") {
                 app.value.searchOpen && queryNode()?.isFocused == true && app.value.searchQuery.isEmpty() && WindowInsetsVisible(host)
             }
@@ -376,6 +395,7 @@ class SearchLayoutDeviceTest {
             assertFalse("Native Back must not flash Home or Back: $focusEvents", focusEvents.any { it == "Home" || it == "Back" })
             screenshot(host, "iptv-inline-menu-search-closed")
         } finally {
+            SearchLayoutPreferences.setModern(instrumentation.targetContext, previous)
             instrumentation.uiAutomation.setOnAccessibilityEventListener(null)
             instrumentation.runOnMainSync { host.finish() }; currentHost = null
         }

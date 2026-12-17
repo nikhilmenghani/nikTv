@@ -52,8 +52,8 @@ class SportsHubDeviceTest {
                     tabs, unified = true, showTabs = true)) {
                     SportsBrowseContent(state.value, now, "All sports", {}, "All events", {}, "", {},
                         back = { state.value = state.value.copy(collection = null, collectionChannels = emptyList(), event = null, channel = null) }, refresh = {},
-                        open = { state.value = state.value.copy(event = it, channel = it.asChannel()) }, play = {},
-                        chooseStreams = { state.value = state.value.copy(channel = it,
+                        open = { state.value = state.value.copy(event = it, channel = it.asChannel(), autoPlay = true, loadingStreams = true) }, play = {},
+                        chooseStreams = { state.value = state.value.copy(channel = it, autoPlay = false, loadingStreams = false, streamError = null,
                             streams = listOf(SportsStream("https://fixture.invalid/1", "Fixture stream"))) },
                         selectTab = { state.value = state.value.copy(tab = it, collection = null, collectionChannels = emptyList()) },
                         openCategory = { state.value = state.value.copy(collection = it, collectionChannels = listOf(channel)) })
@@ -63,13 +63,48 @@ class SportsHubDeviceTest {
             assertNull(find(events[1].title))
             focus("Sports source: Cricfy")
             NavigationAuditEvidence.capture("unified-sports-events-focused")
+            if (activity.isTvLikeDevice(activity.resources.configuration)) {
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Source Up reaches Events") { focused("Events") }
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Events Right reaches Channels") { focused("Channels") }
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Channels Right reaches Cricbuzz") { focused("Cricbuzz") }
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Down returns to the selected source") { focused("Sports source: Cricfy") }
+            }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Right reaches Playfy") { focused("Sports source: Playfy") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Only Playfy events") { find(events[1].title) != null && find(events[0].title) == null }
             click("Sports source: Cricfy")
             await("Cricfy restored") { find(events[0].title) != null }
-            focus(events[0].title)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down from the source enters the first event") { focused(events[0].title) }
+            ins.waitForIdleSync()
+            NavigationAuditEvidence.capture("sports-event-tile")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Slow automatic opening gives inline feedback") { find("Starting playback") != null }
+            fun assertCatalogueFocused() {
+                ins.waitForIdleSync()
+                assertNull("Automatic playback must not open a sheet", find("Close streams"))
+                assertTrue("Starting playback keeps tile focus", focused(events[0].title))
+            }
+            assertCatalogueFocused()
+            ins.runOnMainSync { state.value = state.value.copy(loadingStreams = false,
+                streams = listOf(SportsStream("https://fixture.invalid/1", "Fixture stream"))) }
+            assertCatalogueFocused()
+            ins.runOnMainSync { state.value = state.value.copy(resolving = 0) }
+            assertCatalogueFocused()
+            val provider = android.graphics.Rect().also { requireNotNull(find("Sports source: Cricfy")).getBoundsInScreen(it) }
+            val tab = android.graphics.Rect().also { requireNotNull(find("Channels")).getBoundsInScreen(it) }
+            assertFalse("Provider and navigation rows overlap: $provider / $tab",
+                provider.top < tab.bottom && tab.top < provider.bottom)
+            NavigationAuditEvidence.capture("sports-autoplay-inline")
+            ins.runOnMainSync { state.value = state.value.copy(resolving = null, streamError = "Fixture failure") }
+            await("Automatic failure offers manual choices") { focused("Fixture stream") && find("Fixture failure") != null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores event after a failure") { focused(events[0].title) }
             ins.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
             SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 120L)
             ins.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))

@@ -1,6 +1,9 @@
 package com.nikhil.niktv.sports
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.nikhil.niktv.discovery.PortalWideTab
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
@@ -23,17 +26,23 @@ internal fun SportsHubSelection?.selectedSourceTabFocus(): FocusRequester? =
     val hub = LocalSportsHub.current ?: return
     if (hub.selectedSourceTabFocus() == null) return
     val focus = hub.focus
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 530.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val phone = sportsPhoneLayout()
+    val row = if (phone) Modifier.widthIn(max = 530.dp).fillMaxWidth()
+        else Modifier.horizontalScroll(rememberScrollState())
+    Row(Modifier.padding(horizontal = if (phone) 16.dp else 24.dp, vertical = 6.dp).then(row),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         hub.available.forEachIndexed { index, source ->
             val chosen = source == hub.selected
-            NikTvActionButton(source.label().removeSuffix(" Live"), { if (!chosen) hub.select(source) },
-                Modifier.weight(1f).height(40.dp).focusRequester(focus.getValue(source)).onFocusChanged { if (it.isFocused && chosen) hub.focused() }.focusProperties {
+            val label = source.label().removeSuffix(" Live")
+            val select = { if (!chosen) hub.select(source) }
+            val target = Modifier.focusRequester(focus.getValue(source)).onFocusChanged { if (it.isFocused && chosen) hub.focused() }.focusProperties {
                     if (index > 0) left = focus.getValue(hub.available[index - 1])
                     if (index < hub.available.lastIndex) right = focus.getValue(hub.available[index + 1])
                     down?.let { this.down = it }
                     up?.let { this.up = it }
-                }.semantics { selected = chosen; contentDescription = "Sports source: ${source.label()}" },
-                primary = chosen)
+                }.semantics { selected = chosen; contentDescription = "Sports source: ${source.label()}" }
+            if (phone) NikTvActionButton(label, select, Modifier.weight(1f).height(40.dp).then(target), primary = chosen)
+            else PortalWideTab(label, chosen, target, secondary = true, onClick = select)
         }
     }
 }

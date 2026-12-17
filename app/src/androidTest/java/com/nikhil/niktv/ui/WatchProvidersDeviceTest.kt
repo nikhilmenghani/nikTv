@@ -224,8 +224,15 @@ class WatchProvidersDeviceTest {
                 if (!focused("Home")) key(KeyEvent.KEYCODE_DPAD_UP)
                 await("Up reaches the Home tab from the genre") { focused("Home") }
                 if (offset == 0) NavigationAuditEvidence.capture("genre-home-menu")
+                fun homeBounds() = Rect().also { requireNotNull(node("Home")).getBoundsInScreen(it) }
+                val before = homeBounds()
                 repeat(kotlin.math.abs(offset)) { key(if (offset < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT) }
                 await("Reach $destination") { focused(destination) }
+                if (destination == "Movies") {
+                    assertEquals("Moving focus must not open Movies", "", route.value)
+                    assertEquals("Home stays in place as the outline moves", before, homeBounds())
+                    NavigationAuditEvidence.capture("iptv-home-focus-movies")
+                }
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Activate $destination") { route.value == destination }
             }

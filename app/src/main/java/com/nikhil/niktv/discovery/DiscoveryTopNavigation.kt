@@ -258,22 +258,15 @@ private fun DiscoveryTopNavigationLayout(surface: DashboardSurface, profile: Str
                     }
                 surfaces.forEachIndexed { index, tab ->
                     val active = menuLibrary == null && menuSurface == tab
-                    val icon = when (tab) {
-                        DashboardSurface.HOME -> Icons.Default.Home
-                        DashboardSurface.MOVIES -> Icons.Default.Movie
-                        DashboardSurface.SERIES -> Icons.Default.Tv
-                        DashboardSurface.LIVE_TV -> Icons.Default.LiveTv
-                    }
-                    DiscoveryAction(tab.trialTitle(), icon, visualLabel = tab.trialTitle().removeSuffix(" 2"),
-                        selected = active, horizontalPadding = 10.dp,
+                    PortalWideTab(tab.trialTitle().removeSuffix(" 2"), selected = active,
                         modifier = tabFocus(index).discoveryNavigationTab(tab.trialTitle(), active, shared, tabRequester, playRequester),
                         onFocus = headerFocus) { shared?.focusedTab = tab.trialTitle(); if (experiment) navigate(tab.trialTitle()) else select(tab) }
                 }
-                if ("Live TV" in labels) DiscoveryAction("Live TV", Icons.Default.LiveTv, selected = menuLibrary == DiscoveryLibraryDestination.LIVE_TV, horizontalPadding = 10.dp,
+                if ("Live TV" in labels) PortalWideTab("Live TV", selected = menuLibrary == DiscoveryLibraryDestination.LIVE_TV,
                     modifier = tabFocus(labels.indexOf("Live TV"))
                         .discoveryNavigationTab("Live TV", library == DiscoveryLibraryDestination.LIVE_TV, shared, tabRequester, playRequester),
                     onFocus = headerFocus) { shared?.focusedTab = "Live TV"; navigate("Live TV") }
-                if ("My List" in labels) DiscoveryAction("My List", Icons.Default.VideoLibrary, selected = menuLibrary == DiscoveryLibraryDestination.MY_LIST, horizontalPadding = 10.dp,
+                if ("My List" in labels) PortalWideTab("My List", selected = menuLibrary == DiscoveryLibraryDestination.MY_LIST,
                     modifier = tabFocus(tabTargets.lastIndex)
                         .discoveryNavigationTab("My List", library == DiscoveryLibraryDestination.MY_LIST, shared, tabRequester, playRequester),
                     onFocus = headerFocus) { shared?.focusedTab = "My List"; navigate("My List") }

@@ -29,6 +29,7 @@ class HeroHeaderFocusDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         val surface = mutableStateOf(DashboardSurface.HOME)
         val info = FocusRequester()
+        val shared = SharedDiscoveryHeader()
         val sourceOpen = mutableStateOf(false)
         val headerReady = mutableStateOf(!failedTransfer)
         val unavailable = FocusRequester()
@@ -57,7 +58,6 @@ class HeroHeaderFocusDeviceTest {
         try {
             i.setInTouchMode(false)
             i.runOnMainSync { host.setContent {
-                val shared = remember { SharedDiscoveryHeader() }
                 CompositionLocalProvider(LocalSharedDiscoveryHeader provides shared) {
                     MaterialTheme(colorScheme = NikColors) {
                         if (sourceOpen.value) {
@@ -91,9 +91,18 @@ class HeroHeaderFocusDeviceTest {
                 }
             } }
             await("Home attached") { find("Home") != null && find("Info") != null }
-            // Exercise the movable header crossing routes before returning from the nested hero.
-            i.runOnMainSync { surface.value = DashboardSurface.SERIES }
-            await("Series attached") { find("Series") != null && find("Info") != null }
+            // Both screens contain a Series tab and an Info action. Switch through the
+            // real tab and wait for the new hero before asking it to accept focus.
+            i.runOnMainSync { requireNotNull(shared.focusTargets["Home"]).requestFocus() }
+            await("Home receives entry") { focused("Home") }
+            i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Movies receives focus") { focused("Movies") }
+            i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Series receives focus") { focused("Series") }
+            i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Series activated") { surface.value == DashboardSurface.SERIES }
+            i.waitForIdleSync()
+            await("Series attached") { focused("Series") && find("Info") != null }
             i.runOnMainSync { info.requestFocus() }
             await("Info focused") { focused("Info") }
             if (failedTransfer) {
@@ -120,7 +129,9 @@ class HeroHeaderFocusDeviceTest {
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Alternate source sheet opens") { find("Cancel") != null }
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            await("Alternate source sheet closes") { !sourceOpen.value && find("Cancel") == null }
+            await("Alternate source sheet closes and returns to its origin") {
+                !sourceOpen.value && find("Cancel") == null && focused("Fixture tile")
+            }
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             await("Back from alternate reaches hero") { focused("Info") }
             history.clear()

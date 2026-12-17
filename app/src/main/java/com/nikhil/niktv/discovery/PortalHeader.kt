@@ -4,7 +4,13 @@ import com.nikhil.niktv.ui.NikMenuSheet
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.nikhil.niktv.ui.actionFocusVisible
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -47,7 +53,6 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
     val configuration = LocalConfiguration.current
     val television = LocalContext.current.isTvLikeDevice(configuration)
     val short = configuration.usesShortWideLayout(television)
-    val tvBar = unified && television && !attachedSearch
     val fontScale = LocalDensity.current.fontScale
     val density = LocalDensity.current
     val sharedHeader = LocalSharedDiscoveryHeader.current
@@ -56,17 +61,19 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
     val profileWithoutClock = discoveryProfileHeaderWidth(clock = false)
     val profileWithClock = if (short) profileWithoutClock else discoveryProfileHeaderWidth(clock = true)
     val gap = 12.dp
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = if (short) 12.dp else 24.dp,
+    // Keep the artwork visible through the header, including between the tabs and clock.
+    val fade = if (unified) Modifier.background(Brush.verticalGradient(
+        0f to Color(0xC0080B10), .48f to Color(0x94080B10), 1f to Color.Transparent
+    )) else Modifier
+    BoxWithConstraints(Modifier.fillMaxWidth().then(fade).padding(start = if (short) 12.dp else 24.dp,
         end = if (short) 12.dp else 24.dp, top = if (short) 6.dp else 12.dp,
         bottom = if (attachedSearch) 0.dp else if (short) 6.dp else 12.dp).then(modifier)) {
         val profileWidth = profileWithClock.coerceAtMost((maxWidth * .4f).coerceAtLeast(profileWithoutClock))
         val menuWidth = (maxWidth - profileWidth - gap).coerceAtLeast(0.dp)
-        val barShape = RoundedCornerShape(16.dp)
-        val bar = if (tvBar) Modifier.background(Color(0xED171B25), barShape)
-            .border(1.dp, Color(0x405F697D), barShape) else Modifier
-        Row(Modifier.fillMaxWidth().then(bar), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (unified) {
-                Image(painterResource(R.drawable.niktv_logo_foreground), "NikTV", Modifier.size(height))
+                Image(painterResource(R.drawable.niktv_logo_foreground), "NikTV", Modifier.size(height)
+                    .graphicsLayer { scaleX = 1.32f; scaleY = 1.32f })
                 Spacer(Modifier.width(8.dp))
             }
             val maximumMenuWidth = if (unified) (menuWidth - height - 8.dp).coerceAtLeast(0.dp).coerceAtMost(720.dp) else menuWidth
@@ -76,7 +83,7 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
                     if (unified && !attachedSearch) sharedHeader?.menuWidth = with(density) { size.width.toDp() }
                 }, null, Rect.Zero,
                 shape = if (connectSearch) RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp) else RoundedCornerShape(10.dp),
-                plain = tvBar,
+                plain = unified && !attachedSearch,
                 drawBorder = !connectSearch,
                 baseColor = if (attachedSearch) Color(0xF2171B24) else Color(0xD9171B24)) {
                 CompositionLocalProvider(LocalDiscoveryGlassButtons provides true, LocalDiscoveryHeaderActionSizing provides true,
@@ -93,6 +100,41 @@ internal fun PortalWideHeader(profile: String, openProfile: () -> Unit, modifier
             }
             Spacer(Modifier.weight(1f).widthIn(min = gap))
             DiscoveryClockProfile(profile, Modifier.width(profileWidth).height(height), null, Rect.Zero, openProfile)
+        }
+    }
+}
+
+/** Selection belongs to the destination. Remote focus can move without resizing a tab. */
+@Composable
+internal fun PortalWideTab(label: String, selected: Boolean, modifier: Modifier = Modifier,
+    secondary: Boolean = false, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val showFocus = actionFocusVisible(focused)
+    val height = discoveryHeaderActionSize()
+    val compact = height == 36.dp
+    val inset = if (compact) 10.dp else 15.dp
+    Surface(onClick = onClick, modifier = modifier.height(if (secondary) 38.dp else height)
+        .onFocusChanged {
+            focused = it.isFocused
+            if (focused) onFocus()
+        },
+        shape = RoundedCornerShape(10.dp),
+        color = when {
+            secondary && selected -> Color(0xE0333C4C)
+            showFocus -> Color(0x80303946)
+            else -> Color.Transparent
+        },
+        border = if (showFocus) BorderStroke(2.dp, Color.White) else null
+    ) {
+        Box(Modifier.padding(horizontal = inset).drawBehind {
+            if (selected && !secondary) {
+                val thickness = 2.5.dp.toPx()
+                drawRect(Color(0xFFFF304B), Offset(0f, size.height - 8.dp.toPx()), Size(size.width, thickness))
+            }
+        }, contentAlignment = Alignment.Center) {
+            Text(label, color = if (selected || showFocus) Color.White else Color(0xFFE1E5ED),
+                fontSize = if (compact) 13.sp else if (secondary) 15.sp else 16.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     }
 }

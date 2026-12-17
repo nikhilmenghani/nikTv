@@ -62,18 +62,18 @@ internal fun ProfilePortalMenu(profile: String, modifier: Modifier, backdrop: St
         val short = LocalConfiguration.current.usesShortWideLayout(context.isTvLikeDevice(LocalConfiguration.current))
         val showClock = !short && maxWidth >= discoveryProfileHeaderWidth(clock = true)
         DiscoveryGlassPanel(Modifier.fillMaxSize(), backdrop, bounds,
-            plain = context.isTvLikeDevice(LocalConfiguration.current) && backdrop == null,
+            plain = backdrop == null,
             fitArtwork = backdrop != null && LocalMobileGlassFit.current,
             topAligned = backdrop != null && LocalMobileGlassTopAligned.current,
             fillWidth = backdrop != null && LocalMobileGlassFillWidth.current) {
             Row(Modifier.fillMaxSize().padding(5.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (showClock) Text(time, Modifier.weight(1f), color = Color.White, fontSize = 12.sp,
+                if (showClock) Text(time, Modifier.weight(1f), color = Color(0xFFE1E5ED), fontSize = 14.sp,
                     maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                CompositionLocalProvider(LocalDiscoveryGlassButtons provides true, LocalDiscoveryHeaderActionSizing provides true) {
+                CompositionLocalProvider(LocalDiscoveryGlassButtons provides true, LocalDiscoveryHeaderActionSizing provides true, LocalUnifiedPortalMenu provides true) {
                     DiscoveryAction("Profile and portals", visualLabel = avatar, focusHint = false,
-                        selected = expanded, containerColor = viewer?.let { Color(it.color) } ?: Color(0xFFE50925),
-                        horizontalPadding = 0.dp, modifier = Modifier.size(discoveryHeaderActionSize())
+                        selected = expanded, containerColor = Color(0xCC364050),
+                        horizontalPadding = 0.dp, modifier = Modifier.size(discoveryHeaderActionSize()).padding(if (short) 1.dp else 4.dp)
                             .then(portalEntries).focusRequester(avatarFocus).onPlaced { restorePortalFocus() }
                             .semantics { contentDescription = "Profile and portals: $name" },
                         onClick = { returning.cancel(); expanded = !expanded })

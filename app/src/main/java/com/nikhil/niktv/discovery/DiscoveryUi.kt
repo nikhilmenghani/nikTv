@@ -1931,26 +1931,21 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
     val glassButtons = LocalDiscoveryGlassButtons.current
     val compactMenu = headerSizing && unifiedMenu
     val headerSize = discoveryHeaderActionSize()
-    val contentInset = if (compactMenu) if (shortWide) 8.dp else 10.dp else if (headerSizing) if (shortWide) 8.dp else 12.dp else if (iconOnly || collapsible) 10.dp else horizontalPadding
+    val contentInset = if (compactMenu) horizontalPadding else if (headerSizing) if (shortWide) 8.dp else 12.dp else if (iconOnly || collapsible) 10.dp else horizontalPadding
     val fixedIcon = iconOnly || (television && collapsible)
-    val tvMenu = unifiedMenu && television
-    val actionColor = containerColor ?: if (tvMenu) {
-        when {
-            selected -> Accent
-            focused -> Color(0xFF353D4D)
-            else -> Color.Transparent
-        }
-    } else if (selected) {
-        if (unifiedMenu) Color.White.copy(alpha = .14f) else Accent
-    } else if (focused) Color.White
-        else if (mobileGlass || unifiedMenu) Color.Transparent
+    val remoteFocus = unifiedMenu && com.nikhil.niktv.ui.actionFocusVisible(focused)
+    val actionColor = containerColor ?: if (unifiedMenu) {
+        if (remoteFocus || selected) Color(0x80303946) else Color.Transparent
+    } else if (selected) Accent
+        else if (focused) Color.White
+        else if (mobileGlass) Color.Transparent
         else Color(0xFF242831).copy(alpha = if (glassButtons) .38f else .85f)
     val actionBorder = if (mobileGlass) null
-        else if (unifiedMenu) BorderStroke(2.dp, if (focused) Color.White else Color.Transparent)
+        else if (unifiedMenu) BorderStroke(2.dp, if (remoteFocus) Color.White else Color.Transparent)
         else BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color(0xFF454B58))
     val actionContentColor = when {
-        tvMenu && !focused && !selected -> Color(0xFFD0D5DE)
-        !tvMenu && focused && !selected && containerColor == null -> Color.Black
+        unifiedMenu && !remoteFocus && !selected -> Color(0xFFE1E5ED)
+        !unifiedMenu && focused && !selected && containerColor == null -> Color.Black
         else -> Color.White
     }
     Box {
@@ -1982,7 +1977,7 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
                     Spacer(Modifier.width(6.dp))
                     Text(visualLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 }
-            } else if (!iconOnly && !(television && collapsible)) Text(visualLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (!iconOnly && !(television && collapsible)) Text(visualLabel, fontSize = if (compactMenu) 15.sp else 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     }

@@ -107,7 +107,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                     Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                         items.forEachIndexed { index, item ->
-                            DiscoveryAction(item.label, item.icon, selected = item.selected,
+                            PortalWideTab(item.label, selected = item.selected,
                                 modifier = item.modifier.target(item.label, targets[index],
                                     left = targets.getOrNull(index - 1) ?: if (openSearch != null) owner.searchRequester else backTarget,
                                     right = targets.getOrNull(index + 1) ?: optionsTarget)
