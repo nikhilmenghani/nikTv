@@ -262,9 +262,10 @@ internal fun DiscoveryScreenHost(
         !state.favoritesOpen && !state.offlineDownloadsOpen && state.selectedSeries == null &&
         state.movieMatchSelection == null && state.seriesMatchSelection == null && !modernSectionOpen
     val easyLayout = LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY
+    val easyMobileNavigation = usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, isTv)
     val easyHome = easyLayout && previewVisible && state.discoverySurface == DashboardSurface.HOME
     var easyHomeReturn by rememberSaveable(LocalViewingOwner.current, state.savedProfile?.cacheKey()) {
-        mutableStateOf(EasyHomeAction.LIVE)
+        mutableStateOf(if (easyMobileNavigation) EasyHomeAction.HOME else EasyHomeAction.LIVE)
     }
     var easyActivityReturn by rememberSaveable(LocalViewingOwner.current, state.savedProfile?.cacheKey()) {
         mutableStateOf<String?>(null)
@@ -276,7 +277,7 @@ internal fun DiscoveryScreenHost(
         if (easyHomeCollection != null) {
             easyHomeCollection = null
             easyActivityReturn = null
-            easyHomeReturn = EasyHomeAction.LIVE
+            easyHomeReturn = if (easyMobileNavigation) EasyHomeAction.HOME else EasyHomeAction.LIVE
         }
         openTrial(DashboardSurface.HOME)
     }
@@ -330,8 +331,9 @@ internal fun DiscoveryScreenHost(
     fun selectEasyAction(action: EasyHomeAction) {
         easyHomeReturn = action
         easyActivityReturn = null
-        if (action in easyBottomDestinations) easyHomeCollection = null
+        if (action != EasyHomeAction.PROFILES && action != EasyHomeAction.SETTINGS) easyHomeCollection = null
         when (action) {
+            EasyHomeAction.HOME -> landingHome()
             EasyHomeAction.LIVE -> selectType(CatalogType.LIVE_TV)
             EasyHomeAction.MOVIES -> openTrial(DashboardSurface.MOVIES)
             EasyHomeAction.SERIES -> openTrial(DashboardSurface.SERIES)
@@ -343,11 +345,11 @@ internal fun DiscoveryScreenHost(
         }
     }
     // Landscape uses the tablet content layout, but remains a phone for its navigation dock.
-    val easyMobileNavigation = usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, isTv)
     val easyNavigation = if (easyLayout && easyMobileNavigation && !state.settingsOpen && !providersVisible &&
         !discoveryMatches && !state.offlineDownloadsOpen && state.selectedSeries == null) {
         val selected = when {
             state.searchOpen -> EasyHomeAction.SEARCH
+            easyHome -> EasyHomeAction.HOME
             state.favoritesOpen -> EasyHomeAction.SAVED
             easyCatalogType == CatalogType.LIVE_TV -> EasyHomeAction.LIVE
             easyCatalogType == CatalogType.MOVIES -> EasyHomeAction.MOVIES

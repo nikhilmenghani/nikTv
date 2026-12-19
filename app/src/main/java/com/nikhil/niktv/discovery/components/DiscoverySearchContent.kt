@@ -208,6 +208,8 @@ internal fun DiscoverySearchContent(
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val isTv = context.isSearchTvLikeDevice(configuration)
+    val inlineEasyBack = easy && configuration.usesShortWideLayout(isTv) &&
+        com.nikhil.niktv.discovery.LocalEasyNavigation.current != null
     val wideControls = !configuration.usesPhoneLayout(isTv) && configuration.screenWidthDp >=
         (if (configuration.usesShortWideLayout(isTv)) 480 else 600) * configuration.fontScale.coerceAtLeast(1f)
     val controlHeight = if (inlineHeader != null) { if (configuration.usesShortWideLayout(isTv)) 36.dp else 46.dp } else if (easy) 48.dp else searchControlHeight()
@@ -504,6 +506,10 @@ internal fun DiscoverySearchContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (inlineEasyBack) NikTvSecondaryActionButton(close,
+                Modifier.size(controlHeight).focusRequester(easyHomeRequester), contentPadding = PaddingValues(0.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.size(22.dp))
+            }
             Row(Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -961,7 +967,7 @@ internal fun DiscoverySearchContent(
     if (easyHome != null) {
         val entryRequester = if (restoreResult != null) returnResultRequester else searchRequester
         EasyPage("Search", easyHome, close, easyHomeRequester,
-            Modifier.initialFocusEntry(entryRequester, remoteNavigationActive), keyboardInsets = true) { SearchBody() }
+            Modifier.initialFocusEntry(entryRequester, remoteNavigationActive), keyboardInsets = true, inlineHeader = inlineEasyBack) { SearchBody() }
     } else SearchBody()
 
     if (categoryPickerOpen) {

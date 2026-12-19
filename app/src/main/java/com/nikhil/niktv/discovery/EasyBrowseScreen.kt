@@ -99,10 +99,12 @@ internal fun EasyPage(
     homeRequester: FocusRequester,
     modifier: Modifier = Modifier,
     keyboardInsets: Boolean = false,
+    inlineHeader: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 440
+    val navigation = LocalEasyNavigation.current
     val separateTitle = back != null && configuration.screenWidthDp < 520 * configuration.fontScale
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().then(if (keyboardInsets) Modifier.imePadding() else Modifier),
@@ -115,22 +117,28 @@ internal fun EasyPage(
                         .then(modifier),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    if (!inlineHeader) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (back != null) NikTvSecondaryActionButton(back, Modifier.heightIn(min = 48.dp)) {
+                        if (back != null) NikTvSecondaryActionButton(back, Modifier.heightIn(min = 48.dp)
+                            .then(if (navigation?.selected == EasyHomeAction.SEARCH) Modifier.focusRequester(homeRequester) else Modifier)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Back")
                         }
                         if (separateTitle) Spacer(Modifier.weight(1f))
                         else EasyPageTitle(title, compact, Modifier.weight(1f))
-                        NikTvSecondaryActionButton(home, Modifier.heightIn(min = 48.dp).focusRequester(homeRequester)) {
+                        if (navigation != null && navigation.selected != EasyHomeAction.SEARCH) {
+                            NikTvSecondaryActionButton({ navigation.select(EasyHomeAction.SEARCH) },
+                                Modifier.size(48.dp).focusRequester(homeRequester), contentPadding = PaddingValues(0.dp)) {
+                                Icon(Icons.Default.Search, "Search", Modifier.size(22.dp))
+                            }
+                        } else if (navigation == null) NikTvSecondaryActionButton(home, Modifier.heightIn(min = 48.dp).focusRequester(homeRequester)) {
                             Icon(Icons.Default.Home, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Home")
                         }
                     }
-                    if (separateTitle) EasyPageTitle(title, compact)
+                    if (separateTitle && !inlineHeader) EasyPageTitle(title, compact)
                     content()
                 }
             }

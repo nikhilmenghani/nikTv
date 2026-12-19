@@ -58,7 +58,8 @@ class EasyHomeDeviceTest {
     private fun control(label: String): AccessibilityNodeInfo? {
         var node = find(label)
         repeat(8) {
-            if (node?.isClickable == true) return node
+            // Compose exposes a selected tab as focusable without a click action.
+            if (node?.isClickable == true || (node?.isSelected == true && node?.isFocusable == true)) return node
             node = node?.parent
         }
         return null
@@ -244,7 +245,16 @@ class EasyHomeDeviceTest {
             await("Production Home shows the IPTV shortcuts") {
                 listOf("Live TV", "Movies", "Series", "Search", "My List").all { control(it) != null }
             }
-            await("D-pad starts on Live TV") { control("Live TV")?.isFocused == true }
+            val mobile = host.resources.configuration.smallestScreenWidthDp < 600 &&
+                !host.isTvLikeDevice(host.resources.configuration)
+            val first = if (mobile) "Home" else "Live TV"
+            await("D-pad starts on $first") { control(first)?.isFocused == true }
+            if (mobile) {
+                val tabs = listOf("Home", "Movies", "Series", "Live TV", "My List", "Portals")
+                val bounds = tabs.map { label -> Rect().also { requireNotNull(control(label)).getBoundsInScreen(it) } }
+                assertTrue("Dock matches Standard", bounds.zipWithNext().all { (a, b) -> a.top == b.top && a.right <= b.left })
+                assertTrue("Search belongs in the header", Rect().also { control("Search")!!.getBoundsInScreen(it) }.bottom < bounds.first().top)
+            }
             NavigationAuditEvidence.capture("easy-home-focused")
             await("Easy Home offers portal switching") { control("Portals") != null }
             assertTrue(control("Portals")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
@@ -271,7 +281,8 @@ class EasyHomeDeviceTest {
             }
             await("The Live TV shortcut is reachable above Continue Watching") { control("Live TV")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right moves from Live TV to Movies") { control("Movies")?.isFocused == true }
+            val neighbour = if (mobile) "My List" else "Movies"
+            await("Right moves from Live TV to $neighbour") { control(neighbour)?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Left returns to Live TV") { control("Live TV")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -303,7 +314,11 @@ class EasyHomeDeviceTest {
                 appVm.state.value.discoverySurface == DashboardSurface.HOME && control("Live TV")?.isFocused == true &&
                     control("Profiles") != null
             }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (mobile) {
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Series shortcut is focused") { control("Series")?.isFocused == true }
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+            } else key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Movies shortcut is focused") { control("Movies")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Movies shows the IPTV categories") { control("Fixture comedies")?.isFocused == true }
@@ -412,6 +427,9 @@ class EasyHomeDeviceTest {
                 profileKey = portal.cacheKey(), playedAtMillis = (12 - number).toLong()) }
             ins.runOnMainSync { appState.update { it.copy(recentlyPlayed = recents.take(10),
                 watchedSeries = listOf(WatchedSeries(portal.cacheKey(), fresh, newEpisodes = listOf(freshEpisode)))) } }
+            // Let the new first section compose before scrolling a short landscape viewport past it.
+            ins.waitForIdleSync()
+            await("New episodes replace the previous first row") { control("Fixture Movie") == null && control("Fixture Series") == null }
             reveal("Fresh fixture show")
             find("Continue Watching")?.let { heading ->
                 val freshCard = Rect().also(requireNotNull(control("Fresh fixture show"))::getBoundsInScreen)

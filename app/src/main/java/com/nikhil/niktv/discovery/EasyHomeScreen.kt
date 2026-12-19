@@ -48,6 +48,7 @@ import com.nikhil.niktv.ui.remoteFocusFrame
 import com.nikhil.niktv.ui.usesRemoteNavigation
 
 internal enum class EasyHomeAction(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Default.Home),
     LIVE("Live TV", Icons.Default.LiveTv),
     MOVIES("Movies", Icons.Default.Movie),
     SERIES("Series", Icons.Default.Tv),
@@ -58,7 +59,7 @@ internal enum class EasyHomeAction(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Default.Settings)
 }
 
-private val easyHomeDestinations = listOf(
+private val wideHomeDestinations = listOf(
     EasyHomeAction.LIVE, EasyHomeAction.MOVIES, EasyHomeAction.SERIES,
     EasyHomeAction.SEARCH, EasyHomeAction.SAVED
 )
@@ -194,8 +195,12 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
             ?.let { sections[it]?.keys?.take(EASY_HOME_PREVIEW_SIZE)?.lastOrNull() }
     }
     val blocked = com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current
-    val easyHomeDestinations = easyHomeDestinations.filter { it.label !in blocked }
-    val initialAction = remember(blocked) {
+    val easyHomeDestinations = remember(blocked, navigation != null) {
+        val destinations = if (navigation == null) wideHomeDestinations else
+            DiscoveryPhoneDestination.entries.mapNotNull { it.easyAction } + EasyHomeAction.SEARCH
+        destinations.filter { it.label !in blocked }
+    }
+    val initialAction = remember(easyHomeDestinations) {
         if (returnTo !in easyHomeDestinations) easyHomeDestinations.first() else returnTo
     }
     val initialTarget = if (restored != null) restoredRequester else requesters.getValue(initialAction)
@@ -227,9 +232,18 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
                                     NikTvSecondaryActionButton(rememberPhonePortalMenu(trigger, true),
                                         Modifier.heightIn(min = 48.dp).focusRequester(trigger)) { Text("Portals") }
                                 }
+                                if (navigation != null) NikTvSecondaryActionButton({ onAction(EasyHomeAction.SEARCH) },
+                                    Modifier.size(48.dp).focusRequester(requesters.getValue(EasyHomeAction.SEARCH)),
+                                    contentPadding = PaddingValues(0.dp)) {
+                                    Icon(Icons.Default.Search, "Search", Modifier.size(22.dp))
+                                }
+                                val compactActions = navigation != null && configuration.screenWidthDp < 360 * configuration.fontScale
                                 listOf(EasyHomeAction.PROFILES, EasyHomeAction.SETTINGS).forEach { action ->
-                                    NikTvSecondaryActionButton({ onAction(action) },
-                                        Modifier.heightIn(min = 48.dp).focusRequester(requesters.getValue(action))) {
+                                    val button = Modifier.focusRequester(requesters.getValue(action))
+                                    if (compactActions) NikTvSecondaryActionButton({ onAction(action) }, button.size(48.dp),
+                                        contentPadding = PaddingValues(0.dp)) {
+                                        Icon(action.icon, action.label, Modifier.size(22.dp))
+                                    } else NikTvSecondaryActionButton({ onAction(action) }, button.heightIn(min = 48.dp)) {
                                         Text(action.label)
                                     }
                                 }
