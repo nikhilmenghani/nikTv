@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun downloadDelay(error: Throwable): Long? {
     for (cause in generateSequence(error) { it.cause }) {
         if (cause is Exception) portalSearchRetryAfterSeconds(cause)?.let { return it }
