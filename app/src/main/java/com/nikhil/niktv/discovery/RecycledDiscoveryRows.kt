@@ -82,7 +82,8 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
     navigationTrace: ((String) -> Unit)? = null, restoreTouchSelection: Boolean = false, reconcileSkeletons: Boolean = false,
     transparentBackground: Boolean = false, restoreViewportOnEntry: Boolean = restoreSelection,
     allowFocus: Boolean = true, focused: (String, String) -> Unit = { _, _ -> },
-    retainFocusWhileLoading: Boolean = false) {
+    retainFocusWhileLoading: Boolean = false,
+    visibleWindow: ((List<String>) -> Unit)? = null) {
     val position = rememberSaveable(saver = RecycledPosition.Saver) { RecycledPosition() }
     val host = LocalView.current
     val parentComposition = rememberCompositionContext()
@@ -119,6 +120,7 @@ internal fun RecycledDiscoveryRows(rows: List<NativeDiscoveryRow>, modifier: Mod
             view.onSelected = focused
             view.retainFocusWhileLoading = retainFocusWhileLoading
             view.focusHost = host
+            view.onVisibleWindow = visibleWindow
             view.onUp = { view.leave(up) }; view.onVisible = visible; view.update(displayedRows)
             view.publishHeaderScroll()
         })
@@ -247,6 +249,8 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         if (restoreTouchSelection) viewTreeObserver.removeOnTouchModeChangeListener(touchModeObserver)
         if (callbacksRegistered) { context.applicationContext.unregisterComponentCallbacks(this); callbacksRegistered = false }
         tileCache.windowFocus(false); refreshTileLayers()
+        removeCallbacks(reportWindow)
+        windowScheduled = false
         touchingHeroFeed = false; scrollingChildren.clear()
         onHeroActivity?.invoke(HeroActivity(false, false, false, false, false, false))
         super.onDetachedFromWindow()
@@ -284,6 +288,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         }
         reportHeroActivity()
         publishHeaderScroll()
+        scheduleWindow()
     }
     override fun onScrolled(dx: Int, dy: Int) {
         super.onScrolled(dx, dy)
@@ -295,8 +300,37 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         }
         reportHeroActivity()
         publishHeaderScroll()
+        if (dy != 0 && scrollState == SCROLL_STATE_IDLE) scheduleWindow()
     }
-    override fun onScrollStateChanged(state: Int) { super.onScrollStateChanged(state); reportHeroActivity() }
+    override fun onScrollStateChanged(state: Int) {
+        super.onScrollStateChanged(state)
+        reportHeroActivity()
+        scheduleWindow()
+    }
+    // A provider preview is one bounded request window. Reporting each new
+    // holder separately lets the last attachment cancel the other visible rows.
+    var onVisibleWindow: ((List<String>) -> Unit)? = null
+    private var windowScheduled = false
+    private val reportWindow = Runnable {
+        windowScheduled = false
+        val report = onVisibleWindow ?: return@Runnable
+        val first = vertical.findFirstVisibleItemPosition()
+        if (first == NO_POSITION || scrollState != SCROLL_STATE_IDLE) return@Runnable
+        val visible = (first..vertical.findLastVisibleItemPosition()).mapNotNull { index ->
+            rowAdapter.currentList.getOrNull(index)?.takeUnless { it.isHero }?.id
+        }
+        if (visible.isNotEmpty()) report(visible)
+    }
+    private fun scheduleWindow() {
+        if (onVisibleWindow == null) return
+        if (scrollState != SCROLL_STATE_IDLE) {
+            removeCallbacks(reportWindow)
+            windowScheduled = false
+        } else if (!windowScheduled && isAttachedToWindow) {
+            // Rebinding cards must not keep postponing the visible window.
+            windowScheduled = postDelayed(reportWindow, 400)
+        }
+    }
     override fun requestChildRectangleOnScreen(child: View, rect: Rect, immediate: Boolean): Boolean {
         // Android/Compose may temporarily focus a newly attached hero while the
         // saved card is still binding. Its implicit reveal must not overwrite
@@ -311,7 +345,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             if ((pending?.first ?: position.row) != HERO_ROW) return false
             if (!child.hasFocus()) return false
             stopScroll()
-            vertical.scrollToPositionWithOffset(0, 0)
+            queueRowScroll(0)
             return true
         }
         val visibleRect = if (navigationInsetPx > 0) Rect(rect).apply { top -= navigationInsetPx } else rect
@@ -363,7 +397,16 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     private var epoch = 0L
     private val stableIds = mutableMapOf<String, Long>()
     private fun stableId(key: String) = stableIds.getOrPut(key) { stableIds.size.toLong() }
+    private var queuedRowScroll = false
+    private fun queueRowScroll(index: Int) {
+        queuedRowScroll = true
+        vertical.scrollToPositionWithOffset(index, if (index == 0) 0 else navigationInsetPx + dp(8))
+    }
     private val vertical = object : LinearLayoutManager(context) {
+        override fun onLayoutCompleted(state: RecyclerView.State?) {
+            super.onLayoutCompleted(state)
+            queuedRowScroll = false
+        }
         override fun onRequestChildFocus(parent: RecyclerView, state: RecyclerView.State, child: View, focused: View?): Boolean {
             // RecyclerView's internal focus reveal calls the LayoutManager
             // directly, bypassing requestChildRectangleOnScreen below. During
@@ -399,7 +442,9 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
                     }
                 }
             }
-            if (hasFocus() && findFocus()?.tag !is String &&
+            // The outer recycler can keep Android focus after a swipe. Only
+            // directional navigation may reveal a saved row on a list update.
+            if (!isInTouchMode && hasFocus() && findFocus()?.tag !is String &&
                 (position.row != HERO_ROW || findFocus() === this@RailRecycler)) {
                 val row = current.firstOrNull { it.id == position.row && (it.isHero || it.items.isNotEmpty()) } ?: current.firstOrNull { it.isHero || it.items.isNotEmpty() }
                 val target = pending ?: row?.let { it.id to selectionFor(it) }
@@ -439,7 +484,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
     }
     fun update(rows: List<NativeDiscoveryRow>) {
         if (submitted === rows) return
-        rows.firstOrNull { it.id == loadingFocusRow && it.items.isNotEmpty() }?.takeIf { hasFocus() }?.let { loaded ->
+        rows.firstOrNull { it.id == loadingFocusRow && it.items.isNotEmpty() }?.takeIf { !isInTouchMode && hasFocus() }?.let { loaded ->
             pending = loaded.id to (position.columns[loaded.id] ?: loaded.items.first().id)
             loadingFocusRow = null
             loadingEntryRow = loaded.id
@@ -450,7 +495,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         }
         val previous = rowAdapter.currentList.map { it.id }
         val replacement = nativeRowReplacement(previous, rows.map { it.id }, position.row)
-        if (hasFocus() && position.row in previous && position.row != replacement && replacement != null) {
+        if (!isInTouchMode && hasFocus() && position.row in previous && position.row != replacement && replacement != null) {
             // Park inside this island while DiffUtil removes its focused holder.
             val policy = descendantFocusability
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS; requestFocus(); descendantFocusability = policy
@@ -531,9 +576,15 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         if (restoringViewport) { pending = row to item; epoch++; return }
         // A previous row's smooth reveal must not keep moving after a reversal.
         stopScroll()
-        if (row == HERO_ROW) vertical.scrollToPositionWithOffset(0, 0)
         pending = row to item; val ticket = ++epoch
         val attached = findViewHolderForAdapterPosition(index) as? RowHolder
+        if (row == HERO_ROW) queueRowScroll(0)
+        else if (queuedRowScroll && attached != null) {
+            // stopScroll stops motion but cannot revoke a pending layout anchor.
+            // A reversal before layout must replace it or the old jump recycles
+            // the newly focused row. Preserve the current viewport for its reveal.
+            vertical.scrollToPositionWithOffset(index, attached.itemView.top - paddingTop)
+        }
         if (attached?.focus(item, false) == true) { pending = null; finishViewportRestore(); return }
         // Recycling a focused offscreen holder must not transfer focus outside this island.
         val policy = descendantFocusability
@@ -541,7 +592,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         requestFocus()
         descendantFocusability = policy
         val current = findViewHolderForAdapterPosition(index) as? RowHolder
-        if (current == null) vertical.scrollToPositionWithOffset(index, navigationInsetPx + dp(8))
+        if (current == null) queueRowScroll(index)
         fun retry(attempt: Int) { postOnAnimation {
             if (ticket != epoch || pending?.first != row || !isAttachedToWindow || !hasWindowFocus()) {
                 if (onNavigationTrace != null) trace("retry-abort:$row:$item:$ticket:$attempt")
@@ -568,7 +619,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             val currentIndex = rowAdapter.currentList.indexOfFirst { it.id == row }
             if (currentIndex < 0) { pending = null; return@postOnAnimation }
             val holder = findViewHolderForAdapterPosition(currentIndex) as? RowHolder
-            if (holder == null) vertical.scrollToPositionWithOffset(currentIndex, navigationInsetPx + dp(8))
+            if (holder == null) queueRowScroll(currentIndex)
             if (holder == null || !holder.focus(item)) {
                 if (attempt < 30) retry(attempt + 1)
                 else if (onNavigationTrace != null) trace("retry-exhausted:$row:$item")
@@ -717,7 +768,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         fun cancelVisibility() { visibilityJob?.cancel(); visibilityJob = null }
         fun scheduleVisibility() {
             cancelVisibility()
-            if (hero) return
+            if (hero || onVisibleWindow != null) return
             val row = rowId
             // Neighbouring rows can attach in the same frame. Their independent
             // metadata loads must not cancel one another's visibility callback.
@@ -822,7 +873,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
         }
         fun bind(row: NativeDiscoveryRow) {
             if (hero) { rowId = row.id; return }
-            val wasLoadingFocus = title.isFocused
+            val wasLoadingFocus = !isInTouchMode && title.isFocused
             if (rowId != row.id) { cancelVisibility(); restoreHorizontal = true; horizontalLayoutPending = false; cards.submitList(emptyList()); horizontal.stopScroll(); horizontal.scrollToPosition(0) }
             val changedRow = rowId != row.id
             rowId = row.id; title.text = row.title; title.tag = "${row.id}:loading"
@@ -946,6 +997,11 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             val releaseParking = parkingLoadingFocus && loadingEntryRow == rowId
             if (releaseParking) { parkingLoadingFocus = false; this@RailRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS }
             if (fromTouch) target.isFocusableInTouchMode = true
+            // A horizontal key can arrive before the vertical reveal finishes.
+            // Complete the same row's reveal now, otherwise repeated Left/Right
+            // restarts the animation every time and focus can stay offscreen.
+            val finishRowReveal = !fromTouch && this@RailRecycler.position.row == rowId &&
+                this@RailRecycler.position.item != id
             val focused = target.requestFocus()
             if (!focused && releaseParking) { parkingLoadingFocus = true; this@RailRecycler.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS }
             if (fromTouch && !focused) target.isFocusableInTouchMode = false
@@ -954,7 +1010,7 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             // focus padding. A card's nested rectangle can leave the first rail
             // clipped beneath a tall hero after a vertical reversal.
             if (focused && !preserveViewport) itemView.requestRectangleOnScreen(
-                Rect(0, 0, itemView.width, itemView.height), false)
+                Rect(0, 0, itemView.width, itemView.height), finishRowReveal)
             return focused
         }
     }
@@ -1191,5 +1247,5 @@ private class RailRecycler(context: Context, private val position: RecycledPosit
             } }
         }
     }
-    fun release() { epoch++; focusHost = null; work.cancel(); adapter = null; pool.clear(); recycledViewPool.clear() }
+    fun release() { removeCallbacks(reportWindow); epoch++; focusHost = null; work.cancel(); adapter = null; pool.clear(); recycledViewPool.clear() }
 }

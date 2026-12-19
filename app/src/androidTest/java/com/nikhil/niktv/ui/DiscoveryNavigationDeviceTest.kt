@@ -168,6 +168,115 @@ class DiscoveryNavigationDeviceTest {
             assertEquals("Missing metadata cannot collapse the panel upward", originalTop, panelTop())
         } finally { instrumentation.runOnMainSync { host.finish() }; fixtureHost = null }
     }
+    @Test fun movieRowsStayPutWhenTilesArriveAfterSwipe() {
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val host = instrumentation.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        fixtureHost = host
+        val previousTouchMode = host.window.decorView.isInTouchMode
+        val profile = PortalProfile("Movies swipe", "https://swipe.invalid", SystemClock.elapsedRealtime().toString())
+        val categories = List(18) { Category("row$it", "Movie shelf $it", CatalogType.MOVIES) }
+        val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val traces = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val source = object : DiscoveryDataSource {
+            override suspend fun feed(section: TmdbHomeSection, stale: (List<DiscoveryCard>) -> Unit) = emptyList<DiscoveryCard>()
+            override suspend fun details(card: DiscoveryCard, stale: (DiscoveryDetails) -> Unit) = DiscoveryDetails(card)
+            override suspend fun related(card: DiscoveryCard) = emptyList<DiscoveryCard>()
+            override suspend fun collection(id: Int) = emptyList<DiscoveryCard>()
+            override suspend fun reviews(card: DiscoveryCard) = emptyList<DiscoveryReview>()
+            override suspend fun episodes(card: DiscoveryCard, season: Int) = emptyList<DiscoveryEpisode>()
+        }
+        val app = NikTvState(savedProfile = profile, session = PortalSession(profile, "fixture", "https://swipe.invalid", "", "", ""),
+            categoryFilters = mapOf("${profile.cacheKey()}|MOVIES" to categories.map { it.id }),
+            rawCategoriesByType = mapOf(CatalogType.MOVIES to categories), discoverySurface = DashboardSurface.MOVIES)
+        val vm = DiscoveryViewModel(context.applicationContext as Application, source)
+        fun rails(view: android.view.View): androidx.recyclerview.widget.RecyclerView? {
+            if (view is androidx.recyclerview.widget.RecyclerView && view.layoutManager?.canScrollVertically() == true) return view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) rails(view.getChildAt(i))?.let { return it }
+            return null
+        }
+        try {
+            instrumentation.setInTouchMode(true)
+            instrumentation.runOnMainSync { host.setContent { MaterialTheme {
+                val header = remember { SharedDiscoveryHeader() }
+                androidx.compose.runtime.CompositionLocalProvider(LocalSharedDiscoveryHeader provides header,
+                    LocalDiscoveryNavigationTrace provides { traces += it },
+                    LocalProviderDiscoveryPageLoader provides { _, category, page, _ ->
+                        requests += category.id
+                        ready.await()
+                        PortalCatalogPage(List(6) { MediaItem("${category.id}-$it", "Movie ${category.id}-$it", null, "fixture",
+                            portalCategoryId = category.id) }, page, false)
+                    }) {
+                    DiscoveryPreviewScreen(app, DashboardSurface.MOVIES, {}, {}, {}, {}, { _, _, _ -> }, {}, { _, _ -> },
+                        {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, vm, experiment = true)
+                }
+            } } }
+            val root = host.window.decorView
+            fun onUi(test: () -> Boolean): Boolean {
+                var success = false
+                instrumentation.runOnMainSync { success = test() }
+                return success
+            }
+            await("IPTV placeholders mounted") { requests.isNotEmpty() && onUi { (rails(root)?.adapter?.itemCount ?: 0) >= categories.size } }
+            // Android may park focus on the outer feed when a previously focused
+            // card is detached or a touch returns from another screen.
+            lateinit var feed: androidx.recyclerview.widget.RecyclerView
+            lateinit var layout: androidx.recyclerview.widget.LinearLayoutManager
+            instrumentation.runOnMainSync {
+                feed = requireNotNull(rails(root))
+                layout = feed.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                val policy = feed.descendantFocusability
+                feed.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                try { check(feed.requestFocus()) } finally { feed.descendantFocusability = policy }
+            }
+            val x = root.width / 2
+            repeat(2) {
+                shellInput("swipe $x ${root.height * 8 / 10} $x ${root.height / 4} 600")
+                await("Swipe settles") { onUi { feed.scrollState == androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE } }
+            }
+            var first = -1
+            var last = -1
+            var offset = 0
+            val movement = mutableListOf<Pair<Int, Int?>>()
+            val observer = android.view.ViewTreeObserver.OnDrawListener {
+                val index = layout.findFirstVisibleItemPosition()
+                val top = layout.findViewByPosition(index)?.top
+                if (index != first || top != offset) movement += index to top
+            }
+            instrumentation.runOnMainSync {
+                first = layout.findFirstVisibleItemPosition()
+                last = layout.findLastVisibleItemPosition()
+                offset = layout.findViewByPosition(first)!!.top
+                check(first > 0 && feed.isFocused && feed.isInTouchMode) { "Expected a scrolled, touch-focused feed" }
+                feed.viewTreeObserver.addOnDrawListener(observer)
+            }
+            val visible = categories.subList(first - 1, last)
+            traces.clear()
+            ready.complete(Unit)
+            await("All visible movie rows receive tiles") { onUi {
+                visible.all { category ->
+                    val anchor = "provider:MOVIES:${category.id}"
+                    root.findViewWithTag<android.view.View>("$anchor:$anchor:${category.id}-0")?.isShown == true
+                } || layout.findFirstVisibleItemPosition() != first
+            } }
+            instrumentation.waitForIdleSync()
+            assertFalse("Data arrival triggered a focus reveal: $traces", traces.any { it.startsWith("reveal:") })
+            instrumentation.runOnMainSync {
+                feed.viewTreeObserver.removeOnDrawListener(observer)
+                assertTrue("Frames moved away from $first/$offset: $movement", movement.isEmpty())
+                assertEquals(first, layout.findFirstVisibleItemPosition())
+                assertEquals(offset, layout.findViewByPosition(first)!!.top)
+            }
+        } finally {
+            ready.cancel()
+            instrumentation.setInTouchMode(previousTouchMode)
+            instrumentation.runOnMainSync { vm.pause(); host.finish() }
+            fixtureHost = null
+        }
+    }
+
     @Test fun televisionLandingSkipsFocusedMetadataAndKeepsExplicitActionIdentity() = verifyTelevisionOpen(false)
     @Test fun recycledHomeOpenBackRestoresTheActualHeroAndDpadRows() = verifyTelevisionOpen(true)
     @Test fun sharedIptvMenuKeepsFocusOnEveryTabFrame() = verifyTelevisionOpen(true, switchTabs = true)

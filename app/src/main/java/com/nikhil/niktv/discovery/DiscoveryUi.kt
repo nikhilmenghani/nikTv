@@ -285,6 +285,7 @@ private fun DiscoveryPreviewContent(
     val playProvider = LocalPlayProviderDiscovery.current
     val downloadProvider = LocalDownloadProviderDiscovery.current
     var nearbyRow by remember(profile, surface) { mutableStateOf<String?>(null) }
+    var visibleProviders by remember(profile, surface) { mutableStateOf(emptyList<String>()) }
     val (providerVm, providerCatalog, fullProviderSelections, providerSelections, windowedProviderPreview,
         providerState, providerQueues) = rememberDiscoveryProviderPreview(app, profile, surface, vm,
         scrollVariant, experiment, nearbyRow, displayOrder)
@@ -880,9 +881,10 @@ private fun DiscoveryPreviewContent(
         val recycled = scrollVariant.recycledRows
         val requestedRails = if (recycled) {
             val anchor = visibleRails.indexOfFirst { it.key == nearbyRow }.coerceAtLeast(0)
-            visibleRails.drop((anchor - 1).coerceAtLeast(0)).take(3)
+            val count = if (windowedProviderPreview) visibleProviders.size.coerceIn(3, 6) else 3
+            visibleRails.drop((anchor - 1).coerceAtLeast(0)).take(count)
         } else visibleRails
-        LaunchedEffect(providerState.identity, providerState.ready, providerState.pages, providerState.loading, providerState.errors, nearbyRow, if (windowedProviderPreview) presentationActive else true) {
+        LaunchedEffect(providerState.identity, providerState.ready, providerState.pages, providerState.loading, providerState.errors, nearbyRow, visibleProviders, if (windowedProviderPreview) presentationActive else true) {
             if (windowedProviderPreview && !presentationActive) return@LaunchedEffect
             requestedRails.forEach { row -> row.section?.let(vm::loadFeed) }
             if (providerState.ready) requestedRails.filter { it.providerCategory != null && it.providerType != null }
@@ -1002,7 +1004,15 @@ private fun DiscoveryPreviewContent(
                             val moved = runCatching { target.requestFocus() }.getOrDefault(false)
                             if (moved) restoreNativeSelection = false
                             navigationTrace?.invoke("hero-menu-transfer focused=$moved surface=$surface")
-                        }, visible = { nearbyRow = it }, animateFocus = discoveryNativeFocusMotion(scrollVariant, television),
+                        }, visible = { nearbyRow = it },
+                        visibleWindow = if (!windowedProviderPreview) null else { keys ->
+                            val providers = keys.filter { it.startsWith("provider:") }
+                            if (providers.isNotEmpty()) {
+                                visibleProviders = providers
+                                // The preview window starts one row before its anchor.
+                                nearbyRow = providers.getOrNull(1) ?: providers.first()
+                            }
+                        }, animateFocus = discoveryNativeFocusMotion(scrollVariant, television),
                         cacheTileDrawing = discoveryCacheTileDrawing(scrollVariant, television), focusRestorer = nativeFocusRestorer,
                         popupAnchor = { nativePopupAnchor = it },
                         showSkeletons = tileSkeletons,

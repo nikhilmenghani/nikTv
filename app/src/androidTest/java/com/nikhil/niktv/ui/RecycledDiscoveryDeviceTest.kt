@@ -181,10 +181,11 @@ class RecycledDiscoveryDeviceTest {
             i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT); awaitTag("long:all")
             i.runOnMainSync {
                 val button = host.currentFocus!!
-                val rect = Rect(); assertTrue(button.getGlobalVisibleRect(rect))
-                assertEquals("Tail focus is fully visible", button.width, rect.width())
                 val holder = button.parent as View
                 val rail = holder.parent as RecyclerView
+                val rect = Rect()
+                assertTrue("View all must be on screen after moving across the row: ${rail.parent}", button.getGlobalVisibleRect(rect))
+                assertEquals("Tail focus is fully visible", button.width, rect.width())
                 val last = rail.findViewHolderForAdapterPosition(39)!!.itemView
                 val lastBounds = Rect(); last.getGlobalVisibleRect(lastBounds)
                 assertTrue("View all appears after the last media", rect.left >= lastBounds.right)
@@ -309,7 +310,7 @@ class RecycledDiscoveryDeviceTest {
                             restoreTouchSelection = exerciseTouchReentry,
                             animateFocus = !reducedFocusMotion,
                             cacheTileDrawing = exercisePressure,
-                            navigationTrace = if (exerciseTouchReentry || (exercisePressure && InstrumentationRegistry.getArguments().getString("traceFocus") == "true")) ({ event ->
+                            navigationTrace = if (tallHero || exerciseTouchReentry || (exercisePressure && InstrumentationRegistry.getArguments().getString("traceFocus") == "true")) ({ event ->
                                 if (navigationEvents.size >= 160) navigationEvents.removeFirst()
                                 navigationEvents.addLast(event)
                             }) else null,
