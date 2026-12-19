@@ -60,6 +60,22 @@ class TorrentDownloadControlTest {
         return requireNotNull(TorrentOfflineDownloads.load(context, id))
     }
 
+    @Test fun retryShowsWhyItIsWaitingAndRetainsBytesUntilResumed() {
+        val context = RuntimeEnvironment.getApplication()
+        val job = saved()
+        val request = TorrentOfflineDownloads.PREFIX + job.id
+        TorrentOfflineDownloads.update(context, job.id, "queued", error = "Waiting to retry")
+        val waiting = TorrentOfflineDownloads.info(context, request)
+        assertEquals(OfflineDownloadStatus.QUEUED, waiting.status)
+        assertEquals("Waiting to retry", waiting.retryMessage)
+        assertEquals(750L, waiting.bytesDownloaded)
+        TorrentOfflineDownloads.update(context, job.id, "downloading", bytes = 810, seeders = 15)
+        val active = TorrentOfflineDownloads.info(context, request)
+        assertNull(active.retryMessage)
+        assertEquals(15, active.seeders)
+        assertEquals(810L, active.bytesDownloaded)
+    }
+
     @Test fun legacyDownloadKeepsItsTimestampAfterProgressAndReload() {
         val context = RuntimeEnvironment.getApplication()
         val old = saved()

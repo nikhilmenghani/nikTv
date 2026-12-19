@@ -115,7 +115,9 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 } finally { progress.cancelAndJoin() }
             }
         } catch (cancelled: CancellationException) {
-            TorrentOfflineDownloads.update(applicationContext, jobId, "queued", generation = job.generation)
+            // Explicit pause/cancel advances the generation, so this only reaches interrupted work.
+            TorrentOfflineDownloads.update(applicationContext, jobId, "queued",
+                error = "Transfer interrupted · Waiting to resume", generation = job.generation)
             throw cancelled
         } catch (failure: Exception) {
             // Android can defer foreground promotion when the user leaves immediately after enqueue.
@@ -123,8 +125,14 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 .any { it.javaClass.simpleName == "ForegroundServiceStartNotAllowedException" }
             val retry = (failure is IOException || restricted) && runAttemptCount < 5
             discardPartial = false // Preserve hash-verified pieces for explicit resume after failures.
+            val reason = when {
+                !retry -> "Download interrupted. Resume or choose another source."
+                failure is TorrentDownloadStalled -> "No progress for 5 min · Retrying"
+                restricted -> "Waiting for Android to allow the download"
+                else -> "Transfer interrupted · Retrying"
+            }
             TorrentOfflineDownloads.update(applicationContext, jobId, if (retry) "queued" else "failed",
-                engine?.status?.value?.downloadedBytes?.takeIf { it > 0 } ?: -1, "Download interrupted. Resume or choose another source.", generation = job.generation)
+                engine?.status?.value?.downloadedBytes?.takeIf { it > 0 } ?: -1, reason, generation = job.generation)
             if (retry) Result.retry() else Result.failure()
         } finally {
             withContext(NonCancellable) {

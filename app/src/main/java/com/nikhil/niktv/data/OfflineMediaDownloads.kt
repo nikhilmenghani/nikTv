@@ -43,7 +43,7 @@ data class OfflineDownloadInfo(
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long? = null,
     val seeders: Int? = null, val leechers: Int? = null, val bytesPerSecond: Long? = null,
-    val preparation: String? = null, val needsFile: Boolean = false
+    val preparation: String? = null, val needsFile: Boolean = false, val retryMessage: String? = null
 )
 data class OfflineDownloadHandle(
     val requestId: String = "",

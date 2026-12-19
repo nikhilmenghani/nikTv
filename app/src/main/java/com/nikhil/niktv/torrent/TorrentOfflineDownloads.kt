@@ -124,7 +124,7 @@ internal object TorrentOfflineDownloads {
         }
         if (job.setup != null) return job.preparationInfo(state)
         return OfflineDownloadInfo(state, (job.bytes.toDouble() * 100 / job.sizeBytes).toFloat().coerceIn(0f, 99f), job.bytes, job.sizeBytes,
-            job.seeders, job.leechers, job.bytesPerSecond)
+            job.seeders, job.leechers, job.bytesPerSecond, retryMessage = job.error?.takeIf { state == OfflineDownloadStatus.QUEUED })
     }
 
     fun playableUri(context: Context, requestId: String): String? {

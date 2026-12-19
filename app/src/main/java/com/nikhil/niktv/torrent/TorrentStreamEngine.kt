@@ -556,9 +556,10 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
             requireNotNull(handle).clearPieceDeadlines()
             requireNotNull(handle).swig().set_sequential_range(first, last)
         }
+        val download = TorrentDownloadWait()
         for (piece in first..last) {
             currentCoroutineContext().ensureActive()
-            awaitVerifiedAndFlushed(piece, null, currentCoroutineContext()[Job])
+            awaitVerifiedAndFlushed(piece, null, currentCoroutineContext()[Job], download = download)
         }
         val output = File(requireNotNull(cache), file.name)
         check(output.isFile && output.length() == file.sizeBytes) { "Downloaded video is incomplete" }
@@ -661,7 +662,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
     /** A verified piece may still be in libtorrent's write cache. Wait for its flush completion. */
     private fun awaitVerifiedAndFlushed(piece: Int, generation: Long?, operation: Job? = null,
         deadlineActiveTime: Long = Long.MAX_VALUE, cancelled: (() -> Boolean)? = null, fatalTimeout: Boolean = true,
-        startup: TorrentBufferWait? = null) {
+        startup: TorrentBufferWait? = null, download: TorrentDownloadWait? = null) {
         val until = minOf(activeTimeMillis() + if (generation != null) TORRENT_RANGE_WAIT_MS else 60_000L, deadlineActiveTime)
         var lastTrace = 0L
         while (true) {
@@ -680,6 +681,8 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                     }
                     TorrentBufferWait.Action.WAIT -> Unit
                 }
+            } else if (download != null) {
+                if (download.stalled(now, mutable.value.downloadedBytes, piece)) throw TorrentDownloadStalled()
             } else if (now >= until) {
                 val message = "Timed out waiting for torrent pieces. Try another source."
                 if (fatalTimeout) fail(message)

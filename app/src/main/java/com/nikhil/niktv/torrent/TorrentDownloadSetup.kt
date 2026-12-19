@@ -40,7 +40,7 @@ internal fun TorrentDownloadJob.preparationInfo(status: OfflineDownloadStatus): 
         status == OfflineDownloadStatus.PAUSED -> "Paused"
         status == OfflineDownloadStatus.FAILED -> error ?: "Preparation failed"
         state == "downloading" -> "Preparing download…"
-        error != null -> "Waiting to retry…"
+        error != null -> error
         else -> "Queued for preparation"
     }
     return OfflineDownloadInfo(status, preparation = stage, needsFile = needsFile)
