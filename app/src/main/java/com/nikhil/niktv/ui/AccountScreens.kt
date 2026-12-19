@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.*
 
 import androidx.activity.compose.BackHandler
@@ -81,6 +82,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.nikhil.niktv.update.AppUpdates
+import com.nikhil.niktv.data.managedUpdateEnforcement
+import com.nikhil.niktv.update.isIsolatedUpdateRegression
 import com.nikhil.niktv.update.automaticUpdateChecks
 import com.nikhil.niktv.data.AccountSyncManager
 import com.nikhil.niktv.data.AccountSyncState
@@ -91,6 +94,8 @@ import com.nikhil.niktv.data.ProfileStore
 import com.nikhil.niktv.data.ProfilePin
 import com.nikhil.niktv.data.ProfilePortalAccess
 import com.nikhil.niktv.data.ProfilePortalChoice
+import com.nikhil.niktv.data.ProfileBrowsePreferences
+import com.nikhil.niktv.data.ViewerLayout
 import com.nikhil.niktv.data.ProfileSetupStore
 import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.model.PortalProfile
@@ -133,13 +138,19 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     val appState by vm.state.collectAsStateWithLifecycle()
     val pendingUpdate by AppUpdates.pendingUpdate.collectAsStateWithLifecycle()
     val updateDownload by AppUpdates.downloadState.collectAsStateWithLifecycle()
-    val enforceUpdates by AppUpdates.updateEnforcementEnabled.collectAsStateWithLifecycle()
-    val autoCheckEnabled by AppUpdates.startupUpdateCheckEnabled.collectAsStateWithLifecycle()
+    val deviceEnforcement by AppUpdates.updateEnforcementEnabled.collectAsStateWithLifecycle()
+    val deviceAutoCheck by AppUpdates.startupUpdateCheckEnabled.collectAsStateWithLifecycle()
+    val managedEnforcement = if (isIsolatedUpdateRegression(BuildConfig.APPLICATION_ID)) null
+        else managedUpdateEnforcement(enabledProfiles, deviceEnforcement)
+    val enforceUpdates = managedEnforcement ?: deviceEnforcement
+    val autoCheckEnabled = deviceAutoCheck || managedEnforcement == true
     val availableUpdate = pendingUpdate ?: updateDownload.updateInfoOrNull()
     val updateKnown = availableUpdate != null
     val playing = appState.nowPlaying != null
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var checkingUpdate by remember { mutableStateOf(enforceUpdates && autoCheckEnabled && !updateKnown) }
+    // Profiles may finish loading after startup. Keep track of the check
+    // independently so a newly resolved policy can gate an in-flight check.
+    var checkingUpdate by remember(autoCheckEnabled) { mutableStateOf(autoCheckEnabled && !updateKnown && !playing) }
     LaunchedEffect(lifecycle, autoCheckEnabled, playing, updateKnown) {
         if (!autoCheckEnabled || playing || updateKnown) {
             checkingUpdate = false
@@ -487,6 +498,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
         LocalCloseAccountSettings provides { showSettings = false },
         LocalOpenConfiguredViewer provides ::openConfiguredViewer, LocalPortalFocusReturn provides portalFocus,
         LocalViewingOwner provides activeOwner,
+        LocalManagedUpdateEnforcement provides managedEnforcement,
         LocalSelectedUserProfile provides profiles.firstOrNull { it.id == selectedUser }) {
         MaterialTheme(colorScheme = NikColors) {
             Surface(Modifier.fillMaxSize()) {
@@ -532,6 +544,10 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                     )
                     choosingProfile || !selectedViewerAvailable -> {
                         var showUpdate by remember { mutableStateOf(false) }
+                        val chooserScope = rememberCoroutineScope()
+                        var layoutOwner by remember(account.accountId) { mutableStateOf<UserScope?>(null) }
+                        var openingLayout by remember { mutableStateOf(false) }
+                        var openingKeyTime by remember { mutableStateOf<Long?>(null) }
                         AccountGateBackHandler(peopleVisible = true, choosingProfile = choosingProfile,
                             selectedViewerAvailable = selectedViewerAvailable, state = appState,
                             openPeople = ::openProfiles, resumeContent = { choosingProfile = false })
@@ -546,6 +562,23 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                                 openViewer(profile.id)
                             }
                         } },
+                        onQuickLayout = { profile, downTime ->
+                            val accountId = store.selectedAccount.value
+                            if (!openingLayout && accountId != null) {
+                                openingLayout = true
+                                openingKeyTime = downTime
+                                chooserScope.launch {
+                                    try {
+                                        profileAction("Could not open layout options. Try again.") {
+                                            if (authorizeProfile(profile) && accountId == store.selectedAccount.value &&
+                                                profile.id in store.enabledProfileIds(accountId)) {
+                                                layoutOwner = UserScope(accountId, profile.id)
+                                            }
+                                        }
+                                    } finally { openingLayout = false }
+                                }
+                            }
+                        },
                         onSaveSetup = { draft ->
                             check(profileConfigurationSaveAllowed(ProfileAdministration.allowed(account.accountId),
                                 draft.profile.id.takeIf { draft.existing }, draft, store.profiles.first().mapTo(mutableSetOf()) { it.id })) {
@@ -594,6 +627,20 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                             }
                         } }
                     )
+                        layoutOwner?.let { owner ->
+                            val profile = enabledProfiles.firstOrNull { it.id == owner.profileId }
+                            if (profile == null) LaunchedEffect(owner) { layoutOwner = null }
+                            else ProfileLayoutSheet(profile.name, owner, openingKeyTime, close = { layoutOwner = null }) { layout ->
+                                layoutOwner = null
+                                scope.launch {
+                                    profileAction("Could not save the app layout. Try again.") {
+                                        check(store.selectedAccount.value == owner.accountId &&
+                                            owner.profileId in store.enabledProfileIds(owner.accountId))
+                                        ProfileBrowsePreferences.setLayout(context, owner, layout)
+                                    }
+                                }
+                            }
+                        }
                         if (showUpdate && availableUpdate != null) {
                             Dialog(onDismissRequest = { showUpdate = false },
                                 properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -621,6 +668,32 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                     manager.requestProfileSync(it)
                 }
             } }
+        }
+    }
+}
+
+@Composable
+private fun ProfileLayoutSheet(name: String, owner: UserScope, openingKeyTime: Long?, close: () -> Unit,
+    choose: (ViewerLayout) -> Unit) {
+    val context = LocalContext.current
+    // Wait for the profile store to warm before attaching the selected focus target.
+    val layout by remember(owner) { ProfileBrowsePreferences.observeLayout(context, owner) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val selected = layout ?: return
+    val entry = remember { FocusRequester() }
+    NikMenuSheet(true, close, title = "App layout · $name", initialFocus = entry,
+        modifier = Modifier.onPreviewKeyEvent { event ->
+            val key = event.nativeKeyEvent
+            key.downTime == openingKeyTime && key.keyCode in setOf(android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER, android.view.KeyEvent.KEYCODE_MENU)
+        }) {
+        ViewerLayout.entries.forEach { option ->
+            val current = option == selected
+            NikDropdownMenuItem(text = { Text(option.label) }, selected = current,
+                modifier = if (current) Modifier.focusRequester(entry) else Modifier,
+                leadingIcon = { Icon(if (option == ViewerLayout.EASY) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList, null) },
+                trailingIcon = { if (current) Icon(Icons.Default.Check, "Current layout") },
+                onClick = { if (current) close() else choose(option) })
         }
     }
 }
@@ -783,6 +856,7 @@ internal fun UserProfilesScreen(
     onUpdate: (() -> Unit)? = null,
     onSaveSetup: (suspend (com.nikhil.niktv.data.ProfileSetupDraft) -> Unit)? = null,
     allProfiles: List<UserProfile> = profiles,
+    onQuickLayout: ((UserProfile, Long?) -> Unit)? = null,
 ) {
     var adminPin by remember { mutableStateOf(false) }
     var adminCode by remember { mutableStateOf("") }
@@ -951,7 +1025,10 @@ internal fun UserProfilesScreen(
                                         modifier = Modifier.then(if (profile.id == preferred) Modifier.focusRequester(first) else Modifier)
                                             .then(if (rowIndex == rows - 1) Modifier.focusProperties { down = target } else Modifier),
                                         select = { onSelect(profile) },
-                                        manage = { if (profile.id == "debug-admin") { adminPin = true; adminError = null } })
+                                        manage = { downTime ->
+                                            if (profile.id == "debug-admin") { adminPin = true; adminError = null }
+                                            else onQuickLayout?.invoke(profile, downTime)
+                                        })
                                 }
                             }
                         }
@@ -1072,18 +1149,19 @@ private fun ProfileChooserAction(label: String, icon: ImageVector, onClick: () -
 @Composable
 private fun UserProfileTile(profile: UserProfile?, width: Dp, avatarSize: Dp, selected: Boolean, modifier: Modifier,
     select: () -> Unit, manage: (Long?) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+    var hasFocus by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val focused = hasFocus && windowFocused
     var activationDownTime by remember { mutableStateOf<Long?>(null) }
     var activationKey by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val interaction = remember { MutableInteractionSource() }
     val keyScope = rememberCoroutineScope()
     var holdJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var held by remember { mutableStateOf(false) }
     var keyPress by remember { mutableStateOf<androidx.compose.foundation.interaction.PressInteraction.Press?>(null) }
     fun finishKey() {
         holdJob?.cancel(); holdJob = null
         keyPress?.let { interaction.tryEmit(androidx.compose.foundation.interaction.PressInteraction.Release(it)) }
-        keyPress = null; activationDownTime = null; activationKey = null; held = false
+        keyPress = null; activationDownTime = null; activationKey = null
     }
     val pressed by interaction.collectIsPressedAsState()
     val label = profile?.let { "Watch as ${it.name}" } ?: "Add user profile"
@@ -1092,24 +1170,27 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, avatarSize: Dp, se
         if (focused) com.nikhil.niktv.discovery.DiscoveryPosterFocusScale else 1f,
         tween(if (focused) 380 else 320, easing = CubicBezierEasing(.2f, 0f, 0f, 1f)),
         label = "profileFocusScale")
-    Column(modifier.width(width).onFocusChanged { focused = it.isFocused; if (!it.isFocused) finishKey() }
+    Column(modifier.width(width).onFocusChanged { hasFocus = it.isFocused; if (!it.isFocused) finishKey() }
         .onPreviewKeyEvent { event ->
             val native = event.nativeKeyEvent
             val activation = native.keyCode in setOf(android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
             when {
                 profile != null && native.keyCode == android.view.KeyEvent.KEYCODE_MENU -> {
-                    if (event.type == KeyEventType.KeyDown) manage(native.downTime)
+                    if (event.type == KeyEventType.KeyDown && native.repeatCount == 0) manage(native.downTime)
                     true
                 }
                 activation && event.type == KeyEventType.KeyDown -> {
                     if (activationDownTime == null && native.repeatCount == 0) {
-                        activationDownTime = native.downTime; held = false
+                        activationDownTime = native.downTime
                         activationKey = native.deviceId to native.keyCode
                         keyPress = androidx.compose.foundation.interaction.PressInteraction.Press(androidx.compose.ui.geometry.Offset.Zero)
                             .also { interaction.tryEmit(it) }
                         if (profile != null) holdJob = keyScope.launch {
                             kotlinx.coroutines.delay(android.view.ViewConfiguration.getLongPressTimeout().toLong())
-                            held = true; manage(native.downTime)
+                            // The sheet may receive KeyUp instead of this tile. Release the
+                            // pressed state now so the next short OK works after dismissal.
+                            finishKey()
+                            manage(native.downTime)
                         }
                     }
                     // Consume every remote activation; combinedClickable handles touch only.
@@ -1122,11 +1203,10 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, avatarSize: Dp, se
                     val start = activationDownTime ?: return@onPreviewKeyEvent true
                     if (activationKey != (native.deviceId to native.keyCode)) return@onPreviewKeyEvent true
                     val matches = !native.isCanceled && native.eventTime >= start
-                    val long = held || native.eventTime - start >= android.view.ViewConfiguration.getLongPressTimeout()
-                    val opened = held
+                    val long = native.eventTime - start >= android.view.ViewConfiguration.getLongPressTimeout()
                     finishKey()
                     if (matches) {
-                        if (profile != null && long) { if (!opened) manage(native.downTime) }
+                        if (profile != null && long) manage(native.downTime)
                         else select()
                     }
                     true
@@ -1137,10 +1217,10 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, avatarSize: Dp, se
             contentDescription = label
             this.selected = selected
             if (selected) stateDescription = "Current profile"
-            if (profile != null) customActions = listOf(CustomAccessibilityAction("Manage ${profile.name}") { manage(null); true })
+            if (profile != null) customActions = listOf(CustomAccessibilityAction("App layout for ${profile.name}") { manage(null); true })
         }.combinedClickable(interactionSource = interaction, indication = null,
             role = Role.Button, onClickLabel = label, onClick = select,
-            onLongClickLabel = profile?.let { "Manage ${it.name}" }, onLongClick = profile?.let { { manage(activationDownTime) } }),
+            onLongClickLabel = profile?.let { "App layout for ${it.name}" }, onLongClick = profile?.let { { manage(activationDownTime) } }),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(avatarSize).graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (pressed) Modifier.shadow(8.dp, shape, clip = false) else Modifier)

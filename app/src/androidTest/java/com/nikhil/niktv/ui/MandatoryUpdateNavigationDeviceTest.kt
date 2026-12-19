@@ -48,6 +48,20 @@ class MandatoryUpdateNavigationDeviceTest {
         } finally { ins.runOnMainSync { host.finish() } }
     }
 
+    @Test fun managedUpdateSettingsExplainPolicyWithoutOfferingAnOverride() {
+        fixture(managed = true) { _, _, enforcement, _, _ ->
+            await("Download receives focus") { focused("Download & Install") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Update settings reachable") { focused("Update settings") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Managed policy focuses Done") { focused("Done") && label(managedUpdateDescription(true)) != null }
+            assertNull(label("Require updates before using NikTV"))
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Done returns to Settings") { focused("Update settings") && label("Done") == null }
+            assertTrue(enforcement.value)
+        }
+    }
+
     @Test fun downloadRetryInstallAndSettingsHaveCompleteRemotePathsInShortViewport() {
         fixture { state, checking, enforcement, downloads, installs ->
             await("Download is the initial action") { focused("Download & Install") }
@@ -218,7 +232,7 @@ class MandatoryUpdateNavigationDeviceTest {
         }
     }
 
-    private fun fixture(embedded: Boolean = false, shortViewport: Boolean = true, landscape: Boolean = false, test: (androidx.compose.runtime.MutableState<UpdateDownloadState>,
+    private fun fixture(embedded: Boolean = false, shortViewport: Boolean = true, landscape: Boolean = false, managed: Boolean? = null, test: (androidx.compose.runtime.MutableState<UpdateDownloadState>,
         androidx.compose.runtime.MutableState<Boolean>, androidx.compose.runtime.MutableState<Boolean>,
         MutableList<UpdateInfo>, MutableList<Unit>) -> Unit) {
         val context = instrumentation.targetContext
@@ -237,12 +251,14 @@ class MandatoryUpdateNavigationDeviceTest {
             if (landscape) await("Fixture owns a genuine landscape window") { activity.resources.configuration.screenWidthDp > activity.resources.configuration.screenHeightDp }
             instrumentation.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
                 val panel: @androidx.compose.runtime.Composable () -> Unit = {
-                    MandatoryNikTvUpdateScreen(checking.value, update, state.value, enforcement.value,
-                        setEnforcementEnabled = { enforcement.value = it },
-                        downloadUpdate = { downloads.add(it) }, installUpdate = { installs.add(Unit) },
-                        cancelUpdate = { state.value = UpdateDownloadState.Idle },
-                        embedded = embedded, onLater = if (embedded) ({ dismissed.value = true }) else null,
-                        onSaveApk = if (embedded) ({ downloads.add(update); Unit }) else null)
+                    androidx.compose.runtime.CompositionLocalProvider(LocalManagedUpdateEnforcement provides managed) {
+                        MandatoryNikTvUpdateScreen(checking.value, update, state.value, enforcement.value,
+                            setEnforcementEnabled = { enforcement.value = it },
+                            downloadUpdate = { downloads.add(it) }, installUpdate = { installs.add(Unit) },
+                            cancelUpdate = { state.value = UpdateDownloadState.Idle },
+                            embedded = embedded, onLater = if (embedded) ({ dismissed.value = true }) else null,
+                            onSaveApk = if (embedded) ({ downloads.add(update); Unit }) else null)
+                    }
                 }
                 Box(if (shortViewport) Modifier.fillMaxWidth().height(480.dp) else Modifier.fillMaxSize()) {
                     if (embedded) {

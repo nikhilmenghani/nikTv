@@ -105,7 +105,10 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     val alwaysOpen = !initial.existing || requirePortal
     var draft by remember {
         val unavailable = initial.portals.filterNot { it.ready }.map { it.key }.toSet()
-        mutableStateOf(initial.copy(editingLimits = admin, enabled = alwaysOpen || initial.enabled, selected = initial.selected - unavailable))
+        val profile = if (admin && initial.profile.enforceUpdates == null)
+            initial.profile.copy(enforceUpdates = com.nikhil.niktv.update.AppUpdates.updateEnforcementEnabled.value)
+        else initial.profile
+        mutableStateOf(initial.copy(profile = profile, editingLimits = admin, enabled = alwaysOpen || initial.enabled, selected = initial.selected - unavailable))
     }
     var step by remember { mutableIntStateOf(0) }
     var options by remember { mutableIntStateOf(0) }
@@ -242,6 +245,11 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                             SettingsControlRow("Show on this device", checked = draft.enabled,
                                 description = "Hide from Who’s watching when off. The profile stays available in Settings.",
                                 onToggle = { change(draft.copy(enabled = it)) })
+                        }
+                        if (admin) Surface(shape = RoundedCornerShape(14.dp), color = NikColors.surface) {
+                            SettingsControlRow("Enforce updates", checked = draft.profile.enforceUpdates == true,
+                                description = "When this profile is enabled, everyone on the device must update.",
+                                onToggle = { change(draft.copy(profile = draft.profile.copy(enforceUpdates = it))) })
                         }
                         if (managing) Text("Profile color", style = MaterialTheme.typography.labelLarge, color = SettingsMuted)
                         ProfileColorChoices(draft.profile.color) { color -> change(draft.copy(profile = draft.profile.copy(color = color))) }

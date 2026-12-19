@@ -27,9 +27,18 @@ import java.util.UUID
     val pinVerifier: String? = null,
     /** Explicit account-owner requested copy, displayed only in debug Admin; private repo readers can read it. */
     val adminPinValue: String? = null,
+    /** Null on legacy profiles until an administrator saves their update policy. */
+    val enforceUpdates: Boolean? = null,
 ) {
     override fun toString(): String = "UserProfile(id=$id, name=$name, color=$color, avatar=$avatar, type=$type, pinVerifier=<redacted>, adminPinValue=<redacted>)"
 }
+/** Only enabled, live profiles participate. Null leaves the legacy device switch editable. */
+internal fun managedUpdateEnforcement(enabledProfiles: List<UserProfile>, deviceDefault: Boolean): Boolean? {
+    if (enabledProfiles.isEmpty()) return false
+    if (enabledProfiles.none { it.enforceUpdates != null }) return null
+    return enabledProfiles.any { it.enforceUpdates ?: deviceDefault }
+}
+
 @Serializable data class UserScope(val accountId: String, val profileId: String)
 @Serializable enum class ViewerDestinationKind { PORTAL, SPORTS, OFFLINE, PLAYFY, TORRENTS, FLIXQUEST_LIVE }
 /** A device navigation preference. Portal cache keys never enter the sync document. */
@@ -277,7 +286,7 @@ class UserSyncStore private constructor(private val context: Context) {
         updateProfile(profile)
         return profile
     }
-    suspend fun updateProfile(profile: UserProfile) {
+    suspend fun updateProfile(profile: UserProfile, adminEnforcement: Boolean? = null) {
         require(profile.name.isNotBlank()) { "Enter a profile name." }
         UUID.fromString(profile.id)
         val accountId = requireNotNull(account.value)
@@ -288,6 +297,7 @@ class UserSyncStore private constructor(private val context: Context) {
             // Ordinary profile edits must not overwrite a newer PIN from another screen/device.
             mutate(UserScope(accountId, profile.id), "profile", profile.id,
                 json.encodeToString(profile.copy(name = profile.name.trim(),
+                    enforceUpdates = adminEnforcement ?: existing?.enforceUpdates,
                     pinVerifier = existing?.pinVerifier ?: profile.pinVerifier,
                     adminPinValue = if (existing?.pinVerifier != null) existing.adminPinValue else
                         profile.adminPinValue?.takeIf { ProfilePin.matchesStored(profile.pinVerifier, it) })))
@@ -451,8 +461,12 @@ class UserSyncStore private constructor(private val context: Context) {
                 // A PIN copy belongs only to its matching verifier, never a different winning PIN.
                 val restoreValue = otherValue != null && (restorePin || winnerPin == otherPin) &&
                     winnerPayload["adminPinValue"].let { it == null || it == JsonNull }
-                if (restorePin || restoreValue) {
+                // Older clients rewrite profile metadata without the Admin policy.
+                val policy = otherPayload["enforceUpdates"]?.takeUnless { it == JsonNull }
+                val restorePolicy = policy != null && winnerPayload["enforceUpdates"].let { it == null || it == JsonNull }
+                if (restorePin || restoreValue || restorePolicy) {
                     var payload = winnerPayload.toMap()
+                    if (restorePolicy) payload = payload + ("enforceUpdates" to requireNotNull(policy))
                     if (restorePin) payload = (payload - "adminPinValue") + ("pinVerifier" to requireNotNull(otherPin))
                     if (restoreValue) payload = payload + ("adminPinValue" to requireNotNull(otherValue))
                     val restored = winner.copy(payload = JsonObject(payload).toString(),

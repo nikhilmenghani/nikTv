@@ -469,7 +469,8 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     var confirmPlayerDownloadRemoval by remember { mutableStateOf(false) }
     val pendingUpdate by AppUpdates.pendingUpdate.collectAsStateWithLifecycle()
     val updateDownloadState by AppUpdates.downloadState.collectAsStateWithLifecycle()
-    val updateEnforcementEnabled by AppUpdates.updateEnforcementEnabled.collectAsStateWithLifecycle()
+    val deviceEnforcement by AppUpdates.updateEnforcementEnabled.collectAsStateWithLifecycle()
+    val updateEnforcementEnabled = LocalManagedUpdateEnforcement.current ?: deviceEnforcement
     val appContext = LocalContext.current
     val onScreenDpadEnabled by rememberOnScreenDpadEnabled()
     val appConfiguration = LocalConfiguration.current

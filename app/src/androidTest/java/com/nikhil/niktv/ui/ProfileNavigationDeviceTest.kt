@@ -32,6 +32,8 @@ import com.nikhil.niktv.MainActivity
 import com.nikhil.niktv.data.AccountSyncManager
 import com.nikhil.niktv.data.AccountTokenVault
 import com.nikhil.niktv.data.ProfilePin
+import com.nikhil.niktv.data.ProfileBrowsePreferences
+import com.nikhil.niktv.data.ViewerLayout
 import com.nikhil.niktv.data.ProfileStore
 import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.data.UserSyncStore
@@ -66,6 +68,93 @@ class ProfileNavigationDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val automation get() = instrumentation.uiAutomation
+
+    @Test fun profileLayoutQuickOptions() = checkQuickLayout()
+
+    @Test fun profileLayoutQuickOptionsLandscape() = withAuditDisplayRotation(android.app.UiAutomation.ROTATION_FREEZE_90) {
+        checkQuickLayout()
+    }
+
+    private fun checkQuickLayout() {
+        val account = "90000008137"
+        val name = "Taylor"
+        val other = "Alex"
+        val tile = "Watch as $name"
+        lateinit var owner: UserScope
+        lateinit var untouched: UserScope
+        withLocalViewer(account, "Layout portal", setOf(name, other), setup = { _, _ ->
+            untouched = createRememberedViewer(account, other)
+            ProfileBrowsePreferences.setLayout(context, untouched, ViewerLayout.STANDARD)
+            owner = createRememberedViewer(account, name)
+            ProfileBrowsePreferences.setLayout(context, owner, ViewerLayout.STANDARD)
+        }) { _, _, _ ->
+            await("First profile focused") { focused("Watch as $other") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Second profile focused") { focused(tile) }
+            val down = SystemClock.uptimeMillis()
+            instrumentation.sendKeySync(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+            try {
+                await("Hold opens the selected layout") { focused("Standard") && find("Easy") != null }
+            } finally {
+                instrumentation.sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
+            }
+            instrumentation.waitForIdleSync()
+            assertTrue(focused("Standard"))
+            assertNull(find("Manage profile"))
+            captureLayout("standard")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Easy reachable") { focused("Easy") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Saved for the held profile without opening it") {
+                focused(tile) && ProfileBrowsePreferences.layout(context, owner) == ViewerLayout.EASY
+            }
+            assertNull(UserSyncStore.get(context).selectedScope.value)
+            assertEquals(ViewerLayout.STANDARD, ProfileBrowsePreferences.layout(context, untouched))
+            key(KeyEvent.KEYCODE_MENU)
+            await("Menu reopens at Easy") { focused("Easy") }
+            captureLayout("easy")
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Standard reachable") { focused("Standard") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to the avatar") { focused(tile) }
+            assertEquals(ViewerLayout.EASY, ProfileBrowsePreferences.layout(context, owner))
+            if (context.isTvLikeDevice(context.resources.configuration)) {
+                key(KeyEvent.KEYCODE_MENU)
+                await("Reopens after cancel") { focused("Easy") }
+            } else {
+                val bounds = Rect().also(requireNotNull(control(tile))::getBoundsInScreen)
+                val point = "${bounds.centerX()} ${bounds.centerY()}"
+                val duration = android.view.ViewConfiguration.getLongPressTimeout() + 200
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(
+                    "input swipe $point $point $duration")).use { it.readBytes() }
+                await("Touch hold opens layout options") { find("Standard") != null && find("Easy") != null }
+                captureLayout("touch")
+            }
+            click("Standard")
+            await("Restored Standard") { find(tile) != null && ProfileBrowsePreferences.layout(context, owner) == ViewerLayout.STANDARD }
+            assertNull(UserSyncStore.get(context).selectedScope.value)
+        }
+    }
+
+    private fun captureLayout(label: String) {
+        // Focus arrives during sheet entry. Capture only once both rows have settled.
+        var previous: Rect? = null
+        val screenHeight = context.resources.displayMetrics.heightPixels
+        await("Both layout rows fully visible") {
+            val last = control("Easy") ?: return@await false
+            val bounds = Rect().also(last::getBoundsInScreen)
+            val settled = previous == bounds && !bounds.isEmpty && bounds.bottom < screenHeight
+            previous = bounds
+            settled
+        }
+        check(automation.rootInActiveWindow?.packageName == context.packageName)
+        val image = requireNotNull(automation.takeScreenshot())
+        try {
+            context.cacheDir.resolve("quick-layout-$label.png").outputStream().use {
+                check(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally { image.recycle() }
+    }
 
     @Test
     fun createsOpensEditsAndDeletesALocalProfile() {

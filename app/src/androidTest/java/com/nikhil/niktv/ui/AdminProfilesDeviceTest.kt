@@ -25,6 +25,95 @@ import org.junit.Test
 
 /** Isolated synthetic account; no token, portal or provider request is used. */
 class AdminProfilesDeviceTest {
+    @Test fun adminUpdatesApplyAcrossEnabledProfilesAndSurviveSync() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val users = UserSyncStore.get(context)
+        val manager = AccountSyncManager.get(context)
+        val oldAccount = users.selectedAccount.value
+        val oldScope = users.selectedScope.value
+        val oldPullOnly = manager.manualPullOnly.value
+        val account = "991219" + SystemClock.elapsedRealtime()
+        val (parent, child) = runBlocking(Dispatchers.IO) {
+            manager.requestManualPullOnly(true).join()
+            users.selectAccount(account)
+            val parent = users.createProfile("Parent")
+            val child = users.createProfile("Viewer")
+            users.setProfileEnabled(parent.id, true)
+            users.setProfileEnabled(child.id, true)
+            users.updateProfile(parent, adminEnforcement = false)
+            users.selectProfile(parent.id)
+            parent to child
+        }
+        check(ProfileAdministration.unlock(account, "2564"))
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { AdminProfilesScreen {} } } }
+            activate("Manage Viewer")
+            await("Admin can configure updates") { find("Enforce updates") != null }
+            assertTrue(action("Show on this device").performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            await("Visibility receives input focus") { nativeAction("Show on this device", requiresFocus = true) }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Visibility Down reaches update policy") { nativeAction("Enforce updates", requiresFocus = true) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Updates switched on") { action("Enforce updates").isChecked }
+            NavigationAuditEvidence.capture("admin-enforce-updates")
+            activate("Save changes")
+            await("Saved policy returns to profiles") { find("Admin profiles") != null }
+            activate("Manage Viewer")
+            await("Saved policy is checked") { find("Enforce updates") != null && action("Enforce updates").isChecked }
+            activate("Enforce updates")
+            activate("Save changes")
+            await("Optional policy returns to profiles") { find("Admin profiles") != null }
+            runBlocking(Dispatchers.IO) {
+                suspend fun policy(default: Boolean) = managedUpdateEnforcement(
+                    users.profiles.first().filter { it.id in users.enabledProfileIds(account) }, default)
+                assertFalse(requireNotNull(managedUpdateEnforcement(emptyList(), true)))
+                assertNull(managedUpdateEnforcement(listOf(parent, child), true))
+                assertTrue(requireNotNull(managedUpdateEnforcement(listOf(parent.copy(enforceUpdates = false), child), true)))
+                assertFalse(requireNotNull(policy(true)))
+                val saved = users.snapshot(account).single { it.collection == "profile" && it.recordId == child.id }
+                // A remote Admin changes the policy while the other profile is watching.
+                val update = saved.copy(payload = UserSyncStore.json.encodeToString(UserProfile.serializer(), child.copy(enforceUpdates = true)),
+                    revision = saved.revision + 100, mutationId = "policy-on")
+                users.merge(account, listOf(update))
+                assertTrue(requireNotNull(policy(false)))
+                assertEquals(parent.id, users.selectedScope.value?.profileId)
+                users.updateProfile(child.copy(name = "New name", enforceUpdates = false))
+                assertTrue(requireNotNull(policy(false)))
+                users.merge(account, listOf(update.copy(revision = update.revision + 100, mutationId = "legacy-edit",
+                    payload = UserSyncStore.json.encodeToString(UserProfile.serializer(), child))))
+                assertTrue(requireNotNull(policy(false)))
+                users.setProfileEnabled(child.id, false)
+                assertFalse(requireNotNull(policy(true)))
+                users.setProfileEnabled(child.id, true)
+                assertTrue(requireNotNull(policy(false)))
+                users.deleteProfile(child.id)
+                assertFalse(requireNotNull(policy(true)))
+            }
+            ProfileAdministration.lock()
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                ProfileSetupEditor(parent, onDismiss = {}, onSave = {}, onDelete = null,
+                    load = { ProfileSetupStore.load(context, parent) })
+            } } }
+            await("Ordinary viewer can edit layout") { find("App layout") != null }
+            assertFalse("Ordinary viewer cannot edit update policy", nativeAction("Enforce updates"))
+            assertNull(find("Enforce updates"))
+        } finally {
+            ins.runOnMainSync { host.finish() }
+            ProfileAdministration.lock()
+            runBlocking(Dispatchers.IO) {
+                if (users.selectedAccount.value == account) {
+                    users.profiles.first().filter { it.id == parent.id || it.id == child.id }.forEach { users.deleteProfile(it.id) }
+                }
+                if (oldAccount != null) users.selectAccount(oldAccount) else users.disconnect()
+                oldScope?.let { users.selectProfile(it.profileId) }
+                manager.requestManualPullOnly(oldPullOnly).join()
+            }
+        }
+    }
     @Test fun managingScrolledProfileReturnsToItsOwnRowWithoutHeaderFocus() {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))

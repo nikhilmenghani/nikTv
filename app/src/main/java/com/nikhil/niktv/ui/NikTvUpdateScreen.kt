@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +31,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.niktv.BuildConfig
 import com.nikhil.niktv.update.*
+
+/** Null keeps the original device preference for unmanaged profiles. */
+internal val LocalManagedUpdateEnforcement = compositionLocalOf<Boolean?> { null }
+
+internal fun managedUpdateDescription(required: Boolean) = if (required)
+    "Required by Admin for at least one profile enabled on this device."
+else "Optional for all profiles enabled on this device. Managed by Admin."
 
 /** One recovery-capable update panel for startup, profiles and Settings. */
 @Composable
@@ -39,6 +49,7 @@ internal fun MandatoryNikTvUpdateScreen(
     embedded: Boolean = false, onSaveApk: (() -> Unit)? = null, externalError: String? = null,
 ) {
     val context = LocalContext.current
+    val managed = LocalManagedUpdateEnforcement.current
     val actionRequester = remember(checking) { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
     val enforcementRequester = remember { FocusRequester() }
@@ -105,6 +116,12 @@ internal fun MandatoryNikTvUpdateScreen(
             .background(Brush.verticalGradient(listOf(Color(0xFF090D14), Color(0xFF141C29))))
             .statusBarsPadding().navigationBarsPadding().padding(16.dp)), contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = maxHeight)
+                .onPreviewKeyEvent {
+                    // A user can navigate before the dialog's window-focus callback.
+                    // Do not let the deferred return override that newer selection.
+                    if (!settingsOpen && it.type == KeyEventType.KeyDown) restoreSettings = false
+                    false
+                }
                 .initialFocusEntry(actionRequester, enabled = !checking && update != null),
                 shape = RoundedCornerShape(20.dp), color = Color(0xFF1D222D),
                 border = BorderStroke(1.dp, Color(0xFF3C4554))) {
@@ -187,10 +204,14 @@ internal fun MandatoryNikTvUpdateScreen(
         }
     }
     if (settingsOpen) NikChoiceSheet(onDismissRequest = { settingsOpen = false }, title = { Text("Update settings") }, text = {
-        SettingsControlRow("Require updates before using NikTV", checked = enforcementEnabled,
+        if (managed != null) Text(managedUpdateDescription(managed))
+        else SettingsControlRow("Require updates before using NikTV", checked = enforcementEnabled,
             description = "Turn off to continue without installing an available update.", modifier = Modifier.focusRequester(enforcementRequester)
                 .initialFocusEntry(enforcementRequester), onToggle = { enabled -> setEnforcementEnabled(enabled); if (!enabled) settingsOpen = false })
-    }, confirmButton = { NikTvTextActionButton(onClick = { settingsOpen = false }) { Text("Done") } })
+    }, confirmButton = {
+        NikTvTextActionButton(onClick = { settingsOpen = false }, modifier = if (managed != null)
+            Modifier.focusRequester(enforcementRequester).initialFocusEntry(enforcementRequester) else Modifier) { Text("Done") }
+    })
 }
 
 /** Android reports in bursts. Only interpolate between confirmed samples. */

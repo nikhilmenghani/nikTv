@@ -152,7 +152,7 @@ internal object ProfileSetupStore {
         ) + PlayerSwipeGesture.entries.map { UserProfilePreferences.Change("niktv_playback_ui", it.key, draft.swipeControls.enabled(it)) }) {
             check(users.selectedAccount.value == account) { "The account changed. Reopen profile setup." }
             if (draft.existing) check(users.dao.records(account).any { it.collection == "profile" && it.recordId == owner.profileId && !it.deleted }) { "This profile is no longer available." }
-            users.updateProfile(profile)
+            users.updateProfile(profile, adminEnforcement = profile.enforceUpdates?.takeIf { draft.editingLimits })
             draft.portals.forEach { choice ->
                 if (choice.key in draft.selected) users.associatePortal(owner, choice.portal)
                 else if (users.hasPortalAssociation(owner, choice.portal)) users.removePortal(owner, choice.portal)

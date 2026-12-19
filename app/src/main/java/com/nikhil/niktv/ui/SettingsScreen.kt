@@ -414,8 +414,11 @@ internal fun ModernSettingsScreen(
     val updates = settingsUpdateStreams()
     val downloadState by updates.download.collectAsStateWithLifecycle()
     val pendingUpdate by updates.pending.collectAsStateWithLifecycle()
-    val updateEnforcementEnabled by updates.enforcement.collectAsStateWithLifecycle()
-    val startupUpdateCheckEnabled by updates.startupCheck.collectAsStateWithLifecycle()
+    val deviceEnforcement by updates.enforcement.collectAsStateWithLifecycle()
+    val deviceAutoCheck by updates.startupCheck.collectAsStateWithLifecycle()
+    val managedEnforcement = LocalManagedUpdateEnforcement.current
+    val updateEnforcementEnabled = managedEnforcement ?: deviceEnforcement
+    val startupUpdateCheckEnabled = deviceAutoCheck || managedEnforcement == true
     val updatePackagePreference by updates.updatePackage.collectAsStateWithLifecycle()
     var obsoleteApks by remember { mutableStateOf<DownloadedApkCleanup?>(null) }
     var cleaningObsoleteApks by remember { mutableStateOf(false) }
@@ -1591,7 +1594,9 @@ internal fun ModernSettingsScreen(
 
         SettingsSection("Update preferences") {
             Column {
-                SettingsControlRow("Require available updates", checked = updateEnforcementEnabled,
+                if (managedEnforcement != null) SettingsControlRow("Require available updates",
+                    description = managedUpdateDescription(managedEnforcement))
+                else SettingsControlRow("Require available updates", checked = updateEnforcementEnabled,
                     onToggle = { AppUpdates.setUpdateEnforcementEnabled(it) },
                     description = "Block app access until an available update is installed.")
                 SettingsDivider()
@@ -1615,7 +1620,8 @@ internal fun ModernSettingsScreen(
         }
         SettingsSection("App updates") {
             Column {
-                SettingsControlRow("Check for updates on startup", checked = startupUpdateCheckEnabled,
+                if (managedEnforcement == true) SettingsControlRow("Check for updates on startup", "On · Managed by Admin")
+                else SettingsControlRow("Check for updates on startup", checked = startupUpdateCheckEnabled,
                     onToggle = { AppUpdates.setStartupUpdateCheckEnabled(it) })
                 SettingsDivider()
 
