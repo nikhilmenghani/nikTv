@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -24,9 +25,30 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nikhil.niktv.data.OfflineDownloadInfo
 import com.nikhil.niktv.data.OfflineDownloadStatus.*
+import com.nikhil.niktv.discovery.DiscoveryAction
 import com.nikhil.niktv.model.OfflineMediaDownload
 import com.nikhil.niktv.ui.*
 import kotlinx.coroutines.*
+
+internal data class TransferTags(val quality: String?, val detail: String)
+
+private val releaseSeparator = Regex("[^a-z0-9]+")
+private val releaseFormats = listOf("HDTS", "HDTC", "HDCAM", "CAM", "REMUX", "WEB-DL", "WEBRip", "BluRay", "BRRip", "BDRip", "HDTV")
+private val releaseLanguages = listOf("English", "Hindi", "Urdu", "Tamil", "Telugu", "Malayalam", "Kannada",
+    "Marathi", "Punjabi", "Bengali", "Gujarati", "Korean", "Japanese", "French", "Spanish", "German")
+private val releaseCodecs = listOf("x264", "x265", "HEVC", "AV1", "H264", "H265")
+
+internal fun transferTags(name: String): TransferTags {
+    if (name.isBlank()) return TransferTags(null, "")
+    val normalized = name.lowercase().replace(releaseSeparator, " ")
+        .replace("web dl", "webdl").replace("web rip", "webrip").replace("blu ray", "bluray")
+        .replace("h 264", "h264").replace("h 265", "h265")
+    val tokens = normalized.split(' ').toSet()
+    val format = releaseFormats.firstOrNull { it.lowercase().replace("-", "") in tokens }
+    val language = releaseLanguages.firstOrNull { it.lowercase() in tokens }
+    val codec = releaseCodecs.firstOrNull { it.lowercase() in tokens }
+    return TransferTags(torrentQuality(normalized), listOfNotNull(format, language ?: codec).joinToString(" · "))
+}
 
 internal enum class TransferFilter(val label: String) {
     ALL("All"), ACTIVE("Active"), PAUSED_ONLY("Paused"), READY("Ready");
@@ -107,19 +129,25 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
             restore()
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TransferFilter.entries.forEach { item ->
-            val selected = filter == item
-            Surface(onClick = {
-                if (!selected) { filter = item; scroll.requestScrollToItem(0) }
-            }, modifier = Modifier.focusRequester(filters.getValue(item))
-                .then(if (item == TransferFilter.ALL) entry("downloads-back") else Modifier)
-                .onFocusChanged { if (it.hasFocus) focusedKey = null }
-                .semantics { this.selected = selected }.heightIn(min = 44.dp)
-                .remoteFocusFrame(RoundedCornerShape(22.dp)),
-                shape = RoundedCornerShape(22.dp), color = if (selected) NikColors.primary else Color.Transparent) {
-                Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                    Text("${item.label} ${all.count { item.matches(it.info) }}", color = Color.White, fontSize = 12.sp)
+    val filterShape = RoundedCornerShape(10.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tabWidth = ((maxWidth - 18.dp) / 4).coerceIn(74.dp, 132.dp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TransferFilter.entries.forEach { item ->
+                val selected = filter == item
+                Surface(onClick = {
+                    if (!selected) { filter = item; scroll.requestScrollToItem(0) }
+                }, modifier = Modifier.focusRequester(filters.getValue(item))
+                    .then(if (item == TransferFilter.ALL) entry("downloads-back") else Modifier)
+                    .onFocusChanged { if (it.hasFocus) focusedKey = null }
+                    .semantics { this.selected = selected }.heightIn(min = 44.dp)
+                    .widthIn(min = tabWidth).remoteFocusFrame(filterShape),
+                    shape = filterShape, color = if (selected) NikColors.primary.copy(alpha = .18f) else Color(0xFF191D26),
+                    border = BorderStroke(1.dp, if (selected) NikColors.primary else Color.White.copy(alpha = .11f))) {
+                    Box(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                        Text("${item.label} ${all.count { item.matches(it.info) }}", maxLines = 1,
+                            color = if (selected) Color.White else Color(0xFFBFC5D0), fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -167,7 +195,7 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
             Text(if (low) "Low storage" else "Device storage", Modifier.weight(1f).padding(start = 8.dp), fontSize = 13.sp, color = tint)
             Text("${torrentSize(free)} free", fontSize = 13.sp, color = tint)
         }
-        TransferBar(1f - free.toFloat() / total, if (low) tint else NikColors.primary)
+        TransferBar(1f - free.toFloat() / total, if (low) tint else Color(0xFF818EA6))
     }
 }
 
@@ -194,75 +222,158 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
     var choose by remember(request) { mutableStateOf(false) }
     if (choose) TorrentFileSelectionSheet(request) { choose = false; model.refreshTransfers() }
     fun close() { options = false; more.requestFocus() }
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = Color(0xFF191D26),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = .11f))) {
-        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val owner = LocalViewingOwner.current
+    val context = LocalContext.current
+    val storedName by produceState<String?>(null, owner, request, media?.fileType, info?.preparation != null) {
+        value = if (owner != null && media != null && request.startsWith(TorrentOfflineDownloads.PREFIX))
+            TorrentOfflineLibrary.metadata(context, owner, media)?.fileName else null
+    }
+    val name = (file?.fileName ?: storedName)?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }
+    val tags = remember(name) { transferTags(name.orEmpty()) }
+    val title = if (name != null && row.label == name) name.substringBeforeLast('.').replace('.', ' ').replace('_', ' ')
+        else row.label
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp), color = Color(0xFF191D26),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = .09f))) {
+        Row(Modifier.padding(10.dp).heightIn(min = 108.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             val poster = media?.series?.logo ?: media?.media?.logo
-            if (poster != null) AsyncImage(poster, null, Modifier.size(76.dp, 114.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(row.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp)
-                if (media != null && media.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) {
-                    val owner = LocalViewingOwner.current
-                    val context = LocalContext.current
-                    val release by produceState<String?>(null, owner, media.requestId, media.fileType) {
-                        value = owner?.let { TorrentOfflineLibrary.metadata(context, it, media) }
-                            ?.fileName?.substringAfterLast('/')?.takeIf { it != row.label }
-                    }
-                    release?.let {
-                        Text(it, color = muted, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis)
+            if (!poster.isNullOrBlank()) AsyncImage(poster, null, Modifier.size(72.dp, 108.dp)
+                .clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (tags.quality != null || tags.detail.isNotEmpty()) {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tags.quality?.let {
+                            Text(it, Modifier.background(Color(0xFF303746), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp), color = Color.White,
+                                fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (tags.detail.isNotEmpty()) Text(tags.detail, color = muted, fontSize = 12.sp, lineHeight = 16.sp)
                     }
                 }
-                Text(info?.preparation ?: file?.error ?: when (info?.status) {
-                    COMPLETE -> "✓  Ready offline"
-                    DOWNLOADING -> torrentTransferLabel(info.bytesDownloaded, info.totalBytes, info.bytesPerSecond)
-                    FAILED -> "Download interrupted"
-                    MISSING -> "File missing"
-                    PAUSED -> "Paused"
-                    QUEUED -> "Queued"
-                    null -> "Checking download…"
-                }, color = if (done) Color(0xFF9FE6CA) else muted, fontSize = 13.sp, lineHeight = 16.sp)
-                if (info?.preparation != null && info.status == DOWNLOADING) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = NikColors.primary)
-                } else if (info != null && info.preparation == null) {
-                    if (!done) TransferBar((info.percent ?: 0f) / 100, if (resume) muted else NikColors.primary)
-                    val total = info.totalBytes?.takeIf { it > 0 }?.let(::torrentSize)
-                    val size = listOfNotNull(torrentSize(info.bytesDownloaded), total).joinToString(" / ")
-                    Text(if (done) total ?: torrentSize(info.bytesDownloaded) else size + (info.percent?.let { " · ${it.toInt()}%" } ?: ""),
-                        fontSize = 12.sp, lineHeight = 16.sp, color = muted)
-                    if (done) TorrentButton(if (file == null) "Play" else "Open",
-                        if (file == null) Icons.Default.PlayArrow else Icons.Default.OpenInNew,
-                        Modifier.height(44.dp).then(entry), primary = true,
-                        onClick = { if (media != null) play(media) else file?.let(model::openFileDownload) })
-                    if (info.status == DOWNLOADING) Text(listOfNotNull(info.bytesPerSecond?.let { "${torrentSize(it)}/s" },
-                        info.seeders?.let { "$it seeds" }).joinToString(" · "), color = muted, fontSize = 12.sp, lineHeight = 16.sp)
-                }
+                Spacer(Modifier.height(if (done) 16.dp else 10.dp))
+                TransferStatus(info, file?.error, muted)
             }
+            val hasAction = done || controllable || info?.needsFile == true
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TorrentButton("Download options", Icons.Default.MoreVert, Modifier.size(44.dp).focusRequester(more)
-                    .then(if (!controllable && !done) entry else Modifier), iconOnly = true, onClick = { options = true })
-                if (info?.needsFile == true) TorrentButton("Choose file", Icons.Default.List,
-                    Modifier.size(44.dp).then(entry), iconOnly = true, onClick = { choose = true })
-                else if (!done && controllable) TorrentButton(if (resume) "Resume" else "Pause",
-                    if (resume) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    Modifier.size(44.dp).then(entry), iconOnly = true, onClick = { model.controlTransfer(request, resume) })
-                if (done) TorrentButton("Share", Icons.Default.Share, Modifier.size(44.dp), iconOnly = true,
-                    onClick = { if (media != null) model.shareDownload(media) else file?.let(model::shareFileDownload) })
-                TileActionsDropdown(options, ::close) {
-                    if (info?.needsFile == true) NikDropdownMenuItem(text = { Text("Choose file") }, onClick = { close(); choose = true })
-                    else if (resume && controllable) NikDropdownMenuItem(text = { Text("Resume download") },
-                        onClick = { close(); model.controlTransfer(request, true) })
-                    if (info?.preparation == null && media != null && redownload != null) NikDropdownMenuItem(text = { Text("Redownload") }, onClick = { close(); redownload(media) })
-                    if (info?.seeders != null && info.status == DOWNLOADING)
-                        Text("${info.seeders} seeders · ${info.leechers ?: 0} leechers", Modifier.padding(12.dp))
-                    NikDropdownMenuItem(text = { Text("Delete download") }, onClick = {
+                val shape = RoundedCornerShape(10.dp)
+                Surface(onClick = { options = true }, modifier = Modifier.size(44.dp).focusRequester(more)
+                    .then(if (!hasAction) entry else Modifier).remoteFocusFrame(shape), shape = shape, color = Color.Transparent) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.MoreVert, "Download options", Modifier.size(22.dp), tint = muted)
+                    }
+                }
+                if (hasAction) {
+                    val (label, icon) = when {
+                        info?.needsFile == true -> "Choose file" to Icons.Default.List
+                        done && media == null -> "Open" to Icons.Default.OpenInNew
+                        done -> "Play" to Icons.Default.PlayArrow
+                        resume -> "Resume" to Icons.Default.PlayArrow
+                        else -> "Pause" to Icons.Default.Pause
+                    }
+                    DiscoveryAction(label, icon, selected = done, iconOnly = true, modifier = Modifier.size(44.dp).then(entry)) {
+                        when {
+                            info?.needsFile == true -> choose = true
+                            done -> if (media != null) play(media) else file?.let(model::openFileDownload)
+                            else -> model.controlTransfer(request, resume)
+                        }
+                    }
+                }
+                if (options) DownloadOptions(info, name, ::close) {
+                    if (done) TileSheetAction("Share", Icons.Default.Share) {
+                        close()
+                        if (media != null) model.shareDownload(media) else file?.let(model::shareFileDownload)
+                    }
+                    if (info?.needsFile == true) TileSheetAction("Choose file", Icons.Default.List) {
+                        close(); choose = true
+                    } else if (resume && controllable) TileSheetAction("Resume download", Icons.Default.PlayArrow) {
+                        close(); model.controlTransfer(request, true)
+                    }
+                    if (info?.preparation == null && media != null && redownload != null)
+                        TileSheetAction("Redownload", Icons.Default.Refresh) { close(); redownload(media) }
+                    TileSheetAction("Delete download", Icons.Default.Delete) {
                         options = false
                         restore()
                         if (media != null) model.removeDownload(media) else file?.let(model::removeFileDownload)
-                    })
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TransferStatus(info: OfflineDownloadInfo?, error: String?, muted: Color) {
+    val total = info?.totalBytes?.takeIf { it > 0 }?.let(::torrentSize)
+    if (info?.status == COMPLETE) {
+        val mint = Color(0xFF9FE6CA)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = mint)
+            Text("Ready offline", Modifier.weight(1f), fontSize = 13.sp, lineHeight = 17.sp, color = mint)
+            Text(total ?: torrentSize(info.bytesDownloaded), color = muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        return
+    }
+    val status = info?.preparation ?: error ?: when (info?.status) {
+        DOWNLOADING -> torrentTransferLabel(info.bytesDownloaded, info.totalBytes, info.bytesPerSecond)
+        FAILED -> "Download interrupted"
+        MISSING -> "File missing"
+        PAUSED -> "Paused"
+        QUEUED -> info.retryMessage ?: "Queued"
+        else -> "Checking download…"
+    }
+    val active = info?.status == DOWNLOADING
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (info == null || info.preparation != null || info.status == MISSING) {
+            Text(status, color = muted, fontSize = 13.sp, lineHeight = 16.sp)
+            if (active) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = NikColors.primary)
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            info.percent?.let {
+                Text("${it.toInt()}%", Modifier.padding(end = 6.dp), color = Color.White, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, lineHeight = 17.sp)
+            }
+            Text(if (info.percent != null) status.removePrefix("Downloading · ") else status,
+                color = muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        TransferBar((info.percent ?: 0f) / 100, if (active) NikColors.primary else muted)
+        val bytes = torrentSize(info.bytesDownloaded)
+        val size = if (total == null) bytes else bytes.removeSuffix(" " + total.substringAfterLast(' ')) + " / " + total
+        val speed = info.bytesPerSecond?.takeIf { active && it > 0 }?.let { " · ${torrentSize(it)}/s" }.orEmpty()
+        Text(size + speed, fontSize = 12.sp, lineHeight = 16.sp, color = muted)
+    }
+}
+
+@Composable
+private fun DownloadOptions(info: OfflineDownloadInfo?, name: String?, close: () -> Unit, actions: @Composable ColumnScope.() -> Unit) {
+    val entry = remember { TileMenuEntry() }
+    CompositionLocalProvider(LocalTileMenuEntry provides entry) {
+        ProgressiveOptionsSheet(close, modifier = Modifier.tileMenuEntry(entry), bodyFocus = entry.body,
+            header = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Download options", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            if (info?.status == DOWNLOADING && info.seeders != null) {
+                                Text("${info.seeders} seeders · ${info.leechers ?: 0} leechers",
+                                    color = Color(0xFFBFC5D0), fontSize = 13.sp, lineHeight = 17.sp)
+                            }
+                        }
+                        TileSheetCloseButton(close, Modifier.focusRequester(entry.close), label = "Close download options")
+                    }
+                    if (name != null) {
+                        Text(name.replace(".", ".\u200B").replace("_", "_\u200B"),
+                            Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .24f)
+                                .verticalScroll(rememberScrollState())
+                                .clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(name) },
+                            fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFFBFC5D0))
+                    }
+                }
+            }, content = actions)
     }
 }
 
