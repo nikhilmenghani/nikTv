@@ -4,6 +4,8 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
@@ -251,16 +253,143 @@ class DisplayOrderingDeviceTest {
             assertEquals(baselineBackground, backgroundFocus)
             assertTrue("No intervening item acquires focus", focusEvents.drop(baselineEvents).all { it.isEmpty() || it == "Arrange Alpha" || it == "Moving Alpha" })
             NavigationAuditEvidence.capture("ordering-moved-focused")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("OK drops the category without losing focus") { hasFocus("Arrange Alpha") && ordinal("Arrange Alpha") == 3 }
+            assertNull(saved)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Immediate Up after pickup moves the same category") { focused("Arrange Alpha") && ordinal("Arrange Alpha") == 2 }
             key(KeyEvent.KEYCODE_BACK)
-            await("First Back finishes moving but keeps dialog") { visible && focused("Arrange Alpha") && find { it.contentDescription?.toString() == "Moving Alpha" } == null }
+            await("Back undoes only the active pickup") { visible && hasFocus("Arrange Alpha") && ordinal("Arrange Alpha") == 3 }
+            assertNull(saved)
             key(KeyEvent.KEYCODE_DPAD_UP)
             await("Normal navigation resumes") { focused("Arrange Charlie") }
-            click("Apply")
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Return to dropped category") { hasFocus("Arrange Alpha") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Footer reachable") { hasFocus("Cancel") || hasFocus("Apply") }
+            if (hasFocus("Cancel")) key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Apply reachable by D-pad") { hasFocus("Apply") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Apply saves the displayed order") { !visible && saved == listOf("b", "c", "a") }
         } finally {
             ins.uiAutomation.setOnAccessibilityEventListener(null)
             ins.runOnMainSync { host.finish() }
         }
+    }
+
+    // On API 30 accessibility can still report the previous sheet's screen coordinates.
+    private fun rowBounds() = activeCompose { nodes ->
+        val origin = IntArray(2)
+        android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { it.hasWindowFocus() }
+            ?.getLocationOnScreen(origin)
+        nodes.mapNotNull { node ->
+            val label = node.config.getOrNull(SemanticsProperties.ContentDescription)
+                ?.firstOrNull { it.startsWith("Arrange ") } ?: return@mapNotNull null
+            val box = node.boundsInWindow
+            if (box.isEmpty) return@mapNotNull null
+            label to Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+                .apply { offset(origin[0], origin[1]) }
+        }.toMap()
+    }
+
+    private fun bounds(label: String) = rowBounds().getValue(label)
+
+    private fun awaitSheet(label: String) {
+        await("Order sheet displayed") { label in rowBounds() }
+        ins.waitForIdleSync()
+        ins.uiAutomation.waitForIdle(250, 4000)
+    }
+
+    private fun dragRow(from: Rect, y: Float, cancel: Boolean = false, edgeHold: Long = 0, longPress: Boolean = true) {
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, position: Float) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, from.exactCenterX(), position, 0)
+            try { ins.sendPointerSync(event) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN, from.exactCenterY())
+        if (longPress) SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 120L)
+        for (step in 1..20) {
+            send(MotionEvent.ACTION_MOVE, from.exactCenterY() + (y - from.exactCenterY()) * step / 20)
+            SystemClock.sleep(18)
+        }
+        SystemClock.sleep(edgeHold)
+        send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, y)
+        ins.waitForIdleSync()
+    }
+
+    @Test fun touchDragReordersAndCancelledDragRestoresDraft() = verifyDrag(false)
+    @Test fun landscapeTouchDragReorders() = verifyDrag(true)
+
+    private fun verifyDrag(landscape: Boolean) {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val host = host()
+        val choices = listOf("Hindi", "English", "Sports").map { OrderChoice(it, it) }
+        var saved by mutableStateOf<List<String>?>(null)
+        try {
+            if (landscape) {
+                ins.runOnMainSync { host.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+                await("Host is landscape") { host.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE }
+            }
+            ins.setInTouchMode(true)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                ReorderItemsDialog("Arrange Movies categories", choices, {}, { saved = it })
+            } } }
+            await("Rows ready") { ordinal("Arrange Sports") == 3 }
+            awaitSheet("Arrange Sports")
+            NavigationAuditEvidence.capture("ordering-drag-before")
+            dragRow(bounds("Arrange Hindi"), bounds("Arrange Sports").exactCenterY())
+            await("Moved first row to end") { ordinal("Arrange Hindi") == 3 }
+            dragRow(bounds("Arrange Sports"), bounds("Arrange English").exactCenterY(), cancel = true)
+            await("Cancellation retains previous drag") { ordinal("Arrange English") == 1 && ordinal("Arrange Sports") == 2 }
+            dragRow(bounds("Arrange Hindi"), bounds("Arrange Sports").exactCenterY())
+            await("Moved last row up") { ordinal("Arrange Hindi") == 2 }
+            NavigationAuditEvidence.capture(if (landscape) "ordering-drag-landscape" else "ordering-drag-after")
+            assertNull(saved)
+            click("Apply")
+            await("Apply stores exact order") { saved == listOf("English", "Hindi", "Sports") }
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
+    @Test fun touchDragScrollsPastVisibleCategories() = verifyScrolling(true)
+    @Test fun ordinarySwipeScrollsWithoutChangingOrder() = verifyScrolling(false)
+
+    private fun verifyScrolling(longPress: Boolean) {
+        require(ins.targetContext.packageName.endsWith(".regression"))
+        val host = host()
+        val choices = (1..45).map { OrderChoice("$it", "Category $it") }
+        var saved by mutableStateOf<List<String>?>(null)
+        try {
+            ins.setInTouchMode(true)
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                ReorderItemsDialog("Arrange Live TV categories", choices, {}, { saved = it })
+            } } }
+            await("Rows ready") { ordinal("Arrange Category 2") == 2 }
+            awaitSheet("Arrange Category 3")
+            if (!longPress) {
+                val visible = rowBounds()
+                val start = visible.getValue("Arrange Category 1")
+                val lower = visible.values.filter { it.height() >= start.height() - 1 }.maxBy { it.centerY() }
+                dragRow(lower, start.exactCenterY(), longPress = false)
+                await("Swipe scrolls list") { "Arrange Category 1" !in rowBounds() }
+                click("Apply")
+                await("Swipe did not reorder") { saved == choices.map { it.id } }
+                return
+            }
+            val visible = rowBounds()
+            val last = choices.indexOfLast { item -> "Arrange ${item.title}" in visible }
+            assertTrue(last in 1 until choices.lastIndex)
+            val end = bounds("Arrange ${choices[last].title}").bottom - 2f
+            val first = bounds("Arrange Category 1")
+            dragRow(first, end, edgeHold = 1200L)
+            await("Drag moved past the first viewport") { (ordinal("Arrange Category 1") ?: 0) > last + 1 }
+            await("Dropped row fully visible") { (rowBounds()["Arrange Category 1"]?.height() ?: 0) >= first.height() - 1 }
+            NavigationAuditEvidence.capture("ordering-drag-scrolled")
+            click("Apply")
+            await("Order persisted") { saved != null }
+            assertTrue(saved!!.indexOf("1") > last)
+            assertEquals(choices.drop(1).map { it.id }, saved!!.filterNot { it == "1" })
+        } finally { ins.runOnMainSync { host.finish() } }
     }
 
     @Test fun touchArrowsAndCancelDoNotSaveUnconfirmedChanges() {
@@ -346,6 +475,13 @@ class DisplayOrderingDeviceTest {
             Thread.sleep(200) // Let screenshot composition catch the final rendered frame, not just the semantics update.
             NavigationAuditEvidence.capture("ordering-pins-scrolled")
             key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Dropped last pin retains focus") { hasFocus(first) && ordinal(first) == ids.size }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Pick up last pin") { hasFocus("Moving Channel channel-1 (not loaded)") }
+            repeat(ids.lastIndex) { key(KeyEvent.KEYCODE_DPAD_UP) }
+            await("Held pin reaches top") { ordinal(first) == 1 }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Undo remounts and focuses the pin at the end") { hasFocus(first) && ordinal(first) == ids.size }
             click("Apply")
             await("Pinned order saved") { !visible }
             assertEquals(ids.drop(1) + ids.first(), IptvPinPreferences.pinnedChannelOrder(context, profile, category.id))

@@ -6,10 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,6 +24,10 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
@@ -30,7 +36,15 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private class OrderDrag(val id: String, val original: List<OrderChoice>, val height: Int,
+    val grabOffset: Float, initialY: Float) {
+    var y by mutableFloatStateOf(initialY)
+    fun topIn(viewportHeight: Int) =
+        (y - grabOffset).coerceIn(0f, (viewportHeight - height).coerceAtLeast(0).toFloat())
+}
 
 /** Stable row keys keep focus on the moved item, including at the first/last boundary. */
 @Composable
@@ -44,30 +58,102 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
     val scope = rememberCoroutineScope()
     val maxHeight = (LocalConfiguration.current.screenHeightDp * .88f).dp
     val list = rememberLazyListState()
+    var drag by remember { mutableStateOf<OrderDrag?>(null) }
+    val haptics = LocalHapticFeedback.current
+    fun cancelDrag() {
+        val interrupted = drag ?: return
+        drag = null
+        ordered = interrupted.original
+    }
+    fun updateDrag(held: OrderDrag) {
+        val layout = list.layoutInfo
+        val rows = layout.visibleItemsInfo
+        val from = ordered.indexOfFirst { it.id == held.id }
+        // Work in lazy-list coordinates. Wait for a pending move to be measured
+        // before crossing another neighbour, including variable-height rows.
+        if (from < 0 || rows.none { it.key == held.id && it.index == from }) return
+        val top = held.topIn(layout.viewportSize.height) + layout.viewportStartOffset
+        val to = rows.lastOrNull { it.index > from && top + held.height > it.offset + it.size / 2f }
+            ?: rows.firstOrNull { it.index < from && top < it.offset + it.size / 2f }
+            ?: return
+        ordered = ordered.toMutableList().apply { add(to.index, removeAt(from)) }
+        list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+    }
+    fun dropRow() {
+        val held = drag ?: return
+        drag = null
+        // The final slot may be partly outside the viewport after edge scrolling.
+        scope.launch {
+            withFrameNanos { }
+            if (drag != null) return@launch
+            val layout = list.layoutInfo
+            val row = layout.visibleItemsInfo.firstOrNull { it.key == held.id } ?: return@launch
+            val start = layout.viewportStartOffset + layout.beforeContentPadding
+            val end = layout.viewportEndOffset - layout.afterContentPadding
+            when {
+                row.offset < start -> list.scrollBy((row.offset - start).toFloat())
+                row.offset + row.size > end -> list.scrollBy((row.offset + row.size - end).toFloat())
+            }
+        }
+    }
+    val edge = with(LocalDensity.current) { 52.dp.toPx() }
+    LaunchedEffect(drag) {
+        val held = drag ?: return@LaunchedEffect
+        var lastFrame = withFrameNanos { it }
+        while (drag === held) {
+            val frame = withFrameNanos { it }
+            if (drag !== held) break
+            val seconds = (frame - lastFrame).coerceAtMost(50_000_000L) / 1_000_000_000f
+            lastFrame = frame
+            val height = list.layoutInfo.viewportSize.height
+            val band = minOf(edge, height / 3f)
+            val distance = when {
+                held.y < band -> held.y - band
+                held.y > height - band -> held.y - (height - band)
+                else -> 0f
+            }
+            if (distance != 0f) list.scrollBy(distance.coerceIn(-band, band) * 12f * seconds)
+            if (drag === held) updateDrag(held)
+        }
+    }
     val firstFocus = remember { FocusRequester() }
     val moveFocus = remember { FocusRequester() }
     val rowFocus = remember { available.associate { it.id to FocusRequester() } }
-    var controllerFocused by remember { mutableStateOf(false) }
-    val inputMode = LocalInputModeManager.current.inputMode
+    var beforePickup by remember { mutableStateOf(available) }
+    var dropping by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
-    fun finishMoving() {
+    fun finishMoving(undo: Boolean = false) {
         val id = moving ?: return
+        if (dropping) return
+        dropping = true
+        if (undo) ordered = beforePickup
+        val index = ordered.indexOfFirst { it.id == id }
+        val layout = list.layoutInfo
+        val slot = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        if (slot == null || slot.offset < layout.viewportStartOffset ||
+            slot.offset + slot.size > layout.viewportEndOffset) {
+            list.requestScrollToItem(index)
+        } else if (undo) {
+            list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        }
         scope.launch {
-            val index = ordered.indexOfFirst { it.id == id }
-            val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-            if (visible == null || visible.offset < list.layoutInfo.viewportStartOffset ||
-                visible.offset + visible.size > list.layoutInfo.viewportEndOffset) list.scrollToItem(index)
-            withFrameNanos { }
-            // Keep the controller alive until the destination row owns focus.
-            if (rowFocus[id]?.requestFocus() == true) moving = null
+            // Undo can bring a recycled row back from several pages away.
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.index == index && it.key == id } }.first { it }
+            if (moving == id && rowFocus.getValue(id).requestFocus()) moving = null
+            dropping = false
         }
     }
     fun startMoving(id: String) {
+        if (dropping) return
+        beforePickup = ordered
         moving = id
-        scope.launch { withFrameNanos { }; moveFocus.requestFocus() }
+        scope.launch {
+            withFrameNanos { }
+            if (moving == id && !dropping) moveFocus.requestFocus()
+        }
     }
     fun move(id: String, delta: Int) {
-        if (saving) return
+        if (saving || dropping || drag != null) return
         val index = ordered.indexOfFirst { it.id == id }
         val destination = index + delta
         if (index < 0 || destination !in ordered.indices) return
@@ -87,29 +173,31 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
         }
     }
     fun dismiss() { if (!saving) close() }
-    NikContentSheet(onDismissRequest = { if (moving != null) finishMoving() else dismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = moving == null && !saving),
-        sheetMaxWidth = 760.dp) {
+    NikContentSheet(onDismissRequest = { if (drag != null) cancelDrag() else if (moving != null) finishMoving(undo = true) else dismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = moving == null && drag == null && !saving),
+        sheetMaxWidth = 660.dp) {
         // Observe the dialog's window: never request focus while the background owns it.
         val dialogFocused = LocalWindowInfo.current.isWindowFocused
+        val inputMode = LocalInputModeManager.current.inputMode
         LaunchedEffect(dialogFocused, inputMode) {
             if (!entered && dialogFocused && inputMode == InputMode.Keyboard && available.isNotEmpty()) {
                 withFrameNanos { }
                 entered = firstFocus.requestFocus()
             }
         }
-        BackHandler(moving != null) { finishMoving() }
-        Surface(Modifier.widthIn(max = 660.dp).fillMaxWidth().heightIn(max = maxHeight),
+        BackHandler(moving != null) { finishMoving(undo = true) }
+        BackHandler(drag != null) { cancelDrag() }
+        Surface(Modifier.fillMaxWidth().heightIn(max = maxHeight),
             color = Color.Transparent,
             contentColor = Color.White) {
             // Lazy rows may be disposed as their indices cross the viewport. This
             // continuously mounted target owns keyboard focus for the entire move.
             Column(Modifier.padding(16.dp).focusRequester(moveFocus)
                 .focusProperties { canFocus = moving != null }
-                .onFocusChanged { controllerFocused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     val id = moving
-                    if (!controllerFocused || id == null || saving) false else when (event.key) {
+                    // Handle the first direction even during the handoff to the controller.
+                    if (id == null || saving) false else when (event.key) {
                         Key.DirectionUp -> { if (event.type == KeyEventType.KeyDown) move(id, -1); true }
                         Key.DirectionDown -> { if (event.type == KeyEventType.KeyDown) move(id, 1); true }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight -> {
@@ -120,28 +208,65 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
                 }.semantics { moving?.let { id -> contentDescription = "Moving ${available.first { it.id == id }.title}" } }
                 .focusable(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge)
-                Text("Use the arrows, or select an item and move it with Up/Down. Press OK to finish moving.",
+                Text(when {
+                    moving != null -> "Moving ${ordered.indexOfFirst { it.id == moving } + 1} of ${ordered.size}  ·  OK to drop  ·  Back to undo"
+                    inputMode == InputMode.Touch -> "Hold and drag a row to reorder, or use the arrows."
+                    else -> "OK to pick up  ·  Up/Down to move  ·  OK to drop"
+                },
                     color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                 StableTileFocusViewport {
-                    LazyColumn(Modifier.weight(1f, fill = false), state = list, contentPadding = PaddingValues(3.dp),
+                    // Own the gesture on the list, so recycling a row cannot cancel a long drag.
+                    LazyColumn(Modifier.weight(1f, fill = false).pointerInput(list, saving) {
+                        if (saving || available.size < 2) return@pointerInput
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { point ->
+                                val layout = list.layoutInfo
+                                val y = point.y + layout.viewportStartOffset
+                                val row = layout.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+                                if (row != null && !dropping) {
+                                    moving = null
+                                    drag = OrderDrag(row.key as String, ordered, row.size, y - row.offset, point.y)
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                drag?.let { held ->
+                                    change.consume()
+                                    held.y = change.position.y
+                                    updateDrag(held)
+                                }
+                            },
+                            onDragEnd = ::dropRow,
+                            onDragCancel = { cancelDrag() }
+                        )
+                    }, state = list, userScrollEnabled = drag == null && !dropping, contentPadding = PaddingValues(3.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(ordered, key = { it.id }) { choice ->
-                            val index = ordered.indexOfFirst { it.id == choice.id }
+                        itemsIndexed(ordered, key = { _, choice -> choice.id }) { index, choice ->
+                            val held = drag?.takeIf { it.id == choice.id }
                             val rowShape = RoundedCornerShape(12.dp)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            Row(Modifier.fillMaxWidth().then(if (held == null) Modifier else Modifier.zIndex(1f)
+                                .graphicsLayer {
+                                    val layout = list.layoutInfo
+                                    val row = layout.visibleItemsInfo.firstOrNull { it.key == held.id }
+                                    if (row != null) translationY = held.topIn(layout.viewportSize.height) +
+                                        layout.viewportStartOffset - row.offset
+                                }.background(NikColors.surface, rowShape)), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OrderAction(onClick = {
-                                    if (moving == choice.id) finishMoving() else startMoving(choice.id)
+                                    if (drag == null && !saving) {
+                                        if (moving == choice.id) finishMoving() else startMoving(choice.id)
+                                    }
                                 }, modifier = Modifier.weight(1f)
                                     .focusRequester(rowFocus.getValue(choice.id))
                                     .then(if (choice.id == available.firstOrNull()?.id) Modifier.focusRequester(firstFocus) else Modifier)
                                     .semantics { selected = moving == choice.id; contentDescription = "Arrange ${choice.title}" },
-                                    shape = rowShape, emphasized = moving == choice.id,
+                                    shape = rowShape, emphasized = moving == choice.id || held != null,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
                                     BasicText("${index + 1}", Modifier.width(28.dp), style = MaterialTheme.typography.bodyMedium.copy(color = SettingsMuted))
                                     BasicText(choice.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodyMedium.copy(color = Color.White))
                                     if (moving == choice.id) OrderIcon(Icons.Default.SwapVert, "Moving", Color.White)
+                                    else OrderIcon(Icons.Default.DragHandle, null, SettingsMuted)
                                 }
                                 // Boundary controls remain mounted and focusable; pressing them is a no-op.
                                 // Disabling a focused arrow would send focus to another control after a move.
@@ -163,7 +288,7 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     NikTvSecondaryActionButton(::dismiss, Modifier.weight(1f), enabled = !saving) { Text("Cancel") }
                     NikTvPrimaryActionButton({
-                        if (!saving) {
+                        if (!saving && drag == null) {
                             saving = true; error = null
                             scope.launch {
                                 try { save(ordered.map { it.id }); close() }
@@ -192,7 +317,11 @@ private fun OrderAction(onClick: () -> Unit, modifier: Modifier = Modifier, emph
     content: @Composable RowScope.() -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(modifier.onFocusChanged { focused = it.isFocused }.clip(shape)
-        .background(if (focused || emphasized) Color(0xFF303A49) else Color.White.copy(alpha = .055f), shape)
+        .background(when {
+            emphasized -> NikColors.primary.copy(alpha = .28f)
+            focused -> Color(0xFF303A49)
+            else -> Color.White.copy(alpha = .055f)
+        }, shape)
         .border(if (focused || emphasized) 2.dp else 1.dp,
             if (focused || emphasized) Color(0xFFE7E9EF) else Color.White.copy(alpha = .14f), shape)
         .semantics(mergeDescendants = true) { role = Role.Button }
