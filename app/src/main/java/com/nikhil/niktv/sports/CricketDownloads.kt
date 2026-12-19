@@ -41,7 +41,7 @@ internal object CricketDownloads {
             withContext(NonCancellable) {
                 // Only the stable ID goes into the queue. Resolve a fresh, full VOD at worker start.
                 val job = ManagedTransfer(UUID.randomUUID().toString(), owner, video.title, "", emptyMap(),
-                    "mp4", "application/x-mpegURL", cricketId = video.id, region = region, version = version)
+                    "mp4", "application/x-mpegURL", cricketId = video.id, region = region, version = version, listing = video.listing)
                 val handle = ManagedDownloads.enqueue(context, job)
                 val entry = OfflineMediaDownload(requestId = handle.requestId, profileKey = CRICKET_OFFLINE,
                     catalogType = CatalogType.MOVIES, media = MediaItem(video.id, video.title, video.image, null),

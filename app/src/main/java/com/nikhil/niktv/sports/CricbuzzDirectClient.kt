@@ -31,8 +31,7 @@ internal class CricbuzzDirectClient(
     private var collectionSections: List<CricketVideoSection> = emptyList()
     var sections: List<CricketVideoSection> = emptyList()
         private set
-    private data class Location(val collectionId: Int?, val cursor: String?)
-    private val locations = linkedMapOf<String, Location>()
+    private val locations = linkedMapOf<String, CricketListing>()
 
     suspend fun featured(): List<CricketHighlight> {
         checkCanada()
@@ -54,15 +53,18 @@ internal class CricbuzzDirectClient(
     suspend fun browse(collectionId: Int? = null, cursor: String? = null, refreshCollections: Boolean = false): CricketVideoPage {
         checkCanada()
         if (refreshCollections || collectionsCheckedAt?.let { now() - it in 0 until 900_000 } != true) {
-            collectionSections = CricketHomeProtobuf.sections(request("/a/videos/v1/collection/videoIndex"))
+            collectionSections = CricketHomeProtobuf.sections(request("/a/videos/v1/collection/videoIndex")).map { section ->
+                val listing = CricketListing(section.id, null)
+                section.copy(videos = section.videos.map { it.copy(listing = listing) })
+            }
             collections = collectionSections.map { CricketVideoCollection(it.id!!, it.title) }
             collectionsCheckedAt = now()
         }
         val page = page(collectionId, cursor)
         val home = if (collectionId == null && cursor == null) featured() else emptyList()
         val rows = mergeCricketVideos(home, page.videos)
-        page.videos.forEach { locations.putIfAbsent(it.id, Location(collectionId, cursor)) }
-        collectionSections.forEach { section -> section.videos.forEach { locations.putIfAbsent(it.id, Location(section.id, null)) } }
+        page.videos.forEach { locations.putIfAbsent(it.id, CricketListing(collectionId, cursor)) }
+        collectionSections.forEach { section -> section.videos.forEach { locations.putIfAbsent(it.id, CricketListing(section.id, null)) } }
         if (collectionId == null && cursor == null) {
             sections = listOf(CricketVideoSection(null, "Featured highlights", home)) + collectionSections.map {
                 if (it.id == 1) it.copy(videos = page.videos, hasMore = page.nextCursor != null) else it
@@ -74,9 +76,10 @@ internal class CricbuzzDirectClient(
     }
 
     /** Resolve older pages/series at their original cursor; never replace them with signed-out detail URLs. */
-    suspend fun resolve(id: String): CricketHighlight {
-        featured().firstOrNull { it.id == id }?.let { return it }
-        val location = locations[id] ?: Location(null, null)
+    suspend fun resolve(id: String, listing: CricketListing? = null): CricketHighlight {
+        if (listing != null) checkCanada()
+        else featured().firstOrNull { it.id == id }?.let { return it }
+        val location = listing ?: locations[id] ?: CricketListing(null, null)
         return page(location.collectionId, location.cursor).videos.firstOrNull { it.id == id }
             ?: throw SportsException("This video is no longer available in this listing. Refresh the catalogue.")
     }
@@ -86,7 +89,9 @@ internal class CricbuzzDirectClient(
         require(cursor == null || cursor.matches(Regex("[0-9]{1,19}")))
         val path = if (collectionId == null) "/a/videos/v1/index" else "/a/videos/v1/collection/detail/$collectionId"
         val bytes = request(path + cursor?.let { "?pt=$it" }.orEmpty())
-        return if (collectionId == null) CricketHomeProtobuf.latest(bytes) else CricketHomeProtobuf.collectionPage(bytes)
+        val result = if (collectionId == null) CricketHomeProtobuf.latest(bytes) else CricketHomeProtobuf.collectionPage(bytes)
+        val listing = CricketListing(collectionId, cursor)
+        return result.copy(videos = result.videos.map { it.copy(listing = listing) })
     }
 
     internal suspend fun scoreRequest(path: String): ByteArray {

@@ -150,6 +150,30 @@ class CricbuzzAuthenticationTest {
         assertTrue(versions.isNotEmpty() && versions.all { it == "6.16.04" })
     }
 
+    @Test fun queuedCollectionVideoResolvesInFreshClientAtItsOriginalCursor() = runBlocking {
+        val calls = mutableListOf<String>()
+        val transport = CricketHighlightsTransport { path, _ ->
+            calls += path
+            when {
+                path.endsWith("geo-location") -> """{"country":"CA"}""".toByteArray()
+                path.endsWith("/collection/videoIndex") -> byteArrayOf()
+                path.endsWith("/collection/detail/25?pt=12345") -> {
+                    val video = text(1, "73") + text(2, "Past match") + text(18, "Highlights") +
+                        text(17, "https://cdn.example.test/replay.m3u8?version=${calls.size}") + variable(27L shl 3) + variable(1)
+                    blob(7, blob(1, video))
+                }
+                else -> error("Downloaded a different page")
+            }
+        }
+        fun fresh() = CricbuzzDirectClient(transport, { CricbuzzCredentials(key) }, { now })
+        val item = fresh().browse(25, "12345").videos.single()
+        assertEquals(CricketListing(25, "12345"), item.listing)
+        calls.clear()
+        val (stream, _) = CricketHighlightsRepository(transport, direct = fresh()).downloadSource(item.id, item.listing)
+        assertEquals("https://cdn.example.test/replay.m3u8?version=2", stream.link)
+        assertEquals(2, calls.size)
+    }
+
     private fun variable(value: Long): ByteArray {
         var number = value
         return ByteArrayOutputStream().apply {

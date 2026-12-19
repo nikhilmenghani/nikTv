@@ -126,7 +126,7 @@ class ManagedDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 CricketHighlightsRepository().apply {
                     job.region?.let { region = it }
                     job.version?.let { appVersion = it }
-                }.downloadSource(it)
+                }.downloadSource(it, job.listing)
             }
             val stream = resolved?.first
             val lease = job.videoId?.let { AbibliPlaybackLease.open(AbibliPlaybackSpec(it)) }

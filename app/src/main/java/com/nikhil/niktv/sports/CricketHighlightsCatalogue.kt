@@ -3,6 +3,10 @@ package com.nikhil.niktv.sports
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+/** Identifies a public catalogue page without retaining its expiring media link. */
+@kotlinx.serialization.Serializable
+internal data class CricketListing(val collectionId: Int?, val cursor: String?)
+
 /** URLs are short-lived provider state, never persisted as a library identity. */
 internal data class CricketHighlight(
     val id: String,
@@ -13,6 +17,7 @@ internal data class CricketHighlight(
     val previewUrl: String = "",
     val headers: Map<String, String> = emptyMap(),
     val type: String = "Highlights",
+    val listing: CricketListing? = null,
 ) {
     fun fullStream(): SportsStream {
         if (!cricketHttpsUrl(fullUrl) || cricketAsset(fullUrl) == cricketAsset(previewUrl))

@@ -127,8 +127,8 @@ internal class CricketHighlightsRepository(
     }
 
     /** Re-fetch by stable identity on every play/retry; never query a signed-out detail URL. */
-    suspend fun downloadSource(id: String): Pair<SportsStream, String> {
-        val item = if (direct.configured) direct.resolve(id) else featured(refresh = true).firstOrNull { it.id == id }
+    suspend fun downloadSource(id: String, listing: CricketListing? = null): Pair<SportsStream, String> {
+        val item = if (direct.configured) direct.resolve(id, listing) else featured(refresh = true).firstOrNull { it.id == id }
             ?: throw SportsException("This highlight is no longer featured. Refresh the catalogue.")
         return item.fullStream() to item.duration
     }

@@ -19,6 +19,7 @@ internal data class ManagedTransfer(
     val headers: Map<String, String>, val extension: String, val mime: String?,
     val portal: String? = null, val videoId: String? = null, val cricketId: String? = null,
     val region: String? = null, val version: String? = null,
+    val listing: com.nikhil.niktv.sports.CricketListing? = null,
     val generation: Long = 0, val status: String = "QUEUED", val output: String? = null,
     val bytes: Long = 0, val total: Long? = null, val message: String? = null
 ) {
