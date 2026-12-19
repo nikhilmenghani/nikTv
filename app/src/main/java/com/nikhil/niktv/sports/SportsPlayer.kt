@@ -15,6 +15,8 @@ import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.PlaybackStreamDrm
 import com.nikhil.niktv.model.PlayingMedia
 import com.nikhil.niktv.sports.player.PlayerScreen
+import com.nikhil.niktv.data.OfflineDownloadStatus
+import com.nikhil.niktv.ui.progressLabel
 import com.nikhil.niktv.ui.findActivity
 import androidx.compose.ui.platform.LocalContext
 import java.util.Base64
@@ -32,7 +34,8 @@ internal fun SportsPlayer(stream: SportsStream, title: String, onBack: () -> Uni
     onVideoFramesRendered: ((Int) -> Unit)? = null,
     sourceAttemptId: Long = 0L, onRetryFresh: (() -> Unit)? = null,
     onTerminalFailure: (() -> Unit)? = null, onCancelPendingFallback: (() -> Unit)? = null,
-    onAuthorizationFailure: (() -> Unit)? = null, source: SportsCatalogueSource = SportsCatalogueSource.CRICFY) {
+    onAuthorizationFailure: (() -> Unit)? = null, source: SportsCatalogueSource = SportsCatalogueSource.CRICFY,
+    saveHighlight: () -> Unit = {}) {
     val application = LocalContext.current.applicationContext as android.app.Application
     val factory = remember(application, source) { viewModelFactory { initializer { SportsPlaybackSettingsViewModel(application, source.storagePrefix) } } }
     val preferences: SportsPlaybackSettingsViewModel = viewModel(key = "playback-${source.name}", factory = factory)
@@ -108,7 +111,13 @@ internal fun SportsPlayer(stream: SportsStream, title: String, onBack: () -> Uni
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    key(sourceAttemptId) { PlayerScreen(media, onBack = onBack, onRetry = { attempt++ }, onRetryAlternateDecoder = { position ->
+    val offline = highlightDownloadInfo(capturedOwner, stream.contentId.substringAfter("cricket:", ""))
+    val saving = offline?.status == OfflineDownloadStatus.QUEUED || offline?.status == OfflineDownloadStatus.DOWNLOADING
+    key(sourceAttemptId) { PlayerScreen(media, onBack = onBack, onDownload = saveHighlight, downloadRemovable = false,
+        offlineDownloadPresent = saving || offline?.status == OfflineDownloadStatus.COMPLETE,
+        offlineDownloadInProgress = saving, offlineDownloadProgress = offline?.percent?.div(100f),
+        offlineDownloadProgressText = offline?.let { it.preparation ?: it.progressLabel() },
+        onRetry = { attempt++ }, onRetryAlternateDecoder = { position ->
         recoveryScope.launch {
             restartingDecoder = true
             delay(450L)

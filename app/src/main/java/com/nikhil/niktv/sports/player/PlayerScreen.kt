@@ -369,6 +369,7 @@ fun PlayerScreen(
     playbackDataSourceFactory: androidx.media3.datasource.DataSource.Factory? = null,
     onRestartDecoderSession: (Long) -> Unit = onManualRetry ?: onRetry,
 ) {
+    com.nikhil.niktv.ui.TrackDownloadPlayback(media)
     val context = LocalContext.current
     val cricketScores = rememberCricketScoreController()
     val introSettings = rememberIntroSkipSettings(media)

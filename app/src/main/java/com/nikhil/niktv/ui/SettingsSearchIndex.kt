@@ -49,6 +49,7 @@ internal fun settingsSearchEntries(hasPortal: Boolean, debug: Boolean): List<Set
     page(SettingsPage.CATALOG_UPDATES, "catalog scan", "IPTV scan", "resume scan", "refresh all", "check new channels", "schedule")
     page(SettingsPage.BROWSE_REFRESH, "provider searches", "cached lists", "refresh", "search behavior")
     page(SettingsPage.TORRENT_SOURCES, "Torrentio", "Stremio", "add ons", "MyTorrentClub", "torrent providers", "manifest URL")
+    page(SettingsPage.DOWNLOADS, "download speed", "acceleration", "IPTV connections", "torrent speed", "Wi-Fi only", "resume downloads")
     page(SettingsPage.STORAGE, "disk space", "downloads", "recordings", "torrent files", "stream cache", "delete files", "free space", "cached APKs", "downloaded update installers")
     page(SettingsPage.BACKUPS, "backup activity", "export", "import", "restore")
     page(SettingsPage.DEVICE_BACKUP, "full device backup", "export backup", "import backup", "restore settings", "favorites", "watch history")

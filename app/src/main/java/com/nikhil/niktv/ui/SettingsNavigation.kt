@@ -88,6 +88,7 @@ internal enum class SettingsPage(val destination: SettingsDestination, val title
     CATALOG_TOOLS(SettingsDestination.CATALOG, "Catalog tools", CATALOG_UPDATES),
     BROWSE_REFRESH(SettingsDestination.CATALOG, "Search & refresh", LIBRARY),
     TORRENT_SOURCES(SettingsDestination.CATALOG, "Torrent sources", BROWSE_REFRESH),
+    DOWNLOADS(SettingsDestination.CATALOG, "Downloads", LIBRARY),
     STORAGE(SettingsDestination.CATALOG, "Storage", LIBRARY),
     BACKUPS(SettingsDestination.CATALOG, "Back up & restore", LIBRARY),
     CATALOG_BACKUP(SettingsDestination.CATALOG, "Catalog backup", BACKUPS),

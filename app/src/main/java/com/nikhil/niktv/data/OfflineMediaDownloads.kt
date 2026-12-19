@@ -115,60 +115,23 @@ object OfflineMediaDownloads {
 
     fun requestId(mediaKey: String): String = "niktv:${mediaKey.hashCode().toUInt().toString(16)}:$mediaKey"
 
-    fun enqueue(context: Context, mediaKey: String, title: String, url: String,
+    internal fun enqueue(context: Context, owner: UserScope, title: String, url: String,
         headers: Map<String, String> = emptyMap(), format: String? = null,
-        abibli: AbibliPlaybackSpec? = null): OfflineDownloadHandle {
-        val requestHeaders = offlineDownloadHeaders(headers)
-        val id = requestId(mediaKey)
-        val uri = Uri.parse(url)
-        val manifestMime = if (abibli != null) "application/x-mpegURL" else offlineManifestMimeType(url, format)
-        val safeTitle = title.replace(Regex("[\\/:*?\"<>|]+"), "_").trim().take(80).ifBlank { "NikTV video" }
-        val uniqueSuffix = mediaKey.hashCode().toUInt().toString(16)
-        if (manifestMime != null) {
-            val work = OneTimeWorkRequestBuilder<HlsExportWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(workDataOf(
-                    HlsExportWorker.KEY_URL to url,
-                    HlsExportWorker.KEY_TITLE to title,
-                    HlsExportWorker.KEY_FILE_NAME to "$safeTitle-$uniqueSuffix.mp4",
-                    HlsExportWorker.KEY_HEADERS to Json.encodeToString(requestHeaders),
-                    HlsExportWorker.KEY_MIME_TYPE to manifestMime,
-                    HlsExportWorker.KEY_ABIBLI_VIDEO to abibli?.videoId
-                ))
-                .build()
-            WorkManager.getInstance(context.applicationContext).enqueue(work)
-            return OfflineDownloadHandle(
-                requestId = "$HLS_WORK_PREFIX${work.id}",
-                fileType = if (manifestMime == "application/dash+xml") "DASH → MP4" else "HLS → MP4"
-            )
-        }
-        val extension = uri.lastPathSegment.orEmpty().substringBefore('?')
+        abibli: AbibliPlaybackSpec? = null, portal: String? = null): OfflineDownloadHandle {
+        val mime = if (abibli != null) "application/x-mpegURL" else offlineManifestMimeType(url, format)
+        val extension = if (mime != null) "mp4" else Uri.parse(url).lastPathSegment.orEmpty()
             .substringAfterLast('.', "mp4").lowercase()
             .takeIf { it in setOf("mp4", "mkv", "webm", "avi", "mov", "ts", "m4v") } ?: "mp4"
-        val fileName = "$safeTitle-$uniqueSuffix.$extension"
-        val request = SystemDownloadManager.Request(uri)
-            .setTitle(title)
-            .setMimeType(MimeTypes.VIDEO_UNKNOWN)
-            .setNotificationVisibility(SystemDownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "NikTV/$fileName")
-        requestHeaders.forEach { (name, value) -> request.addRequestHeader(name, value) }
-        val downloadId = context.applicationContext
-            .getSystemService(SystemDownloadManager::class.java).enqueue(request)
-        return OfflineDownloadHandle(requestId = id, downloadId = downloadId, fileType = extension.uppercase())
+        return ManagedDownloads.enqueue(context, ManagedTransfer(UUID.randomUUID().toString(), owner, title, url,
+            offlineDownloadHeaders(headers), extension, mime, portal, abibli?.videoId))
     }
 
     fun status(context: Context, requestId: String): OfflineDownloadStatus {
+        if (requestId.startsWith(ManagedDownloads.PREFIX)) return ManagedDownloads.info(context, requestId).status
+        if (requestId.startsWith(HLS_WORK_PREFIX)) return info(context, requestId).status
         if (requestId.isBlank()) return OfflineDownloadStatus.MISSING
         if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) return SeriesDownloadFiles.info(context, requestId).status
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return TorrentOfflineDownloads.info(context, requestId).status
-        hlsWorkInfo(context, requestId)?.let { work ->
-            if (work.state == WorkInfo.State.SUCCEEDED &&
-                work.outputData.getString(HlsExportWorker.KEY_OUTPUT_URI).isNullOrBlank() &&
-                persistedHlsOutput(context, requestId).isNullOrBlank()
-            ) return OfflineDownloadStatus.FAILED
-            return work.toOfflineInfo().status
-        }
-        if (persistedHlsOutput(context, requestId) != null) return OfflineDownloadStatus.COMPLETE
         val download = runCatching { manager(context).downloadIndex.getDownload(requestId) }.getOrNull()
             ?: return OfflineDownloadStatus.MISSING
         return when (download.state) {
@@ -187,17 +150,16 @@ object OfflineMediaDownloads {
     }
 
     fun info(context: Context, requestId: String): OfflineDownloadInfo {
+        if (requestId.startsWith(ManagedDownloads.PREFIX)) return ManagedDownloads.info(context, requestId)
         if (requestId.isBlank()) return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
         if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) return SeriesDownloadFiles.info(context, requestId)
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return TorrentOfflineDownloads.info(context, requestId)
-        hlsWorkInfo(context, requestId)?.let { work ->
-            if (work.state == WorkInfo.State.SUCCEEDED &&
-                work.outputData.getString(HlsExportWorker.KEY_OUTPUT_URI).isNullOrBlank() &&
-                persistedHlsOutput(context, requestId).isNullOrBlank()
-            ) return OfflineDownloadInfo(OfflineDownloadStatus.FAILED)
-            return work.toOfflineInfo()
-        }
-        persistedHlsOutput(context, requestId)?.let { output ->
+        if (requestId.startsWith(HLS_WORK_PREFIX)) {
+            val work = hlsWorkInfo(context, requestId)
+            if (work != null && work.state != WorkInfo.State.SUCCEEDED) return work.toOfflineInfo()
+            val output = work?.outputData?.getString(HlsExportWorker.KEY_OUTPUT_URI) ?: persistedHlsOutput(context, requestId)
+            if (output == null || !SeriesDownloadFiles.exists(context, output, work?.toOfflineInfo()?.totalBytes))
+                return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
             val size = mediaStoreSize(context, Uri.parse(output))
             return OfflineDownloadInfo(OfflineDownloadStatus.COMPLETE, 100f, size, size.takeIf { it > 0L })
         }
@@ -223,6 +185,8 @@ object OfflineMediaDownloads {
         if (downloadId >= 0L) systemDownloadInfo(context, downloadId) else info(context, requestId)
 
     fun playableUri(context: Context, requestId: String, sourceUrl: String, downloadId: Long = -1L): String? {
+        if (requestId.startsWith(ManagedDownloads.PREFIX)) return ManagedDownloads.uri(context, requestId)
+        if (requestId.startsWith(HLS_WORK_PREFIX) && status(context, requestId) != OfflineDownloadStatus.COMPLETE) return null
         if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) return SeriesDownloadFiles.playableUri(context, requestId)
         if (requestId.startsWith(TorrentOfflineDownloads.PREFIX)) return TorrentOfflineDownloads.playableUri(context, requestId)
         if (downloadId >= 0L) {
@@ -249,6 +213,7 @@ object OfflineMediaDownloads {
         if (status(context, requestId, downloadId) != OfflineDownloadStatus.COMPLETE) return null
 
         val storedUri = when {
+            requestId.startsWith(ManagedDownloads.PREFIX) -> ManagedDownloads.uri(context, requestId)?.let(Uri::parse)
             requestId.startsWith(SeriesDownloadFiles.PREFIX) -> SeriesDownloadFiles.playableUri(context, requestId)?.let(Uri::parse)
             downloadId >= 0L -> context.applicationContext
                 .getSystemService(SystemDownloadManager::class.java)
@@ -275,6 +240,10 @@ object OfflineMediaDownloads {
     }
 
     fun remove(context: Context, requestId: String, downloadId: Long = -1L) {
+        if (requestId.startsWith(ManagedDownloads.PREFIX)) {
+            ManagedDownloads.remove(context, requestId)
+            return
+        }
         if (requestId.startsWith(SeriesDownloadFiles.PREFIX)) {
             SeriesDownloadFiles.remove(context, requestId)
             return
@@ -319,6 +288,7 @@ object OfflineMediaDownloads {
         manager.query(SystemDownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
             if (!cursor.moveToFirst()) return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)
             val status = cursor.getInt(cursor.getColumnIndexOrThrow(SystemDownloadManager.COLUMN_STATUS))
+            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(SystemDownloadManager.COLUMN_REASON))
             val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(SystemDownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
             val total = cursor.getLong(cursor.getColumnIndexOrThrow(SystemDownloadManager.COLUMN_TOTAL_SIZE_BYTES)).takeIf { it > 0L }
             return OfflineDownloadInfo(
@@ -332,7 +302,16 @@ object OfflineMediaDownloads {
                 },
                 percent = total?.let { (downloaded.toFloat() * 100f / it).coerceIn(0f, 100f) },
                 bytesDownloaded = downloaded.coerceAtLeast(0L),
-                totalBytes = total
+                totalBytes = total,
+                retryMessage = if (status == SystemDownloadManager.STATUS_PAUSED || status == SystemDownloadManager.STATUS_FAILED)
+                    when (reason) {
+                        SystemDownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Waiting for network"
+                        SystemDownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi"
+                        SystemDownloadManager.PAUSED_WAITING_TO_RETRY -> "Waiting to retry"
+                        SystemDownloadManager.ERROR_INSUFFICIENT_SPACE -> "Free up storage"
+                        in 400..599 -> "Server returned HTTP $reason"
+                        else -> "Android download status $reason"
+                    } else null
             )
         }
         return OfflineDownloadInfo(OfflineDownloadStatus.MISSING)

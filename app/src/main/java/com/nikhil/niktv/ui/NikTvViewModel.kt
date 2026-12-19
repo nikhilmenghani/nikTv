@@ -7415,6 +7415,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 val existing = _state.value.offlineDownloads.firstOrNull { it.key == key }
                 if (existing != null && withContext(Dispatchers.IO) { OfflineMediaDownloads.status(getApplication(), existing.requestId, existing.downloadId) } !in
                     setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)) return@runCatching
+                val downloadPolicy = com.nikhil.niktv.data.DownloadPolicy(getApplication())
+                downloadPolicy.checkPortal(session.profile.cacheKey())
                 val url = portal.playableUrl(session, item, type)
                 enqueueIptvFile(OfflineMediaDownload(sourceUrl = url, profileKey = session.profile.cacheKey(),
                     catalogType = type, media = item.copy(isAdult = isAdultMedia(series ?: item, type)), series = series),
@@ -7484,8 +7486,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         withContext(Dispatchers.IO) {
             ensureActive()
             withContext(NonCancellable) {
-                val handle = OfflineMediaDownloads.enqueue(getApplication(), "${entry.key}:${java.util.UUID.randomUUID()}",
-                    entry.media.title, entry.sourceUrl)
+                val handle = OfflineMediaDownloads.enqueue(getApplication(), requireNotNull(owner),
+                    entry.media.title, entry.sourceUrl, format = entry.media.streamType, portal = entry.profileKey)
                 val saved = entry.copy(requestId = handle.requestId, downloadId = handle.downloadId, fileType = handle.fileType)
                 val registered = try {
                     store.upsertOfflineDownload(saved, owner, previous?.requestId, previous?.downloadId, onlyIfAbsent = previous == null)
@@ -7509,7 +7511,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             try {
                 val fresh = redownloadOfflineMedia(getApplication(), owner, entry, offlineAlternateSourceLookup) {
                     val session = _state.value.session?.takeIf { it.profile.cacheKey() == entry.profileKey }
-                    session?.let { portal.playableUrl(it, entry.media, entry.catalogType) }
+                    session?.let {
+                        com.nikhil.niktv.data.DownloadPolicy(getApplication()).checkPortal(entry.profileKey)
+                        portal.playableUrl(it, entry.media, entry.catalogType)
+                    }
                 }
                 if (store.captureScope() == owner) _state.update { it.copy(
                     offlineDownloads = listOf(fresh) + it.offlineDownloads.filterNot { old -> old.key == fresh.key },
@@ -7545,7 +7550,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             if (removingActiveOfflinePlayback) {
                 val session = _state.value.session?.takeIf { it.profile.cacheKey() == entry.profileKey }
                 if (session == null) {
-                    _state.update { it.copy(error = "Connect to the IPTV provider before deleting a download that is currently playing.") }
+                    _state.update { it.copy(error = "Stop offline playback before removing this download.") }
                     return@launch
                 }
                 onlineUrl = runCatching {
@@ -9332,8 +9337,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun playOfflineDownload(entry: OfflineMediaDownload) {
-        if (entry.catalogType.title in restrictedTabs()) return
         val userScope = store.captureScope()
+        if (entry.profileKey == com.nikhil.niktv.sports.CRICKET_OFFLINE) {
+            if (userScope == null || !com.nikhil.niktv.data.canSaveCricket(getApplication(), userScope)) return
+        } else if (entry.catalogType.title in restrictedTabs()) return
         // The download file stays local; visibility and progress belong to its viewer.
         if (_state.value.offlineDownloads.none { it.key == entry.key && it.requestId == entry.requestId }) return
         val protectedMedia = entry.media.copy(isAdult = entry.media.isAdult || entry.series?.isAdult == true ||

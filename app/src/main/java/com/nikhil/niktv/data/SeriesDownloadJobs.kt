@@ -405,7 +405,7 @@ internal object SeriesDownloadJobs {
         val request = OneTimeWorkRequestBuilder<SeriesDownloadWorker>()
             .addTag(generationTag(job))
             .setInputData(workDataOf("series_job" to job.id, "generation" to job.generation))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(com.nikhil.niktv.data.DownloadPolicy(context).network).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(workName(job.id), policy, request).result.get(10, TimeUnit.SECONDS)
     }

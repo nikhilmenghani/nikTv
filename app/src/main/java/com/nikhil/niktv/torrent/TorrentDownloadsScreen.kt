@@ -213,7 +213,8 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
     val done = info?.status == COMPLETE
     val resume = info?.status == PAUSED || info?.status == FAILED
     val request = media?.requestId ?: TorrentOfflineDownloads.PREFIX + file?.id
-    val controllable = request.startsWith(TorrentOfflineDownloads.PREFIX) && info != null &&
+    val controllable = (request.startsWith(TorrentOfflineDownloads.PREFIX) ||
+        request.startsWith(com.nikhil.niktv.data.ManagedDownloads.PREFIX)) && info != null &&
         info.status != MISSING && file?.state != "cancelled"
     val muted = Color(0xFFBFC5D0)
     val more = remember { FocusRequester() }

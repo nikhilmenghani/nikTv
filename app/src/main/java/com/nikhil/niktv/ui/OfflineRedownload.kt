@@ -44,8 +44,9 @@ internal suspend fun redownloadOfflineMedia(context: Context, owner: UserScope, 
         withContext(NonCancellable) {
             val handle = if (torrent != null && stream == null) TorrentOfflineDownloads.enqueue(context, identity,
                 torrent.title, requireNotNull(torrentSource), torrent.fileIndex, torrent.fileName, torrent.sizeBytes, owner, torrent.genericFile)
-            else OfflineMediaDownloads.enqueue(context, identity, entry.media.title, stream?.url ?: requireNotNull(url),
-                stream?.headers.orEmpty(), stream?.format, stream?.abibli)
+            else OfflineMediaDownloads.enqueue(context, owner, entry.media.title, stream?.url ?: requireNotNull(url),
+                stream?.headers.orEmpty(), stream?.format ?: entry.media.streamType, stream?.abibli,
+                portal = entry.profileKey.takeIf { stream == null })
             val replacement = entry.copy(requestId = handle.requestId, downloadId = handle.downloadId,
                 sourceUrl = stream?.url ?: url.orEmpty(), fileType = handle.fileType, queuedAtMillis = System.currentTimeMillis())
             try {

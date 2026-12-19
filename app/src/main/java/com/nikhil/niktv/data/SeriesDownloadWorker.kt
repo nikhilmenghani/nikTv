@@ -13,17 +13,14 @@ import com.nikhil.niktv.model.*
 import com.nikhil.niktv.torrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 
 /** A parent owns its manifest and advances only after a child is durably playable. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    companion object { private val iptvSlot = Semaphore(1) }
+    private val policy by lazy { DownloadPolicy(applicationContext) }
     private val app get() = applicationContext
     private val store by lazy { SeriesDownloadJobs.store(app) }
-    private val directTransfer by lazy { SeriesHttpTransfer() }
     private lateinit var jobId: String
     private var generation = -1L
     private fun current(): SeriesDownloadJob = store.get(jobId)?.takeIf { it.generation == generation && it.runnable }
@@ -52,6 +49,8 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
             awaitSetupRecovery(app)
             assertOwner(original)
             setForeground(notification(original))
+            policy.awaitNetwork()
+            if (original.backend == SeriesDownloadBackend.IPTV) policy.checkPortal(original.portalKey)
             val torrent = if (original.backend == SeriesDownloadBackend.TORRENT) TorrentSeriesDownloadResolver(app) else null
             if (original.backend == SeriesDownloadBackend.IPTV) iptv = IptvSeriesDownloadResolver(app, original.owner, original.portalKey)
             val previous = ProfileStore(app).scoped(original.owner).offlineDownloads.first().asSequence().filter {
@@ -82,7 +81,7 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
                             seasonNumber = metadata.seasonNumber, episodeNumber = metadata.episodeNumber,
                             episodeAirDate = metadata.airDate, description = metadata.overview)
                     }
-                } else iptv!!.enumerate(original.series)
+                } else policy.withPortal(original.portalKey) { iptv!!.enumerate(original.series) }
                 check(rows.isNotEmpty()) { "No episodes are available to download" }
                 assertOwner(current())
                 val selectedRows = original.selection?.select(rows) ?: rows
@@ -115,8 +114,13 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
                     while (isActive) { delay(1_500); setForeground(notification(SeriesDownloadJobs.live(current()))) }
                 }
                 try {
-                    if (torrent == null) iptvSlot.withPermit { runLane(::nextIndex) { job, position -> iptvEpisode(job, position, iptv!!) } }
-                    else List(2) { launch { runLane(::nextIndex) { job, position ->
+                    if (torrent == null) runLane(::nextIndex) { job, position ->
+                        policy.withPortal(job.portalKey) {
+                            while (policy.lanes(job.portalKey) == 0) delay(1000)
+                            iptvEpisode(job, position, iptv!!)
+                        }
+                    }
+                    else List(policy.torrentJobs) { launch { runLane(::nextIndex) { job, position ->
                         torrentEpisode(job, position, torrent, children[job.episodes[position].key])
                     } } }.joinAll()
                 } finally { notifier.cancelAndJoin() }
@@ -130,9 +134,12 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            val wait = downloadDelay(failure)
             store.edit(jobId, generation = generation) { SeriesDownloadJobs.live(it).copy(
                 state = if (failure is IptvSeriesDownloadAccessException) SeriesDownloadState.PAUSED else SeriesDownloadState.FAILED,
-                error = if (failure is IptvSeriesDownloadAccessException) failure.message else
+                error = if (wait != null) "Provider limit · Resume after $wait seconds."
+                else if (failure is InsufficientDownloadSpace) "Free up storage and resume. Completed episodes are saved."
+                else if (failure is IptvSeriesDownloadAccessException) failure.message else
                     "Could not finish this series. Check the connection and available storage, then resume. Completed episodes are saved.") }
             Result.failure()
         } finally {
@@ -175,7 +182,7 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
                 consecutiveFailures++
                 // Stop a broken provider/source loop instead of probing an entire
                 // long series while it is unavailable or explicitly rate-limited.
-                if ((portalSearchRetryAfterSeconds(failure) ?: 0) > 0 || failure is IptvSeriesDownloadAccessException || consecutiveFailures >= 3) throw failure
+                if (downloadDelay(failure) != null || (portalSearchRetryAfterSeconds(failure) ?: 0) > 0 || failure is InsufficientDownloadSpace || failure is IptvSeriesDownloadAccessException || consecutiveFailures >= 3) throw failure
             } finally { SeriesDownloadJobs.clearProgress(job.id, position) }
         }
     }
@@ -254,14 +261,24 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
             current()
             SeriesDownloadJobs.reportProgress(job.id, generation, index, bytes, total)
         }
-        if (manifest != null) {
-            SeriesHttpTransfer.clearResumeMetadata(partial)
-            check(!partial.exists() || partial.delete()) { "Could not restart the episode export" }
-            OfflineHlsExporter.export(app, resolved.url, partial, resolver.playbackHeaders(), manifest) { _, bytes ->
-                reportBytes(bytes, null)
+        var retries = 0
+        while (true) {
+            try {
+                policy.transfer(job.portalKey, {}) { lanes ->
+                    if (manifest != null) {
+                        SeriesHttpTransfer.clearResumeMetadata(partial)
+                        SegmentTransfer.export(app, resolved.url, resolver.playbackHeaders(), manifest, partial, { lanes },
+                            transcode = true) { _, bytes -> reportBytes(bytes, null) }
+                    } else SeriesHttpTransfer(parallelism = { lanes })
+                        .download(resolved.url, resolver.playbackHeaders(), partial, ::reportBytes)
+                }
+                break
+            } catch (failure: java.io.IOException) {
+                if (!policy.enabled("retry") || retries >= 2 || downloadDelay(failure) != null) throw failure
+                delay(5000L shl retries++)
             }
-        } else directTransfer.download(resolved.url, resolver.playbackHeaders(), partial, ::reportBytes)
-        try { SeriesDownloadFiles.verifyVideo(partial) }
+        }
+        try { if (policy.enabled("verify")) SeriesDownloadFiles.verifyVideo(partial) }
         catch (failure: Exception) {
             SeriesHttpTransfer.clearResumeMetadata(partial)
             check(!partial.exists() || partial.delete()) { "Could not clear the unreadable episode" }
@@ -281,6 +298,7 @@ class SeriesDownloadWorker(context: Context, parameters: WorkerParameters) : Cor
             episode(index) { it.copy(state = SeriesDownloadEpisodeState.COMPLETE, bytes = partial.length(), totalBytes = partial.length(),
                 outputUri = published, fileType = extension.uppercase(), error = null) }
             durablyComplete = true
+            SegmentTransfer.directory(partial).deleteRecursively()
             partial.delete()
             SeriesHttpTransfer.clearResumeMetadata(partial)
         } catch (failure: Throwable) {

@@ -117,6 +117,8 @@ import com.nikhil.niktv.update.DownloadedApkCleanup
 import com.nikhil.niktv.update.formatDownloadBytes
 import com.nikhil.niktv.data.OfflineMediaDownloads
 import com.nikhil.niktv.data.OfflineDownloadStatus
+import com.nikhil.niktv.data.ManagedDownloads
+import com.nikhil.niktv.sports.CRICKET_OFFLINE
 import com.nikhil.niktv.data.SeriesDownloadJob
 import com.nikhil.niktv.data.SeriesDownloadEpisodeState
 import com.nikhil.niktv.data.SeriesDownloadJobs
@@ -155,7 +157,18 @@ internal fun OfflineDownloadsScreen(
     val entries = remember(state.offlineDownloads, owner, profileKey) {
         if (owner != null) state.offlineDownloads else state.offlineDownloads.filter { it.profileKey == profileKey }
     }
-    val entriesByType = remember(entries) { entries.groupBy { it.catalogType } }
+    val hidden by remember(context, owner) { com.nikhil.niktv.data.ProfilePortalAccess.observe(context, owner) }
+        .collectAsState(initial = setOf(com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ))
+    val groups = remember(entries, hidden) {
+        val sports = entries.filter { it.profileKey == CRICKET_OFFLINE }
+        val regular = entries.filterNot { it.profileKey == CRICKET_OFFLINE }.groupBy { it.catalogType }
+        buildList {
+            for (type in listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES))
+                add(type.title to regular[type].orEmpty())
+            if ("cricbuzz" !in hidden && "Highlights" !in com.nikhil.niktv.data.ProfilePortalAccess.blocked(hidden, "sports_hub"))
+                add("Sports" to sports)
+        }
+    }
     val libraryKey = owner?.let { "${it.accountId}|${it.profileId}" } ?: profileKey
     val recordingOwnership = remember(context) { com.nikhil.niktv.data.RecordingOwnership(context) }
     val scope = rememberCoroutineScope()
@@ -238,8 +251,7 @@ internal fun OfflineDownloadsScreen(
     }
     val firstRecordingUri = recordings.firstOrNull()?.uri
     val firstEntryKey = if (recordings.isEmpty()) {
-        listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES)
-            .firstNotNullOfOrNull { type -> entriesByType[type]?.firstOrNull()?.key }
+        groups.firstNotNullOfOrNull { it.second.firstOrNull()?.key }
     } else null
     val hasEntryMedia = firstRecordingUri != null || firstEntryKey != null
     val firstSeriesJobId = seriesJobs.firstOrNull()?.id.takeUnless { hasEntryMedia }
@@ -269,7 +281,7 @@ internal fun OfflineDownloadsScreen(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 CircularProgressIndicator(Modifier.padding(24.dp).size(24.dp), strokeWidth = 2.dp)
             }
-        } else if (entries.isEmpty() && recordings.isEmpty() && seriesJobs.isEmpty()) {
+        } else if (groups.all { it.second.isEmpty() } && recordings.isEmpty() && seriesJobs.isEmpty()) {
             Box(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter
@@ -343,11 +355,10 @@ internal fun OfflineDownloadsScreen(
                         )
                     }
                 }
-                listOf(CatalogType.LIVE_TV, CatalogType.MOVIES, CatalogType.SERIES).forEach { type ->
-                    val group = entriesByType[type].orEmpty()
+                groups.forEach { (title, group) ->
                     if (group.isNotEmpty()) {
-                        item("offline-header-${type.name}") {
-                            Text(type.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                        item("offline-header-$title") {
+                            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                         }
                     }
                     items(group, key = { it.key }) { entry ->
@@ -360,7 +371,7 @@ internal fun OfflineDownloadsScreen(
                             choosing = false
                             OfflineDownloadSnapshots.requestRefresh()
                         }
-                        val statusText = info.preparation ?: when (info.status) {
+                        val statusText = info.retryMessage ?: info.preparation ?: when (info.status) {
                             OfflineDownloadStatus.COMPLETE -> "Available offline"
                             OfflineDownloadStatus.DOWNLOADING -> info.percent?.let { "Downloading · ${it.toInt()}%" } ?: "Downloading"
                             OfflineDownloadStatus.QUEUED -> "Queued"
@@ -374,10 +385,16 @@ internal fun OfflineDownloadsScreen(
                             info.bytesDownloaded > 0L -> formatOfflineBytes(info.bytesDownloaded)
                             else -> null
                         }
+                        val running = info.status == OfflineDownloadStatus.DOWNLOADING || info.status == OfflineDownloadStatus.QUEUED
+                        val managed = entry.requestId.startsWith(ManagedDownloads.PREFIX)
+                        val speed = info.bytesPerSecond?.takeIf { it > 0 && running && info.seeders == null }
                         OfflineMediaCard(
                             title = entry.media.title,
                             subtitle = listOfNotNull(entry.series?.title, statusText).joinToString(" · "),
-                            detail = listOfNotNull(sizeText,
+                            detail = listOfNotNull(sizeText, speed?.let { "${formatOfflineBytes(it)}/s" },
+                                speed?.let { rate -> info.totalBytes?.let { total ->
+                                    "≈ ${((total - info.bytesDownloaded) / rate / 60 + 1).coerceAtLeast(1)} min left"
+                                } },
                                 info.percent?.takeIf { !complete }?.let { "${it.toInt()}%" },
                                 info.seeders?.takeIf { !complete }?.let {
                                     "${formatOfflineBytes(info.bytesPerSecond ?: 0L)}/s · $it seeders · ${info.leechers ?: 0} leechers (connected)"
@@ -385,7 +402,16 @@ internal fun OfflineDownloadsScreen(
                             icon = Icons.Default.DownloadDone,
                             playable = complete,
                             chooseFile = info.needsFile,
-                            resume = if (info.needsFile) ({ choosing = true }) else if (owner != null && entry.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX) &&
+                            pause = managed && running,
+                            resume = if (managed && owner != null && !complete && info.status != OfflineDownloadStatus.MISSING) ({
+                                scope.launch {
+                                    try {
+                                        ManagedDownloads.control(context, entry.requestId, owner, !running)
+                                        OfflineDownloadSnapshots.requestRefresh()
+                                    } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                                    catch (_: Exception) { Toast.makeText(context, "Unable to change download", Toast.LENGTH_SHORT).show() }
+                                }
+                            }) else if (info.needsFile) ({ choosing = true }) else if (owner != null && entry.requestId.startsWith(com.nikhil.niktv.torrent.TorrentOfflineDownloads.PREFIX) &&
                                 info.status in setOf(OfflineDownloadStatus.PAUSED, OfflineDownloadStatus.FAILED)) ({
                                 scope.launch {
                                     try {
@@ -411,7 +437,7 @@ internal fun OfflineDownloadsScreen(
                                 else Toast.makeText(context, "The offline file is not available to share", Toast.LENGTH_SHORT).show()
                             },
                             remove = { pendingRemoval = entry },
-                            redownload = redownload?.takeIf { info.preparation == null }?.let { action -> { action(entry) } },
+                            redownload = redownload?.takeIf { info.preparation == null && entry.profileKey != CRICKET_OFFLINE }?.let { action -> { action(entry) } },
                             progress = info.percent?.takeIf { info.status == OfflineDownloadStatus.DOWNLOADING }
                         )
                     }
@@ -552,7 +578,7 @@ private fun shareOfflineVideo(context: Context, uri: android.net.Uri, title: Str
 private fun OfflineMediaCard(
     title: String, subtitle: String, detail: String, icon: ImageVector,
     playable: Boolean, initialFocus: FocusRequester?, playModifier: Modifier,
-    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, resume: (() -> Unit)? = null, redownload: (() -> Unit)? = null, chooseFile: Boolean = false
+    play: () -> Unit, share: () -> Unit, remove: () -> Unit, progress: Float? = null, resume: (() -> Unit)? = null, redownload: (() -> Unit)? = null, chooseFile: Boolean = false, pause: Boolean = false
 ) {
     val playFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
@@ -585,8 +611,8 @@ private fun OfflineMediaCard(
                     modifier = Modifier.weight(1f).then(playModifier)
                         .then(if ((playable || resume != null) && initialFocus != null) Modifier.focusRequester(initialFocus) else Modifier)
                         .focusRequester(playFocus).focusProperties { right = if (playable) shareFocus else deleteFocus }) {
-                    Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp)); Text(if (chooseFile) "Choose file" else if (resume != null) "Resume" else "Play", style = MaterialTheme.typography.labelMedium)
+                    Icon(if (pause) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp)); Text(if (pause) "Pause" else if (chooseFile) "Choose file" else if (resume != null) "Resume" else "Play", style = MaterialTheme.typography.labelMedium)
                 }
                 NikTvSecondaryActionButton(onClick = share, enabled = playable,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),

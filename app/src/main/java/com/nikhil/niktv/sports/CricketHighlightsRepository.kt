@@ -127,10 +127,14 @@ internal class CricketHighlightsRepository(
     }
 
     /** Re-fetch by stable identity on every play/retry; never query a signed-out detail URL. */
-    suspend fun fullStream(id: String): SportsStream {
+    suspend fun downloadSource(id: String): Pair<SportsStream, String> {
         val item = if (direct.configured) direct.resolve(id) else featured(refresh = true).firstOrNull { it.id == id }
             ?: throw SportsException("This highlight is no longer featured. Refresh the catalogue.")
-        val stream = item.fullStream()
+        return item.fullStream() to item.duration
+    }
+
+    suspend fun fullStream(id: String): SportsStream {
+        val (stream, duration) = downloadSource(id)
         val master = transport.get(stream.link, stream.headers).toString(Charsets.UTF_8)
         if (!master.trimStart().startsWith("#EXTM3U")) throw SportsException("The provider did not return a playable highlight.")
         val firstVariant = master.lineSequence().map(String::trim).filter { it.isNotEmpty() }.toList().let { lines ->
@@ -140,7 +144,7 @@ internal class CricketHighlightsRepository(
             val variant = stream.link.toHttpUrlOrNull()?.resolve(firstVariant)?.toString().orEmpty()
             transport.get(variant, stream.headers).toString(Charsets.UTF_8)
         }
-        verifyCricketDuration(item.duration, media)
+        verifyCricketDuration(duration, media)
         return stream
     }
 }

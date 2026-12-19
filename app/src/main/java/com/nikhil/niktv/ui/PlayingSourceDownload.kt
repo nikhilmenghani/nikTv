@@ -37,10 +37,8 @@ internal suspend fun enqueuePlayingSourceDownload(context: Context, media: Playi
         val previous = store.scoped(owner).offlineDownloads.first().firstOrNull { playerOfflineEntryMatches(it, media) }
         if (!force && previous != null && OfflineMediaDownloads.info(context, previous.requestId, previous.downloadId).status !in
             setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)) return@withLock previous
-        val identity = "${owner.accountId}:${owner.profileId}:${media.profileKey}:${media.catalogType}:${media.media.id}" +
-            if (force) ":redownload:${java.util.UUID.randomUUID()}" else ""
         withContext(NonCancellable) {
-            val handle = OfflineMediaDownloads.enqueue(context, identity, media.media.title,
+            val handle = OfflineMediaDownloads.enqueue(context, owner, media.media.title,
                 stream.url, stream.headers, stream.format, stream.abibli)
             try {
                 val target = selectedAlternateTarget(requireNotNull(media.alternateSource).target, stream).copy(preferredHeight = stream.height)

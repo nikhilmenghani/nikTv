@@ -338,7 +338,7 @@ internal object TorrentOfflineDownloads {
                 if (job.parentJobId == null) setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             }
             .setInputData(workDataOf(TorrentDownloadWorker.KEY_JOB to job.id, TorrentDownloadWorker.KEY_GENERATION to job.generation))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(com.nikhil.niktv.data.DownloadPolicy(context).network).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(context.applicationContext).enqueue(work).result.get(10, TimeUnit.SECONDS)
     }

@@ -379,6 +379,7 @@ fun PlayerScreen(
             return
         }
     }
+    TrackDownloadPlayback(media)
     val requestLan = LocalRequestLanPlayback.current
     val lanRequester = remember(media.progressKey) { FocusRequester() }
     var playbackSpeed by rememberSaveable(media.progressKey) { mutableFloatStateOf(1f) }

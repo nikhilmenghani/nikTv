@@ -33,6 +33,7 @@ internal object TorrentDownloadExport {
             check(resolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }, null, null) > 0) { "Could not finish Downloads/NikTV file" }
+            check(exists(context, uri.toString(), job.sizeBytes)) { "Incomplete exported file" }
             return uri.toString()
         }
         val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), validatedTorrentDownloadDirectory(job.destinationPath))
@@ -40,6 +41,7 @@ internal object TorrentDownloadExport {
         val target = File(directory, name)
         pending(Uri.fromFile(target).toString())
         target.outputStream().use { copy(source, it, checkActive) }
+        check(target.length() == job.sizeBytes)
         android.media.MediaScannerConnection.scanFile(context, arrayOf(target.path), arrayOf(mime), null)
         return Uri.fromFile(target).toString()
     }

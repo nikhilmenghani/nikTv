@@ -482,6 +482,16 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
 
     fun controlTransfer(request: String, resume: Boolean) {
         val captured = owner ?: return
+        if (request.startsWith(com.nikhil.niktv.data.ManagedDownloads.PREFIX)) {
+            viewModelScope.launch {
+                try {
+                    com.nikhil.niktv.data.ManagedDownloads.control(getApplication(), request, captured, resume)
+                    OfflineDownloadSnapshots.requestRefresh()
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { mutable.update { it.copy(notice = "Could not change download") } }
+            }
+            return
+        }
         if (!request.startsWith(TorrentOfflineDownloads.PREFIX)) return
         viewModelScope.launch {
             try {
@@ -1220,7 +1230,7 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                     var handle: com.nikhil.niktv.data.OfflineDownloadHandle? = null
                     withContext(NonCancellable + Dispatchers.IO) {
                         try {
-                            handle = OfflineMediaDownloads.enqueue(app, torrentOfflineMediaId(card, episode), title,
+                            handle = OfflineMediaDownloads.enqueue(app, captured, title,
                                 stream.url, stream.headers, stream.format, stream.abibli)
                             TorrentOfflineLibrary.register(app, captured, requireNotNull(handle), card, episode,
                                 TorrentVideoFile(-1, "$title.mp4", 0L), null,

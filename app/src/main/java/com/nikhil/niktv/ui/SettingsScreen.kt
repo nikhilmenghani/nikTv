@@ -888,6 +888,8 @@ internal fun ModernSettingsScreen(
         if (activePage == SettingsPage.XTREAM_CONTENT) {
             Box(Modifier.weight(1f)) { XtreamContentSettings(managedViewerId, state.profiles) { managedViewerId = it } }
         }
+        if (activePage == SettingsPage.DOWNLOADS) DownloadSettings(
+            state.profiles.filter { portalAccess.key(it) !in hiddenAccess }, torrentSettings)
         if (activePage == SettingsPage.STORAGE) {
             Box(Modifier.weight(1f)) { ProfileStorageSettings(state) }
         }
@@ -899,6 +901,7 @@ internal fun ModernSettingsScreen(
                     com.nikhil.niktv.data.CatalogPreferences.setPreferLocal(context, it)
                 })
                 SettingsLinkRow(SettingsPage.BROWSE_REFRESH, "Search behavior, sources & cached lists")
+                SettingsLinkRow(SettingsPage.DOWNLOADS, "Speed, IPTV connections & offline playback")
                 SettingsLinkRow(SettingsPage.STORAGE, "Files & stream cache by profile and portal")
                 SettingsLinkRow(SettingsPage.BACKUPS, "App data & settings")
             }

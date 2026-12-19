@@ -1,6 +1,8 @@
 package com.nikhil.niktv.sports
 
 import androidx.activity.compose.BackHandler
+import com.nikhil.niktv.ui.remoteCombinedClickable
+import androidx.compose.material.icons.filled.Download
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -105,15 +107,18 @@ internal fun CricketHighlightsScreen(onClose: () -> Unit, selectTab: (SportsTab)
     val browseState = rememberSaveableStateHolder()
     BackHandler(state.collectionId != null && state.playing == null && state.selected == null) { vm.selectCollection(null) }
     val playing = state.playing
+    val save = highlightDownloadAction(state)
+    CompositionLocalProvider(LocalHighlightDownload provides save) {
     if (playing != null) {
         SportsPlayer(playing, state.selected?.title.orEmpty(), vm::stopPlayback,
-            sourceAttemptId = state.attempt, onRetryFresh = vm::retryPlayback,
+            saveHighlight = { state.selected?.let(save) }, sourceAttemptId = state.attempt, onRetryFresh = vm::retryPlayback,
             onTerminalFailure = { vm.playbackFailed(state.attempt) })
     } else browseState.SaveableStateProvider("cricket-browse") { CricketHighlightsContent(state, onClose, selectTab, vm::refresh, vm::play, vm::retryPlayback, vm::stopPlayback,
         importConfiguration = { import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
         selectCollection = vm::selectCollection, loadMore = vm::loadMore,
         selectRegion = { region -> preferences.setRegion(region); vm.selectRegion(region) },
         selectAppVersion = { version -> preferences.setVersion(version); vm.selectAppVersion(version) }) }
+    }
 }
 
 @Composable
@@ -364,9 +369,19 @@ private fun CricketVideoRows(sections: List<CricketVideoSection>, preparingId: S
 @Composable
 private fun CricketHighlightTile(video: CricketHighlight, preparing: Boolean, modifier: Modifier,
     enabled: Boolean, compact: Boolean, play: () -> Unit) {
+    val save = LocalHighlightDownload.current
+    var options by remember(video.id) { mutableStateOf(false) }
+    val menu = if (enabled && save != null) ({ options = true }) else null
+    if (options && save != null) com.nikhil.niktv.ui.TileActionSheet(video.title, { options = false }) {
+        com.nikhil.niktv.ui.TileSheetAction("Play", Icons.Default.PlayArrow) { options = false; play() }
+        com.nikhil.niktv.ui.TileSheetAction("Download for later", Icons.Default.Download) {
+            options = false
+            save(video)
+        }
+    }
     if (compact) {
         val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-        Surface(onClick = play, enabled = enabled, modifier = modifier.remoteFocusFrame(shape),
+        Surface(modifier = modifier.remoteFocusFrame(shape).remoteCombinedClickable(play, menu, enabled),
             shape = shape, color = SportsSurface, contentColor = Color.White,
             border = BorderStroke(1.dp, Color.White.copy(alpha = .15f))) {
             Column {
@@ -390,7 +405,7 @@ private fun CricketHighlightTile(video: CricketHighlight, preparing: Boolean, mo
     BoxWithConstraints(modifier) {
         com.nikhil.niktv.discovery.DiscoveryPosterTile(video.title, video.image, "Cricbuzz · Highlights", maxWidth,
             aspect = 16f / 10f, reduceMotion = true, titleMaxLines = 2, subtitleMaxLines = 1,
-            modifier = Modifier.focusProperties { canFocus = enabled }, onClick = { if (enabled) play() }, overlay = {
+            modifier = Modifier.focusProperties { canFocus = enabled }, onClick = { if (enabled) play() }, onLongClick = menu, overlay = {
                 if (video.duration.isNotBlank()) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp),
                     color = Color(0xAA000000), shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)) {
                     Text(video.duration, Modifier.padding(horizontal = 5.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)

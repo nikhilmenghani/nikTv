@@ -35,6 +35,8 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
         var job = TorrentOfflineDownloads.claim(applicationContext, jobId, inputData.getLong(KEY_GENERATION, 0)) ?: return@withContext Result.failure()
         var engine: TorrentStreamEngine? = null
         var discardPartial = false
+        val policy = com.nikhil.niktv.data.DownloadPolicy(applicationContext)
+        var counted = false
         var permitAcquired = false
         try {
             if (job.parentJobId != null && job.state != "complete") {
@@ -49,6 +51,12 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             // WorkManager may run many independent jobs. Waiting in foreground
             // is cancellable and creates no session or competing network stream.
             setForeground(notification(job, waiting = true))
+            policy.awaitNetwork()
+            while (!counted) {
+                val count = runningJobs.get()
+                if (count < policy.torrentJobs && runningJobs.compareAndSet(count, count + 1)) counted = true
+                else delay(750)
+            }
             TorrentDownloadSlots.slots.acquire()
             permitAcquired = true
             currentCoroutineContext().ensureActive()
@@ -60,7 +68,8 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             setForeground(notification(job))
             val source = TorrentSearchRepository().resolveInput(job.source)
             val testOptions = regressionOptions.takeIf { BuildConfig.DEBUG && applicationContext.packageName.endsWith(".regression") }
-            val running = TorrentStreamEngine(applicationContext, (testOptions ?: TorrentEngineOptions(downloadLimitBytesPerSecond = 512 * 1024)).copy(
+            val initialRate = policy.torrentRate
+            val running = TorrentStreamEngine(applicationContext, (testOptions ?: TorrentEngineOptions(downloadLimitBytesPerSecond = initialRate)).copy(
                 cacheLimitBytes = if (job.setup != null) Long.MAX_VALUE else job.sizeBytes, persistentCacheId = jobId, preserveCacheOnClose = true,
                 allowDownloadFiles = job.genericFile)).also { engine = it }
             val files = running.prepare(source)
@@ -74,6 +83,14 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 ?: error("The chosen video is no longer present in this torrent")
             coroutineScope {
                 val transferScope = this
+                val bandwidth = launch {
+                    var previous = initialRate
+                    while (testOptions == null) {
+                        delay(2000)
+                        val rate = policy.torrentRate
+                        if (rate != previous) { running.setDownloadLimit(rate); previous = rate }
+                    }
+                }
                 val progress = launch {
                     var last = 0L
                     var wasDownloading = false
@@ -105,6 +122,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     running.selectDownload(video.index)
                     val completed = running.completedFile()
                     // Rename only after native disk/alert workers have stopped.
+                    bandwidth.cancelAndJoin()
                     running.closeAndAwait()
                     progress.cancelAndJoin()
                     currentCoroutineContext().ensureActive()
@@ -112,7 +130,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     val uri = TorrentOfflineDownloads.publish(applicationContext, job, completed) { workContext.ensureActive() }
                     discardPartial = true
                     Result.success(workDataOf("output_uri" to uri, "bytes" to job.sizeBytes, "total_bytes" to job.sizeBytes))
-                } finally { progress.cancelAndJoin() }
+                } finally { bandwidth.cancelAndJoin(); progress.cancelAndJoin() }
             }
         } catch (cancelled: CancellationException) {
             // Explicit pause/cancel advances the generation, so this only reaches interrupted work.
@@ -123,7 +141,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             // Android can defer foreground promotion when the user leaves immediately after enqueue.
             val restricted = generateSequence<Throwable>(failure) { it.cause }.take(6)
                 .any { it.javaClass.simpleName == "ForegroundServiceStartNotAllowedException" }
-            val retry = (failure is IOException || restricted) && runAttemptCount < 5
+            val retry = policy.enabled("retry") && (failure is IOException || restricted) && runAttemptCount < 5
             discardPartial = false // Preserve hash-verified pieces for explicit resume after failures.
             val reason = when {
                 !retry -> "Download interrupted. Resume or choose another source."
@@ -140,6 +158,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                     engine?.closeAndAwait()
                     TorrentOfflineDownloads.release(applicationContext, jobId, discardPartial)
                 } finally {
+                    if (counted) runningJobs.decrementAndGet()
                     if (permitAcquired) TorrentDownloadSlots.slots.release()
                 }
             }
@@ -163,6 +182,7 @@ class TorrentDownloadWorker(context: Context, parameters: WorkerParameters) : Co
     }
 
     companion object {
+        private val runningJobs = java.util.concurrent.atomic.AtomicInteger()
         const val KEY_JOB = "torrent_job_id"
         const val KEY_GENERATION = "torrent_job_generation"
         /** Only read by the isolated debuggable regression package. */

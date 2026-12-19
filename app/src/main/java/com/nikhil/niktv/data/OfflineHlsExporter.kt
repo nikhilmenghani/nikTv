@@ -20,12 +20,13 @@ import java.io.File
 @UnstableApi
 internal object OfflineHlsExporter {
     suspend fun export(context: Context, sourceUrl: String, output: File, headers: Map<String, String>,
-        mimeType: String?, onProgress: suspend (Int, Long) -> Unit = { _, _ -> }) = withContext(Dispatchers.Main.immediate) {
+        mimeType: String?, factory: androidx.media3.datasource.DataSource.Factory? = null,
+        transcode: Boolean = true, onProgress: suspend (Int, Long) -> Unit = { _, _ -> }) = withContext(Dispatchers.Main.immediate) {
         val finished = CompletableDeferred<Unit>()
         val transformer = Transformer.Builder(context)
             .setAssetLoaderFactory(DefaultAssetLoaderFactory(context,
                 DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(context,
+                DefaultMediaSourceFactory(factory ?: DefaultDataSource.Factory(context,
                     DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
                         .setDefaultRequestProperties(headers))), DataSourceBitmapLoader(context)))
             .addListener(object : Transformer.Listener {
@@ -42,7 +43,7 @@ internal object OfflineHlsExporter {
             // Transmuxing this provider's MPEG-TS H.264 samples can produce malformed MP4
             // parameter sets. An imperceptible effect keeps the decode/encode path enabled.
             val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(sourceUrl).setMimeType(mimeType).build())
-                .setEffects(Effects(emptyList(), listOf(Contrast(0.0001f))))
+                .apply { if (transcode) setEffects(Effects(emptyList(), listOf(Contrast(0.0001f)))) }
                 .build()
             transformer.start(item, output.absolutePath)
             val holder = ProgressHolder()

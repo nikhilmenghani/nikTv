@@ -124,6 +124,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         onPrimaryChanged(controller.tiles.first().media)
         controller.close(); onExit(position, play, preview)
     }
+    for (tile in controller.tiles) androidx.compose.runtime.key(tile.slot) {
+        TrackDownloadPlayback(tile.media)
+    }
     DisposableEffect(controller, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> when (event) {
             Lifecycle.Event.ON_STOP -> { latestPersist(true); report(); controller.suspendPlayers() }

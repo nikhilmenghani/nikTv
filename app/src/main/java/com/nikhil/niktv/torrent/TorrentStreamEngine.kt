@@ -306,13 +306,13 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                 .sumOf { (_, reservation) -> (reservation.sizeBytes - reservation.progress.value.downloadedBytes).coerceAtLeast(0) }
             // A resumed job already occupies disk. Defer the exact free-space check
             // until libtorrent has verified which selected-file pieces survived.
-            val policy = torrentStoragePolicy(dir.usableSpace, size, 0, remainingOwnedBytes,
+            val policy = torrentStoragePolicy(dir.usableSpace, size, 0, remainingOwnedBytes + (if (options.persistentCacheId != null) size else 0L),
                 options.persistentCacheId != null && !hasRetainedPayload)
             require(!policy.blocked) {
                 "Not enough free space to download this video. Choose a smaller source."
             }
             mutable.update { it.copy(storageWarning = policy.warning) }
-            cacheReservations[dir.canonicalPath] = CacheReservation(if (options.persistentCacheId != null) size else minOf(size, 8L * 1024 * 1024), status)
+            cacheReservations[dir.canonicalPath] = CacheReservation(if (options.persistentCacheId != null) size * 2 else minOf(size, 8L * 1024 * 1024), status)
         }
         selected = TorrentVideoFile(fileIndex, files.filePath(fileIndex), size)
         streamLease?.let { TorrentStreamCache.select(it, requireNotNull(selected)) }
@@ -325,7 +325,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                 // Keep the transfer read-only until the retained pieces have been checked.
                 if (hasRetainedPayload) unsetFlags(TorrentFlags.AUTO_MANAGED)
                 else unsetFlags(TorrentFlags.UPLOAD_MODE.or_(TorrentFlags.AUTO_MANAGED))
-                setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                if (streaming) setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) else unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
                 if (backgroundPaused.get()) pause() else resume()
             }
         }
@@ -345,7 +345,7 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
                 synchronized(cacheRegistryLock) {
                     val reserved = cacheReservations.filterKeys { it != dir.canonicalPath }.values
                         .sumOf { (it.sizeBytes - it.progress.value.downloadedBytes).coerceAtLeast(0) }
-                    require(!torrentStoragePolicy(dir.usableSpace, size, verified, reserved, true).blocked) {
+                    require(!torrentStoragePolicy(dir.usableSpace, size, verified, reserved + size, true).blocked) {
                         "Not enough free space. Free some storage and resume this download."
                     }
                 }
@@ -549,17 +549,29 @@ internal class TorrentStreamEngine(context: Context, private val options: Torren
         val file = requireNotNull(selected) { "Choose a video before downloading" }
         val first = (selectedOffset / pieceLength).toInt()
         val last = ((selectedOffset + file.sizeBytes - 1) / pieceLength).toInt()
-        // Deadlines are only for playback. A full-file job proceeds sequentially
-        // and may take hours, while each missing piece still has a finite wait.
+        // Let the swarm pick pieces by availability. Check a contiguous run at a time
+        // and issue a single disk barrier after verification, never one per piece.
+        synchronized(nativeLock) { ensureOpen(); requireNotNull(handle).clearPieceDeadlines() }
+        val download = TorrentDownloadWait()
+        var next = first
+        while (next <= last) {
+            currentCoroutineContext().ensureActive()
+            mutable.value.error?.let { throw IOException(it) }
+            synchronized(nativeLock) {
+                ensureOpen()
+                val current = requireNotNull(handle)
+                while (next <= last && current.havePiece(next)) next++
+            }
+            if (next > last) break
+            if (download.stalled(activeTimeMillis(), mutable.value.downloadedBytes, next)) throw TorrentDownloadStalled()
+            delay(250)
+        }
+        awaitVerifiedAndFlushed(last, null, currentCoroutineContext()[Job], download = download)
         synchronized(nativeLock) {
             ensureOpen()
-            requireNotNull(handle).clearPieceDeadlines()
-            requireNotNull(handle).swig().set_sequential_range(first, last)
-        }
-        val download = TorrentDownloadWait()
-        for (piece in first..last) {
-            currentCoroutineContext().ensureActive()
-            awaitVerifiedAndFlushed(piece, null, currentCoroutineContext()[Job], download = download)
+            val pieces = requireNotNull(handle).status(TorrentHandle.QUERY_PIECES).pieces()
+            if (last >= pieces.size() || (first..last).any { !pieces.getBit(it) })
+                throw IOException("A piece failed verification")
         }
         val output = File(requireNotNull(cache), file.name)
         check(output.isFile && output.length() == file.sizeBytes) { "Downloaded video is incomplete" }
