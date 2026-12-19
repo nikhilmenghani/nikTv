@@ -146,9 +146,8 @@ internal fun SportsBottomNavigation(tab: SportsTab, select: (SportsTab) -> Unit,
     portalEntryFocus: FocusRequester? = null) {
     val hub = LocalSportsHub.current
     val hubSource = hub?.selected ?: SportsCatalogueSource.CRICFY
-    val highlightsEnabled = hub?.highlightsEnabled != false
     PortalPhoneDock(modifier) {
-        sportsMainTabs(hubSource).filterNot { it.title in com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current }.filter { it != SportsTab.HIGHLIGHTS || highlightsEnabled }.forEach { destination ->
+        sportsNavigationTabs().forEach { destination ->
             val active = destination == tab
             val icon = if (active) destination.navigationIcon else when (destination) {
                 SportsTab.EVENTS -> Icons.Outlined.SportsCricket

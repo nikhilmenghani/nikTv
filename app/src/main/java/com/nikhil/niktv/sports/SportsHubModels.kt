@@ -10,6 +10,10 @@ internal enum class SportsTab(val title: String) { EVENTS("Events"), CHANNELS("C
 
 internal val sportsMainTabs = listOf(SportsTab.EVENTS, SportsTab.CHANNELS, SportsTab.HIGHLIGHTS)
 
+// Channels and Events need a live catalogue. Cricbuzz can be enabled independently.
+internal fun visibleSportsTabs(blocked: Set<String>, hasCatalogue: Boolean, highlights: Boolean) =
+    sportsMainTabs.filter { it.title !in blocked && (if (it == SportsTab.HIGHLIGHTS) highlights else hasCatalogue) }
+
 @Serializable
 internal data class SportsFormat(val title: String, val webLink: String = "", val geo: String = "ALL")
 

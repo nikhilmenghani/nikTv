@@ -11,6 +11,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.nikhil.niktv.ui.NikTvActionButton
 
+@Composable
+internal fun sportsNavigationTabs(): List<SportsTab> {
+    val hub = LocalSportsHub.current
+    return visibleSportsTabs(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current,
+        hasCatalogue = hub?.unified != true || hub.available.isNotEmpty(),
+        highlights = hub?.highlightsEnabled != false)
+}
+
 internal fun availableSportsSources(hidden: Set<String>) = SportsHubPreferences.allowed(hidden).toList()
 internal data class SportsHubSelection(val available: List<SportsCatalogueSource>, val selected: SportsCatalogueSource,
     val select: (SportsCatalogueSource) -> Unit, val focus: Map<SportsCatalogueSource, FocusRequester>,

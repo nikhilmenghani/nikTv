@@ -87,9 +87,10 @@ internal class SportsViewModel @JvmOverloads constructor(
     private fun flags() = if (!unified) availability.flags() else activeSources().flatMap { availabilityStores.getValue(it).flags().entries }.associate { it.key to it.value }
     private fun visibleTabs(): List<SportsTab> {
         val access = com.nikhil.niktv.data.ProfilePortalAccess
-        val denied = access.blocked(access.hidden(getApplication(), owner), access.HUB)
-        return sportsMainTabs.filter { it.title !in denied &&
-            (if (it == SportsTab.HIGHLIGHTS) highlightsEnabled() else activeSources().isNotEmpty()) }
+        val hidden = access.hidden(getApplication(), owner)
+        return visibleSportsTabs(access.blocked(hidden, access.HUB),
+            hasCatalogue = SportsHubPreferences.allowed(hidden).isNotEmpty(),
+            highlights = access.CRICBUZZ !in hidden)
     }
     private fun highlightsEnabled() = com.nikhil.niktv.data.ProfilePortalAccess.CRICBUZZ !in com.nikhil.niktv.data.ProfilePortalAccess.hidden(getApplication(), owner)
     private val mutable = MutableStateFlow(SportsState(source = source, unified = unified,

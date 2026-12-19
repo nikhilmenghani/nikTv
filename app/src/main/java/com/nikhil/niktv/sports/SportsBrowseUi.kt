@@ -118,6 +118,9 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
     chooseStreams: (SportsChannel) -> Unit = openChannel) {
     val compact = sportsPhoneLayout()
     val scope = rememberCoroutineScope()
+    // A poster can be taller than the space below the two header rows in landscape.
+    val configuration = LocalConfiguration.current
+    val compactChannels = configuration.usesShortWideLayout(LocalContext.current.isTvLikeDevice(configuration))
     val tabFocus = remember { SportsTab.entries.associateWith { FocusRequester() } }
     val backFocus = remember { FocusRequester() }
     val optionsAction = remember { FocusRequester() }
@@ -219,7 +222,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         }
         SportsHeader(if (state.source == SportsCatalogueSource.FLIXQUEST_LIVE) "FlixQuest Live" else "Sports", back, headerActions, backFocus, optionsAction,
             downFocus = contentEntry, sourceUpFocus = headerFocus,
-            menuItems = sportsMainTabs(state.source).filterNot { it.title in com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs.current }.filter { it != SportsTab.HIGHLIGHTS || state.highlightsEnabled }.map { tab ->
+            menuItems = sportsNavigationTabs().filter { it != SportsTab.HIGHLIGHTS || state.highlightsEnabled }.map { tab ->
                 com.nikhil.niktv.discovery.PortalMenuItem(tab.hubTitle(state.source), tab.navigationIcon, state.tab == tab,
                     Modifier.focusRequester(tabFocus.getValue(tab)).onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
@@ -280,9 +283,9 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                 SportsBrowseStatus(state, categories.size, "category", refresh)
                 SportsBrowseRows(sections, Modifier.weight(1f), compact, contentUp, gridEntry, { tileRequester(it) }, { it.key }) { item, rowKey, modifier ->
                     item.category?.let { category -> SportsCategoryTile(category, modifier,
-                        click = { lastTile = rowKey; openCategory(category) }, menu = { if (category.custom) { contextCategory = category; restoreTile = tileRequester(rowKey) } }, modern = true) }
+                        click = { lastTile = rowKey; openCategory(category) }, menu = { if (category.custom) { contextCategory = category; restoreTile = tileRequester(rowKey) } }, modern = !compactChannels) }
                     item.channel?.let { channel -> SportsChannelTile(channel, true, modifier,
-                        click = { lastTile = rowKey; openChannel(channel) }, menu = { lastTile = rowKey; chooseStreams(channel) }, flag = state.channelFlags[channel.key], modern = true) }
+                        click = { lastTile = rowKey; openChannel(channel) }, menu = { lastTile = rowKey; chooseStreams(channel) }, flag = state.channelFlags[channel.key], modern = !compactChannels) }
                 }
             } else if (state.tab == SportsTab.CATEGORIES && state.collection == null && !state.favouritesOnly) {
                 val categories = remember(state.categories, state.customPlaylists, activeQuery) {
@@ -305,7 +308,7 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
                 SportsGrid(visible, { it.key }, eventsScroll, 190, Modifier.weight(1f), contentUp,
                     entry = gridEntry, requester = { index -> tileRequester(visible[index].key) }) { item, _, modifier ->
                     SportsChannelTile(item, state.favourites.any { it.key == item.key }, modifier,
-                        click = { lastTile = item.key; openChannel(item) }, menu = { lastTile = item.key; chooseStreams(item) }, flag = state.channelFlags[item.key], modern = state.unified)
+                        click = { lastTile = item.key; openChannel(item) }, menu = { lastTile = item.key; chooseStreams(item) }, flag = state.channelFlags[item.key], modern = state.unified && !compactChannels)
                 }
             }
       }

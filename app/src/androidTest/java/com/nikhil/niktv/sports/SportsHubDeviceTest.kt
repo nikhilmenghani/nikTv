@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.ui.NikColors
 import com.nikhil.niktv.ui.NavigationAuditEvidence
@@ -26,6 +28,84 @@ import org.junit.Test
 
 /** Touch, real remote keys and real catalogue smoke coverage in the isolated package. */
 class SportsHubDeviceTest {
+    @Test fun easyPhoneSportsTabsAcceptTouchFromHighlights() {
+        val activity = host()
+        val store = androidx.lifecycle.ViewModelStore()
+        val repository = object : SportsCatalogueRepository {
+            override val transport = SportsTransport { _, _ -> error("No network expected") }
+            override val servers = kotlinx.coroutines.flow.MutableStateFlow(SportsServersState())
+            override suspend fun events(refresh: Boolean) = listOf(
+                SportsEvent("fixture", "India vs Pakistan", "fixture-match", "Cricket", "Fixture league", "",
+                    "India", "Pakistan", Instant.now().minusSeconds(600), Instant.now().plusSeconds(3600),
+                    emptyList(), catalogue = "CRICFY"))
+            override suspend fun categories(refresh: Boolean) = listOf(SportsCategory("fixture", "Fixture channels", catalogue = "CRICFY"))
+            override suspend fun channels(category: SportsCategory, refresh: Boolean) = emptyList<SportsChannel>()
+            override suspend fun eventFilters(refresh: Boolean) = emptyList<SportsEventFilter>()
+            override suspend fun detail(slug: String, refresh: Boolean) = error("No playback expected")
+            override suspend fun checkServers() = Unit
+            override suspend fun selectServer(base: String?) = Unit
+        }
+        lateinit var model: SportsViewModel
+        val highlightsOnly = androidx.compose.runtime.mutableStateOf(false)
+        try {
+            org.junit.Assume.assumeTrue(activity.resources.configuration.smallestScreenWidthDp < 600)
+            ins.setInTouchMode(true)
+            ins.runOnMainSync {
+                model = SportsViewModel(activity.application, unified = true, catalogue = repository)
+                store.put("sports", model)
+                // Install an offline Highlights model under the same key used by CricketHighlightsScreen.
+                ViewModelProvider(activity, viewModelFactory {
+                    initializer {
+                        CricketHighlightsViewModel(CricketHighlightsRepository(
+                            transport = CricketHighlightsTransport { _, _ -> error("No network expected") },
+                            connection = { CricketHighlightsConnection("") }))
+                    }
+                })[CricketHighlightsViewModel::class.java]
+                model.selectTab(SportsTab.HIGHLIGHTS)
+                activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                    val state by model.state.collectAsState()
+                    val focus = remember { SportsCatalogueSource.entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
+                    val hub = SportsHubSelection(if (highlightsOnly.value) emptyList() else state.allowedSources.toList(),
+                        state.selectedSources.singleOrNull() ?: SportsCatalogueSource.CRICFY, {}, focus,
+                        unified = true, showTabs = state.tab != SportsTab.HIGHLIGHTS)
+                    CompositionLocalProvider(com.nikhil.niktv.ui.LocalViewerLayout provides com.nikhil.niktv.data.ViewerLayout.EASY,
+                        LocalSportsHub provides hub) {
+                        SportsScreen(onClose = {}, vm = model, unified = true)
+                    }
+                } }
+            }
+            fun tap(label: String, tab: SportsTab) {
+                await("Dock displays $label") { find(label) != null }
+                ins.waitForIdleSync()
+                val box = android.graphics.Rect().also { find(label)!!.getBoundsInScreen(it) }
+                val start = SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val e = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, box.exactCenterX(), box.exactCenterY(), 0)
+                    try { ins.sendPointerSync(e) } finally { e.recycle() }
+                }
+                val heading = when (tab) {
+                    SportsTab.EVENTS -> "India vs Pakistan"
+                    SportsTab.HIGHLIGHTS -> "Connect Cricbuzz"
+                    else -> "Fixture channels"
+                }
+                await("$label opens") { model.state.value.tab == tab && find(heading) != null }
+                ins.waitForIdleSync()
+                NavigationAuditEvidence.capture("easy-sports-$label")
+            }
+            tap("Events", SportsTab.EVENTS)
+            tap("Cricbuzz", SportsTab.HIGHLIGHTS)
+            tap("Channels", SportsTab.CHANNELS)
+            tap("Events", SportsTab.EVENTS)
+            ins.runOnMainSync {
+                model.selectTab(SportsTab.HIGHLIGHTS)
+                highlightsOnly.value = true
+            }
+            await("Highlights-only profile has no dead tabs") {
+                find("Connect Cricbuzz") != null && find("Events") == null && find("Channels") == null
+            }
+        } finally { ins.runOnMainSync { store.clear(); activity.finish() } }
+    }
+
     @Test fun unifiedSportsRailsSourceFilterAndChannelNavigation() {
         val activity = host()
         val now = Instant.parse("2026-12-03T12:00:00Z")
