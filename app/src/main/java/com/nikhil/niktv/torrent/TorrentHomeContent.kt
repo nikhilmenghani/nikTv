@@ -34,6 +34,7 @@ import com.nikhil.niktv.ui.isTvLikeDevice
 import com.nikhil.niktv.ui.usesPhoneLayout
 import com.nikhil.niktv.ui.usesShortWideLayout
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 internal data class TorrentHomeActions(
     val openTitle: (DiscoveryCard, String) -> Unit,
@@ -285,30 +286,44 @@ internal fun TorrentLibraryEntry.episodeBadge(): String? = season?.let { seasonN
 private fun EasyTorrentFeed(rows: List<HomeRail>, focus: TorrentHomeFocus, returnKey: String?, phone: Boolean) {
     val list = rememberLazyListState()
     val bottom = if (phone) LocalPhoneBottomChromeHeight.current + 12.dp else 12.dp
+    // An empty heading is much shorter than the page that replaces it. Never let a
+    // fling run through several empty categories and then insert pages above it.
+    val pending = rows.indexOfFirst { it.loading && it.entries.isEmpty() && it.error == null }
+    val visibleRows = if (pending < 0) rows else rows.take(pending + 1)
     // Keep the original row keys for Back from details and from View All.
-    val keys = remember(rows) { buildList {
-        rows.forEach { row ->
+    val keys = remember(visibleRows) { buildList {
+        visibleRows.forEach { row ->
             add("heading:" + row.key)
             row.entries.forEach { add(it.key) }
             if (row.viewAll != null) add(row.viewAllKey)
         }
     } }
+    val next = rows.getOrNull(pending)
+    val latestLoad by rememberUpdatedState(next?.load)
+    LaunchedEffect(next?.key, keys.size) {
+        if (next == null) return@LaunchedEffect
+        // Ask once as the last four items enter view, even if this category
+        // remains in composition through multiple progress or artwork updates.
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .first { it >= keys.lastIndex - 4 }
+        latestLoad?.invoke()
+    }
     LaunchedEffect(returnKey, keys) {
         val index = keys.indexOf(returnKey)
-        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.key == returnKey }) list.scrollToItem(index)
     }
-    LazyColumn(Modifier.fillMaxSize().focusRequester(focus.requester("home:native"))
+    LazyColumn(Modifier.fillMaxSize().then(if (phone) Modifier.padding(top = 64.dp) else Modifier).focusRequester(focus.requester("home:native"))
         .focusRequester(focus.requester("home:hero")), state = list,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = if (phone) 68.dp else 10.dp, bottom = bottom),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = if (phone) 4.dp else 10.dp, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (rows.isEmpty()) item { Text("Choose categories from the menu to get started.") }
-        rows.forEach { row ->
+        visibleRows.forEach { row ->
             item("heading:" + row.key) {
-                LaunchedEffect(row.key) { if (row.error == null && row.entries.isEmpty()) row.load() }
-                Column {
+                if (row === next) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp))
+                } else Column {
                     Text(row.title, style = MaterialTheme.typography.titleLarge)
-                    if (row.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
-                    else if (row.error != null) EasyBrowseTile(EasyBrowseEntry("retry", "Try again", Icons.Default.Refresh), row.load)
+                    if (row.error != null) EasyBrowseTile(EasyBrowseEntry("retry", "Try again", Icons.Default.Refresh), row.load)
                     else if (row.entries.isEmpty()) Text("No titles available")
                 }
             }

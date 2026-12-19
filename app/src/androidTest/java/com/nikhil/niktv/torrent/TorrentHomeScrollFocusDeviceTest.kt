@@ -37,6 +37,70 @@ class TorrentHomeScrollFocusDeviceTest {
 
     @Test fun easyRemoteMovesBetweenTitlesAndOpensFocusedTitle() = checkHome(false, easy = true)
 
+    @Test fun easyTouchWaitsForNextShelfWithoutMovingVisibleTiles() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        ins.setInTouchMode(true)
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        val sections = HOME_SECTIONS
+        fun shelf(index: Int) = TorrentHomeShelf(sections[index], (1..20).map {
+            DiscoveryCard(index * 20 + it, sections[index].series, "Shelf $index title $it", date = "2020-01-01")
+        }, loaded = true)
+        val data = mutableStateOf(TorrentHomeState(shelves = listOf(shelf(0)) + sections.drop(1).map { TorrentHomeShelf(it) }))
+        val loads = CopyOnWriteArrayList<Int>()
+        val requesters = mutableMapOf<String, FocusRequester>()
+        fun find(label: String?): AccessibilityNodeInfo? {
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                node ?: return null
+                if (if (label == null) node.isScrollable else node.text?.toString() == label) return node
+                for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
+                return null
+            }
+            return visit(ins.uiAutomation.rootInActiveWindow)
+        }
+        fun top(label: String) = android.graphics.Rect().also {
+            requireNotNull(find(label)) { "Missing $label" }.getBoundsInScreen(it)
+        }.top
+        fun settle() { SystemClock.sleep(650); ins.waitForIdleSync() }
+        try {
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(com.nikhil.niktv.ui.LocalViewerLayout provides com.nikhil.niktv.data.ViewerLayout.EASY,
+                    androidx.compose.material3.LocalContentColor provides NikColors.onBackground) {
+                    TorrentHomeContent(data.value, TorrentLibraryState(),
+                        TorrentHomeActions({ _, _ -> }, { _, _ -> }, {}, { loads += sections.indexOf(it) },
+                            {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> }),
+                        TorrentHomeFocus({ Modifier }, { requesters.getOrPut(it) { FocusRequester() } }, {}, {}, { _, _ -> }),
+                        null, Modifier.safeDrawingPadding(), TorrentDiscoveryConfiguration(sections, genres = false, providers = false),
+                        series = false, showLibrary = false, presentation = {}, contentFocused = false, popup = false, reduceMotion = true)
+                }
+            } } }
+            settle()
+            for (i in 1..16) {
+                if (find("Shelf 0 title 20") != null) break
+                assertTrue(requireNotNull(find(null)).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+                settle()
+            }
+            // Keep scrolling while the next page is still pending, like a sustained swipe.
+            find(null)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            settle()
+            com.nikhil.niktv.ui.NavigationAuditEvidence.capture("easy-feed-pending")
+            assertEquals(listOf(1), loads.toList())
+            assertNull(find(sections[1].title))
+            assertNull("Later heading appeared before its predecessor populated", find(sections[2].title))
+            val anchor = "Shelf 0 title 20"
+            val before = top(anchor)
+            ins.runOnMainSync { data.value = data.value.copy(shelves = listOf(shelf(0), shelf(1)) + data.value.shelves.drop(2)) }
+            settle()
+            assertEquals("Last visible title moved during append", before, top(anchor))
+            assertTrue(requireNotNull(find(null)).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+            settle()
+            com.nikhil.niktv.ui.NavigationAuditEvidence.capture("easy-feed-appended")
+            assertTrue((1..8).any { find("Shelf 1 title $it") != null })
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     private fun checkHome(short: Boolean, easy: Boolean = false) {
         val ins = InstrumentationRegistry.getInstrumentation()
         check(ins.targetContext.packageName.endsWith(".regression"))

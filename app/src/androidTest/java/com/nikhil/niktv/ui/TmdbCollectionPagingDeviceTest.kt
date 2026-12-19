@@ -22,6 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.TrendingMovie
+import com.nikhil.niktv.data.UserProfileType
+import com.nikhil.niktv.data.UserSyncStore
+import com.nikhil.niktv.data.ProfilePortalAccess
+import com.nikhil.niktv.data.ViewerLayout
+import kotlinx.coroutines.runBlocking
 import com.nikhil.niktv.discovery.*
 import com.nikhil.niktv.discovery.components.ModernTmdbCollection
 import com.nikhil.niktv.model.TmdbBrowseOptions
@@ -144,9 +149,13 @@ class TmdbCollectionPagingDeviceTest {
         .firstNotNullOfOrNull { label -> button(label)?.takeIf { it.isVisibleToUser && !bounds(it).isEmpty } }
     private fun key(code: Int) { ins.sendKeyDownUpSync(code); ins.waitForIdleSync() }
 
-    private fun fixture(collection: Collection, directional: Boolean = false, retry: Boolean = false, emptyAppend: Boolean = false) {
+    private fun fixture(collection: Collection, directional: Boolean = false, retry: Boolean = false, emptyAppend: Boolean = false,
+                        easy: Boolean = false) {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
+        val users = UserSyncStore.get(context)
+        val previousAccount = users.selectedAccount.value
+        val previousOwner = users.selectedScope.value
         val models = ViewModelStore()
         val requests = CopyOnWriteArrayList<Pair<TmdbBrowseOptions, Int>>()
         val pageTwo = CompletableDeferred<Unit>()
@@ -170,6 +179,14 @@ class TmdbCollectionPagingDeviceTest {
         val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
         try {
+            if (collection == Collection.TORRENT) runBlocking {
+                // A fresh installation has no active viewer and optional portals start disabled.
+                val account = "991145"
+                users.selectAccount(account)
+                users.initializeDefaults(account)
+                users.selectProfile(UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))
+                ProfilePortalAccess.setAllowed(context, requireNotNull(users.selectedScope.value), ProfilePortalAccess.TORRENTS, true)
+            }
             val wide = directional || context.resources.configuration.smallestScreenWidthDp >= 600 || context.isTvLikeDevice(context.resources.configuration)
             ins.runOnMainSync { host.requestedOrientation = if (wide) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
             await("Requested orientation settles") { (host.resources.configuration.screenWidthDp > host.resources.configuration.screenHeightDp) == wide }
@@ -185,7 +202,10 @@ class TmdbCollectionPagingDeviceTest {
                                     .also { models.put("collection", it) } }
                                 LaunchedEffect(model) { model.homeCollection(TorrentHomeCollection("paging-fixture", "Paging fixture", false,
                                     provider = WatchProvider(8, "Fixture provider")), "paging-fixture") }
-                                TorrentPortalScreen(model, "Fixture", {}, {})
+                                CompositionLocalProvider(LocalViewerLayout provides
+                                    if (easy) ViewerLayout.EASY else ViewerLayout.STANDARD) {
+                                    TorrentPortalScreen(model, "Fixture", {}, {})
+                                }
                             }
                             Collection.IPTV -> {
                                 val scope = rememberCoroutineScope()
@@ -283,11 +303,18 @@ class TmdbCollectionPagingDeviceTest {
         } finally {
             pageTwo.complete(Unit)
             ins.runOnMainSync { models.clear(); host.finish() }
+            if (collection == Collection.TORRENT) runBlocking {
+                if (previousAccount == null) users.disconnect() else {
+                    users.selectAccount(previousAccount)
+                    previousOwner?.let { users.selectProfile(it.profileId) } ?: users.clearSelection()
+                }
+            }
         }
     }
 
     @Test fun providerTouchAutomaticallyAppendsWithoutMovingViewport() = fixture(Collection.PROVIDER)
     @Test fun iptvTouchAutomaticallyAppendsWithoutMovingViewport() = fixture(Collection.IPTV)
+    @Test fun easyTorrentTouchAutomaticallyAppendsWithoutMovingViewport() = fixture(Collection.TORRENT, easy = true)
     @Test fun torrentTouchAutomaticallyAppendsWithoutMovingViewport() = fixture(Collection.TORRENT)
     @Test fun providerTouchRetryContinuesTheExistingViewport() = fixture(Collection.PROVIDER, retry = true)
     @Test fun torrentTouchRetryContinuesTheExistingViewport() = fixture(Collection.TORRENT, retry = true)
