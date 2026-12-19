@@ -3,7 +3,8 @@ package com.nikhil.niktv.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -93,7 +94,8 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
     // The editor replaces this page. Keep its viewport and entry target outside
     // that branch so returning does not rebuild the list at Add profile.
     val list = rememberLazyListState()
-    val manageFocus = remember { mutableMapOf<String, FocusRequester>() }
+    val rowFocus = remember { mutableMapOf<String, List<FocusRequester>>() }
+    fun actions(id: String) = rowFocus.getOrPut(id) { List(3) { FocusRequester() } }
     var editorOrigin by remember { mutableStateOf<String?>(null) }
     var originPlaced by remember { mutableStateOf(false) }
     BackHandler { if (editorOpen) editorOpen = false else close() }
@@ -110,7 +112,7 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
         val actionWidth = 112.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
         val returnId = editorOrigin?.takeIf { id -> profiles.any { it.id == id } }
         val returnTarget = remember(returnId) {
-            returnId?.let { manageFocus.getOrPut(it) { FocusRequester() } } ?: entry
+            returnId?.let { actions(it).first() } ?: entry
         }
         LaunchedEffect(returnId) {
             if (returnId != null) {
@@ -144,15 +146,41 @@ internal fun AdminProfilesScreen(close: () -> Unit) {
             sync.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             sync.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(profiles, key = { it.id }) { profile ->
-                    val manageRequester = remember(profile.id) {
-                        manageFocus.getOrPut(profile.id) { FocusRequester() }
-                    }
+                itemsIndexed(profiles, key = { _, profile -> profile.id }) { index, profile ->
+                    fun actionModifier(column: Int) = Modifier.focusRequester(actions(profile.id)[column])
+                        .onPreviewKeyEvent { event ->
+                            val direction = when (event.key) {
+                                Key.DirectionDown -> 1
+                                Key.DirectionUp -> -1
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            val next = profiles.getOrNull(index + direction) ?: return@onPreviewKeyEvent false
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val target = actions(next.id)[column]
+                            // A prefetched action can accept focus before its row is visible.
+                            // Place the whole row first so rapid key presses cannot outrun scrolling.
+                            val info = list.layoutInfo
+                            val visible = info.visibleItemsInfo.firstOrNull { it.key == next.id }
+                            if (visible != null && visible.offset >= info.viewportStartOffset &&
+                                visible.offset + visible.size <= info.viewportEndOffset) {
+                                target.requestFocus()
+                            } else scope.launch {
+                                val rowHeight = visible?.size ?: info.visibleItemsInfo.firstOrNull { it.key == profile.id }?.size
+                                    ?: info.visibleItemsInfo.lastOrNull()?.size ?: 0
+                                val offset = if (direction < 0) 0 else (rowHeight - info.viewportSize.height).coerceAtMost(0)
+                                list.scrollToItem(index + direction, offset)
+                                if (list.layoutInfo.visibleItemsInfo.any { it.key == next.id }) runCatching { target.requestFocus() }
+                            }
+                            true
+                        }
                     Surface(color = NikColors.surface, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)) {
                         AdminProfileCard(profile, wide, actionWidth,
                             manage = { editorOrigin = profile.id; originPlaced = false; editing = profile; editorOpen = true },
-                            manageModifier = Modifier.focusRequester(manageRequester)
-                                .onGloballyPositioned { if (profile.id == returnId) originPlaced = true },
+                            actionModifier = { column ->
+                                val modifier = actionModifier(column)
+                                if (column == 0) modifier.onGloballyPositioned { if (profile.id == returnId) originPlaced = true }
+                                else modifier
+                            },
                             password = { pinStatus = profile }, delete = { deleting = profile })
                     }
                 }
@@ -215,7 +243,7 @@ internal fun AdminPanelAction(label: String, click: () -> Unit, modifier: Modifi
 
 @Composable
 internal fun AdminProfileCard(profile: UserProfile, wide: Boolean, actionWidth: androidx.compose.ui.unit.Dp,
-    manage: () -> Unit, password: () -> Unit, delete: () -> Unit, manageModifier: Modifier = Modifier) {
+    manage: () -> Unit, password: () -> Unit, delete: () -> Unit, actionModifier: (Int) -> Modifier) {
     val identity: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(profile.name, fontSize = 16.sp, maxLines = 2)
@@ -225,9 +253,9 @@ internal fun AdminProfileCard(profile: UserProfile, wide: Boolean, actionWidth: 
     }
     val actions: @Composable RowScope.() -> Unit = {
         val cell = if (wide) Modifier.width(actionWidth) else Modifier.weight(1f)
-        AdminPanelAction("Manage", manage, cell.then(manageModifier).semantics { contentDescription = "Manage ${profile.name}" })
-        AdminPanelAction("Password", password, cell.semantics { contentDescription = "Password for ${profile.name}" })
-        AdminPanelAction("Delete", delete, cell.semantics { contentDescription = "Delete ${profile.name}" })
+        AdminPanelAction("Manage", manage, cell.then(actionModifier(0)).semantics { contentDescription = "Manage ${profile.name}" })
+        AdminPanelAction("Password", password, cell.then(actionModifier(1)).semantics { contentDescription = "Password for ${profile.name}" })
+        AdminPanelAction("Delete", delete, cell.then(actionModifier(2)).semantics { contentDescription = "Delete ${profile.name}" })
     }
     if (wide) Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {

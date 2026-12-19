@@ -73,7 +73,7 @@ internal fun ProfileSetupEditor(profile: UserProfile?, onDismiss: () -> Unit,
     } }, requirePortal, openAfterSave)
     else {
         BackHandler(onBack = onDismiss)
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10), contentColor = Color.White) {
+        Surface(Modifier.fillMaxSize(), color = NikColors.background, contentColor = Color.White) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (failed) {
@@ -101,6 +101,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     onSave: suspend (ProfileSetupDraft) -> Unit, onDelete: (() -> Unit)?,
     requirePortal: Boolean, openAfterSave: Boolean) {
     val admin = !initial.existing || rememberProfileAdministration()
+    val managing = admin && initial.existing
     val alwaysOpen = !initial.existing || requirePortal
     var draft by remember {
         val unavailable = initial.portals.filterNot { it.ready }.map { it.key }.toSet()
@@ -136,19 +137,12 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     val canSave = !saving && (!opensDashboard || hasPortal)
     fun change(value: ProfileSetupDraft) {
         if (saving) return
-        draft = if (admin && value.selected != draft.selected) {
+        draft = if (admin && !managing && value.selected != draft.selected) {
             val removed = if (draft.selected.any { it in ProfilePortalAccess.sportsSources } &&
                 value.selected.none { it in ProfilePortalAccess.sportsSources }) ProfilePortalAccess.sportsSources else emptySet()
             value.copy(adminLimits = (value.adminLimits + removed + (draft.selected - value.selected)) - (value.selected - draft.selected))
         } else value
         error = null
-    }
-    @Composable fun allowHidden(keys: Set<String>) {
-        if (admin && initial.existing && keys.none { it in draft.selected }) {
-            SettingsControlRow("Allow in user settings", modifier = Modifier.padding(start = 16.dp),
-                checked = keys.any { it !in draft.adminLimits },
-                onToggle = { change(draft.copy(adminLimits = if (it) draft.adminLimits - keys else draft.adminLimits + keys)) })
-        }
     }
     var tabEditor by remember { mutableStateOf<String?>(null) }
     @Composable fun tabs(portal: String) {
@@ -170,7 +164,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
         }
     }
     fun leave() { if (!saving) onDismiss() }
-    fun previous() { if (!saving) { keyboard?.hide(); if (step > 0) { pendingStepFocus = remote; step-- } else onDismiss() } }
+    fun previous() { if (!saving) { keyboard?.hide(); if (step > 0) { pendingStepFocus = remote; step = 0 } else onDismiss() } }
     fun save(captured: ProfileSetupDraft = draft) {
         if (!canSave) return
         if (!initial.existing && captured.profile.pinVerifier == null) {
@@ -190,22 +184,36 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     BackHandler(enabled = !WindowInsets.isImeVisible && !addingPortal && !settingPassword && pendingSafety == null) { previous() }
     CompositionLocalProvider(LocalCompactSettingsRows provides true) {
     ProfileSetupFocusScope {
-    val target = if (step == 0) nameFocus else if (entryPortal == null) addPortalFocus else portalFocus
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10), contentColor = Color.White) {
+    val target = if (managing || step == 0) nameFocus else if (entryPortal == null) addPortalFocus else portalFocus
+    val pageWidth = if (managing) 720.dp else 1000.dp
+    Surface(Modifier.fillMaxSize(), color = NikColors.background, contentColor = Color.White) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp)
             .initialFocusEntry(target, remote), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.widthIn(max = pageWidth).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (initial.existing) "Manage profile" else "Add profile", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(if (step == 0) "1 of 2 · Profile details" else "2 of 2 · Portals & preferences",
-                        color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                    if (managing || step == 0 || config.screenWidthDp >= 500) Text(
+                        if (managing) draft.profile.name.ifBlank { initial.profile.name }
+                        else if (step == 0) "1 of 2 · Profile details" else "2 of 2 · Portals & preferences",
+                        color = SettingsMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                if (step > 0) AdminPanelAction("Previous", ::previous, Modifier.width(104.dp))
+                if (!managing && step > 0) AdminPanelAction("Previous", ::previous, Modifier.width(104.dp))
                 Spacer(Modifier.width(8.dp))
                 AdminPanelAction("Cancel", ::leave, Modifier.width(104.dp))
             }
+            if (!managing && step > 0 && config.screenWidthDp < 500) {
+                Text("2 of 2 · Portals & preferences", Modifier.fillMaxWidth(),
+                    color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            if (managing) Box(Modifier.widthIn(max = pageWidth).fillMaxWidth().padding(top = 10.dp)) {
+                ProfileSectionPicker(listOf("Profile", "Portals & tabs", "Preferences"), step) {
+                    keyboard?.hide()
+                    step = it
+                }
+            }
             key(step) {
-                Column(Modifier.widthIn(max = if (step == 0) 720.dp else 1000.dp).fillMaxWidth().weight(1f)
+                Column(Modifier.widthIn(max = if (step == 0) 720.dp else pageWidth).fillMaxWidth().weight(1f)
                     .onGloballyPositioned {
                         // Hand off in the placement that attaches the new step, before a
                         // changed footer or header can be painted as an interim target.
@@ -230,19 +238,27 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                             { change(draft.copy(profile = draft.profile.copy(avatar = it.take(8)))) }, remember { FocusRequester() })
                         }
                         }
+                        if (managing && !alwaysOpen) Surface(shape = RoundedCornerShape(14.dp), color = NikColors.surface) {
+                            SettingsControlRow("Show on this device", checked = draft.enabled,
+                                description = "Hide from Who’s watching when off. The profile stays available in Settings.",
+                                onToggle = { change(draft.copy(enabled = it)) })
+                        }
+                        if (managing) Text("Profile color", style = MaterialTheme.typography.labelLarge, color = SettingsMuted)
                         ProfileColorChoices(draft.profile.color) { color -> change(draft.copy(profile = draft.profile.copy(color = color))) }
                         if (!initial.existing) SettingsPickerRow("Profile type", listOf(UserProfileType.GENERAL to "General", UserProfileType.KIDS to "Kids"),
                             draft.profile.type, { type -> change(draft.copy(profile = draft.profile.copy(type = type),
                                 content = if (type == UserProfileType.KIDS) XtreamContentPolicy.kids() else XtreamContentPolicy())) })
                         else SettingsControlRow("Profile type", if (draft.profile.type == UserProfileType.KIDS) "Kids profile" else "General profile")
                         SettingsPickerRow("App layout", ViewerLayout.entries.map { it to it.label }, draft.layout,
-                            { change(draft.copy(layout = it)) }, "Easy offers simpler IPTV navigation. Standard includes discovery features.")
-                        if (!alwaysOpen) SettingsControlRow(
+                            { change(draft.copy(layout = it)) }, "Easy simplifies IPTV and Torrents. Standard includes discovery features.")
+                        if (!managing && !alwaysOpen) SettingsControlRow(
                             if (BuildConfig.DEBUG) "Show on this device" else "Show and sync on this device",
                             checked = draft.enabled,
                             description = if (BuildConfig.DEBUG) "Show this profile on Who’s watching."
                                 else "Show this profile on Who’s watching and sync its viewing data here.",
                             onToggle = { change(draft.copy(enabled = it)) })
+                    } else if (managing && step == 1) {
+                        ManagedPortalSection(draft, { addingPortal = true }, ::change)
                     } else {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val portalColumn: @Composable () -> Unit = {
@@ -261,7 +277,6 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                                 modifier = if (choice.key == entryPortal) Modifier.focusRequester(portalFocus) else Modifier,
                                                 checked = choice.key in draft.selected,
                                                 onToggle = { change(draft.copy(selected = if (it) draft.selected + choice.key else draft.selected - choice.key)) })
-                                            allowHidden(setOf(choice.key))
                                             if (choice.key in draft.selected) tabs(choice.key)
                                         }
                                     }
@@ -270,7 +285,6 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                         modifier = if (!admin && entryPortal == null) Modifier.focusRequester(addPortalFocus) else Modifier,
                                         description = "Events, channels and highlights in one portal.",
                                         onToggle = { enabled -> change(draft.copy(selected = if (enabled) draft.selected + sportsDefaults else draft.selected - ProfilePortalAccess.sportsSources)) })
-                                    allowHidden(ProfilePortalAccess.sportsSources)
                                     if (sportsEnabled) Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("Sources", color = SettingsMuted, style = MaterialTheme.typography.labelMedium)
                                         listOf(ProfilePortalAccess.SPORTS to "Cricfy", ProfilePortalAccess.PLAYFY to "Playfy",
@@ -284,7 +298,6 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                         modifier = if (!admin && entryPortal == null && sportsKeys.isEmpty()) Modifier.focusRequester(addPortalFocus) else Modifier, checked = ProfilePortalAccess.TORRENTS in draft.selected,
                                         description = "Search sources and stream directly on this device.",
                                         onToggle = { change(draft.copy(selected = if (it) draft.selected + ProfilePortalAccess.TORRENTS else draft.selected - ProfilePortalAccess.TORRENTS)) })
-                                    allowHidden(setOf(ProfilePortalAccess.TORRENTS))
                                     if (ProfilePortalAccess.TORRENTS in draft.selected) tabs(ProfilePortalAccess.TORRENTS)
                                     val starts = readyPortals.filter { it.key in draft.selected }.map { it.key to it.portal.setupName } +
                                         listOfNotNull(
@@ -298,13 +311,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                             }
                             val preferences: @Composable () -> Unit = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf("Content", "Playback", "Safety").forEachIndexed { index, label ->
-                                            NikTvSecondaryActionButton({ options = index }, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
-                                                Text(if (options == index) "✓ $label" else label, style = MaterialTheme.typography.labelLarge)
-                                            }
-                                        }
-                                    }
+                                    ProfileSectionPicker(listOf("Content", "Playback", "Safety"), options) { options = it }
                                     when (options) {
                                         0 -> ProfileSetupContentOptions(draft.content) { change(draft.copy(content = it)) }
                                         1 -> {
@@ -332,18 +339,19 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                     }
                                 }
                             }
-                            if (maxWidth >= 760.dp) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            if (managing) preferences()
+                            else if (maxWidth >= 760.dp) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                                 Box(Modifier.weight(1f)) { portalColumn() }; Box(Modifier.weight(1.25f)) { preferences() }
                             } else Column(verticalArrangement = Arrangement.spacedBy(20.dp)) { portalColumn(); preferences() }
                         }
                     }
                 }
             }
-            Column(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.widthIn(max = pageWidth).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (step == 0) {
-                        onDelete?.let { AdminPanelAction("Delete profile", it, Modifier.width(132.dp), enabled = !saving) }
+                    if (step == 0) onDelete?.let { AdminPanelAction("Delete profile", it, Modifier.width(132.dp), enabled = !saving) }
+                    if (!managing && step == 0) {
                         Spacer(Modifier.weight(1f))
                         AdminPanelAction("Next", {
                             keyboard?.hide()
@@ -359,7 +367,7 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                 !initial.existing -> "Create & open"
                                 opensDashboard -> "Save & open"
                                 else -> "Save changes"
-                            }, { save() }, Modifier.width(132.dp), primary = true, enabled = canSave)
+                            }, { save() }, Modifier.width(132.dp), primary = true, enabled = canSave && draft.profile.name.isNotBlank())
                     }
                 }
             }
@@ -379,7 +387,8 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
             val choices = draft.portals.toMutableList()
             val index = choices.indexOfFirst { it.key == choice.key }
             if (index == -1) choices.add(choice) else choices[index] = choice
-            change(draft.copy(portals = choices, selected = draft.selected + choice.key))
+            change(draft.copy(portals = choices, selected = draft.selected + choice.key,
+                adminLimits = draft.adminLimits - choice.key))
             addingPortal = false
         }, cancelEditor = { addingPortal = false }, importBackup = {}, confirmLabel = "Use portal", showImport = false,
             focusFormOnEntry = true)
@@ -425,7 +434,7 @@ internal fun ProfileColorChoices(selectedColor: Long, choose: (Long) -> Unit) {
     }
 }
 
-private val PortalProfile.setupName: String get() = name.ifBlank { displayName }
+internal val PortalProfile.setupName: String get() = name.ifBlank { displayName }
 
 @Composable
 private fun ProfileSetupFocusScope(content: @Composable () -> Unit) {

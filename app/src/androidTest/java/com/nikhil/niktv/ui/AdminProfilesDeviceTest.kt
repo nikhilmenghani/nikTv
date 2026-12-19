@@ -229,7 +229,10 @@ class AdminProfilesDeviceTest {
             val until = SystemClock.uptimeMillis() + ADMIN_HOLD_MILLIS + 4000
             while (find("Admin access") == null && SystemClock.uptimeMillis() < until) Thread.sleep(100)
         } finally { ins.sendKeySync(event(KeyEvent.ACTION_UP)) }
-        await("Holding the logo opens the Admin keypad") { find("Admin access") != null && find("1") != null }
+        await("Holding the logo opens the Admin keypad ready for input") {
+            if (android.os.Build.VERSION.SDK_INT in 29..32) nativeAction("1", requiresFocus = true)
+            else find("Admin access") != null && find("1") != null && action("1").isFocused
+        }
     }
     private fun find(label: String): AccessibilityNodeInfo? {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
@@ -410,11 +413,12 @@ class AdminProfilesDeviceTest {
             pick("Save changes")
             await("Save returns to profile settings") { find("Show and sync on this device") != null && find("Save changes") == null }
             assertEquals("Settings cannot create another profile", setOf(viewer.id), runBlocking { users.profiles.first().mapTo(mutableSetOf()) { it.id } })
-            pick("Portal connections")
-            await("Shared connection settings are available without Admin") { find("Configure portal") != null }
+            // Viewer portal switches are editable, shared credentials are Admin-only.
+            assertNull(find("Portal connections"))
+            assertNull(find("Configure portal"))
             assertNull(find("Add profile"))
             assertFalse(ProfileAdministration.allowed(owner.accountId))
-            NavigationAuditEvidence.capture("regular-portal-connections")
+            NavigationAuditEvidence.capture("regular-portal-access")
         } finally {
             ins.runOnMainSync { host.finish() }
             runBlocking(Dispatchers.IO) {
@@ -503,6 +507,9 @@ class AdminProfilesDeviceTest {
             activate("Next")
             await("Portal setup is visible") { find("Sports") != null }
             if (!action("Sports").isChecked) activate("Sports")
+            // Editing the name used a real touchscreen tap. Return to remote mode
+            // before checking the keypad's directional entry target.
+            ins.setInTouchMode(false)
             activate("Create & open")
             await("Create sets a profile PIN using the keypad") { find("Set password for Admin created viewer") != null }
             await("The PIN keypad owns its native input window before typing") {
@@ -536,7 +543,7 @@ class AdminProfilesDeviceTest {
             activate("Manage Admin created viewer")
             await("Rename uses shared editor") { find("Display name") != null }
             setDisplayName("Renamed by Admin")
-            activate("Next"); activate("Save changes")
+            activate("Save changes")
             await("Rename preserves UUID and PIN") { runBlocking(Dispatchers.IO) {
                 users.profiles.first().any { it.id == created.id && it.name == "Renamed by Admin" && it.adminPinValue == "1357" }
             } }

@@ -50,6 +50,84 @@ class ProfileSetupDeviceTest {
         }
     }
 
+    @Test fun adminSeparatesDeviceVisibilityFromPortalAndTabPermissions() = account { users, owner ->
+        val access = ProfilePortalAccess
+        val xtream = portal.copy(name = "Xtream", portalType = PortalType.XTREAM, username = "test", password = "fixture")
+        val key = access.key(xtream)
+        val live = access.tab(key, "Live TV")
+        val other = access.key(portal)
+        val profile = users.profiles.first().single { it.id == owner.profileId }
+        val initial = ProfileSetupDraft(profile, owner.accountId, existing = true,
+            portals = listOf(ProfilePortalChoice(xtream, true), ProfilePortalChoice(portal.copy(name = "Stalker"), true)),
+            selected = setOf(key, access.SPORTS), adminLimits = setOf(other, access.PLAYFY))
+        val saved = AtomicReference<ProfileSetupDraft>()
+        assertTrue(ProfileAdministration.unlock(owner.accountId, "1234", ProfilePin.create("1234")))
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent {
+                MaterialTheme(colorScheme = NikColors) { ProfileSetupForm(initial, {}, { saved.set(it) }, {}) }
+            } }
+            await("Editor opens directly on profile settings") { find("Show on this device") != null }
+            ins.uiAutomation.waitForIdle(150, 2500)
+            NavigationAuditEvidence.capture("admin-profile-details")
+            click("Show on this device")
+            fun press(code: Int) {
+                ins.sendKeyDownUpSync(code)
+                ins.waitForIdleSync()
+            }
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up from the name reaches the portal section") { focused("Portals & tabs") }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Portal section stays focused") { focused("Portals & tabs") && find("Xtream") != null }
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters the first portal") { focused("Xtream") }
+            NavigationAuditEvidence.capture("admin-profile-access")
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Tab switches are visible") { control("Live TV")?.isChecked == true }
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down reaches the portal mode") { focused("Optional") }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Optional keeps focus") { focused("Optional") }
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            val wide = focused("Movies")
+            if (!wide) await("First tab is reachable") { focused("Home") }
+            repeat(if (wide) 1 else 3) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+            await("Can reach Live TV by remote") { focused("Live TV") }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Switching a tab keeps focus") { focused("Live TV") && control("Live TV")?.isChecked == false }
+            await("A viewer can enable the portal without gaining Live TV") { control("Live TV")?.isChecked == false }
+            ins.uiAutomation.waitForIdle(150, 2500)
+            NavigationAuditEvidence.capture("admin-profile-tabs")
+            click("Blocked")
+            await("Blocked portal hides tab controls") { find("Live TV") == null }
+            click("Optional")
+            await("Switching access preserves tab permissions") { control("Live TV")?.isChecked == false }
+            click("Preferences")
+            click("Playback")
+            await("Playback controls are separate") { find("Pinch to zoom") != null && find("Xtream") == null }
+            click("Portals & tabs")
+            click("Save changes")
+            await("Can save from Portals") { saved.get() != null }
+            val draft = saved.get()
+            assertFalse(draft.enabled)
+            assertEquals(PortalAvailability.OPTIONAL, draft.availability(key))
+            assertEquals(setOf(other, live, access.PLAYFY), draft.adminLimits)
+            assertEquals(setOf(access.SPORTS), draft.selected)
+            ProfileSetupStore.save(context, draft)
+            assertFalse(owner.profileId in users.enabledProfileIds(owner.accountId))
+            assertEquals(draft.adminLimits, access.denied(context, owner))
+            ProfileAdministration.lock()
+            ProfileSetupStore.setPortalAllowed(context, owner, xtream, true)
+            assertFalse(key in access.hidden(context, owner))
+            assertTrue(live in access.hidden(context, owner))
+        } finally {
+            ProfileAdministration.lock()
+            ins.runOnMainSync { host.finish() }
+        }
+    }
+
     @Test fun managedTabsSurviveViewerSavesAndStayOutOfViewerSettings() = account { users, watching ->
         val xtream = portal.copy(portalType = PortalType.XTREAM, username = "test", password = "fixture")
         val access = ProfilePortalAccess
@@ -226,18 +304,13 @@ class ProfileSetupDeviceTest {
                 await("The selected portal remains enabled") { control("Fixture")?.isChecked == true }
                 click("Create & open")
                 await("New profile prompts for a password before saving") { find("Set password for Setup fixture") != null }
-                await("Password owns entry focus") { focusedField("New password (4 digits)") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                enterText("0000")
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Confirmation owns focus") { focusedField("Confirm password") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-                enterText("0000")
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Password confirmation leaves the editor") { focused("Cancel") }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-                await("Set password is selected and enabled") { focused("Set password") && control("Set password")?.isEnabled == true }
-                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+                await("The password keypad owns entry focus") { focused("1") }
+                repeat(4) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0) }
+                click("Next")
+                await("The keypad is confirming the password") { find("OK") != null }
+                repeat(4) { ins.sendKeyDownUpSync(KeyEvent.KEYCODE_0) }
+                await("Confirmation enables saving") { control("Set password")?.isEnabled == true }
+                click("Set password")
                 await("Setup saves all choices together") { saved.get()?.profile?.name == "Setup fixture" && saved.get()?.pinchToZoom == true }
                 assertEquals(setOf(ProfilePortalAccess.key(portal)), saved.get().selected)
                 assertTrue(ProfilePin.verifies(saved.get().profile.pinVerifier, "0000"))
@@ -326,7 +399,6 @@ class ProfileSetupDeviceTest {
     private fun focused(text: String) = walk(root()) { node ->
         node.isFocused && walk(node) { it.text?.toString() == text || it.contentDescription?.toString() == text } != null
     } != null
-    private fun focusedField(label: String) = walk(root()) { it.isFocused && walk(it) { node -> node.text?.toString() == label } != null } != null
     private fun enterText(value: String) {
         await("Focused editor accepts $value") { walk(root()) { it.isFocused && it.isEditable } != null }
         assertTrue(requireNotNull(walk(root()) { it.isFocused && it.isEditable }).performAction(
