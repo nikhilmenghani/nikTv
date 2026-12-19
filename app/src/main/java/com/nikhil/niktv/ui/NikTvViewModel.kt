@@ -3541,8 +3541,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val key = "$profile|${series.id}"
         episodeRefreshCounts[key] = (episodeRefreshCounts[key] ?: 0) + 1
         _state.update { it.copy(refreshingEpisodeSeries = it.refreshingEpisodeSeries + key) }
-        try {
-            refreshEpisodeCacheContents(series, requestedSeason, previous, forceTmdb, backgroundTmdb)
+        // Only the provider catalogue determines which episodes can be played.
+        // Stop the indicator before optional TMDB enrichment, even for a cached season.
+        val (providerSeries, base) = try {
+            refreshEpisodeCacheContents(series, requestedSeason, previous, forceTmdb) ?: return
         } finally {
             val remaining = (episodeRefreshCounts[key] ?: 1) - 1
             if (remaining > 0) episodeRefreshCounts[key] = remaining else {
@@ -3550,22 +3552,23 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 _state.update { it.copy(refreshingEpisodeSeries = it.refreshingEpisodeSeries - key) }
             }
         }
+        if (backgroundTmdb) launchEpisodeMetadataEnrichment(providerSeries, base, forceTmdb)
+        else enrichEpisodeCacheFromTmdb(providerSeries, base, forceTmdb)
     }
 
     private suspend fun refreshEpisodeCacheContents(
         series: MediaItem,
         requestedSeason: Int?,
         previous: EpisodeSeasonCache?,
-        forceTmdb: Boolean,
-        backgroundTmdb: Boolean = false
-    ) {
-        val session = _state.value.session ?: return
+        forceTmdb: Boolean
+    ): Pair<MediaItem, EpisodeSeasonCache>? {
+        val session = _state.value.session ?: return null
         var providerSeries = series
         val destinationRevision = episodeDestinationRequest
         var refreshed = withAutomaticSessionRetry(session) { activeSession ->
             loadInitialEpisodeBatch(activeSession, series, requestedSeason)
         }
-        if (destinationRevision != episodeDestinationRequest || _state.value.episodeDestination?.running == true) return
+        if (destinationRevision != episodeDestinationRequest || _state.value.episodeDestination?.running == true) return null
         if (refreshed.episodes.isEmpty() && refreshed.availableSeasons.isEmpty() && session.profile.portalType == PortalType.STALKER) {
             // A provider can renumber a series while its cached tile survives.
             // This extra request happens only after an empty provider response.
@@ -3595,7 +3598,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             // A transient or incomplete provider response must not erase a
             // previously playable season from the device cache.
             publishEpisodeCache(previous!!)
-            return
+            return null
         }
         val retained = latestCache?.episodes.orEmpty().associateBy { it.id }
         val base = EpisodeSeasonCache(
@@ -3627,11 +3630,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             else current
         }
         cacheSeason(base)
-        if (backgroundTmdb) {
-            launchEpisodeMetadataEnrichment(providerSeries, base, forceTmdb)
-        } else {
-            enrichEpisodeCacheFromTmdb(providerSeries, base, forceTmdb)
-        }
+        return providerSeries to base
     }
 
     /** Optional metadata failure must never cancel a successfully refreshed provider catalogue. */

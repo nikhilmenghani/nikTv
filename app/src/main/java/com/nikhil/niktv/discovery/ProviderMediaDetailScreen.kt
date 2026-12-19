@@ -177,6 +177,7 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
     discoveryDetails: DiscoveryDetails? = null,
     metadataSource: DiscoveryDataSource? = null,
     openDiscoveryDetail: ((DiscoveryCard) -> Unit)? = null,
+    episodeLoadMessage: String? = null,
     tools: @Composable RowScope.() -> Unit = {},
     layout: @Composable (hero: @Composable () -> Unit, castRow: @Composable () -> Unit, supplementary: @Composable () -> Unit,
         cast: (() -> Boolean)?, related: (() -> Boolean)?) -> Unit = { hero, castRow, supplementary, _, _ ->
@@ -302,7 +303,13 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                 if (showBackButton) DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
                     focusHint = false,
                     modifier = Modifier.focusRequester(backRequester), onClick = close)
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f).align(Alignment.CenterVertically), contentAlignment = Alignment.Center) {
+                    if (wideSeries && episodeLoadMessage != null) {
+                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xDC151922)) {
+                            EpisodeLoadStatus(episodeLoadMessage, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        }
+                    }
+                }
                 tools()
                 if (type == CatalogType.MOVIES && showMovieOptions) Box {
                     DiscoveryAction("Movie options", Icons.Default.MoreHoriz, iconOnly = true) { movieOptions = true }
@@ -332,7 +339,8 @@ internal fun ProviderDetailHeader(item: MediaItem, type: CatalogType, app: NikTv
                         Column(Modifier.weight(1f)) {
                             Text(metadata.card.title, color = Color.White, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(discoveryDetailMetadata(metadata.card).joinToString(" · "),
+                            if (episodeLoadMessage != null) EpisodeLoadStatus(episodeLoadMessage)
+                            else Text(discoveryDetailMetadata(metadata.card).joinToString(" · "),
                                 color = Color.LightGray, style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

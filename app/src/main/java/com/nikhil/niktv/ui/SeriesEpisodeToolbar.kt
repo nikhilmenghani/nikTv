@@ -75,6 +75,7 @@ internal fun SeriesEpisodeToolbar(
     modifier: Modifier = Modifier,
     onGoToEpisode: ((Int) -> Unit)? = null,
     onLastWatched: (() -> Unit)? = null,
+    loadMessage: String? = null,
 ) {
     var sortOpen by remember { mutableStateOf(false) }
     var jumpOpen by remember { mutableStateOf(false) }
@@ -176,7 +177,11 @@ internal fun SeriesEpisodeToolbar(
                 }
             }
         }
-        if (!inline && !withinPanel) Text(count, Modifier.padding(start = 13.dp), color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall)
+        if (!inline && !withinPanel) {
+            val inset = Modifier.padding(start = 13.dp)
+            if (loadMessage != null) EpisodeLoadStatus(loadMessage, inset)
+            else Text(count, inset, color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall)
+        }
         AnimatedVisibility(searchOpen && compact,
             enter = expandVertically(tween(220)) + fadeIn(tween(150)),
             exit = shrinkVertically(tween(220)) + fadeOut(tween(120))) {

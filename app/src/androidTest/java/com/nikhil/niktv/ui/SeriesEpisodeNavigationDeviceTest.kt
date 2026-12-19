@@ -95,15 +95,77 @@ class SeriesEpisodeNavigationDeviceTest {
         } finally { finishHost(activity) }
     }
 
+    @Test fun cachedEpisodeStatusInStandardAndEasyLayouts() {
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val series = MediaItem("cached-refresh", "Series preview", null, null)
+        val profile = com.nikhil.niktv.model.PortalProfile("Fixture", "https://fixture.invalid", "00:00:00:00:00:01")
+        val session = com.nikhil.niktv.model.PortalSession(profile, "fixture", "https://fixture.invalid/portal.php", "", "", "")
+        runBlocking { DiscoveryCache(java.io.File(context.cacheDir, "discovery_preview")).write(
+            "provider-presentation-v1:SERIES:null:${providerSeriesTmdbTitle(series.title)}", "[]") }
+        val chapters = (1..8).map { MediaItem("e$it", "Chapter $it", null, null, seasonNumber = 1, episodeNumber = it) }
+        for (easy in listOf(false, true)) {
+            val activity = startHost()
+            val model = mutableStateOf(NikTvState(selectedSeries = series, savedProfile = profile, session = session,
+                selectedType = CatalogType.SERIES, selectedSeriesSeason = 1, availableSeriesSeasons = listOf(1),
+                items = chapters,
+                recentlyPlayed = listOf(com.nikhil.niktv.model.RecentItem(com.nikhil.niktv.model.FavoriteKind.SERIES,
+                    series, series, chapters[6], profileKey = profile.cacheKey())),
+                watchedSeries = listOf(com.nikhil.niktv.model.WatchedSeries(profile.cacheKey(), series,
+                    newEpisodes = chapters.takeLast(3))),
+                playbackProgress = listOf(PlaybackProgress("SERIES:e7", 60_000, 780_000),
+                    PlaybackProgress("SERIES:e6", 180_000, 420_000), PlaybackProgress("SERIES:e5", 420_000, 420_000)),
+                refreshingEpisodeSeries = setOf("${profile.cacheKey()}|${series.id}"),
+                useTmdbEpisodeMetadata = false, restoring = false, homeOpen = false))
+            try {
+                instrumentation.setInTouchMode(true)
+                instrumentation.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                    if (easy) com.nikhil.niktv.discovery.EasySeriesPage(model.value, series, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _, _ -> })
+                    else DiscoverySeriesContent(model.value, play = {}, closeSeries = {}, toggleFavorite = {},
+                        toggleSeriesWatch = {}, loadSeriesSeason = {}, setUseTmdbEpisodeMetadata = {},
+                        refreshTmdbEpisodeCache = {}, downloadForOffline = { _, _, _ -> }, removeOfflineDownload = { _, _ -> },
+                        openSearch = {}, openSettings = {}, refreshCatalog = {}, loadMoreEpisodes = {}, openTmdbMovie = {}, openTmdbSeries = {})
+                } } }
+                await("Cached episodes show an explicit provider check") { label("Checking for new episodes…") != null }
+                instrumentation.waitForIdleSync()
+                SystemClock.sleep(350)
+                NavigationAuditEvidence.capture("episodes-checking-$easy")
+                await("New and last watched are distinct") {
+                    label("New") != null && label("Last watched · 12 min left") != null
+                }
+                if (easy) await("Earlier progress and completion remain visible") {
+                    label("4 min left") != null && label("Watched") != null
+                }
+                val season = bounds(requireNotNull(label("Season 1")))
+                instrumentation.runOnMainSync { model.value = model.value.copy(refreshingEpisodeSeries = emptySet(), episodeLoadingMore = true) }
+                await("Paging has a distinct status") { label("Loading more episodes…") != null }
+                instrumentation.runOnMainSync { model.value = model.value.copy(episodeLoadingMore = false, refreshingEpisodeSeries = setOf("other|cached-refresh")) }
+                await("Other profiles do not show this status") {
+                    label("Checking for new episodes…") == null && label("Loading more episodes…") == null
+                }
+                assertEquals("Toolbar must stay put", season, bounds(requireNotNull(label("Season 1"))))
+            } finally { finishHost(activity) }
+        }
+    }
+
     @Test fun continueWatchingEntryAndDelayedRefreshKeepTheUsersEpisode() {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))
         for (listView in listOf(true, false)) {
             runBlocking { com.nikhil.niktv.data.SeriesEpisodeViewPreferences.setListView(context, null, listView).await() }
-            val series = MediaItem("fixture-refresh-$listView", "Refresh fixture $listView", null, null)
+            val series = MediaItem("fixture-refresh-$listView", "Series preview", null, null)
             val profile = com.nikhil.niktv.model.PortalProfile("Fixture", "https://fixture.invalid", "00:00:00:00:00:01")
             val session = com.nikhil.niktv.model.PortalSession(profile, "fixture", "https://fixture.invalid/portal.php", "", "", "")
-            fun episode(n: Int) = MediaItem("refresh-$n", "Refresh episode $n", null, null, seasonNumber = 1, episodeNumber = n)
+            // Exercise the badge on bright artwork beside a tile with no image.
+            val light = java.io.File(context.cacheDir, "bright-episode.png")
+            light.outputStream().use { output ->
+                val bitmap = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+                bitmap.recycle()
+            }
+            fun episode(n: Int) = MediaItem("refresh-$n", "Refresh episode $n",
+                light.toURI().toString().takeIf { n == 7 }, null, seasonNumber = 1, episodeNumber = n)
             val played = episode(7)
             val refreshKey = "${profile.cacheKey()}|${series.id}"
             runBlocking { DiscoveryCache(java.io.File(context.cacheDir, "discovery_preview")).write(
@@ -112,6 +174,11 @@ class SeriesEpisodeNavigationDeviceTest {
                 selectedType = CatalogType.SERIES, selectedSeriesSeason = 1, availableSeriesSeasons = listOf(1),
                 recentlyPlayed = listOf(com.nikhil.niktv.model.RecentItem(com.nikhil.niktv.model.FavoriteKind.SERIES,
                     series, series, played, profileKey = profile.cacheKey())),
+                playbackProgress = listOf(PlaybackProgress("SERIES:${played.id}", 60_000, 780_000),
+                    PlaybackProgress("SERIES:${episode(6).id}", 180_000, 420_000),
+                    PlaybackProgress("SERIES:${episode(5).id}", 420_000, 420_000)),
+                watchedSeries = listOf(com.nikhil.niktv.model.WatchedSeries(profile.cacheKey(), series,
+                    newEpisodes = listOf(episode(8)))),
                 playbackReturnFocusId = played.id, loading = true, refreshingEpisodeSeries = setOf(refreshKey),
                 useTmdbEpisodeMetadata = false, restoring = false, homeOpen = false))
             val events = CopyOnWriteArrayList<String>()
@@ -132,7 +199,7 @@ class SeriesEpisodeNavigationDeviceTest {
                 val previousEpisodeDirection = if (listView && listColumns == 1)
                     KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_LEFT
                 instrumentation.setInTouchMode(false)
-                instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
+                instrumentation.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = NikColors) {
                     CompositionLocalProvider(com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace provides { events.add(it); diagnostic(it) }) {
                         val renderedModel = model.value
                         DiscoverySeriesContent(renderedModel, play = { fail("Focus must not start playback") }, closeSeries = {},
@@ -142,7 +209,7 @@ class SeriesEpisodeNavigationDeviceTest {
                         SideEffect { composedEpisodeCount.set(renderedModel.items.size) }
                     }
                 } } }
-                await("Refresh activity is visible during the initial load") { label("Updating IPTV episodes") != null }
+                await("Initial load has a visible label") { label("Loading episodes…") != null }
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..12).map(::episode), loading = false) }
                 await("Continue Watching focuses the last-played episode after loading") { focused(played.title) }
                 key(previousEpisodeDirection)
@@ -153,19 +220,69 @@ class SeriesEpisodeNavigationDeviceTest {
                 awaitRenderedFocusedBounds(activity, episode(8).title)
                 assertTrue("An inserted episode does not steal focus: $events", focused(episode(8).title))
                 assertFalse("The focused tile stays mounted: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
-                assertNotNull("Background refresh remains visible without replacing the cards", label("Updating IPTV episodes"))
+                assertNotNull("Background refresh remains visible without replacing the cards", label("Checking for new episodes…"))
                 NavigationAuditEvidence.capture("continue-watching-refresh-$listView")
+                assertNotNull("The focused new episode keeps its badge", label("New"))
+                assertNotNull("Resume progress survives inserting episodes",
+                    label(if (listView) "Last watched · 12 min left" else "Last watched\n12 min left"))
                 events.clear()
                 instrumentation.runOnMainSync { model.value = model.value.copy(items = (1..15).map {
                     episode(it).let { item -> if (it == 8) item.copy(title = "Refresh episode 8 updated") else item }
                 }, refreshingEpisodeSeries = emptySet()) }
                 await("Metadata and multiple inserts preserve the actual selected episode") { focused("Refresh episode 8 updated") }
-                await("Progress clears when refresh finishes") { label("Updating IPTV episodes") == null }
+                await("Progress clears when refresh finishes") { label("Updating IPTV episodes") == null && label("Checking for new episodes…") == null }
                 assertFalse("Completion cannot detach the selection or fall back: $events", events.any { it.contains("id=refresh-8 hasFocus=false") })
                 // Keep using the same real layout's direction; the adjacent
                 // episode may need lazy composition as navigation reveals it.
                 key(previousEpisodeDirection)
                 await("Navigation continues from the preserved episode") { focused(episode(9).title) }
+                if (!context.isTvLikeDevice(configuration)) {
+                    // Compare the watched and untouched states with identical artwork.
+                    instrumentation.runOnMainSync {
+                        model.value = model.value.copy(items = model.value.items.map { it.copy(logo = null) })
+                    }
+                    val next = if (previousEpisodeDirection == KeyEvent.KEYCODE_DPAD_UP)
+                        KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (listView && listColumns == 2) {
+                        // With 15 items, 9 and 7 share a column in consecutive rows.
+                        key(KeyEvent.KEYCODE_DPAD_DOWN)
+                    } else {
+                        key(next)
+                        await("Return to the new episode") { focused("Refresh episode 8 updated") }
+                        key(next)
+                    }
+                    await("The last watched tile is reachable") { focused(played.title) }
+                    awaitRenderedFocusedBounds(activity, played.title)
+                    fun hasRemoteFrame(): Boolean {
+                        val tile = generateSequence(label(played.title)) { it.parent }.firstOrNull { it.isClickable }
+                            ?: error("Missing episode card")
+                        val rect = bounds(tile)
+                        val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                        try {
+                            return (0..(activity.resources.displayMetrics.density * 2).toInt()).any { offset ->
+                                val pixel = bitmap.getPixel(rect.centerX(), rect.top + offset)
+                                android.graphics.Color.red(pixel) > 180 && android.graphics.Color.green(pixel) > 180 &&
+                                    android.graphics.Color.blue(pixel) > 180
+                            }
+                        } finally { bitmap.recycle() }
+                    }
+                    await("Remote input shows the episode focus frame") { hasRemoteFrame() }
+                    NavigationAuditEvidence.capture("episode-remote-$listView")
+                    // Use actual touchscreen input so Compose also sees the change in input mode.
+                    val title = bounds(requireNotNull(label(series.title)))
+                    val now = SystemClock.uptimeMillis()
+                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                        val event = android.view.MotionEvent.obtain(now, SystemClock.uptimeMillis(), action,
+                            title.exactCenterX(), title.exactCenterY(), 0)
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
+                        finally { event.recycle() }
+                    }
+                    await("Touch input hides the remote focus frame") {
+                        activity.window.decorView.isInTouchMode && !hasRemoteFrame()
+                    }
+                    NavigationAuditEvidence.capture("episode-touch-$listView")
+                }
             } finally { finishHost(activity) }
         }
     }

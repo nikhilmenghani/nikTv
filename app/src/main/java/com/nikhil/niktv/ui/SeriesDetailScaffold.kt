@@ -3,6 +3,7 @@ package com.nikhil.niktv.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -19,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.animateFloatAsState
@@ -44,6 +48,29 @@ internal fun SeriesEpisodePagingError(message: String, retry: () -> Unit) {
         Text(message, Modifier.weight(1f), color = Color(0xFFD0D3DC), style = MaterialTheme.typography.labelSmall,
             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         NikTvTextActionButton(onClick = retry) { Text("Retry") }
+    }
+}
+
+internal fun NikTvState.episodeLoadMessage(seriesId: String): String? {
+    val key = (session?.profile ?: savedProfile)?.cacheKey() ?: return null
+    val refreshing = "$key|$seriesId" in refreshingEpisodeSeries
+    return when {
+        items.isEmpty() && (loading || refreshing) -> "Loading episodes…"
+        refreshing -> "Checking for new episodes…"
+        episodeLoadingMore -> "Loading more episodes…"
+        else -> null
+    }
+}
+
+/** Inline status fits the existing count or metadata line and never takes remote focus. */
+@Composable
+internal fun EpisodeLoadStatus(message: String, modifier: Modifier = Modifier, lines: Int = 1) {
+    Row(modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        CircularProgressIndicator(Modifier.size(14.dp).clearAndSetSemantics {}, strokeWidth = 2.dp,
+            color = NikColors.primary, trackColor = Color.White.copy(alpha = .22f))
+        Text(message, style = MaterialTheme.typography.labelMedium, lineHeight = MaterialTheme.typography.labelSmall.lineHeight, color = Color.White,
+            maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

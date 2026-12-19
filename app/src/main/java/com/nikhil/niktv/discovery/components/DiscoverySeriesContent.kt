@@ -204,8 +204,11 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
     // Playback return is an entry event. Keep its target even if a background
     // state update clears the shared marker before the episode list is ready.
     val rememberedPlaybackReturnFocusId = remember(series.id) { state.playbackReturnFocusId }
-    val watchedEntryEpisode = state.recentlyPlayed.firstOrNull { it.profileKey == state.session?.profile?.cacheKey() && it.kind == FavoriteKind.SERIES &&
-        (it.media.id == series.id || it.series?.id == series.id) }?.lastPlayed
+    val profile = (state.session?.profile ?: state.savedProfile)?.cacheKey().orEmpty()
+    val watchedEntryEpisode = state.lastSeriesEpisode(profile, series.id)
+    val newIds = remember(state.watchedSeries, profile, series.id) {
+        state.watchedSeries.newEpisodeIds(profile, series.id)
+    }
     val entryPlaybackReturnFocusId = state.playbackReturnFocusId ?: rememberedPlaybackReturnFocusId ?:
         watchedEntryEpisode?.id.takeIf { !initialEpisodeFocusComplete }
     var moreActionsExpanded by remember { mutableStateOf(false) }
@@ -224,8 +227,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
     val toolbarRequester = remember(series.id) { FocusRequester() }
     var toolbarHeightPx by remember { mutableIntStateOf(0) }
     var paginationAttempt by remember(series.id, state.selectedSeriesSeason) { mutableStateOf<Int?>(null) }
-    val profile = state.savedProfile?.cacheKey().orEmpty()
-    val episodesRefreshing = "$profile|${series.id}" in state.refreshingEpisodeSeries
+    val loadMessage = state.episodeLoadMessage(series.id)
     val singleMetadataRefresh = state.episodeTmdbRefresh?.takeIf { it.profile == profile && it.series == series.id }
     val navigationTrace = com.nikhil.niktv.discovery.LocalDiscoveryNavigationTrace.current
     val reducedMotion = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver,
@@ -359,7 +361,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
     val isFavorite = remember(state.favorites, series) {
         state.favorites.any { it.media.id == series.id && it.kind == FavoriteKind.SERIES }
     }
-    val isWatched = state.watchedSeries.any { it.series.id == series.id }
+    val isWatched = state.watchedSeries.any { it.profileKey == profile && it.series.id == series.id }
 
     val availableSeasons = remember(state.availableSeriesSeasons) { state.availableSeriesSeasons.filter { it >= 0 }.distinct().sorted() }
     val selectedSeason = state.selectedSeriesSeason
@@ -441,10 +443,8 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
             if (number != null && goToEpisode != null) goToEpisode(number)
         }
     }
-    val recentEpisode = remember(state.recentlyPlayed, progressByEpisode, state.items, series.id) {
-        val recent = state.recentlyPlayed.firstOrNull { it.kind == FavoriteKind.SERIES &&
-            (it.media.id == series.id || it.series?.id == series.id) }?.lastPlayed
-        state.items.firstOrNull { it.id == recent?.id }
+    val recentEpisode = remember(watchedEntryEpisode, progressByEpisode, state.items) {
+        state.items.firstOrNull { it.id == watchedEntryEpisode?.id }
             ?: state.items.filter { progressByEpisode[it.id] != null }.maxByOrNull { progressByEpisode[it.id]!!.updatedAtMillis }
     }
 
@@ -754,6 +754,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
         com.nikhil.niktv.discovery.ProviderDetailHeader(series, CatalogType.SERIES, state,
             metadataSource = metadataSource,
             compactSeries = mobileEpisodeLayout,
+            episodeLoadMessage = loadMessage,
             play = { primaryEpisodeToPlay?.let(play) ?: refreshCatalog() }, close = closeSeries,
             favorite = { toggleFavorite(series) }, isFavorite = isFavorite,
             openTmdbMovie = openTmdbMovie, openTmdbSeries = openTmdbSeries,
@@ -831,6 +832,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
                                                 loadSeriesSeason(season)
                                 }, refresh = refreshCatalog)
                         },
+                        loadMessage = loadMessage,
                         count = seriesEpisodeCountLabel(filteredEpisodes.size, state.episodeHasMore, activeSearchQuery.isNotBlank()),
                         compact = mobileEpisodeLayout, inline = !mobileEpisodeLayout, posterRowLayout = !mobileEpisodeLayout,
                         newestFirst = episodeSortDescending, onNewestFirst = {
@@ -1023,13 +1025,14 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
             } else {
                 val episodeCard: @Composable (MediaItem, Modifier) -> Unit = { episode, cell ->
                     val progress = progressByEpisode[episode.id]
-                    val isRecent = recentEpisode?.id == episode.id
+                    val isRecent = (watchedEntryEpisode ?: recentEpisode)?.id == episode.id
 
                     ModernEpisodeCard(
                         episode = episode,
                         series = series,
                         progress = progress,
                         isCurrentResume = isRecent,
+                        isNew = episode.id in newIds,
                         landscapePoster = !episodeListView,
                         wideList = episodeListView && !mobileEpisodeLayout,
                         compactList = twoColumnList,
@@ -1215,7 +1218,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
         }
         if (mobileEpisodeLayout) Box(Modifier.fillMaxSize()) {
             seriesContent()
-            SeriesEpisodeRefreshProgress(episodesRefreshing || state.episodeLoadingMore,
+            SeriesEpisodeRefreshProgress(loadMessage != null,
                 Modifier.align(Alignment.TopCenter))
         }
         else Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
@@ -1227,7 +1230,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
                     bottom = if (shortLandscapeEpisodes) 8.dp else 16.dp),
                 compact = shortLandscapeEpisodes, loading = seriesEpisodePanelLoading(state.loading, episodeIds, entryFocusTarget),
                 loadingColumns = if (posterRow) 6 else viewportColumns, posterRow = posterRow, toolbar = null,
-                refreshing = episodesRefreshing || state.episodeLoadingMore, episodes = {
+                refreshing = loadMessage != null, episodes = {
                     Column(Modifier.fillMaxSize()) {
                         state.episodePagingError?.takeIf { it.profile == profile && it.series == series.id && it.season == selectedSeason }?.let {
                             SeriesEpisodePagingError(it.message) {
@@ -1300,6 +1303,7 @@ internal fun ModernEpisodeCard(
     refreshingTmdb: Boolean = false,
     modifier: Modifier = Modifier,
     showAlternateSources: Boolean = true,
+    isNew: Boolean = false,
     onOptionsRequest: (() -> Unit)? = null,
     onDownloadSelection: ((com.nikhil.niktv.data.EpisodeDownloadSelection?) -> Unit)? = null
 ) {
@@ -1381,7 +1385,7 @@ internal fun ModernEpisodeCard(
             (episode.episodeNumber ?: episode.title.episodeNumberFromTitle())?.let { "E$it" }).joinToString(" · "),
         metadata = episode.displayAirDate().orEmpty(), progress = progressFraction,
         downloadMedia = episode,
-        remaining = episodeRemainingLabel(progress), resume = isCurrentResume,
+        remaining = episodeRemainingLabel(progress), resume = isCurrentResume, isNew = isNew,
         listView = wideList, compactList = compactList, overview = episodeDescription,
         portrait = landscapePoster && (isTv || episodeConfiguration.smallestScreenWidthDp >= 600 ||
             episodeConfiguration.screenWidthDp > episodeConfiguration.screenHeightDp),
@@ -1486,11 +1490,11 @@ internal fun ModernEpisodeCard(
                     badge?.let { Text(it, color = Color(0xFFB9BDC7), style = MaterialTheme.typography.labelSmall) }
                     episode.displayAirDate()?.let { Text(it, color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall) }
                 }
-                // Reserve the same quiet status slot for watched and unwatched cards.
+                // Reserve the same status slot for watched and unwatched cards.
                 Box(Modifier.heightIn(min = com.nikhil.niktv.ui.NikDesign.episodeStatusHeight)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            com.nikhil.niktv.ui.EpisodeViewingStatus(episodeRemainingLabel(progress), isCurrentResume, singleLine = true)
+                            com.nikhil.niktv.ui.EpisodeViewingStatus(episodeRemainingLabel(progress), isCurrentResume, isNew, compact = mobileLayout)
                         }
                         com.nikhil.niktv.ui.MediaDownloadBadge(episode, series = series, compact = true)
                     }

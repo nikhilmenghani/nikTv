@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -40,7 +41,7 @@ internal val LocalSeriesArtworkGlass = staticCompositionLocalOf { false }
 internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String, metadata: String,
     modifier: Modifier = Modifier, progress: Float? = null, remaining: String? = null,
     resume: Boolean = false, listView: Boolean = false, overview: String? = null, compactList: Boolean = false,
-    portrait: Boolean = false, downloadMedia: com.nikhil.niktv.model.MediaItem? = null,
+    portrait: Boolean = false, isNew: Boolean = false, downloadMedia: com.nikhil.niktv.model.MediaItem? = null,
     onFocus: () -> Unit = {}, onClick: () -> Unit, onLongClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
@@ -49,14 +50,14 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
     val compactTvList = compactList && television
     val compact = configuration.screenWidthDp < 600
     val shape = com.nikhil.niktv.ui.NikDesign.episodeShape
-    val glass = LocalSeriesArtworkGlass.current
+    val showFocus = com.nikhil.niktv.ui.actionFocusVisible(focused)
     Surface(modifier.then(if (compactList) Modifier.fillMaxHeight() else Modifier)
         .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
         .remoteCombinedClickable(onClick = onClick, onLongClick = onLongClick,
             interactionSource = remember { MutableInteractionSource() }, showIndication = false),
-        shape = shape, color = if (focused) com.nikhil.niktv.ui.NikDesign.episodeFocusedSurface else com.nikhil.niktv.ui.NikDesign.episodeSurface,
-        border = BorderStroke(if (focused) 2.dp else 1.dp,
-            Color.White.copy(alpha = if (focused) .95f else .15f))) {
+        shape = shape, color = if (showFocus) com.nikhil.niktv.ui.NikDesign.episodeFocusedSurface else com.nikhil.niktv.ui.NikDesign.episodeSurface,
+        border = BorderStroke(if (showFocus) 2.dp else 1.dp,
+            Color.White.copy(alpha = if (showFocus) .95f else .15f))) {
         val image: @Composable (Modifier) -> Unit = { imageModifier ->
             Box(imageModifier.aspectRatio(16f / 9f).clip(shape).background(Color(0xFF222936)), contentAlignment = Alignment.Center) {
                 if (artwork.isNullOrBlank()) Icon(Icons.Default.Movie, null, tint = Color.Gray)
@@ -64,7 +65,7 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
                 if (!listView) downloadMedia?.let { com.nikhil.niktv.ui.MediaDownloadBadge(it,
                     Modifier.align(Alignment.TopEnd).padding(3.dp)) }
                 progress?.takeIf { it > 0 }?.let {
-                    LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                    LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
                         color = Color(0xFFE50925), trackColor = Color(0xFF4B4F58), drawStopIndicator = {})
                 }
             }
@@ -78,27 +79,33 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
             if (!artwork.isNullOrBlank()) AsyncImage(thumbnailArtworkUrl(artwork, 342), null,
                 Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.Movie, null, Modifier.align(Alignment.Center), tint = Color.Gray)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                0f to Color.Transparent, .25f to Color(0x08090B10), .4f to Color(0x40090B10),
-                .55f to Color(0x90090B10), .7f to Color(0xB8090B10), .9f to Color(0xD4090B10),
-                1f to Color(0xE0090B10))))
+            // On short cards the episode number can sit well above the midpoint.
+            // Anchor the fade to the four text lines, status slot and spacing.
+            Box(Modifier.matchParentSize().drawWithCache {
+                val captionHeight = (78.dp * fontScale.coerceAtLeast(1f) + 22.dp).toPx()
+                val start = (1f - captionHeight / size.height.coerceAtLeast(1f)).coerceIn(.12f, .55f)
+                val fade = Brush.verticalGradient(
+                    0f to Color.Transparent, start * .5f to Color(0x35090B10),
+                    start to Color(0x98090B10), .75f to Color(0xBD090B10), 1f to Color(0xE0090B10))
+                onDrawBehind { drawRect(fade) }
+            })
             downloadMedia?.let { com.nikhil.niktv.ui.MediaDownloadBadge(it,
                 Modifier.align(Alignment.TopEnd).padding(4.dp)) }
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, color = Color(0xFFCED2DA), style = captionStyle, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                Text(label, color = Color.White, style = captionStyle, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
                 Text(title, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp,
                     style = captionStyle, fontWeight = FontWeight.SemiBold, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(metadata.ifBlank { " " }, color = Color(0xFFB9BDC7), fontSize = 10.sp,
                     style = captionStyle, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.fillMaxWidth().height(30.dp * scale)) {
-                    EpisodeViewingStatus(remaining, resume, compact = true, stacked = true)
+                    EpisodeViewingStatus(remaining, resume, isNew, compact = true, stacked = true)
                 }
             }
             progress?.takeIf { it > 0 }?.let {
                 LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
                     color = Color(0xFFE50925), trackColor = Color(0xFF4B4F58), drawStopIndicator = {})
             }
         } else if (listView) Row(Modifier.padding(if (shortWide || compactList) 5.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(if (shortWide) 8.dp else 10.dp),
@@ -110,9 +117,12 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
                 Text(listOfNotNull(label.takeIf(String::isNotBlank), metadata.takeIf(String::isNotBlank),
                     overview?.takeIf { shortWide && it.isNotBlank() }).joinToString(" · "),
                     color = Color(0xFFB9BDC7), style = if (shortWide || compactList) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp) else MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (downloadMedia != null && com.nikhil.niktv.ui.observedMediaDownloadBadge(downloadMedia) != null)
-                    com.nikhil.niktv.ui.MediaDownloadBadge(downloadMedia)
-                else EpisodeViewingStatus(remaining, resume, compact = shortWide, singleLine = compactList)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        EpisodeViewingStatus(remaining, resume, isNew, compact = shortWide || compactList)
+                    }
+                    downloadMedia?.let { com.nikhil.niktv.ui.MediaDownloadBadge(it, compact = true) }
+                }
                 if (!shortWide && !compactList && !overview.isNullOrBlank()) Text(overview, color = Color(0xFFB9BDC7),
                     style = MaterialTheme.typography.bodySmall, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
@@ -130,7 +140,7 @@ internal fun DiscoveryEpisodeTile(title: String, artwork: String?, label: String
                 val statusHeight = if (shortWide) (14f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
                     else with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }.coerceAtLeast(18.dp)
                 Box(Modifier.fillMaxWidth().height(statusHeight), contentAlignment = Alignment.CenterStart) {
-                    EpisodeViewingStatus(remaining, resume, compact = shortWide, singleLine = true)
+                    EpisodeViewingStatus(remaining, resume, isNew, compact = shortWide || compact)
                 }
             }
         }

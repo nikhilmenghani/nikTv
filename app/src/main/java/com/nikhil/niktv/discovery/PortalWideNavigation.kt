@@ -37,6 +37,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     searchOpen: Boolean = false, openSearch: (() -> Unit)? = null, closeSearch: () -> Unit = {},
     query: (@Composable (Modifier) -> Unit)? = null,
     entryWhenNoSelectedTab: FocusRequester? = null, submitSearch: (() -> Unit)? = null,
+    showBack: Boolean = true,
     options: @Composable (Modifier) -> Unit) {
     val modernSearch = com.nikhil.niktv.ui.SearchLayoutPreferences.rememberModern()
     val inlineSearchOpen = searchOpen && modernSearch
@@ -51,7 +52,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
     val selectedIndex = items.indexOfFirst { it.selected }
     val explicitUnselectedEntry = entryWhenNoSelectedTab?.takeIf { selectedIndex < 0 }
     val entry = targets.getOrNull(selectedIndex) ?: explicitUnselectedEntry ?: targets.firstOrNull() ?: backTarget
-    owner.focusTargets["Back"] = backTarget
+    if (showBack) owner.focusTargets["Back"] = backTarget else owner.focusTargets.remove("Back")
     owner.focusTargets["Options"] = optionsTarget
     owner.focusTargets["Query"] = queryTarget
     owner.focusTargets["Close search"] = closeTarget
@@ -94,13 +95,13 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                     if (!searchOpen && explicitUnselectedEntry != null) explicitUnselectedEntry
                     else owner.entryRequester(if (searchOpen) queryTarget else entry)
                 }), unified = true, attachedSearch = inlineSearchOpen) {
-            DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
+            if (showBack) DiscoveryAction("Back", Icons.AutoMirrored.Filled.ArrowBack, iconOnly = true,
                 focusHint = false, modifier = backModifier.target("Back", backTarget,
                     right = if (openSearch != null) owner.searchRequester else targets.firstOrNull()), onClick = { if (searchOpen) close() else back() })
             if (openSearch != null) DiscoveryAction("Search", Icons.Default.Search, iconOnly = true,
                 selected = searchOpen, focusHint = false,
                 modifier = searchModifier.target("Search", owner.searchRequester,
-                    left = backTarget, right = if (inlineSearchOpen) queryTarget else targets.firstOrNull())
+                    left = backTarget.takeIf { showBack }, right = if (inlineSearchOpen) queryTarget else targets.firstOrNull())
                     .focusProperties { if (searchOpen && !modernSearch) down = queryTarget },
                 onClick = openSearch)
             Box(Modifier.weight(1f, fill = inlineSearchOpen).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
@@ -113,7 +114,7 @@ internal fun PortalWideNavigation(profile: String, openProfile: () -> Unit, back
                         items.forEachIndexed { index, item ->
                             PortalWideTab(item.label, selected = item.selected,
                                 modifier = item.modifier.target(item.label, targets[index],
-                                    left = targets.getOrNull(index - 1) ?: if (openSearch != null) owner.searchRequester else backTarget,
+                                    left = targets.getOrNull(index - 1) ?: if (openSearch != null) owner.searchRequester else backTarget.takeIf { showBack },
                                     right = targets.getOrNull(index + 1) ?: optionsTarget)
                                     .focusProperties { canFocus = !inlineSearchOpen }
                                     .semantics { contentDescription = item.label; role = Role.Tab; selected = item.selected }) {

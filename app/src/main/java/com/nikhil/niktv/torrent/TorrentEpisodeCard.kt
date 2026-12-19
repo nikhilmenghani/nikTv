@@ -30,7 +30,8 @@ internal fun TorrentEpisodeCard(card: DiscoveryCard, episode: TmdbEpisode, saved
         com.nikhil.niktv.discovery.EasyBrowseTile(com.nikhil.niktv.discovery.EasyBrowseEntry(
             media.id, media.title, androidx.compose.material.icons.Icons.Default.PlayArrow,
             "Season ${episode.seasonNumber}, episode ${episode.episodeNumber}",
-            progress = saved?.progress, status = com.nikhil.niktv.ui.episodeRemainingLabel(progress), artwork = media),
+            progress = saved?.progress, artwork = media,
+            episodeStatus = com.nikhil.niktv.discovery.EasyEpisodeStatus(com.nikhil.niktv.ui.episodeRemainingLabel(progress), saved != null)),
             onClick, modifier, onOptionsRequest)
         return
     }

@@ -57,11 +57,16 @@ import com.nikhil.niktv.ui.LocalMarkUnwatched
 import com.nikhil.niktv.ui.NikTvSecondaryActionButton
 import com.nikhil.niktv.ui.NikDropdownMenuItem
 import com.nikhil.niktv.ui.NikTvState
+import com.nikhil.niktv.ui.EpisodeLoadStatus
+import com.nikhil.niktv.ui.episodeLoadMessage
 import com.nikhil.niktv.ui.CategoryOrderDialog
 import com.nikhil.niktv.ui.PinnedChannelOrderDialog
 import com.nikhil.niktv.ui.orderedForDisplay
 import com.nikhil.niktv.ui.categoryDisplayOrderId
 import com.nikhil.niktv.ui.episodeRemainingLabel
+import com.nikhil.niktv.ui.newEpisodeIds
+import com.nikhil.niktv.ui.lastSeriesEpisode
+import com.nikhil.niktv.ui.EpisodeViewingStatus
 import com.nikhil.niktv.ui.episodeComparator
 import com.nikhil.niktv.ui.seriesEpisodeCountLabel
 import com.nikhil.niktv.ui.seriesEpisodeProgress
@@ -127,7 +132,8 @@ internal fun EasyPage(
                         }
                         if (separateTitle) Spacer(Modifier.weight(1f))
                         else EasyPageTitle(title, compact, Modifier.weight(1f))
-                        if (navigation != null && navigation.selected != EasyHomeAction.SEARCH) {
+                        if (navigation != null && navigation.selected != EasyHomeAction.SEARCH &&
+                            (navigation.selected != EasyHomeAction.SAVED || back != null)) {
                             NikTvSecondaryActionButton({ navigation.select(EasyHomeAction.SEARCH) },
                                 Modifier.size(48.dp).focusRequester(homeRequester), contentPadding = PaddingValues(0.dp)) {
                                 Icon(Icons.Default.Search, "Search", Modifier.size(22.dp))
@@ -165,8 +171,11 @@ internal data class EasyBrowseEntry(
     val kindLabel: String? = null,
     val artwork: MediaItem? = null,
     val logoArtwork: Boolean = false,
-    val selected: Boolean = false
+    val selected: Boolean = false,
+    val episodeStatus: EasyEpisodeStatus? = null
 )
+
+internal data class EasyEpisodeStatus(val remaining: String?, val lastWatched: Boolean, val isNew: Boolean = false)
 
 internal data class EasyMediaAction(
     val label: String,
@@ -298,6 +307,7 @@ private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
                     color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 entry.status?.let { EasyMediaBadge(it, emphasized = entry.progress != null) }
             }
+            entry.episodeStatus?.let { EpisodeViewingStatus(it.remaining, it.lastWatched, it.isNew) }
             if (entry.progress != null) {
                 Spacer(Modifier.height(2.dp))
                 LinearProgressIndicator(progress = { entry.progress }, Modifier.fillMaxWidth().height(4.dp))
@@ -365,6 +375,7 @@ internal fun EasyBrowsePage(
     page: Int = 0,
     pagingError: Boolean = false,
     summary: String? = null,
+    loadMessage: String? = null,
     summaryAction: (@Composable () -> Unit)? = null,
     open: (String) -> Unit,
     actions: ((String) -> List<EasyMediaAction>)? = null,
@@ -376,14 +387,14 @@ internal fun EasyBrowsePage(
         EasyBrowseRow(entry, { open(entry.key) }, actions?.invoke(entry.key))
     }
     EasyBrowsePage(title, rows, emptyMessage, home, back, loading, hasMore, loadMore, pagingScope, page,
-        pagingError, summary, summaryAction, tools)
+        pagingError, summary, loadMessage, summaryAction, tools)
 }
 
 @Composable
 internal fun EasyBrowsePage(
     title: String, rows: EasyBrowseRows, emptyMessage: String, home: () -> Unit, back: (() -> Unit)? = null,
     loading: Boolean = false, hasMore: Boolean = false, loadMore: () -> Unit = {}, pagingScope: String = title,
-    page: Int = 0, pagingError: Boolean = false, summary: String? = null,
+    page: Int = 0, pagingError: Boolean = false, summary: String? = null, loadMessage: String? = null,
     summaryAction: (@Composable () -> Unit)? = null, tools: (@Composable RowScope.() -> Unit)? = null
 ) {
     val keys = rows.keys
@@ -428,20 +439,25 @@ internal fun EasyBrowsePage(
         previousPageKeys = null
     }
     EasyPage(title, home, back, homeRequester, Modifier.initialFocusEntry(entryRequester, remote)) {
-        tools?.let { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        // My List has no header shortcut on phones. Downloads is the fallback
+        // when the last saved item is removed or the list opens empty.
+        val listRoot = LocalEasyNavigation.current?.selected == EasyHomeAction.SAVED && back == null
+        tools?.let { Row(Modifier.fillMaxWidth().then(if (listRoot) Modifier.focusRequester(homeRequester) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp), content = it) }
-        if (summary != null || summaryAction != null) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        if (loadMessage != null || summary != null || summaryAction != null) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (summary == null) Spacer(Modifier.weight(1f))
+            if (loadMessage != null) EpisodeLoadStatus(loadMessage, Modifier.weight(1f), lines = 2)
+            else if (summary == null) Spacer(Modifier.weight(1f))
             else Text(summary, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             summaryAction?.invoke()
         }
-        if (keys.isEmpty() && !hasMore) {
+        if (keys.isEmpty() && !hasMore && loadMessage == null) {
             Text(emptyMessage, Modifier.padding(8.dp), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (loading && keys.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+        if (loading && keys.isNotEmpty() && loadMessage == null) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
         val background = MaterialTheme.colorScheme.background
         LazyColumn(Modifier.fillMaxWidth().weight(1f).drawWithContent {
             drawContent()
@@ -620,7 +636,11 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
     download: (MediaItem, CatalogType, MediaItem?) -> Unit) {
     val currentSeason = state.selectedSeriesSeason
     val seasons = state.availableSeriesSeasons
-    val profile = state.session?.profile?.cacheKey().orEmpty()
+    val profile = (state.session?.profile ?: state.savedProfile)?.cacheKey().orEmpty()
+    val newIds = remember(state.watchedSeries, profile, series.id) {
+        state.watchedSeries.newEpisodeIds(profile, series.id)
+    }
+    val lastPlayed = state.lastSeriesEpisode(profile, series.id)
     val followed = state.watchedSeries.firstOrNull { it.profileKey == profile && it.series.id == series.id }
     val markUnwatched = LocalMarkUnwatched.current
     val saved = remember(state.favorites, profile) {
@@ -646,14 +666,15 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
         val label = episode.easyEpisodeLabel()
         val heading = episodeTitle.ifBlank { label ?: episode.title }
         EasyBrowseEntry(episode.id, heading, if (status == "Watched") Icons.Default.Check else Icons.Default.PlayArrow,
-            label?.takeUnless { it == heading }, progress = saved.easyProgressFraction(), status = status,
+            label?.takeUnless { it == heading }, progress = saved.easyProgressFraction(),
+            episodeStatus = EasyEpisodeStatus(status, episode.id == lastPlayed?.id, episode.id in newIds),
             artwork = episode.takeUnless { it.logo.isNullOrBlank() } ?: series)
     }, if (state.loading) "Loading episodes…" else "No episodes available for this season.",
         home = home, back = back, loading = state.loading || state.episodeLoadingMore,
         hasMore = state.episodeHasMore, loadMore = loadMore,
         pagingScope = "$profile:${series.id}:$currentSeason", page = state.episodePage,
         pagingError = state.episodePagingError?.let { it.profile == profile && it.series == series.id && it.season == currentSeason } == true,
-        summary = summary,
+        summary = summary, loadMessage = state.episodeLoadMessage(series.id),
         summaryAction = {
             NikTvSecondaryActionButton(toggleFollow, Modifier.semantics { selected = followed != null }) {
                 Icon(if (followed == null) Icons.Default.NotificationsNone else Icons.Default.NotificationsActive,

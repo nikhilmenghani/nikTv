@@ -365,6 +365,10 @@ class EasyHomeDeviceTest {
             tap("My List")
             await("My List shows saved IPTV titles and downloads") { control("Fixture Movie") != null && control("Downloads") != null }
             assertNull(find("TMDB only"))
+            if (mobile) {
+                assertNull(control("Back"))
+                assertNull(control("Search"))
+            }
             NavigationAuditEvidence.capture("easy-my-list")
             tap("Downloads")
             await("Downloads opens from My List") {

@@ -23,19 +23,70 @@ import org.junit.Test
 class TorrentTransferCardDeviceTest {
     private val ins get() = InstrumentationRegistry.getInstrumentation()
 
-    private fun awaitNode(label: String): AccessibilityNodeInfo {
+    private fun findNode(label: String): AccessibilityNodeInfo? {
         fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             node ?: return null
             if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
             for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
             return null
         }
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        return visit(ins.uiAutomation.rootInActiveWindow)
+    }
+
+    private fun awaitNode(label: String): AccessibilityNodeInfo {
         repeat(100) {
-            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
-            visit(ins.uiAutomation.rootInActiveWindow)?.let { return it }
+            findNode(label)?.let { return it }
             SystemClock.sleep(75)
         }
         error("Missing $label")
+    }
+
+    @Test fun easyPhoneMyListKeepsNavigationWithoutBackAndSearch() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val config = context.resources.configuration
+        org.junit.Assume.assumeTrue(config.smallestScreenWidthDp < 600 && !context.isTvLikeDevice(config))
+        for (landscape in listOf(false, true)) {
+            val activity = if (landscape) LandscapeSearchFixtureHostActivity::class.java else PlaybackFixtureHostActivity::class.java
+            val host = ins.startActivitySync(Intent(context, activity)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as androidx.activity.ComponentActivity
+            val store = ViewModelStore()
+            try {
+                ins.setInTouchMode(false)
+                lateinit var state: MutableStateFlow<TorrentPortalState>
+                ins.runOnMainSync {
+                    val model = TorrentPortalViewModel(host.application) { _, _, _, _ -> error("Offline fixture") }
+                    store.put("saved", model)
+                    model.viewModelScope.coroutineContext.cancelChildren()
+                    @Suppress("UNCHECKED_CAST")
+                    state = model.javaClass.getDeclaredField("mutable").apply { isAccessible = true }
+                        .get(model) as MutableStateFlow<TorrentPortalState>
+                    state.value = TorrentPortalState(library = TorrentLibraryState(saved = listOf(
+                        TorrentLibraryEntry("saved", 42, "Saved movie"))))
+                    model.openLibraryPage(TorrentLibraryPage.MY_LIST, "my-list-tab")
+                    host.setContent {
+                        MaterialTheme(colorScheme = NikColors) {
+                            CompositionLocalProvider(LocalViewerLayout provides ViewerLayout.EASY) {
+                                Surface { TorrentPortalScreen(model, "N", {}, {}) }
+                            }
+                        }
+                    }
+                }
+                awaitNode("Saved movie")
+                ins.uiAutomation.waitForIdle(200, 3000)
+                assertEquals(landscape, host.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                assertNull(findNode("Back"))
+                assertNull(findNode("Search"))
+                NavigationAuditEvidence.capture("easy-torrent-list-$landscape")
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                awaitNode("Search")
+                assertNull(state.value.libraryPage)
+            } finally {
+                ins.runOnMainSync { store.clear(); host.finish() }
+                ins.waitForIdleSync()
+            }
+        }
     }
 
     @Test fun longReleaseAndPeerCountsStayOutsideActions() {

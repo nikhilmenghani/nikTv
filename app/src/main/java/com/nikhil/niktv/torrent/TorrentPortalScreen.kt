@@ -192,6 +192,8 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
     val reduceMotion = Settings.Global.getFloat(LocalContext.current.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     val libraryEntries = if (state.libraryPage == TorrentLibraryPage.CONTINUE_WATCHING) state.library.continueWatching else state.library.saved
     val myListSelected = state.libraryPage == TorrentLibraryPage.MY_LIST && !state.downloadsOpen
+    val simpleMyList = easy && myListSelected && state.title == null &&
+        usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, television)
     val browseTab = (if (searchExpanded) searchOriginSurface else state.surface).takeUnless { myListSelected }
     val routeEntry = state.returnFocus ?: explicitEntry ?: when {
         state.title?.series == true -> "season"
@@ -406,7 +408,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         }
         val tools: @Composable (Modifier) -> Unit = { menuModifier ->
             Box {
-                PortalOptionsButton("Torrent options", menuModifier.then(entryModifier("tmdb-categories")).then(entryModifier("downloads")).then(entryModifier("manual")),
+                PortalOptionsButton("Torrent options", menuModifier
+                    .then(if (simpleMyList && libraryEntries.isEmpty()) entryModifier("library-back") else Modifier)
+                    .then(entryModifier("tmdb-categories")).then(entryModifier("downloads")).then(entryModifier("manual")),
                     selected = browseMenu) {
                     if (imeVisible || menuIme.getBottom(menuDensity) > 0) {
                         awaitingMenu = true
@@ -432,6 +436,12 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     horizontalPadding = 0.dp,
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Switch profile: $viewerName" },
                     onClick = onProfiles)
+                if (simpleMyList) {
+                    Text("My List", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    tools(Modifier)
+                    return@PortalPhoneHeader
+                }
                 if (state.downloadsOpen) {
                     Text("Downloads", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -474,7 +484,11 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                         ::openMyList)).filterNot { it.label in blocked },
                 backModifier = if (state.title != null) entryModifier("details-back") else Modifier,
                 searchModifier = entryModifier("search"), searchOpen = searchExpanded && state.title == null,
-                openSearch = { if (state.title != null) { model.home(); search() } else if (searchExpanded) model.search() else search() },
+                showBack = !simpleMyList,
+                openSearch = if (simpleMyList) null else ({
+                    if (state.title != null) { model.home(); search() }
+                    else if (searchExpanded) model.search() else search()
+                }),
                 closeSearch = {
                     searchOwnsFocus = false; searchExpanded = false
                     if (state.homeCollection != null || state.libraryPage != null || state.downloadsOpen) model.query("")
@@ -577,7 +591,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                             },
                             options = { entry, origin -> libraryOptions = entry to origin })
                     } else {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!simpleMyList) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TorrentButton("Back", Icons.AutoMirrored.Filled.ArrowBack,
                             Modifier.size(40.dp).then(entryModifier("library-back")), iconOnly = true, onClick = ::back)
                         Text(if (state.libraryPage == TorrentLibraryPage.CONTINUE_WATCHING) "Continue Watching" else "My List",
@@ -594,7 +608,9 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 ((maxHeight - 16.dp).coerceAtLeast(72.dp) * 2f / 3f + 10.dp)).toDouble()).toInt().coerceIn(4, 12)
                             else -> 7
                         }
-                        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().focusRestorer(), state = libraryScroll,
+                        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()
+                            .then(if (simpleMyList && libraryEntries.isNotEmpty()) entryModifier("library-back") else Modifier)
+                            .focusRestorer(), state = libraryScroll,
                             contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) bottomChrome + 16.dp else 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(libraryEntries, key = { it.key }) { entry ->
