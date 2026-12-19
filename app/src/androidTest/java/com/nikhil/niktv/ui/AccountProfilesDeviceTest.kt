@@ -288,6 +288,28 @@ class AccountProfilesDeviceTest {
         }
     }
 
+    @Test fun phoneProfileNameUsesAvailableRowWidth() {
+        val people = mutableStateOf(listOf(UserProfile("one", "Menghani")))
+        fixture({
+            UserProfilesScreen(people.value, AccountSyncState(initialized = true), null, {},
+                onDelete = {}, onAccount = {}, onSync = {}, onSettings = {}, onOfflineDownloads = {})
+        }) { host ->
+            val metrics = host.resources.displayMetrics
+            org.junit.Assume.assumeTrue(metrics.widthPixels / metrics.density in 340f..599f && metrics.scaledDensity <= metrics.density * 1.2f)
+            fun bounds(name: String): android.graphics.Rect {
+                await(name) { find("Watch as $name") != null }
+                return android.graphics.Rect().also { find("Watch as $name")!!.getBoundsInScreen(it) }
+            }
+            val single = bounds("Menghani")
+            screenshot("profile-single.png")
+            instrumentation.runOnMainSync { people.value = people.value + UserProfile("two", "M") }
+            val short = bounds("M")
+            val pair = bounds("Menghani")
+            check(single.height() == short.height() && pair.height() == short.height()) { "$single $pair $short" }
+            check(pair.right <= short.left)
+            screenshot("profile-pair.png")
+        }
+    }
     @Test fun largePickerKeepsSettingsReachable() {
         val people = (1..24).map { UserProfile("fixture-$it", "Person $it") }
         val action = AtomicReference("")

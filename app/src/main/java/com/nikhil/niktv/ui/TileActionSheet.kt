@@ -20,7 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -62,12 +62,10 @@ internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifi
         border = BorderStroke(if (showFocus) 2.dp else 1.dp, if (showFocus) Color.White else Color(0xFF414B5D))) {
         // Tile action menus use concise titles with consistent row geometry.
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        Row(Modifier.height(48.dp * fontScale).padding(horizontal = 12.dp, vertical = 6.dp),
+        Row(Modifier.heightIn(min = 48.dp * fontScale).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (icon != null) Icon(icon, null, Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, lineHeight = 17.sp, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            Text(label, Modifier.weight(1f), lineHeight = 17.sp, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             if (icon != Icons.Default.Close) Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = Color(0xFFADB5C5))
         }
     }
@@ -109,8 +107,14 @@ internal fun TileSheetHeader(close: () -> Unit, title: String? = null, closeFocu
             Text("Tile options", fontSize = if (title == null) 18.sp else 12.sp,
                 fontWeight = if (title == null) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (title == null) Color.White else Color(0xFFADB5C5))
-            if (title != null) Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (title != null) {
+                // Keep Close and the actions reachable even for exceptionally long filenames.
+                val screen = LocalConfiguration.current
+                val small = screen.screenWidthDp < 400 || screen.screenHeightDp < 460
+                Text(title, Modifier.heightIn(max = screen.screenHeightDp.dp * .24f)
+                    .verticalScroll(rememberScrollState()), fontSize = if (small) 16.sp else 18.sp,
+                    lineHeight = if (small) 20.sp else 23.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
         TileSheetCloseButton(close, closeFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
     }

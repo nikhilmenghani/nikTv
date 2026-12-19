@@ -106,7 +106,7 @@ class CompactLiveProgrammeDeviceTest {
                     }
                 } }
                 await("Cards attached") { node("DC") != null }
-                val before = bounds("DC", true)
+                val before = UiGeometrySettler.stableBounds(ins, host, { bounds("DC", true) })
                 val nameOnlyCard = bounds("Second channel", true)
                 assertTrue("Channel without programme stays inside its content inset",
                     bounds("Second channel").top > nameOnlyCard.top && bounds("Second channel").bottom < nameOnlyCard.bottom)
@@ -115,7 +115,7 @@ class CompactLiveProgrammeDeviceTest {
                 assertEquals(bounds("All", true).height(), bounds("Arrange pinned channels", true).height())
                 ins.runOnMainSync { hasProgramme.value = true }
                 await("Programme arrives") { node(title) != null }
-                val after = bounds("DC", true)
+                val after = UiGeometrySettler.stableBounds(ins, host, { bounds("DC", true) })
                 assertEquals("Guide arrival preserves geometry", before, after)
                 val programme = bounds(title)
                 assertTrue("Text respects the same 10dp inset as the sides", bounds("DC").top >= after.top + 20)

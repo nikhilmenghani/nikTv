@@ -93,8 +93,8 @@ class CompactSeriesLayoutDeviceTest {
             assertTrue(bounds(requireNotNull(label("Compact episode 251"))).top < bounds(requireNotNull(label("Compact episode 250"))).top)
             val watchedBadge = bounds(requireNotNull(label("Last watched")))
             val watchedNumber = bounds(requireNotNull(label("S1:E250")))
-            assertTrue("Watched badge is above episode metadata", watchedBadge.bottom <= watchedNumber.top)
-            assertTrue("Watched badge is on the right", watchedBadge.right > watchedNumber.right)
+            assertTrue("Watched status sits below the episode metadata", watchedBadge.top >= watchedNumber.bottom)
+            assertTrue("Watched status is indented by the history icon", watchedBadge.left > watchedNumber.left)
             assertEquals("Episode number columns stay aligned", watchedNumber.left, bounds(requireNotNull(label("S1:E251"))).left)
             val header = bounds(requireNotNull(label(series.title)))
             val search = bounds(requireNotNull(label("Search episodes")))
@@ -113,30 +113,25 @@ class CompactSeriesLayoutDeviceTest {
             } } finally { sortSnapshot.recycle() }
             click("Last watched episode")
             await("Jump restores watched episode and neighbour") {
-                label("Compact episode 250")?.isVisibleToUser == true && label("Compact episode 251")?.isVisibleToUser == true
+                label("Compact episode 250")?.isVisibleToUser == true && label("Compact episode 249")?.isVisibleToUser == true
             }
-            click("Related")
-            await("Related expands inline and moves the episode toolbar down") {
-                label("Search episodes")?.isVisibleToUser == true && bounds(requireNotNull(label("Search episodes"))).top > search.top
+            fun openExtra(name: String) {
+                await("More is visible") { label("More") != null }
+                click("More")
+                await("$name is in More") { label(name) != null }
+                click(name)
             }
-            assertNull("Related is inline, not a popup", label("Close related"))
-            assertEquals(header, bounds(requireNotNull(label(series.title))))
-            await("Expanded Related exposes its collapse action") { label("Hide related") != null }
-            var activeRelated = label("Hide related")
-            // Compose exposes selected buttons as checked; tabs expose isSelected.
-            repeat(8) { if (activeRelated?.isSelected != true && activeRelated?.isChecked != true) activeRelated = activeRelated?.parent }
-            assertTrue("Expanded Related is marked as active", activeRelated?.isSelected == true || activeRelated?.isChecked == true)
-            click("Hide related")
-            await("Toggling Related restores the toolbar") { label("Search episodes")?.let { bounds(it) == search } == true }
-            assertNotNull("Collapsed button restores its original label", label("Related"))
-            assertEquals(header, bounds(requireNotNull(label(series.title))))
-            assertEquals(search, bounds(requireNotNull(label("Search episodes"))))
-            assertTrue(label("Compact episode 250")?.isVisibleToUser == true)
-            click("Related")
-            await("Related reopens inline") { label("Search episodes")?.let { bounds(it).top > search.top } == true }
-            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            await("Back collapses Related") { label("Search episodes")?.let { bounds(it) == search } == true }
-            click("Series information")
+            for (useBack in listOf(false, true)) {
+                openExtra("Related")
+                await("Related opens in its own sheet") { label("Close Related") != null }
+                if (useBack) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                else click("Close Related")
+                await("Closing Related preserves the toolbar and list position") {
+                    label("Close Related") == null && label("Search episodes")?.let(::bounds) == search &&
+                        label(series.title)?.let(::bounds) == header && label("Compact episode 250")?.isVisibleToUser == true
+                }
+            }
+            openExtra("More info")
             await("Info shows full description") { label(series.description!!) != null }
             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             await("Closing Info preserves list position") { label(series.description!!) == null && label("Compact episode 250")?.isVisibleToUser == true }

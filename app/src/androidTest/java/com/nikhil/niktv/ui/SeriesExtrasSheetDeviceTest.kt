@@ -99,7 +99,7 @@ class SeriesExtrasSheetDeviceTest {
                 if (kind == "Cast") {
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Actor details opens") { node("Back to cast") != null }
-                    val back = rect("Back to cast")
+                    val back = UiGeometrySettler.stableBounds(ins, host, { rect("Back to cast") })
                     val about = rect("About Fixture actor")
                     val filter = rect("Sort & filter")
                     assertEquals("Actor header controls share a row", back.top, filter.top)

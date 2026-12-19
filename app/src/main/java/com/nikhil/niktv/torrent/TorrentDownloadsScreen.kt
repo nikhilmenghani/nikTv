@@ -200,7 +200,7 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
             val poster = media?.series?.logo ?: media?.media?.logo
             if (poster != null) AsyncImage(poster, null, Modifier.size(76.dp, 114.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(row.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(row.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp)
                 if (media != null && media.requestId.startsWith(TorrentOfflineDownloads.PREFIX)) {
                     val owner = LocalViewingOwner.current
                     val context = LocalContext.current

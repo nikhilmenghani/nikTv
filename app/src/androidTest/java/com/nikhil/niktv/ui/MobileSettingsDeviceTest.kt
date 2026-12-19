@@ -118,7 +118,7 @@ class MobileSettingsDeviceTest {
     private fun categoryIndexVisible() = categories.all { button(it) != null }
 
     private fun assertFitsPane(title: String) {
-        val pane = if (title == "Cancel") {
+        val pane = if (title == "Cancel" || title == "Close Playback engine") {
             val metrics = instrumentation.targetContext.resources.displayMetrics
             RectF(0f, 0f, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
         } else requireNotNull(paneBounds.get())
@@ -146,7 +146,7 @@ class MobileSettingsDeviceTest {
         }
     }
 
-    private fun fixture(widthDp: Int, heightDp: Int = 680, fontScale: Float = 1f, verify: (AtomicBoolean, AtomicInteger) -> Unit) {
+    private fun fixture(widthDp: Int, heightDp: Int = 680, fontScale: Float = 1f, owner: com.nikhil.niktv.data.UserScope? = null, verify: (AtomicBoolean, AtomicInteger) -> Unit) {
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".regression"))
         val automation = instrumentation.uiAutomation
@@ -193,7 +193,7 @@ class MobileSettingsDeviceTest {
                                 paneBounds.set(RectF(rect.left + screen[0] - window[0], rect.top + screen[1] - window[1],
                                     rect.right + screen[0] - window[0], rect.bottom + screen[1] - window[1]))
                             }) {
-                                CompositionLocalProvider(LocalConfiguration provides phone,
+                                CompositionLocalProvider(LocalConfiguration provides phone, LocalViewingOwner provides owner,
                                     LocalDensity provides Density(density.density, fontScale), LocalSettingsUpdateStreams provides updates) {
                                     ModernSettingsScreen(state = state, closeSettings = { closed.set(true) },
                                         reauthenticate = { mutations.incrementAndGet() }, editProfile = { mutations.incrementAndGet() }, addProfile = { mutations.incrementAndGet() },
@@ -314,18 +314,32 @@ class MobileSettingsDeviceTest {
         await("Enlarged-font playback page opens") { button("Playback engine") != null }
         assertFitsPane("Playback engine")
         tap("Playback engine")
-        await("Enlarged-font picker exposes Cancel") { button("Cancel") != null }
-        assertFitsPane("Cancel")
+        await("Enlarged-font picker exposes Close") { button("Close Playback engine") != null }
+        assertFitsPane("Close Playback engine")
         screenshot("settings-mobile-320-large-font-picker.png")
-        tap("Cancel")
-        await("Cancelling the picker returns to Playback") { button("Playback engine") != null && button("Cancel") == null }
+        tap("Close Playback engine")
+        await("Cancelling the picker returns to Playback") { button("Playback engine") != null && button("Close Playback engine") == null }
         key(KeyEvent.KEYCODE_BACK)
         await("Back returns to the enlarged-font menu") { categoryIndexVisible() }
         assertFalse(closed.get())
         assertEquals(0, mutations.get())
     }
 
-    @Test fun torrentioIsTheOnlyStremioSetupShownInSettings() = fixture(360) { closed, mutations ->
+    private fun torrentViewer() = kotlinx.coroutines.runBlocking {
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val users = com.nikhil.niktv.data.UserSyncStore.get(context)
+        val account = "8" + SystemClock.uptimeMillis()
+        users.selectAccount(account)
+        val profile = users.createProfile("Settings fixture")
+        users.setProfileEnabled(profile.id, true)
+        val viewer = com.nikhil.niktv.data.UserScope(account, profile.id)
+        val access = com.nikhil.niktv.data.ProfilePortalAccess
+        access.setAllowed(context, viewer, access.TORRENTS, true)
+        check(access.TORRENTS !in access.hidden(context, viewer))
+        viewer
+    }
+    @Test fun torrentioIsTheOnlyStremioSetupShownInSettings() = fixture(360, owner = torrentViewer()) { closed, mutations ->
         fun open(label: String) {
             await("Available $label") { button(label) != null }
             button(label)!!.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
@@ -368,11 +382,11 @@ class MobileSettingsDeviceTest {
         await("Landscape phone Playback opens") { button("Playback engine") != null }
         assertFitsPane("Playback engine")
         tap("Playback engine")
-        await("Short landscape picker keeps Cancel reachable") { button("Cancel") != null }
-        assertFitsPane("Cancel")
+        await("Short landscape picker keeps Close reachable") { button("Close Playback engine") != null }
+        assertFitsPane("Close Playback engine")
         screenshot("settings-mobile-640x360-picker.png")
-        tap("Cancel")
-        await("Landscape picker closes") { button("Playback engine") != null && button("Cancel") == null }
+        tap("Close Playback engine")
+        await("Landscape picker closes") { button("Playback engine") != null && button("Close Playback engine") == null }
         key(KeyEvent.KEYCODE_BACK)
         await("Landscape Back closes the root settings page") { closed.get() }
         assertEquals(0, mutations.get())

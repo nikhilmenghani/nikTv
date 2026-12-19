@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -38,6 +39,48 @@ class TileActionSheetDeviceTest {
             Thread.sleep(50)
         }
         fail("Sheet did not reach the expected state")
+    }
+    @Test fun continueWatchingLongTitleAndActionsWrapWithoutClipping() = checkLongTitle(false)
+    @Test fun movieBoxResultKeepsTheFullTitleAndYear() = checkLongTitle(true)
+
+    private fun checkLongTitle(catalogue: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        check(ins.targetContext.packageName.endsWith(".regression"))
+        val title = "Mission: Impossible – Dead Reckoning Part One · Behind the Scenes and Extended Interviews"
+        val action = if (catalogue) "2023 · Movie" else "Remove from Continue Watching"
+        val host = ins.startActivitySync(Intent(ins.targetContext, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                if (catalogue) {
+                    val item = com.nikhil.niktv.data.MovieBoxCatalogueItem("fixture", title, 2023, false)
+                    MovieBoxCatalogueSheet(MovieBoxCatalogueState("Mission", items = listOf(item)), {}, {}, {})
+                } else TileActionSheet(title, {}) {
+                    TileSheetAction(action, Icons.Default.Info) {}
+                    repeat(12) { TileSheetAction("Media option $it", Icons.Default.Info) {} }
+                }
+            } } }
+            await { find(action) != null && find(title) != null }
+            Thread.sleep(650)
+            NavigationAuditEvidence.capture(if (catalogue) "catalogue-long-title" else "continue-long-title")
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            ins.runOnMainSync {
+                fun visit(view: android.view.View) {
+                    if (view is androidx.compose.ui.platform.ViewRootForTest && view.hasWindowFocus()) {
+                        view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).forEach { node ->
+                            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                        }
+                    }
+                    if (view is android.view.ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+                }
+                android.view.inspector.WindowInspector.getGlobalWindowViews().forEach(::visit)
+            }
+            for (label in listOf(title, action)) {
+                val layout = layouts.first { it.layoutInput.text.text == label }
+                assertFalse("Clipped text: $label", layout.multiParagraph.height > layout.size.height + 1f ||
+                    (0 until layout.lineCount).any { layout.isLineEllipsized(it) || layout.getLineRight(it) > layout.size.width + 1f })
+            }
+        } finally { ins.runOnMainSync { host.finish() } }
     }
     @Test fun dpadScrollsActionsWithoutDraggingSheetAndRowsKeepEqualHeights() {
         check(ins.targetContext.packageName.endsWith(".regression"))

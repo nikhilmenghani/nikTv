@@ -17,7 +17,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import com.nikhil.niktv.data.MovieBoxCatalogueItem
 
@@ -45,14 +44,14 @@ internal fun MovieBoxCatalogueSheet(state: MovieBoxCatalogueState, close: () -> 
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(state.items, key = { it.id }) { item ->
                     var focused by remember { mutableStateOf(false) }
-                    Surface(onClick = { choose(item) }, modifier = Modifier.fillMaxWidth().height(88.dp)
+                    Surface(onClick = { choose(item) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)
                         .onFocusChanged { focused = it.isFocused }, shape = RoundedCornerShape(10.dp),
                         color = Color(0xFF272D39), border = BorderStroke(if (focused) 2.dp else 1.dp,
                             if (focused) Color.White else Color(0xFF414B5D))) {
                         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (item.poster != null) AsyncImage(item.poster, null, Modifier.width(48.dp).fillMaxHeight(), contentScale = ContentScale.Crop)
+                            if (item.poster != null) AsyncImage(item.poster, null, Modifier.size(48.dp, 76.dp), contentScale = ContentScale.Crop)
                             Column(Modifier.weight(1f)) {
-                                Text(item.title, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(item.title, fontSize = 14.sp, lineHeight = 18.sp)
                                 Text(listOfNotNull(item.year?.toString(), if (item.series) "Series" else "Movie").joinToString(" · "),
                                     fontSize = 12.sp, color = Color.LightGray)
                             }

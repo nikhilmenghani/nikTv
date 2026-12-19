@@ -906,8 +906,10 @@ internal fun UserProfilesScreen(
         val count = profiles.size.coerceAtLeast(1)
         val rows = (count + capacity - 1) / capacity
         val columns = (count + rows - 1) / rows
-        val tileWidth = minOf((maxWidth - 32.dp + gap) / columns - gap,
+        val cellWidth = (maxWidth - 32.dp + gap) / columns - gap
+        val avatarSize = minOf(cellWidth,
             if (shortWide) 80.dp else if (wide) 104.dp else 88.dp)
+        val tileWidth = if (wide) avatarSize else minOf(cellWidth, 200.dp)
         val compact = maxHeight < 460.dp
         val downloadsFocus = remember { FocusRequester() }
         val syncFocus = remember { FocusRequester() }
@@ -945,7 +947,7 @@ internal fun UserProfilesScreen(
                                         index * 2 > row.lastIndex || state.syncing -> settingsFocus
                                         else -> syncFocus
                                     }
-                                    UserProfileTile(profile, tileWidth, selected = profile.id == selectedProfileId,
+                                    UserProfileTile(profile, tileWidth, avatarSize, selected = profile.id == selectedProfileId,
                                         modifier = Modifier.then(if (profile.id == preferred) Modifier.focusRequester(first) else Modifier)
                                             .then(if (rowIndex == rows - 1) Modifier.focusProperties { down = target } else Modifier),
                                         select = { onSelect(profile) },
@@ -1068,7 +1070,7 @@ private fun ProfileChooserAction(label: String, icon: ImageVector, onClick: () -
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean, modifier: Modifier,
+private fun UserProfileTile(profile: UserProfile?, width: Dp, avatarSize: Dp, selected: Boolean, modifier: Modifier,
     select: () -> Unit, manage: (Long?) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     var activationDownTime by remember { mutableStateOf<Long?>(null) }
@@ -1140,7 +1142,7 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
             role = Role.Button, onClickLabel = label, onClick = select,
             onLongClickLabel = profile?.let { "Manage ${it.name}" }, onLongClick = profile?.let { { manage(activationDownTime) } }),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(width).graphicsLayer { scaleX = scale; scaleY = scale }
+        Box(Modifier.size(avatarSize).graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (pressed) Modifier.shadow(8.dp, shape, clip = false) else Modifier)
             .border(if (focused || selected) 2.dp else 1.dp,
             if (focused || selected) Color.White else Color(0xFF343842), shape)
@@ -1149,7 +1151,7 @@ private fun UserProfileTile(profile: UserProfile?, width: Dp, selected: Boolean,
                 listOf(Color.White.copy(alpha = .09f), Color.Black.copy(alpha = .14f))), shape))
             if (pressed) Box(Modifier.matchParentSize().background(Color.White.copy(alpha = .08f), shape))
             Text(profile?.avatar?.ifBlank { profile.name.take(1).uppercase() } ?: "+", color = Color.White,
-                fontSize = (width.value * if (profile == null) .5f else .42f).sp, fontWeight = FontWeight.Bold,
+                fontSize = (avatarSize.value * if (profile == null) .5f else .42f).sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (selected) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
                 .background(Color(0xFFE50925), CircleShape), contentAlignment = Alignment.Center) {

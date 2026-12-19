@@ -76,7 +76,8 @@ class MatchNavigationAuditDeviceTest {
                         uiMode = (uiMode and Configuration.UI_MODE_TYPE_MASK.inv()) or Configuration.UI_MODE_TYPE_NORMAL }
                 }
                 BackHandler { closed.set(true) }
-                CompositionLocalProvider(LocalConfiguration provides config) {
+                CompositionLocalProvider(LocalConfiguration provides config,
+                    LocalSelectedUserProfile provides com.nikhil.niktv.data.UserProfile("match-fixture", "Match navigation")) {
                     Box(Modifier.then(if (phone) Modifier.widthIn(max = 360.dp) else Modifier).fillMaxHeight()) {
                         DiscoveryMatchScreen(current.value, { closed.set(true) }, {}, {},
                             { chosen.set("movie:${it.id}") }, { chosen.set("series:${it.id}") })

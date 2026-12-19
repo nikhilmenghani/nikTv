@@ -92,7 +92,7 @@ class CompactPlayerChoiceSheetsDeviceTest {
         } } }
         await("Speed enters selected preset") { focused("1×") }
         val density = host.resources.displayMetrics.density
-        val initial = bounds("1×")
+        val initial = UiGeometrySettler.stableBounds(ins, host, { bounds("1×") })
         assertTrue("Speed presets are compact", initial.height() <= 48 * density + 1)
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         await("Adjacent speed remains reachable") { focused("1.25×") }
@@ -123,7 +123,8 @@ class CompactPlayerChoiceSheetsDeviceTest {
         } } }
         await("Off is initially focused") { focused("Off") }
         val density = host.resources.displayMetrics.density
-        assertTrue("Off is content sized", bounds("Off").width() <= 132 * density)
+        val off = UiGeometrySettler.stableBounds(ins, host, { bounds("Off") })
+        assertTrue("Off is content sized", off.width() <= 132 * density)
         key(KeyEvent.KEYCODE_DPAD_UP)
         await("Up reaches Online") { focused("Find subtitles online") }
         val online = bounds("Find subtitles online")
