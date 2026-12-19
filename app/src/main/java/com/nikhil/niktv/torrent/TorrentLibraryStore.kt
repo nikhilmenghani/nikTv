@@ -27,7 +27,9 @@ internal data class TorrentLibraryEntry(
     val season: Int? = null, val episode: Int? = null, val episodeName: String? = null,
     val episodeAirDate: String? = null, val episodeStill: String? = null,
     val infoHash: String? = null, val fileName: String? = null, val sizeBytes: Long? = null,
-    val positionMillis: Long = 0, val durationMillis: Long = 0, val updatedAt: Long = System.currentTimeMillis()
+    val positionMillis: Long = 0, val durationMillis: Long = 0,
+    // A missing legacy timestamp must never make an old entry newer on each read.
+    val updatedAt: Long = 0L
 ) {
     val card: DiscoveryCard? get() = tmdbId?.takeIf { it > 0 }?.let {
         DiscoveryCard(it, series, title, overview, poster, backdrop, date)
@@ -65,7 +67,7 @@ internal fun torrentLibraryEntry(card: DiscoveryCard? = null, episode: TmdbEpiso
     TorrentLibraryEntry(torrentLibraryKey(card?.id, card?.series == true, infoHash, card?.title ?: titleFallback, file?.name, file?.sizeBytes),
         card?.id, card?.title ?: titleFallback, card?.series == true, card?.date, card?.poster, card?.backdrop, card?.overview,
         episode?.seasonNumber, episode?.episodeNumber, episode?.name, episode?.airDate, episode?.stillUrl,
-        infoHash, file?.name, file?.sizeBytes, positionMillis, durationMillis).portable()
+        infoHash, file?.name, file?.sizeBytes, positionMillis, durationMillis, updatedAt = System.currentTimeMillis()).portable()
 
 /** Each title has independent progress/save keys, so GitHub merges cannot replace an entire shelf. */
 internal object TorrentLibraryStore {

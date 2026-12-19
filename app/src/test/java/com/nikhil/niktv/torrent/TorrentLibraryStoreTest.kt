@@ -73,6 +73,24 @@ class TorrentLibraryStoreTest {
         assertNull(library().continueWatching.single().infoHash)
     }
 
+    @Test fun missingPlaybackTimestampCannotMakeAnOldTorrentNewerThanItsReplacement() = runBlocking {
+        val saved = torrentLibraryEntry(movie(), null, TorrentVideoFile(0, "film.mkv", 90000),
+            "a".repeat(40), 25000, 80000)
+        assertTrue(saved.updatedAt > 0L)
+        TorrentLibraryStore.progress(context, family(), saved)
+        val prefs = UserProfilePreferences.get(context, "torrent_library_v1", owner = family())
+        val key = "progress:${saved.key}"
+        val row = Json.parseToJsonElement(prefs.getString(key, null)!!).jsonObject
+        assertTrue(prefs.edit().putString(key, JsonObject(row - "updatedAt").toString()).commit())
+        assertEquals(0L, library().continueWatching.single().updatedAt)
+
+        TorrentLibraryStore.progress(context, family(), saved.copy(infoHash = null, fileName = null,
+            sizeBytes = null, updatedAt = 101L))
+        val replacement = library().continueWatching.single()
+        assertEquals(101L, replacement.updatedAt)
+        assertNull(replacement.infoHash)
+    }
+
     @Test fun completedEpisodesStayRecordedAndOlderCallbacksCannotResurrectThem() = runBlocking {
         val show = movie().copy(series = true)
         val first = torrentLibraryEntry(show, TmdbEpisode(1, 5000, "Episode 5000", null, "2026-01-01", null),
