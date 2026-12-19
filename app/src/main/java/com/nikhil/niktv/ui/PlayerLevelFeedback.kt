@@ -7,12 +7,39 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+// Identity matters: a new swipe at the same clamped value can arrive between
+// clearing the old event and the next frame. It still needs its own timeout.
+internal class PlayerLevelEvent(val brightness: Boolean, val level: Float)
+
+internal class PlayerLevelState {
+    var event by mutableStateOf<PlayerLevelEvent?>(null)
+        private set
+
+    fun show(brightness: Boolean, level: Float) { event = PlayerLevelEvent(brightness, level) }
+    fun clear() { event = null }
+}
+
+@Composable
+internal fun rememberPlayerLevels(attemptId: String): State<PlayerLevelState> {
+    val levels = remember(attemptId) { PlayerLevelState() }
+    val current = levels.event
+    LaunchedEffect(current) {
+        if (current != null) {
+            delay(800)
+            if (levels.event === current) levels.clear()
+        }
+    }
+    // The AndroidView touch listener can outlive the current media item.
+    return rememberUpdatedState(levels)
+}
 
 /** Explicit foreground colours also work when hosted outside the main app Surface. */
 @Composable

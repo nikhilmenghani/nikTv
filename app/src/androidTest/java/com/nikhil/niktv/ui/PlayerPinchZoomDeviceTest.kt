@@ -161,7 +161,7 @@ class PlayerPinchZoomDeviceTest {
     @Test fun iptvPinchIsOptInAndDoesNotLeakAcrossViewers() = checkPlayer(false)
     @Test fun sportsPinchIsOptInAndDoesNotLeakAcrossViewers() = checkPlayer(true)
 
-    private fun checkSwipes(sports: Boolean, engine: PlaybackEngine, easy: Boolean = false) = fixture { host, first, second ->
+    private fun checkSwipes(sports: Boolean, engine: PlaybackEngine, easy: Boolean = false, levelsOnly: Boolean = false) = fixture { host, first, second ->
         PlaybackEngineFixtureTest().FixtureServer().use { server ->
             val queue = (1..3).map { MediaItem("swipe-$it", "Swipe item $it", null, null) }
             val media = mutableStateOf(PlayingMedia(queue.first(), "${server.base}/movie.mp4", CatalogType.MOVIES,
@@ -181,7 +181,7 @@ class PlayerPinchZoomDeviceTest {
                 }
                 return visit(ins.uiAutomation.rootInActiveWindow)
             }
-            fun swipe(x: Float) {
+            fun swipe(x: Float, downward: Boolean = false, cancel: Boolean = false) {
                 ins.setInTouchMode(true)
                 val metrics = host.resources.displayMetrics
                 val down = SystemClock.uptimeMillis()
@@ -189,9 +189,10 @@ class PlayerPinchZoomDeviceTest {
                     val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, metrics.widthPixels * x, metrics.heightPixels * y, 0)
                     try { ins.sendPointerSync(e) } finally { e.recycle() }
                 }
-                send(MotionEvent.ACTION_DOWN, .70f)
-                for (i in 1..10) { SystemClock.sleep(20); send(MotionEvent.ACTION_MOVE, .70f - i * .04f) }
-                send(MotionEvent.ACTION_UP, .30f)
+                fun y(i: Int) = if (downward) .30f + i * .04f else .70f - i * .04f
+                send(MotionEvent.ACTION_DOWN, y(0))
+                for (i in 1..10) { SystemClock.sleep(20); send(MotionEvent.ACTION_MOVE, y(i)) }
+                send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, y(10))
                 ins.waitForIdleSync()
             }
             fun queueOpen() = if (easy) label("Close") != null && label("Swipe item 3") != null else label("Choose what to play") != null
@@ -205,6 +206,27 @@ class PlayerPinchZoomDeviceTest {
                         playbackEngine = engine, startFullscreen = true, onVideoFrameRendered = { frames.incrementAndGet() })
                 } } } }
                 await("$engine silent player renders") { frames.get() > 0 && host.hasWindowFocus() }
+                if (levelsOnly) {
+                    runBlocking {
+                        PlayerGesturePreferences.setSwipe(context, first, PlayerSwipeGesture.BRIGHTNESS, true)
+                        PlayerGesturePreferences.setSwipe(context, first, PlayerSwipeGesture.VOLUME, true)
+                    }
+                    await("Both gestures enabled") { observed.get().brightness && observed.get().volume }
+                    for ((x, name) in listOf(.9f to "Volume", .1f to "Brightness")) {
+                        // Move down twice so repeated events clamp to the same minimum.
+                        repeat(2) {
+                            swipe(x, downward = true)
+                            await("$name appeared") { label(name) != null }
+                            SystemClock.sleep(520)
+                        }
+                        SystemClock.sleep(650)
+                        assertNull("$name disappeared after the last event", label(name))
+                        swipe(x, downward = true, cancel = true)
+                        SystemClock.sleep(150)
+                        assertNull("$name cleared on cancellation", label(name))
+                    }
+                    return@use
+                }
                 val brightness = host.window.attributes.screenBrightness
                 val volume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
                 swipe(.1f); swipe(.9f); swipe(.5f)
@@ -240,6 +262,11 @@ class PlayerPinchZoomDeviceTest {
             }
         }
     }
+    @Test fun repeatedAndCancelledLevelSwipesDismiss() {
+        for (sports in listOf(false, true)) for (engine in listOf(PlaybackEngine.MEDIA3, PlaybackEngine.VLC))
+            checkSwipes(sports, engine, easy = !sports, levelsOnly = true)
+    }
+
     @Test fun iptvSwipesAreIndependentAndProfileScoped() = checkSwipes(false, PlaybackEngine.MEDIA3)
     @Test fun sportsSwipesAreIndependentAndProfileScoped() = checkSwipes(true, PlaybackEngine.MEDIA3)
     @Test fun vlcIptvSwipesUseTheSameProfilePolicy() = checkSwipes(false, PlaybackEngine.VLC)

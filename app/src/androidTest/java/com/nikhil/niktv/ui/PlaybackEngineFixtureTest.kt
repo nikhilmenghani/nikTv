@@ -985,6 +985,7 @@ class PlaybackEngineFixtureTest {
         @Volatile var requiredHeaders: Map<String, String> = emptyMap()
         @Volatile var beforeResponse: ((String) -> Unit)? = null
         @Volatile var beforeBody: ((String) -> Unit)? = null
+        @Volatile var trickleBody: () -> Boolean = { false }
         val rejected = AtomicInteger()
         var missingOnce: String? = null
         val missing = AtomicInteger()
@@ -1023,7 +1024,14 @@ class PlaybackEngineFixtureTest {
                     out.write("HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\nContent-Type: $type\r\nConnection: close\r\n$extra\r\n".toByteArray())
                     if (!first.startsWith("HEAD")) {
                         beforeBody?.let { hook -> out.flush(); hook(path) }
-                        out.write(body)
+                        // Keep the original socket alive without delivering enough to decode a frame.
+                        if (trickleBody()) {
+                            for (byte in body) {
+                                out.write(byte.toInt())
+                                out.flush()
+                                Thread.sleep(500L)
+                            }
+                        } else out.write(body)
                     }
                     out.flush()
                 }

@@ -186,6 +186,7 @@ internal fun VlcPlayerScreen(
     onFullscreenChanged: ((Boolean) -> Unit)? = null,
     moreOptionsOpen: Boolean = false,
     onMoreOptionsOpenChanged: (Boolean) -> Unit = {},
+    onStartupTimeout: (Long) -> Boolean = { false },
     onSelectPlayer: (PlaybackEngine, Long) -> Unit,
     configuredEngine: PlaybackEngine,
     focusPlayerSwitchOnEnter: Boolean = false,
@@ -268,7 +269,7 @@ internal fun VlcPlayerScreen(
     var autoPlayCancelled by remember(media.progressKey) { mutableStateOf(false) }
     var authorizationRecoveryRequested by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf(false) }
     var inPictureInPicture by remember { mutableStateOf(false) }
-    var gestureFeedback by remember(media.progressKey) { mutableStateOf<Pair<Boolean, Float>?>(null) }
+    val levels by rememberPlayerLevels(media.playbackAttemptId)
     val savedResizeMode = rememberVideoResizeMode()
     var resizePreview by remember(media.progressKey) { mutableStateOf<VideoResizeMode?>(null) }
     val resizeMode = resizePreview ?: savedResizeMode
@@ -468,6 +469,7 @@ internal fun VlcPlayerScreen(
     val vodRecovery = remember(media.progressKey, media.playbackAttemptId, media.url) {
         LiveStreamRecovery(stallTimeoutMillis = VLC_VIDEO_STALL_MILLIS)
     }
+    val currentStartupTimeout by rememberUpdatedState(onStartupTimeout)
     var channelHasPlayed by remember(media.progressKey) { mutableStateOf(false) }
     var session by remember(media.progressKey, media.url, media.playbackAttemptId, playbackOptions, nativeRetryGeneration) {
         mutableStateOf<VlcPlaybackSession?>(null)
@@ -483,13 +485,25 @@ internal fun VlcPlayerScreen(
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             session = created
             awaitCancellation()
-        } catch (_: kotlinx.coroutines.TimeoutCancellationException) { error = "The previous player is still closing. Retry or choose another player." }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            if (!playbackRequested || !currentStartupTimeout(requestedResumePosition))
+                error = "The previous player is still closing. Retry or choose another player."
+        }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { error = "VLC initialization failed. Retry or switch player." }
         finally { created?.close() }
     }
     val preparedSession = session
     if (preparedSession == null) {
+        val initOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        val initLifecycle by initOwner.lifecycle.currentStateFlow.collectAsState()
+        LaunchedEffect(media.playbackAttemptId, playbackRequested, initLifecycle) {
+            if (playbackRequested && initLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                delay(25_000)
+                if (session == null && error == null && !currentStartupTimeout(requestedResumePosition))
+                    error = "VLC initialization took too long. Retry or choose another player."
+            }
+        }
         BackHandler(onBack = onBack)
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (!playbackRequested) sourceStill.bitmap?.let { VlcRetainedStill(it, resizeMode) }
@@ -681,12 +695,6 @@ internal fun VlcPlayerScreen(
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
 
-    LaunchedEffect(gestureFeedback) {
-        if (gestureFeedback != null) {
-            delay(800)
-            gestureFeedback = null
-        }
-    }
 
     val pipActivity = activity as? MainActivity
     val pipAvailable = remember(context) {
@@ -718,7 +726,6 @@ internal fun VlcPlayerScreen(
     val currentSetQueueVisible by rememberUpdatedState<(Boolean) -> Unit> { queueVisible = it }
     val currentSetQueueRevealProgress by rememberUpdatedState<(Float) -> Unit> { queueRevealProgress = it }
     val currentSetQueueRevealDragging by rememberUpdatedState<(Boolean) -> Unit> { queueRevealDragging = it }
-    val currentSetGestureFeedback by rememberUpdatedState<(Pair<Boolean, Float>?) -> Unit> { gestureFeedback = it }
     val currentPlaybackRequested by rememberUpdatedState(playbackRequested)
     val currentSetPlaybackRequested by rememberUpdatedState<(Boolean) -> Unit> { requestPlayback(it) }
     val currentSkipMovie by rememberUpdatedState<(Long) -> Unit> { skipMovie(it) }
@@ -1005,17 +1012,6 @@ internal fun VlcPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, media.playbackAttemptId, playbackRequested) {
-        if (playbackRequested) {
-            delay(20_000L)
-            if (!torrentDownloadEnabled && com.nikhil.niktv.ui.vlcInitialStartupTimedOut(media.catalogType == CatalogType.LIVE_TV, channelHasPlayed, streamWasPlaying, playbackRequested, error != null)) {
-                buffering = false
-                error = "VLC did not start this source. Retry, switch player or choose another source."
-                controlsVisible = true
-            }
-        }
-    }
-
     if (onTerminalPlaybackFailure != null) {
         val lifecycleState by playbackLifecycleOwner.lifecycle.currentStateFlow.collectAsState()
         var reported by remember(player, media.playbackAttemptId) { mutableStateOf(false) }
@@ -1196,21 +1192,29 @@ internal fun VlcPlayerScreen(
 
     val torrentStartupProgress = LocalPlaybackDownloadProgress.current
     LaunchedEffect(player) {
+        // One foreground clock owns startup. Established live channels keep their reconnect policy.
+        val live = media.catalogType == CatalogType.LIVE_TV
+        val reconnect = live && channelHasPlayed
         val deadline = if (torrentDownloadEnabled) PlaybackStartupDeadline(100_000L, 600_000L)
-            else PlaybackStartupDeadline()
+            else PlaybackStartupDeadline(if (reconnect) 25_000L else 20_000L)
         while (!streamWasPlaying && error == null) {
-            val foreground = !tvBackgroundPolicy || playbackLifecycleOwner.lifecycle.currentState.isAtLeast(
+            val foreground = playbackLifecycleOwner.lifecycle.currentState.isAtLeast(
                 androidx.lifecycle.Lifecycle.State.STARTED)
             if (deadline.expired(android.os.SystemClock.elapsedRealtime(),
                     foreground && playbackRequested && focus.shouldPlay, streamWasPlaying,
                     torrentStartupProgress?.value?.downloadedBytes ?: 0L)) {
+                if (vlcInitialStartupTimedOut(live, channelHasPlayed, streamWasPlaying, playbackRequested, error != null) &&
+                    currentStartupTimeout(requestedResumePosition)) {
+                    preparedSession.retireAfterFailure()
+                    break
+                }
                 preparedSession.retireAfterFailure()
                 preparedSession.command { it.stop() }
                 streamTerminated = true
                 val reconnecting = media.catalogType == CatalogType.LIVE_TV && channelHasPlayed && !liveRecovery.exhausted
                 buffering = reconnecting
                 if (!reconnecting) {
-                    error = if (torrentDownloadEnabled) "Torrent startup timeout" else "The stream did not start within 25 seconds. Retry or switch player."
+                    error = if (torrentDownloadEnabled) "Torrent startup timeout" else "VLC did not start this source. Retry or switch player."
                     controlsVisible = true
                 }
                 break
@@ -1418,7 +1422,7 @@ internal fun VlcPlayerScreen(
                                         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).toInt(), 0)
                                     }
-                                    currentSetGestureFeedback(brightnessGesture to level)
+                                    levels.show(brightnessGesture, level)
                                 }
                             }
                             MotionEvent.ACTION_UP -> {
@@ -1469,7 +1473,11 @@ internal fun VlcPlayerScreen(
                                 queueSwipeTriggered = false
                                 tapCandidate = false
                             }
-                            MotionEvent.ACTION_CANCEL -> tapCandidate = false
+                            MotionEvent.ACTION_CANCEL -> {
+                                tapCandidate = false
+                                adjustingLevel = false
+                                levels.clear()
+                            }
                         }
                         true
                     }
@@ -2514,7 +2522,9 @@ internal fun VlcPlayerScreen(
                     )
             }
         }
-        gestureFeedback?.let { (isBrightness, level) ->
+        levels.event?.let { event ->
+            val isBrightness = event.brightness
+            val level = event.level
             Surface(
                 modifier = Modifier
                     .align(if (isBrightness) Alignment.CenterEnd else Alignment.CenterStart)

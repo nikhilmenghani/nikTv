@@ -435,7 +435,7 @@ fun PlayerScreen(
     var manualDecoderSession by remember(media.decoderSessionId) { mutableStateOf<String?>(null) }
     val activeDecoderSession = manualDecoderSession ?: media.decoderSessionId
     var sessionEngineOverride by remember(media.media.id) { mutableStateOf<PlaybackEngine?>(null) }
-    val containerPlayerFallback = remember(media.playbackAttemptId) { AutomaticContainerPlayerFallback() }
+    val engineFallback = remember(media.playbackAttemptId) { AutomaticPlayerFallback() }
     var playbackRequested by remember(media.progressKey, media.playbackAttemptId) { mutableStateOf(media.playWhenReady) }
     LaunchedEffect(media.playbackAttemptId, media.playWhenReady) {
         playbackRequested = media.playWhenReady
@@ -469,6 +469,17 @@ fun PlayerScreen(
         PlaybackEngine.EXOPLAYER -> PlaybackEngine.MEDIA3
         PlaybackEngine.AUTO -> if (videoDecoderMode != VideoDecoderMode.AUTO) PlaybackEngine.MEDIA3
             else PlaybackEngine.AUTO.resolvePlayerEngine(context, playbackScope, playbackDomain, media.catalogType == CatalogType.LIVE_TV)
+    }
+
+    fun canSwitchEngines() = !media.offlinePlayback && media.streamDrm == null && media.separateAudioUrl == null &&
+        playbackDataSourceFactory == null && vlcHeaderOptions(media.streamRequestHeaders) != null &&
+        alternateSourceSupportsVlc(media.alternateSource)
+    fun handleStartupTimeout(engine: PlaybackEngine, position: Long, hasPlayed: Boolean = false): Boolean {
+        val next = engineFallback.onTimeout(selectedPlayerChoice, engine, canSwitchEngines()) ?: return false
+        engineSwitchResumePosition = containerFallbackPosition(media.catalogType, position, engineSwitchResumePosition, hasPlayed)
+        sessionEngineOverride = next
+        android.util.Log.w("NikTvPlayback", "Auto startup timeout: $engine to $next")
+        return true
     }
 
     val requestedEngine = sessionEngineOverride ?: configuredEngine
@@ -535,6 +546,7 @@ fun PlayerScreen(
             onFullscreenChanged = onFullscreenChanged,
             moreOptionsOpen = moreOptionsOpen,
             onMoreOptionsOpenChanged = { moreOptionsOpen = it },
+            onStartupTimeout = { handleStartupTimeout(PlaybackEngine.VLC, it) },
             onSelectPlayer = { selectedEngine, position ->
                 restorePlayerSwitchFocus = true
                 selectedPlayerChoice = selectedEngine
@@ -571,7 +583,7 @@ fun PlayerScreen(
     LaunchedEffect(fullscreenOverride) {
         fullscreenOverride?.let { focusMode = it }
     }
-    var gestureFeedback by remember(media.progressKey) { mutableStateOf<Pair<Boolean, Float>?>(null) }
+    val levels by rememberPlayerLevels(media.playbackAttemptId)
     val savedResizeMode = rememberVideoResizeMode()
     var resizePreview by remember(media.progressKey) { mutableStateOf<VideoResizeMode?>(null) }
     val resizeMode = resizePreview ?: savedResizeMode
@@ -1383,12 +1395,13 @@ fun PlayerScreen(
                         }
                     }
 
+                    player === localPlayer && playbackRequested && httpStatus == null &&
+                        error.errorCode in setOf(PlaybackException.ERROR_CODE_TIMEOUT,
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) &&
+                        handleStartupTimeout(effectiveEngine, player.currentPosition, playbackHasBeenReady) -> Unit
+
                     player === localPlayer && effectiveEngine.isMedia3Player() &&
-                        containerPlayerFallback.claim(selectedPlayerChoice,
-                            !media.offlinePlayback && media.separateAudioUrl == null && media.streamDrm == null &&
-                            playbackDataSourceFactory == null &&
-                            vlcHeaderOptions(media.streamRequestHeaders) != null && alternateSourceSupportsVlc(media.alternateSource),
-                            error.errorCode, httpStatus) -> {
+                        engineFallback.claimContainer(selectedPlayerChoice, canSwitchEngines(), error.errorCode, httpStatus) -> {
                         // The same bytes may be supported by VLC even when Media3 cannot
                         // recognize their container. Keep Auto, URL, headers and pause intent.
                         engineSwitchResumePosition = containerFallbackPosition(media.catalogType,
@@ -1440,9 +1453,10 @@ fun PlayerScreen(
 
                     effectiveEngine.isMedia3Player() &&
                         media.separateAudioUrl == null && media.streamDrm == null &&
+                        player === localPlayer && httpStatus == null &&
                         automaticLivePlayerFallback(selectedPlayerChoice, media.catalogType == CatalogType.LIVE_TV,
                             playbackRequested, media.offlinePlayback, vlcHeaderOptions(media.streamRequestHeaders) != null,
-                            error.errorCode) -> {
+                            error.errorCode) && engineFallback.claimSwitch(selectedPlayerChoice, canSwitchEngines()) -> {
                         // One compatible-engine handoff for Auto. Retain the chosen preference,
                         // resolved URL, headers and queue; never retry an authorization failure here.
                         playbackError = null
@@ -1545,12 +1559,6 @@ fun PlayerScreen(
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    LaunchedEffect(gestureFeedback) {
-        if (gestureFeedback != null) {
-            delay(800)
-            gestureFeedback = null
-        }
-    }
 
     LaunchedEffect(player, media.progressKey) {
         var lastProgressSave = android.os.SystemClock.elapsedRealtime()
@@ -1629,6 +1637,7 @@ fun PlayerScreen(
                     playbackRequested && playbackLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
                         player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE,
                     playbackState == Player.STATE_READY)) {
+                if (player === localPlayer && handleStartupTimeout(effectiveEngine, player.currentPosition)) break
                 startupTimedOut = true
                 controlsVisible = true
                 if (onTerminalPlaybackFailure != null &&
@@ -2153,9 +2162,14 @@ fun PlayerScreen(
                                             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).toInt(), 0)
                                         }
-                                        gestureFeedback = brightnessGesture to level
+                                        levels.show(brightnessGesture, level)
                                     }
                                 }
+                            }
+                            MotionEvent.ACTION_CANCEL -> {
+                                tapCandidate = false
+                                adjustingLevel = false
+                                levels.clear()
                             }
                             MotionEvent.ACTION_UP -> {
                                 if (queueGestureOwned) {
@@ -3078,6 +3092,10 @@ fun PlayerScreen(
                     onPlaybackEngineChanged(selectedEngine)
                     (onManualRetry ?: onRetry)(playbackRestartPosition(media.catalogType, player.currentPosition))
                 } else if (selectedEngine != selectedPlayerChoice.pickerChoice()) {
+                    if (fromError && startupTimedOut) {
+                        playbackRequested = true
+                        onPlaybackIntentChanged(true)
+                    }
                     restorePlayerSwitchFocus = true
                     selectedPlayerChoice = selectedEngine
                     modeFeedback = "Player · ${selectedEngine.playerChoiceLabel()}"
@@ -3218,7 +3236,9 @@ fun PlayerScreen(
                     )
             }
         }
-        gestureFeedback?.let { (isBrightness, level) ->
+        levels.event?.let { event ->
+            val isBrightness = event.brightness
+            val level = event.level
             PlayerLevelFeedback(isBrightness, level, compactPlayerSpacing,
                 Modifier.align(if (isBrightness) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = if (compactPlayerSpacing) 12.dp else 20.dp))
