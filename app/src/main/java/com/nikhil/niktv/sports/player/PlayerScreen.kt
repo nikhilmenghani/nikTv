@@ -715,6 +715,8 @@ fun PlayerScreen(
     var bufferingIndicatorVisible by remember(media.progressKey) { mutableStateOf(true) }
     var position by remember(media.progressKey) { mutableLongStateOf(0L) }
     var duration by remember(media.progressKey) { mutableLongStateOf(0L) }
+    val offlineTouch by rememberUpdatedState(remember(media.progressKey) { com.nikhil.niktv.ui.OfflineGestureFeedback() })
+    val draggingOffline = offlineTouch.preview != null || offlineTouch.scrubbing
     var videoDetails by remember(media.progressKey) { mutableStateOf("") }
     var playbackError by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf<String?>(null) }
     var decoderFailurePending by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf(false) }
@@ -1148,6 +1150,7 @@ fun PlayerScreen(
         seekPlaybackTo(target)
         buttonSeekRevision++
     }
+    val finishOfflineSeek by rememberUpdatedState<(Long) -> Unit> { seekPlaybackTo(it); buttonSeekRevision++ }
     val currentOfflineSkip by rememberUpdatedState<(Long) -> Unit> { delta ->
         // A tap can arrive on the first frame, before the progress ticker runs.
         if (duration <= 0L) duration = player.duration.coerceAtLeast(0L)
@@ -1692,6 +1695,7 @@ fun PlayerScreen(
         controlsFocused,
         dpadInteraction,
         isPlaying,
+        draggingOffline,
         controlsTimeoutSeconds,
         media.progressKey,
         embeddedMode,
@@ -1702,6 +1706,7 @@ fun PlayerScreen(
         moreOptionsOpen
     ) {
         val canAutoHide =
+            !draggingOffline &&
             controlsVisible &&
                 isPlaying &&
                 playbackError == null &&
@@ -2074,6 +2079,8 @@ fun PlayerScreen(
                         }
                         scaleDetector.onTouchEvent(event)
                         var panned = false
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) offlineTouch.cancel()
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
                                 val topSystemGestureInset =
@@ -2132,6 +2139,16 @@ fun PlayerScreen(
                                 val movement = Offset(event.x, event.y) - lastTouch
                                 if (movement.getDistance() > tapSlop) tapCandidate = false
                                 val queueSwipeDistance = gestureStartY - event.y
+                                if (media.offlinePlayback && !adjustingLevel && !gestureConsumed && videoScale <= 1f && player.isCurrentMediaItemSeekable &&
+                                    offlineTouch.drag(position, duration, event.x - gestureStartX, event.y - gestureStartY,
+                                        playerView.width, playerView.resources.displayMetrics.density, seekStepMs)) {
+                                    pendingSingleTap?.let(playerView::removeCallbacks)
+                                    pendingSingleTap = null
+                                    tapCandidate = false
+                                    queueGestureOwned = false
+                                    controlsVisible = true
+                                    return@setOnTouchListener true
+                                }
                                 if (queueGestureOwned) {
                                     val progress =
                                         (queueSwipeDistance / (playerView.height * 0.32f))
@@ -2177,6 +2194,10 @@ fun PlayerScreen(
                                 levels.clear()
                             }
                             MotionEvent.ACTION_UP -> {
+                                if (offlineTouch.finish(finishOfflineSeek)) {
+                                    dpadInteraction++
+                                    return@setOnTouchListener true
+                                }
                                 if (queueGestureOwned) {
                                     queueRevealDragging = false
                                     if (queueRevealProgress >= 0.18f) {
@@ -2192,12 +2213,14 @@ fun PlayerScreen(
                                     com.nikhil.niktv.ui.offlineSwipeDirection(event.x - gestureStartX, event.y - gestureStartY, playerView.resources.displayMetrics.density)
                                 else 0
                                 if (offlineSwipe != 0) {
+                                    controlsVisible = true
                                     pendingSingleTap?.let(playerView::removeCallbacks)
                                     pendingSingleTap = null
                                     currentOfflineSkip(offlineSwipe * seekStepMs)
                                     return@setOnTouchListener true
                                 }
                                 if (tapCandidate && !gestureConsumed && !adjustingLevel && !scaleDetector.isInProgress) {
+                                    if (media.offlinePlayback) offlineTouch.ripple(event.x, event.y)
                                     if (media.offlinePlayback && com.nikhil.niktv.ui.offlineTapSide(event.x, playerView.width) == 0) {
                                         pendingSingleTap?.let(playerView::removeCallbacks)
                                         pendingSingleTap = null
@@ -2215,6 +2238,7 @@ fun PlayerScreen(
                                         pendingSingleTap?.let(playerView::removeCallbacks)
                                         pendingSingleTap = null
                                         if (media.offlinePlayback) {
+                                            controlsVisible = true
                                             currentOfflineSkip(if (tappedOnRight) seekStepMs else -seekStepMs)
                                             return@setOnTouchListener true
                                         }
@@ -2710,7 +2734,8 @@ fun PlayerScreen(
                                 mediaKey = "${media.progressKey}:${media.playbackAttemptId}",
                                 active = controlsVisible || (!focusMode && !embeddedMode),
                                 commitOnRelease = com.nikhil.niktv.ui.localPlaybackSource(media.url, media.offlinePlayback),
-                                position = position,
+                                position = offlineTouch.preview ?: position,
+                                offlineFeedback = offlineTouch.takeIf { media.offlinePlayback },
                                 duration = duration,
                                 externalSeekRevision = buttonSeekRevision,
                                 bufferedPosition = bufferedPosition.takeIf { liveWindowSeekingAvailable },
@@ -3249,6 +3274,7 @@ fun PlayerScreen(
                     )
             }
         }
+        if (media.offlinePlayback) offlineTouch.Overlay()
         levels.event?.let { event ->
             val isBrightness = event.brightness
             val level = event.level
@@ -3936,10 +3962,11 @@ internal fun PlaybackProgressBar(
     position: Long, duration: Long, onSeek: (Long) -> Unit, mediaKey: String,
     compact: Boolean = false, active: Boolean = true, modifier: Modifier = Modifier,
     bufferedPosition: Long? = null, commitOnRelease: Boolean = false,
-    externalSeekRevision: Int = 0
+    externalSeekRevision: Int = 0,
+    offlineFeedback: com.nikhil.niktv.ui.OfflineGestureFeedback? = null
 ) = com.nikhil.niktv.ui.PlaybackProgressBar(
     position, duration, onSeek, mediaKey, compact, active, modifier,
-    commitOnRelease, bufferedPosition, externalSeekRevision
+    commitOnRelease, bufferedPosition, externalSeekRevision, offlineFeedback
 )
 
 private fun Throwable.causeSequence(): Sequence<Throwable> = generateSequence(this) { it.cause }

@@ -61,7 +61,7 @@ internal data class TorrentHomeFocus(
 private data class HomeTile(val key: String, val title: String, val artwork: String?, val subtitle: String = "",
     val visible: (() -> Unit)? = null, val progress: Float? = null, val badge: String? = null,
     val longClick: (() -> Unit)? = null, val card: DiscoveryCard? = null,
-    val artworkPending: Boolean = false, val open: () -> Unit)
+    val artworkPending: Boolean = false, val easySubtitle: String = subtitle, val open: () -> Unit)
 private data class HomeRail(val key: String, val title: String, val entries: List<HomeTile>, val loading: Boolean,
     val error: String?, val load: () -> Unit, val viewAll: (() -> Unit)? = null, val square: Boolean = false) {
     val viewAllKey: String get() = "home:$key:all"
@@ -119,7 +119,7 @@ internal fun TorrentHomeContent(state: TorrentHomeState, library: TorrentLibrary
             entries.take(10).map { entry ->
                 val key = "home:continue:${entry.key}"
                 HomeTile(key, entry.title, entry.poster ?: entry.backdrop ?: entry.episodeStill,
-                    entry.subtitle, progress = entry.progress, badge = entry.episodeBadge(),
+                    entry.subtitle, progress = entry.progress, badge = entry.episodeBadge(), easySubtitle = entry.easySubtitle,
                     longClick = { actions.libraryOptions(entry, key) }, card = entry.card,
                     open = { actions.resumeLibrary(entry, key) })
             }, false, null, {}, viewAll = if (entries.size > 10) ({
@@ -330,7 +330,7 @@ private fun EasyTorrentFeed(rows: List<HomeRail>, focus: TorrentHomeFocus, retur
             items(row.entries, key = { it.key }) { tile ->
                 LaunchedEffect(tile.key) { tile.visible?.invoke() }
                 val media = tile.card?.media ?: com.nikhil.niktv.model.MediaItem(tile.key, tile.title, tile.artwork, null)
-                EasyBrowseTile(EasyBrowseEntry(tile.key, tile.title, Icons.Default.PlayArrow, tile.subtitle,
+                EasyBrowseTile(EasyBrowseEntry(tile.key, tile.title, Icons.Default.PlayArrow, tile.easySubtitle,
                     opensList = row.key != "continue", progress = tile.progress, status = tile.badge,
                     kindLabel = tile.card?.let { if (it.series) "Series" else "Movie" },
                     artwork = media, logoArtwork = row.square), tile.open,
@@ -339,7 +339,7 @@ private fun EasyTorrentFeed(rows: List<HomeRail>, focus: TorrentHomeFocus, retur
             row.viewAll?.let { open ->
                 item(row.viewAllKey) {
                     EasyBrowseTile(EasyBrowseEntry(row.viewAllKey, "View all", Icons.Default.ViewList, row.title,
-                        opensList = true), open, focus.modifier(row.viewAllKey))
+                        opensList = true, alignWithPoster = true), open, focus.modifier(row.viewAllKey))
                 }
             }
         }

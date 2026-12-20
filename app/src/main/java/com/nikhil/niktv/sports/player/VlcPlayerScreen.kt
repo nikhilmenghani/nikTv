@@ -222,6 +222,8 @@ internal fun VlcPlayerScreen(
     var buffering by remember(media.progressKey) { mutableStateOf(true) }
     var position by remember(media.progressKey) { mutableLongStateOf(initialResumePosition) }
     var duration by remember(media.progressKey) { mutableLongStateOf(0L) }
+    val offlineTouch by rememberUpdatedState(remember(media.progressKey) { com.nikhil.niktv.ui.OfflineGestureFeedback() })
+    val draggingOffline = offlineTouch.preview != null || offlineTouch.scrubbing
     var nativeRetryPosition by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf<Long?>(null) }
     var nativeRetryGeneration by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableIntStateOf(0) }
     val requestedResumePosition = nativeRetryPosition ?: initialResumePosition
@@ -702,6 +704,7 @@ internal fun VlcPlayerScreen(
     val currentPlaybackRequested by rememberUpdatedState(playbackRequested)
     val currentSetPlaybackRequested by rememberUpdatedState<(Boolean) -> Unit> { requestPlayback(it) }
     val currentSkipMovie by rememberUpdatedState<(Long) -> Unit> { skipMovie(it) }
+    val finishOfflineSeek by rememberUpdatedState<(Long) -> Unit> { seekMovieTo(it, external = true) }
     val currentSeekable by rememberUpdatedState(seekable)
     val currentCatalogType by rememberUpdatedState(media.catalogType)
 
@@ -741,7 +744,8 @@ internal fun VlcPlayerScreen(
             controlsFocused = false
         }
     }
-    LaunchedEffect(controlsVisible, controlsFocused, dpadInteraction, playing, controlsTimeoutSeconds, media.progressKey, queueVisible, pictureEditorVisible, playerOptionsOpen, programmeGuideOpen, moreOptionsOpen) {
+    LaunchedEffect(controlsVisible, draggingOffline, controlsFocused, dpadInteraction, playing, controlsTimeoutSeconds, media.progressKey, queueVisible, pictureEditorVisible, playerOptionsOpen, programmeGuideOpen, moreOptionsOpen) {
+        if (draggingOffline) return@LaunchedEffect
         if (
             controlsVisible &&
             playing &&
@@ -1278,6 +1282,8 @@ internal fun VlcPlayerScreen(
                             queueRevealDragging = false
                             queueRevealProgress = 0f
                         }
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) offlineTouch.cancel()
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN -> {
                                 val topSystemGestureInset =
@@ -1334,6 +1340,16 @@ internal fun VlcPlayerScreen(
                             }
                             MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
                                 val deltaY = gestureStartY - event.y
+                                if (media.offlinePlayback && !adjustingLevel && currentSeekable && !queueSwipeTriggered &&
+                                    offlineTouch.drag(position, duration, event.x - gestureStartX, event.y - gestureStartY,
+                                        layout.width, layout.resources.displayMetrics.density, seekStepMs)) {
+                                    pendingSingleTap?.let(layout::removeCallbacks)
+                                    pendingSingleTap = null
+                                    tapCandidate = false
+                                    queueGestureOwned = false
+                                    currentSetControlsVisible(true)
+                                    return@setOnTouchListener true
+                                }
                                 if (
                                     kotlin.math.abs(event.x - gestureStartX) > tapSlop ||
                                     kotlin.math.abs(event.y - gestureStartY) > tapSlop
@@ -1372,6 +1388,10 @@ internal fun VlcPlayerScreen(
                                 }
                             }
                             MotionEvent.ACTION_UP -> {
+                                if (offlineTouch.finish(finishOfflineSeek)) {
+                                    currentRegisterInteraction()
+                                    return@setOnTouchListener true
+                                }
                                 if (queueGestureOwned) {
                                     currentSetQueueRevealDragging(false)
                                     if (currentQueueRevealProgress >= 0.18f) {
@@ -1387,12 +1407,14 @@ internal fun VlcPlayerScreen(
                                     com.nikhil.niktv.ui.offlineSwipeDirection(event.x - gestureStartX, event.y - gestureStartY, layout.resources.displayMetrics.density)
                                 else 0
                                 if (offlineSwipe != 0) {
+                                    currentSetControlsVisible(true)
                                     pendingSingleTap?.let(layout::removeCallbacks)
                                     pendingSingleTap = null
                                     if (currentSeekable) currentSkipMovie(offlineSwipe * seekStepMs)
                                     return@setOnTouchListener true
                                 }
                                 if (!adjustingLevel && !queueSwipeTriggered && tapCandidate) {
+                                    if (media.offlinePlayback) offlineTouch.ripple(event.x, event.y)
                                     if (media.offlinePlayback && com.nikhil.niktv.ui.offlineTapSide(event.x, layout.width) == 0) {
                                         pendingSingleTap?.let(layout::removeCallbacks)
                                         pendingSingleTap = null
@@ -1410,6 +1432,7 @@ internal fun VlcPlayerScreen(
                                         pendingSingleTap?.let(layout::removeCallbacks)
                                         pendingSingleTap = null
                                         if (media.offlinePlayback) {
+                                            currentSetControlsVisible(true)
                                             if (currentSeekable) currentSkipMovie(if (tappedOnRight) seekStepMs else -seekStepMs)
                                             return@setOnTouchListener true
                                         }
@@ -1965,7 +1988,8 @@ internal fun VlcPlayerScreen(
                                 mediaKey = "${media.progressKey}:${media.playbackAttemptId}",
                                 active = controlsVisible || (!focusMode && !embeddedMode),
                                 commitOnRelease = com.nikhil.niktv.ui.localPlaybackSource(media.url, media.offlinePlayback),
-                                position = position,
+                                position = offlineTouch.preview ?: position,
+                                offlineFeedback = offlineTouch.takeIf { media.offlinePlayback },
                                 duration = duration,
                                 externalSeekRevision = buttonSeekRevision,
                                 onSeek = {
@@ -2406,6 +2430,7 @@ internal fun VlcPlayerScreen(
                     )
             }
         }
+        if (media.offlinePlayback) offlineTouch.Overlay()
         levels.event?.let { event ->
             val isBrightness = event.brightness
             val level = event.level

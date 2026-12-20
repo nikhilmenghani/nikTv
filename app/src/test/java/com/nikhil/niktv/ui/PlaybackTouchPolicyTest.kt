@@ -6,6 +6,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackTouchPolicyTest {
+    @Test fun scrubPreviewReversesAndCommitsOnlyOnRelease() {
+        val touch = OfflineGestureFeedback()
+        fun drag(dx: Float) = touch.drag(60_000, 7_200_000, dx, 0f, 1000, 1f, 10_000)
+        assertFalse(drag(25f))
+        assertTrue(drag(48f))
+        assertEquals(70_000L, touch.preview)
+        assertTrue(drag(900f))
+        assertEquals(7_200_000L, touch.preview)
+        assertTrue(drag(-900f))
+        assertEquals(0L, touch.preview)
+        val seeks = mutableListOf<Long>()
+        assertTrue(touch.finish { seeks.add(it) })
+        assertFalse(touch.finish { seeks.add(it) })
+        assertEquals(listOf(0L), seeks)
+        assertNull(touch.preview)
+        drag(200f)
+        touch.cancel()
+        assertFalse(touch.finish { fail() })
+        assertEquals("+5s", offlineSeekLabel(5_000))
+        assertEquals("−1m 5s", offlineSeekLabel(-65_000))
+        assertEquals("+1h 2m 3s", offlineSeekLabel(3_723_000))
+    }
+
     @Test fun reserveBottomAndSides() {
         assertTrue(mediaListStart(500f, 649f, 1000, 1000))
         for (y in 650..1000) assertFalse(mediaListStart(500f, y.toFloat(), 1000, 1000))

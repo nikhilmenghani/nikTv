@@ -36,6 +36,16 @@ internal data class TorrentLibraryEntry(
     }
     fun toCard(): DiscoveryCard? = card
     val year: String? get() = date?.take(4)
+    // Easy cards already show the season and episode in a badge. Some sources
+    // also supply a synthetic episode name such as "Friends · S5 E10".
+    val easySubtitle: String get() {
+        if (!series || season == null || episode == null) return subtitle
+        val name = episodeName?.trim().orEmpty()
+        val code = Regex("""S0*$season[\s:.-]*E0*$episode""", RegexOption.IGNORE_CASE)
+        val suffix = if (name.startsWith(title, ignoreCase = true))
+            name.drop(title.length).trimStart(' ', '·', '-', ':') else name
+        return if (suffix.isBlank() || code.matches(suffix)) "" else name
+    }
     val tmdbEpisode: TmdbEpisode? get() = if (series && season != null && episode != null)
         TmdbEpisode(season, episode, episodeName, null, episodeAirDate, episodeStill) else null
     val progress: Float? get() = durationMillis.takeIf { it > 0 }?.let { (positionMillis.toDouble() / it).coerceIn(0.0, 1.0).toFloat() }

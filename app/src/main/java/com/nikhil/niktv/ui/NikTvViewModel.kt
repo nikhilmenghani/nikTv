@@ -138,6 +138,7 @@ data class NikTvState(
     val favoritesOpen: Boolean = false,
     val seriesOpenedFromFavorites: Boolean = false,
     val recentlyPlayed: List<RecentItem> = emptyList(),
+    val openingRecentKey: String? = null,
     val homeOpen: Boolean = true,
     val seriesOpenedFromHome: Boolean = false,
     val playbackProgress: List<PlaybackProgress> = emptyList(),
@@ -7705,9 +7706,9 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var selectedLiveGuideTarget: LiveGuideTarget? = null
     private var autoAdvanceAfterQueueLoadJob: Job? = null
 
-    private fun beginPlaybackRequest(): Long {
+    private fun beginPlaybackRequest(recentKey: String? = null): Long {
         catalogueInteraction.update { it + 1 }
-        _state.update { it.copy(alternateEpisodeTransition = null) }
+        _state.update { it.copy(alternateEpisodeTransition = null, openingRecentKey = recentKey) }
         closePortalQuality()
         movieStructureJob?.cancel()
         categoryMetadataRefreshJobs.values.toList().forEach { it.cancel() }
@@ -8053,6 +8054,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         channelScheduleJob?.cancel()
         _state.update {
             it.copy(
+                openingRecentKey = null,
                 nowPlaying = PlayingMedia(
                     media = item,
                     url = url,
@@ -8692,7 +8694,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         closeAlternateSources()
         val hadPendingPlayback = latestPlaybackRequest.isRunning
         latestPlaybackRequest.cancel()
-        if (hadPendingPlayback) _state.update { it.copy(loading = false) }
+        _state.update { it.copy(loading = if (hadPendingPlayback) false else it.loading, openingRecentKey = null) }
         navigationCursor.cancel()
         playbackNavigationIndex = null
         if (cancelGuide) channelScheduleJob?.cancel()
@@ -9715,6 +9717,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     fun openRecent(recent: RecentItem) {
+        if (_state.value.openingRecentKey == recent.key) return
         recent.alternateTarget?.let { target ->
             if (recent.profileKey != alternateProfile()) return
             openAlternateSourcesInternal(AlternateSourceRequest(recent.lastPlayed ?: recent.media,
@@ -9729,7 +9732,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             else -> CatalogType.SERIES
         }
         if (gateAdultAction(recent.series ?: recent.media, type) { openRecent(recent) }) return
-        val requestId = beginPlaybackRequest()
+        if (type.title in restrictedTabs()) return
+        val requestId = beginPlaybackRequest(recent.key)
         when (recent.kind) {
             FavoriteKind.CHANNEL -> playbackTask(requestId) {
                 val snapshot = _state.value
@@ -9758,7 +9762,11 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     playInternal(recent.media, CatalogType.LIVE_TV, null, listOf(recent.media), requestId = requestId)
                 }
             }
-            FavoriteKind.MOVIE -> play(recent.media, CatalogType.MOVIES)
+            FavoriteKind.MOVIE -> {
+                playbackNavigationIndex = null
+                navigationCursor.select(requestId, emptyList(), recent.media.id)
+                playbackTask(requestId) { playInternal(recent.media, type, null, emptyList(), requestId = requestId) }
+            }
             FavoriteKind.EPISODE -> playbackTask(requestId) {
                 val session = requireNotNull(_state.value.session)
                 val series = recent.series?.let { resolveSeriesContainer(session, it) }
@@ -10025,7 +10033,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     _state.update { it.copy(error = if (it.alternateEpisodeTransition == null) failure.message ?: "Could not open media" else null,
                         alternateEpisodeTransition = it.alternateEpisodeTransition?.copy(error = failure.message ?: "Could not open the next episode.")) }
             } finally {
-                if (latestPlaybackRequest.isCurrent(requestId)) _state.update { it.copy(loading = false) }
+                if (latestPlaybackRequest.isCurrent(requestId)) _state.update { it.copy(loading = false, openingRecentKey = null) }
             }
         }
     }

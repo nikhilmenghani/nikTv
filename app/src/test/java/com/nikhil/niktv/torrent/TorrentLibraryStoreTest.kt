@@ -20,6 +20,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class TorrentLibraryStoreTest {
+    @Test fun easyCardsKeepRealEpisodeTitlesWithoutRepeatingTheBadge() {
+        val show = TorrentLibraryEntry("fixture", title = "Friends", series = true, season = 5, episode = 10)
+        assertEquals("", show.copy(episodeName = "Friends · S5 E10").easySubtitle)
+        assertEquals("", show.copy(episodeName = "S05:E10").easySubtitle)
+        assertEquals("The One with the Inappropriate Sister",
+            show.copy(episodeName = "The One with the Inappropriate Sister").easySubtitle)
+        assertEquals("2026", TorrentLibraryEntry("film", title = "Example", date = "2026-01-01").easySubtitle)
+    }
     private val context get() = RuntimeEnvironment.getApplication()
     private val users get() = UserSyncStore.get(context)
     private fun family(account: String = "701") = UserScope(account, UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))

@@ -1146,11 +1146,18 @@ internal fun UserProfilesScreen(
             (error ?: state.error)?.let { Text(it, modifier = Modifier.widthIn(max = 640.dp),
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
             (error ?: state.error)?.let { CopyErrorDiagnostics(it, "Profiles") }
+            // Reserve the same footer through syncing, completion and dismissal.
+            val line = MaterialTheme.typography.labelSmall.lineHeight
+            val lines = if (compact) 1 else 2
+            Box(Modifier.height(with(LocalDensity.current) { line.toDp() * lines + 6.dp }),
+                contentAlignment = Alignment.Center) {
             if (state.syncing || showMessage) Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                 if (state.syncing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 Text(if (state.syncing) state.message.ifBlank { "Syncing…" } else state.message,
+                    maxLines = lines, overflow = TextOverflow.Ellipsis,
                     color = Color(0xFF9699A2), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+            }
             }
         }
     }

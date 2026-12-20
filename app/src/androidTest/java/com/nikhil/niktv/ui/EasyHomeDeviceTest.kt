@@ -155,8 +155,9 @@ class EasyHomeDeviceTest {
     @Test fun holdSeriesOffersPinAndLauncherRequestIsConsumedOnce() {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
-        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 26 &&
-            context.getSystemService(android.content.pm.ShortcutManager::class.java)?.isRequestPinShortcutSupported == true)
+        val widgets = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_APP_WIDGETS)
+        val pin = com.nikhil.niktv.discovery.MediaShortcuts.supported(context)
+        org.junit.Assume.assumeTrue(widgets || pin)
         val host = ins.startActivitySync(Intent(context, PortraitFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PortraitFixtureHostActivity
         val owner = UserScope("77", "test-person")
@@ -193,6 +194,10 @@ class EasyHomeDeviceTest {
                 control("Continue watching") != null && control("Open series") != null && control("Ask each time") != null
             }
             NavigationAuditEvidence.capture("easy-shortcut")
+            control("Ask each time")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            await("Manual widget setup is independent of shortcut pinning") {
+                (!widgets || control("Add widget manually") != null) && (!pin || control("Add shortcut") != null)
+            }
             // Simulate launcher delivery without pinning anything to the test device.
             val target = requireNotNull(picker.pending).copy(action = com.nikhil.niktv.discovery.ShortcutAction.ASK)
             prefs.edit().putString(id, kotlinx.serialization.json.Json.encodeToString(
@@ -201,7 +206,7 @@ class EasyHomeDeviceTest {
             requests.receive(intent, context)
             assertEquals(target, requests.pending.value?.shortcut)
             val prompt = com.nikhil.niktv.discovery.MediaShortcutPrompt(requireNotNull(requests.pending.value?.shortcut))
-            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { prompt.Show() } } }
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { prompt.Show {} } } }
             await("Launcher menu offers actions without a second pin prompt") {
                 control("Open series") != null && control("Continue watching") != null && control("Ask each time") == null &&
                     control("Search alternate sources") != null && control("Search torrent files") == null
@@ -383,13 +388,16 @@ class EasyHomeDeviceTest {
                     find("Fixture news") != null
             }
             await("The first channel category is focused") { control("Fixture news")?.isFocused == true }
-            val tools = listOf("Edit categories", "Arrange categories", "Refresh categories")
+            val tools = listOf("Edit categories", "Arrange categories")
             await("All category actions are visible") { tools.all { find(it) != null } }
             val bounds = tools.map { title ->
                 android.graphics.Rect().also { requireNotNull(find(title)).getBoundsInScreen(it) }
             }
             assertTrue(bounds.maxOf { it.width() } - bounds.minOf { it.width() } <= 1)
             assertTrue(bounds.all { it.top == bounds.first().top && it.bottom == bounds.first().bottom })
+            val refresh = android.graphics.Rect().also { requireNotNull(find("Refresh categories")).getBoundsInScreen(it) }
+            assertTrue(refresh.bottom <= bounds.first().top)
+            assertEquals(refresh.height(), refresh.width())
             NavigationAuditEvidence.capture("easy-category-tools")
             tap("Edit categories")
             await("Easy Live TV can edit IPTV categories") { appVm.state.value.categoryManagerOpen && control("Cancel") != null }

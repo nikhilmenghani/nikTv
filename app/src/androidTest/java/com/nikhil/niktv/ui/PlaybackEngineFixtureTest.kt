@@ -914,6 +914,49 @@ class PlaybackEngineFixtureTest {
                 instrumentation.sendStatus(0, android.os.Bundle().apply { putString("stream",
                     "\n${if (external) "external" else "offline"}: $input target=$target/${length}ms seek-to-frame=${elapsed}ms\n") })
             }
+            if (!external) {
+                instrumentation.setInTouchMode(true)
+                val window = activity.window.decorView
+                var down = 0L
+                fun touch(action: Int, fraction: Float) {
+                    if (action == android.view.MotionEvent.ACTION_DOWN) down = SystemClock.uptimeMillis()
+                    val event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        window.width * fraction, window.height * .46f, 0)
+                    event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
+                    finally { event.recycle() }
+                }
+                touch(android.view.MotionEvent.ACTION_DOWN, .5f)
+                touch(android.view.MotionEvent.ACTION_UP, .5f)
+                await("Center tap pauses offline playback") {
+                    var paused = false
+                    main { paused = !player.playWhenReady }
+                    paused
+                }
+                var origin = 0L
+                main { origin = player.currentPosition }
+                touch(android.view.MotionEvent.ACTION_DOWN, .34f)
+                try {
+                    touch(android.view.MotionEvent.ACTION_MOVE, .56f)
+                    await("Horizontal drag shows signed delta and previews on the seek bar") {
+                        control("+", true) != null && slider() != null && selectedTime() > origin + 1000L
+                    }
+                    main { assertEquals(origin, player.currentPosition) }
+                    NavigationAuditEvidence.capture("offline-drag-preview")
+                } finally { touch(android.view.MotionEvent.ACTION_UP, .56f) }
+                await("Release seeks while paused") {
+                    var moved = false
+                    main { moved = player.currentPosition > origin + 1000L && !player.playWhenReady }
+                    moved
+                }
+                touch(android.view.MotionEvent.ACTION_DOWN, .5f)
+                touch(android.view.MotionEvent.ACTION_UP, .5f)
+                await("Second center tap resumes playback") {
+                    var playing = false
+                    main { playing = player.isPlaying }
+                    playing
+                }
+            }
             for (fraction in listOf(.65, .20, .80)) {
                 showStabilityControls(activity)
                 await("The current player's enabled seek bar is attached") { activity.hasWindowFocus() && slider() != null }
@@ -1117,13 +1160,13 @@ class PlaybackEngineFixtureTest {
             val visible = control("Pause") != null || control("Play") != null
             if (visible && (expectedTitle == null || control(expectedTitle) != null)) return
             if (!visible) {
-                // A single central video tap cannot activate a stale focused Next
-                // button. Separate taps exceed the gesture's double-tap timeout.
+                // The center toggles offline playback. A side tap reveals controls
+                // without hitting the edge reserved for system gestures.
                 val point = FloatArray(2)
                 main {
                     val view = activity.window.decorView
                     val location = IntArray(2).also(view::getLocationOnScreen)
-                    point[0] = location[0] + view.width * .5f
+                    point[0] = location[0] + view.width * .28f
                     point[1] = location[1] + view.height * .4f
                 }
                 val now = SystemClock.uptimeMillis()
@@ -1133,7 +1176,9 @@ class PlaybackEngineFixtureTest {
                     try { assertTrue("Fixture video accepts touch", instrumentation.uiAutomation.injectInputEvent(event, true)) }
                     finally { event.recycle() }
                 }
-                Thread.sleep(350L)
+                val revealDeadline = SystemClock.elapsedRealtime() + android.view.ViewConfiguration.getDoubleTapTimeout() + 400L
+                while (SystemClock.elapsedRealtime() < revealDeadline && control("Pause") == null && control("Play") == null)
+                    Thread.sleep(40L)
             } else Thread.sleep(50L)
         }
         fail("Playback controls belong to the current selection: $expectedTitle")

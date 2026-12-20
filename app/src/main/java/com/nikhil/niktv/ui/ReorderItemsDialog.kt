@@ -214,6 +214,9 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
                     else -> "OK to pick up  ·  Up/Down to move  ·  OK to drop"
                 },
                     color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                // Reserve two label lines for every row, including at larger system font sizes.
+                val labelLine = MaterialTheme.typography.bodyMedium.lineHeight
+                val rowHeight = with(LocalDensity.current) { (labelLine.toDp() * 2 + 12.dp).coerceAtLeast(52.dp) }
                 StableTileFocusViewport {
                     // Own the gesture on the list, so recycling a row cannot cancel a long drag.
                     LazyColumn(Modifier.weight(1f, fill = false).pointerInput(list, saving) {
@@ -244,7 +247,7 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
                         itemsIndexed(ordered, key = { _, choice -> choice.id }) { index, choice ->
                             val held = drag?.takeIf { it.id == choice.id }
                             val rowShape = RoundedCornerShape(12.dp)
-                            Row(Modifier.fillMaxWidth().then(if (held == null) Modifier else Modifier.zIndex(1f)
+                            Row(Modifier.fillMaxWidth().height(rowHeight).then(if (held == null) Modifier else Modifier.zIndex(1f)
                                 .graphicsLayer {
                                     val layout = list.layoutInfo
                                     val row = layout.visibleItemsInfo.firstOrNull { it.key == held.id }
@@ -256,12 +259,12 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
                                     if (drag == null && !saving) {
                                         if (moving == choice.id) finishMoving() else startMoving(choice.id)
                                     }
-                                }, modifier = Modifier.weight(1f)
+                                }, modifier = Modifier.weight(1f).fillMaxHeight()
                                     .focusRequester(rowFocus.getValue(choice.id))
                                     .then(if (choice.id == available.firstOrNull()?.id) Modifier.focusRequester(firstFocus) else Modifier)
                                     .semantics { selected = moving == choice.id; contentDescription = "Arrange ${choice.title}" },
                                     shape = rowShape, emphasized = moving == choice.id || held != null,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                                     BasicText("${index + 1}", Modifier.width(28.dp), style = MaterialTheme.typography.bodyMedium.copy(color = SettingsMuted))
                                     BasicText(choice.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodyMedium.copy(color = Color.White))
@@ -270,12 +273,12 @@ internal fun ReorderItemsDialog(title: String, choices: List<OrderChoice>, close
                                 }
                                 // Boundary controls remain mounted and focusable; pressing them is a no-op.
                                 // Disabling a focused arrow would send focus to another control after a move.
-                                OrderAction({ move(choice.id, -1) }, Modifier.size(44.dp)
+                                OrderAction({ move(choice.id, -1) }, Modifier.width(48.dp).fillMaxHeight()
                                     .semantics { contentDescription = "Move ${choice.title} up" },
                                     contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(12.dp)) {
                                     OrderIcon(Icons.Default.KeyboardArrowUp, null, if (index > 0) Color.White else SettingsMuted.copy(alpha = .35f))
                                 }
-                                OrderAction({ move(choice.id, 1) }, Modifier.size(44.dp)
+                                OrderAction({ move(choice.id, 1) }, Modifier.width(48.dp).fillMaxHeight()
                                     .semantics { contentDescription = "Move ${choice.title} down" },
                                     contentPadding = PaddingValues(0.dp), shape = RoundedCornerShape(12.dp)) {
                                     OrderIcon(Icons.Default.KeyboardArrowDown, null, if (index < ordered.lastIndex) Color.White else SettingsMuted.copy(alpha = .35f))

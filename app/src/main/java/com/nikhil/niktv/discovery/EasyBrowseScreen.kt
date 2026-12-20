@@ -6,6 +6,7 @@ import com.nikhil.niktv.ui.NikContentSheet
 import com.nikhil.niktv.ui.NikMenuSheet
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -105,6 +106,7 @@ internal fun EasyPage(
     modifier: Modifier = Modifier,
     keyboardInsets: Boolean = false,
     inlineHeader: Boolean = false,
+    headerRefresh: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val configuration = LocalConfiguration.current
@@ -132,6 +134,7 @@ internal fun EasyPage(
                         }
                         if (separateTitle) Spacer(Modifier.weight(1f))
                         else EasyPageTitle(title, compact, Modifier.weight(1f))
+                        headerRefresh?.invoke()
                         if (navigation != null && navigation.selected != EasyHomeAction.SEARCH &&
                             (navigation.selected != EasyHomeAction.SAVED || back != null)) {
                             NikTvSecondaryActionButton({ navigation.select(EasyHomeAction.SEARCH) },
@@ -174,7 +177,9 @@ internal data class EasyBrowseEntry(
     val selected: Boolean = false,
     val episodeStatus: EasyEpisodeStatus? = null,
     val shortcutItem: MediaItem? = null,
-    val shortcutType: CatalogType? = null
+    val shortcutType: CatalogType? = null,
+    val opening: Boolean = false,
+    val alignWithPoster: Boolean = false
 )
 
 internal data class EasyEpisodeStatus(val remaining: String?, val lastWatched: Boolean, val isNew: Boolean = false)
@@ -225,9 +230,10 @@ internal fun EasyBrowseTile(
         modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.remoteFocusFrame(shape, drawBorder = false).clip(shape)
             .remoteCombinedClickable(open, onHold, showIndication = false),
         shape = shape, color = if (entry.selected) palette.primaryContainer else palette.surfaceVariant,
-        border = BorderStroke(if (focused && directionalInput) 2.dp else 1.dp,
+        border = BorderStroke(if (entry.opening || focused && directionalInput) 2.dp else 1.dp,
             when {
                 focused && directionalInput -> focusColor
+                entry.opening -> palette.primary
                 entry.selected -> palette.primary
                 else -> palette.onSurface.copy(alpha = .12f)
             })
@@ -235,11 +241,13 @@ internal fun EasyBrowseTile(
         if (entry.artwork != null) {
             EasyArtworkCardContent(entry)
         } else {
-        Row(Modifier.heightIn(min = if (compact) 48.dp else 58.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        Row(Modifier.heightIn(min = if (compact) 48.dp else 58.dp)
+            .padding(horizontal = if (entry.alignWithPoster) 10.dp else 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(shape = RoundedCornerShape(8.dp), color = palette.onSurface.copy(alpha = .08f),
                 contentColor = palette.onSurfaceVariant) {
-                Box(Modifier.size(if (compact) 32.dp else 38.dp), contentAlignment = Alignment.Center) {
+                val size = if (compact) 32.dp else 38.dp
+                Box(Modifier.size(if (entry.alignWithPoster) easyPosterWidth(compact) else size, size), contentAlignment = Alignment.Center) {
                     Icon(entry.icon, null, Modifier.size(20.dp))
                 }
             }
@@ -267,6 +275,8 @@ internal fun EasyBrowseTile(
 }
 
 /** One measured media-card template: artwork/loading, long titles and progress never resize it. */
+private fun easyPosterWidth(compact: Boolean) = if (compact) 52.dp else 60.dp
+
 @Composable
 private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
     val config = LocalConfiguration.current
@@ -275,7 +285,7 @@ private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val artwork = requireNotNull(entry.artwork)
-    val width = if (compact) 52.dp else 60.dp
+    val width = easyPosterWidth(compact)
     val height = if (compact) 64.dp else 76.dp
     val widthPx = with(density) { width.roundToPx() }
     val heightPx = with(density) { height.roundToPx() }
@@ -295,6 +305,11 @@ private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
                     modifier = Modifier.fillMaxSize().then(if (entry.logoArtwork) Modifier.padding(4.dp) else Modifier),
                     contentScale = if (entry.logoArtwork) ContentScale.Fit else ContentScale.Crop,
                     onLoading = { artworkLoaded = false }, onSuccess = { artworkLoaded = true }, onError = { artworkLoaded = false })
+                if (entry.opening) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .68f)),
+                    contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(28.dp).semantics { contentDescription = "Opening" },
+                        color = Color.White, strokeWidth = 3.dp)
+                }
             }
         }
         Column(Modifier.weight(1f)) {
@@ -382,6 +397,7 @@ internal fun EasyBrowsePage(
     summaryAction: (@Composable () -> Unit)? = null,
     open: (String) -> Unit,
     actions: ((String) -> List<EasyMediaAction>)? = null,
+    headerRefresh: (@Composable () -> Unit)? = null,
     tools: (@Composable RowScope.() -> Unit)? = null
 ) {
     val keys = remember(entries) { entries.map(EasyBrowseEntry::key) }
@@ -390,7 +406,7 @@ internal fun EasyBrowsePage(
         EasyBrowseRow(entry, { open(entry.key) }, actions?.invoke(entry.key))
     }
     EasyBrowsePage(title, rows, emptyMessage, home, back, loading, hasMore, loadMore, pagingScope, page,
-        pagingError, summary, loadMessage, summaryAction, tools)
+        pagingError, summary, loadMessage, summaryAction, headerRefresh, tools)
 }
 
 @Composable
@@ -398,7 +414,8 @@ internal fun EasyBrowsePage(
     title: String, rows: EasyBrowseRows, emptyMessage: String, home: () -> Unit, back: (() -> Unit)? = null,
     loading: Boolean = false, hasMore: Boolean = false, loadMore: () -> Unit = {}, pagingScope: String = title,
     page: Int = 0, pagingError: Boolean = false, summary: String? = null, loadMessage: String? = null,
-    summaryAction: (@Composable () -> Unit)? = null, tools: (@Composable RowScope.() -> Unit)? = null
+    summaryAction: (@Composable () -> Unit)? = null, headerRefresh: (@Composable () -> Unit)? = null,
+    tools: (@Composable RowScope.() -> Unit)? = null
 ) {
     val keys = rows.keys
     val homeRequester = remember { FocusRequester() }
@@ -441,7 +458,8 @@ internal fun EasyBrowsePage(
         }
         previousPageKeys = null
     }
-    EasyPage(title, home, back, homeRequester, Modifier.initialFocusEntry(entryRequester, remote)) {
+    EasyPage(title, home, back, homeRequester, Modifier.initialFocusEntry(entryRequester, remote),
+        headerRefresh = headerRefresh) {
         // My List has no header shortcut on phones. Downloads is the fallback
         // when the last saved item is removed or the list opens empty.
         val listRoot = LocalEasyNavigation.current?.selected == EasyHomeAction.SAVED && back == null
@@ -527,6 +545,15 @@ internal fun EasyBrowsePage(
 }
 
 @Composable
+private fun EasyRefreshButton(loading: Boolean, refresh: () -> Unit, label: String = "Refresh") {
+    NikTvSecondaryActionButton({ if (!loading) refresh() },
+        Modifier.size(48.dp).semantics { contentDescription = label }, contentPadding = PaddingValues(0.dp)) {
+        if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+        else Icon(Icons.Default.Refresh, null, Modifier.size(22.dp))
+    }
+}
+
+@Composable
 internal fun EasyCategoriesPage(state: NikTvState, type: CatalogType, home: () -> Unit, refresh: () -> Unit,
     edit: () -> Unit, select: (Category) -> Unit) {
     val portalKey = state.session?.profile?.cacheKey().orEmpty()
@@ -542,19 +569,17 @@ internal fun EasyCategoriesPage(state: NikTvState, type: CatalogType, home: () -
     EasyBrowsePage(destination.label, categories.map { EasyBrowseEntry(it.id, it.title,
         if (it.id in pinned) Icons.Default.PushPin else destination.icon, opensList = true) },
         if (loading) "Loading categories…" else "No categories available.", home = home,
+        headerRefresh = { EasyRefreshButton(loading, refresh, "Refresh categories") },
         open = { id -> categories.firstOrNull { it.id == id }?.let(select) }) {
         val stacked = LocalConfiguration.current.screenWidthDp < 360 * LocalDensity.current.fontScale
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable
             fun RowScope.action(label: String, description: String, icon: ImageVector,
-                enabled: Boolean = true, busy: Boolean = false, click: () -> Unit) {
+                enabled: Boolean = true, click: () -> Unit) {
                 NikTvSecondaryActionButton(click, Modifier.weight(1f).fillMaxHeight().semantics {
                     contentDescription = description
                 }, enabled = enabled, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
-                    @Composable fun glyph() {
-                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
-                        else Icon(icon, null, Modifier.size(18.dp))
-                    }
+                    @Composable fun glyph() = Icon(icon, null, Modifier.size(18.dp))
                     if (stacked) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         glyph()
                         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -567,8 +592,6 @@ internal fun EasyCategoriesPage(state: NikTvState, type: CatalogType, home: () -
             }
             action("Edit", "Edit categories", Icons.Default.Edit, click = edit)
             action("Reorder", "Arrange categories", Icons.Default.SwapVert, enabled = categories.size > 1) { arranging = true }
-            action("Refresh", if (loading) "Refreshing categories" else "Refresh categories",
-                Icons.Default.Refresh, busy = loading) { if (!loading) refresh() }
         }
     }
     if (arranging) CategoryOrderDialog(portalKey, type, categories) { arranging = false }
@@ -622,14 +645,11 @@ internal fun EasyTitlesPage(state: NikTvState, category: Category, home: () -> U
                     download(item, category.type, null)
                 })
             }
-        }.orEmpty() }) {
-        NikTvSecondaryActionButton({ if (!state.loading) refresh() }) {
-            Text(if (state.loading) "Loading…" else "Refresh")
-        }
-        if (category.type == CatalogType.LIVE_TV && pins.size > 1) {
+        }.orEmpty() },
+        headerRefresh = { EasyRefreshButton(state.loading, refresh) },
+        tools = if (category.type == CatalogType.LIVE_TV && pins.size > 1) ({
             NikTvSecondaryActionButton({ arrangingPins = true }) { Text("Arrange pinned channels") }
-        }
-    }
+        }) else null)
     if (arrangingPins) PinnedChannelOrderDialog(portalKey, category, items) { arrangingPins = false }
 }
 
@@ -701,7 +721,9 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
                 })
                 add(EasyMediaAction("Download", Icons.Default.Download) { download(episode, CatalogType.SERIES, series) })
             }
-        }.orEmpty() }) {
+        }.orEmpty() },
+        headerRefresh = { EasyRefreshButton(state.loading, refresh) },
+        tools = if (currentSeason != null || seasons.isNotEmpty()) ({
         if (seasons.size > 1 || (seasons.isEmpty() && currentSeason != null)) {
             EasySeasonPicker(seasons, currentSeason, counts, selectSeason)
         } else if (currentSeason != null || seasons.isNotEmpty()) {
@@ -709,12 +731,7 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
                 Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.titleMedium)
         }
-        NikTvSecondaryActionButton({ if (!state.loading) refresh() }) {
-            Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Refresh")
-        }
-    }
+    }) else null)
 }
 
 @Composable

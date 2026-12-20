@@ -390,8 +390,13 @@ class PlayerTransitionViewModelTest {
             vm.openMediaShortcut(requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(
                 requireNotNull(users.selectedScope.value), com.nikhil.niktv.data.ProfilePortalAccess.key(mutable.value.session!!.profile),
                 CatalogType.SERIES, container)))
-        } else vm.openRecent(recent)
+        } else {
+            vm.openRecent(recent)
+            assertEquals(recent.key, mutable.value.openingRecentKey)
+            vm.openRecent(recent)
+        }
         await { mutable.value.nowPlaying != null }
+        await { mutable.value.openingRecentKey == null }
         val resumed = requireNotNull(mutable.value.nowPlaying)
         assertEquals(current.command, resumed.media.command)
         assertEquals(current.portalEpisodeId, resumed.media.portalEpisodeId)

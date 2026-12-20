@@ -617,7 +617,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                                 val key = "library:${state.libraryPage?.name}:${entry.key}"
                                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                                     if (easy) EasyBrowseTile(EasyBrowseEntry(key, entry.title, Icons.Default.PlayArrow,
-                                        entry.subtitle, opensList = myListSelected, progress = entry.progress,
+                                        entry.easySubtitle, opensList = myListSelected, progress = entry.progress,
                                         status = entry.episodeBadge(), artwork = entry.card?.media),
                                         open = {
                                             val card = entry.card

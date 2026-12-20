@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp"
+    android:background="@drawable/media_widget_background">
+    <ImageView android:id="@+id/widget_icon" android:layout_width="32dp" android:layout_height="32dp"
+        android:src="@drawable/niktv_logo_foreground" android:contentDescription="@null" />
+    <TextView android:id="@+id/widget_label" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/widget_setup"
+        android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="14sp" android:ellipsize="end"
+        android:maxLines="3" />
+</LinearLayout>

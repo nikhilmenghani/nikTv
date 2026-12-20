@@ -2,6 +2,8 @@ package com.nikhil.niktv.discovery
 
 import android.content.Context
 import android.content.Intent
+import android.appwidget.AppWidgetManager
+import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
@@ -20,6 +22,9 @@ import com.nikhil.niktv.ui.LocalViewingOwner
 import com.nikhil.niktv.ui.TileActionSheet
 import com.nikhil.niktv.ui.TileSheetAction
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -37,11 +42,65 @@ internal fun MediaShortcutSheet() {
     val picker = LocalShortcutPicker.current ?: return
     val target = picker.pending ?: return
     val context = LocalContext.current
-    MediaShortcutActions(target, adding = true, close = { picker.pending = null }) { action ->
-        picker.pending = null
-        MediaShortcuts.pin(context, target.copy(action = action))
+    var chosen by remember(target) { mutableStateOf<MediaShortcut?>(null) }
+    val selection = chosen
+    if (selection == null) {
+        MediaShortcutActions(target, adding = true, close = { picker.pending = null }) { action ->
+            chosen = target.copy(action = action)
+        }
+        return
+    }
+    val scope = rememberCoroutineScope()
+    var saving by remember(selection) { mutableStateOf(false) }
+    var instructions by remember(selection) { mutableStateOf<String?>(null) }
+    val shortcut = remember(context) { MediaShortcuts.supported(context) }
+    val widgets = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS) }
+    val pinWidget = remember(context) { widgets && Build.VERSION.SDK_INT >= 26 &&
+        runCatching { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }.getOrDefault(false) }
+    fun place(mode: HomePlacement) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            val id = withContext(Dispatchers.IO) { MediaShortcuts.save(context, selection) }
+            if (id == null) {
+                Toast.makeText(context, "Could not save this Home screen action. Check device storage.", Toast.LENGTH_LONG).show()
+            } else {
+                val requested = when (mode) {
+                    HomePlacement.SHORTCUT -> MediaShortcuts.pin(context, id, selection)
+                    HomePlacement.WIDGET -> MediaWidget.pin(context, id, selection)
+                    HomePlacement.MANUAL -> false
+                }
+                if (requested) picker.pending = null
+                else if (widgets && withContext(Dispatchers.IO) { MediaWidget.stage(context, id) }) {
+                    instructions = (if (mode == HomePlacement.MANUAL) "" else "Your launcher declined the request. ") +
+                        "Long-press an empty spot on Home, open Widgets and add NikTV Media within 10 minutes."
+                } else Toast.makeText(context, "Could not add to Home. Check your launcher settings.", Toast.LENGTH_LONG).show()
+            }
+            saving = false
+        }
+    }
+    val help = instructions
+    key(help) {
+        TileActionSheet(help ?: selection.launcherLabel, heading = if (help == null) "Add to Home screen" else "Add widget manually",
+            close = { if (!saving) { if (help == null) chosen = null else picker.pending = null } }) {
+            if (help != null) {
+                TileSheetAction("Got it", Icons.Default.Check, preferredEntry = true) { picker.pending = null }
+            } else {
+                if (shortcut) TileSheetAction("Add shortcut", Icons.Default.AddToHomeScreen, preferredEntry = true) {
+                    place(HomePlacement.SHORTCUT)
+                }
+                if (pinWidget) TileSheetAction("Add widget", Icons.Default.Widgets, preferredEntry = !shortcut) {
+                    place(HomePlacement.WIDGET)
+                }
+                if (widgets) TileSheetAction("Add widget manually", Icons.Default.TouchApp, preferredEntry = !shortcut && !pinWidget) {
+                    place(HomePlacement.MANUAL)
+                }
+            }
+        }
     }
 }
+
+private enum class HomePlacement { SHORTCUT, WIDGET, MANUAL }
 
 @Composable
 private fun MediaShortcutActions(target: MediaShortcut, adding: Boolean, close: () -> Unit, select: (ShortcutAction) -> Unit) {
@@ -134,21 +193,30 @@ internal object MediaShortcuts {
         Json.decodeFromString<MediaShortcut>(preferences(context).getString(id, null) ?: return null)
     }.getOrNull()
 
-    fun pin(context: Context, target: MediaShortcut) {
-        if (Build.VERSION.SDK_INT < 26) return
-        val accepted = runCatching {
+    fun supported(context: Context) = Build.VERSION.SDK_INT >= 26 && runCatching {
+        context.getSystemService(ShortcutManager::class.java)?.isRequestPinShortcutSupported == true
+    }.getOrDefault(false)
+
+    fun save(context: Context, target: MediaShortcut): String? {
+        val prefs = preferences(context)
+        val encoded = Json.encodeToString(target)
+        prefs.all.entries.firstOrNull { it.value == encoded }?.let { return it.key }
+        val id = UUID.randomUUID().toString()
+        return id.takeIf { prefs.edit().putString(id, encoded).commit() }
+    }
+
+    fun launchIntent(context: Context, id: String) =
+        Intent(context, MainActivity::class.java).setAction(ACTION).putExtra(EXTRA, id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    fun pin(context: Context, id: String, target: MediaShortcut): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        return runCatching {
             val manager = context.getSystemService(ShortcutManager::class.java) ?: return@runCatching false
-            val prefs = preferences(context)
-            val encoded = Json.encodeToString(target)
-            val id = prefs.all.entries.firstOrNull { it.value == encoded }?.key ?: UUID.randomUUID().toString()
-            val launch = Intent(context, MainActivity::class.java).setAction(ACTION).putExtra(EXTRA, id)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val info = ShortcutInfo.Builder(context, id).setShortLabel(target.launcherLabel)
-                .setIcon(Icon.createWithResource(context, context.applicationInfo.icon)).setIntent(launch).build()
-            prefs.edit().putString(id, encoded).apply()
-            manager.requestPinShortcut(info, null)
+                .setIcon(Icon.createWithResource(context, context.applicationInfo.icon)).setIntent(launchIntent(context, id)).build()
+            manager.requestPinShortcut(info, MediaWidget.confirmation(context, id, widget = false).intentSender)
         }.getOrDefault(false)
-        if (!accepted) Toast.makeText(context, "Could not add a shortcut. Check your Home screen settings.", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -158,8 +226,8 @@ internal fun pinMediaAction(item: MediaItem?, type: CatalogType?): (() -> Unit)?
     val owner = LocalViewingOwner.current ?: return null
     val picker = LocalShortcutPicker.current ?: return null
     val target = shortcutTarget(owner, picker.portal, type ?: return null, item ?: return null) ?: return null
-    val supported = remember(context) { Build.VERSION.SDK_INT >= 26 &&
-        context.getSystemService(ShortcutManager::class.java)?.isRequestPinShortcutSupported == true }
+    val supported = remember(context) { MediaShortcuts.supported(context) ||
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS) }
     if (!supported) return null
     return { picker.pending = target }
 }

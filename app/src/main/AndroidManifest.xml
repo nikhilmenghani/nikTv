@@ -110,6 +110,18 @@
         </provider>
         <service android:name=".data.LanMediaShareService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".data.NikTvDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <receiver android:name=".discovery.MediaWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/media_widget_info" />
+        </receiver>
+        <activity android:name=".discovery.MediaWidgetSetup" android:exported="true" android:excludeFromRecents="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <receiver android:name=".torrent.TorrentDownloadCancelReceiver" android:exported="false" />
         <service android:name=".data.LiveTvRecordingService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service

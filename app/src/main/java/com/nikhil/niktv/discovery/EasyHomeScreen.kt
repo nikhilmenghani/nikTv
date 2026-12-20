@@ -162,7 +162,7 @@ internal fun easyHomeMedia(
                     FavoriteKind.MOVIE -> CatalogType.MOVIES
                     else -> CatalogType.SERIES
                 },
-                logoArtwork = recent.kind == FavoriteKind.CHANNEL),
+                logoArtwork = recent.kind == FavoriteKind.CHANNEL, opening = state.openingRecentKey == recent.key),
             { returnTo(key); openRecent(recent) },
             buildList {
                 if (series != null) add(EasyMediaAction("Open series", Icons.Default.Tv) { returnTo(key); openSeries(series) })
@@ -310,7 +310,7 @@ internal fun EasyHomeScreen(sections: Map<EasyHomeSection, EasyBrowseRows>, retu
                         }
                         if (rows.keys.size > EASY_HOME_PREVIEW_SIZE) item(key = section.viewAllKey()) {
                             EasyBrowseTile(EasyBrowseEntry(section.viewAllKey(), "View All", Icons.Default.ViewList,
-                                "${rows.keys.size} titles", opensList = true), { viewAll(section) },
+                                "${rows.keys.size} titles", opensList = true, alignWithPoster = true), { viewAll(section) },
                                 (if (section.viewAllKey() == restored) Modifier.focusRequester(restoredRequester)
                                 else Modifier).semantics { contentDescription = "View all ${section.title.lowercase()}" })
                         }
