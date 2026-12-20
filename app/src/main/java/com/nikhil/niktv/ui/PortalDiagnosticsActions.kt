@@ -32,11 +32,11 @@ internal fun PortalDiagnosticsActions(
         }
         if (showDiagnostics) {
             if (authorizationExpired) NikTvSecondaryActionButton(copy, Modifier.size(48.dp), contentPadding = PaddingValues(0.dp)) {
-                Icon(Icons.Default.ContentCopy, "Copy diagnostics", Modifier.size(24.dp))
+                Icon(Icons.Default.ContentCopy, "Copy logs", Modifier.size(24.dp))
             } else NikTvPrimaryActionButton(copy, Modifier.weight(1f).height(48.dp)) {
                 Icon(Icons.Default.ContentCopy, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Copy diagnostics")
+                Text("Copy logs")
             }
         }
         if (authorizationExpired) NikTvPrimaryActionButton(

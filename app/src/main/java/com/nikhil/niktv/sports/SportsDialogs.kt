@@ -108,6 +108,7 @@ import com.nikhil.niktv.ui.*
         dismissButton = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NikTvSecondaryActionButton(choose, Modifier.fillMaxWidth()) { Text("Choose another source") }
+                com.nikhil.niktv.ui.ErrorRecovery(message, "Sports")
                 if (!exhausted) NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Keep current stream") }
             }
         })

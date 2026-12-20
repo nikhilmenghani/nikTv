@@ -40,6 +40,7 @@ internal fun MovieBoxCatalogueSheet(state: MovieBoxCatalogueState, close: () -> 
             }
             Box(Modifier.fillMaxWidth().height(3.dp)) { if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             state.error?.let { Text(it, color = Color(0xFFFFB9C0), style = MaterialTheme.typography.bodySmall) }
+            state.error?.let { CopyErrorDiagnostics(it, "Catalogue search") }
             if (!state.loading && state.error == null && state.items.isEmpty()) Text("No matching titles. Try a different title.", color = Color.LightGray)
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(state.items, key = { it.id }) { item ->

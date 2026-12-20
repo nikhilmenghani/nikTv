@@ -351,7 +351,10 @@ internal fun SportsBrowseContent(state: SportsState, now: Instant, sport: String
         add = { name, url -> if (sportsNetworkUrl(url.trim())) addOpen = false; addPlaylist(name, url) },
         file = { name -> fileTitle = name; filePicker.launch(arrayOf("*/*")) }, close = { addOpen = false; dismissLibraryError(); restore(headerFocus) })
     if (state.libraryError != null && !addOpen) AlertDialog(onDismissRequest = dismissLibraryError, containerColor = SportsSurface,
-        title = { Text("Unable to update playlists") }, text = { Text(state.libraryError) },
+        title = { Text("Unable to update playlists") }, text = { Column {
+            Text(state.libraryError)
+            com.nikhil.niktv.ui.CopyErrorDiagnostics(state.libraryError, "Sports playlists")
+        } },
         confirmButton = { NikTvSecondaryActionButton(dismissLibraryError) { Text("Close") } })
 
 }
@@ -446,6 +449,10 @@ internal fun sportsGridTarget(index: Int, columns: Int, count: Int, key: Key): I
 }
 @Composable internal fun SportsFailure(message: String, retry: () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = SportsShape, color = SportsSurface, contentColor = Color.White, border = BorderStroke(1.dp, Color(0xFF63313A))) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(message, color = SportsMuted); NikTvSecondaryActionButton(retry) { Text("Retry") } }
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(message, color = SportsMuted)
+            NikTvSecondaryActionButton(retry) { Text("Retry") }
+            com.nikhil.niktv.ui.CopyErrorDiagnostics(message, "Sports")
+        }
     }
 }

@@ -1142,9 +1142,10 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
             if (card != null && !card.adult) add(TileMenuAction("trailer", "Watch trailer", Icons.Default.SmartDisplay,
                 custom = { modifier -> DiscoveryTrailerAction(card, modifier = modifier, sheetAction = true) }))
         }
-        val library = listOf(TileMenuAction("favorite", if (saved) "Remove from My List" else "Add to My List", Icons.Default.FavoriteBorder) {
+        val pin = com.nikhil.niktv.discovery.pinMediaAction(card?.media, if (entry.series) CatalogType.SERIES else CatalogType.MOVIES)
+        val library = listOfNotNull(TileMenuAction("favorite", if (saved) "Remove from My List" else "Add to My List", Icons.Default.FavoriteBorder) {
             if (saved) remove(true) { model.removeSaved(entry) } else { model.toggleSaved(entry); close() }
-        })
+        }, pin?.let { action -> TileMenuAction("shortcut", "Add to Home screen", Icons.Default.AddToHomeScreen) { close(); action() } })
         val manage = buildList {
             reset?.let { action -> add(TileMenuAction("reset", "Reset this tile", Icons.Default.RestartAlt) { close(); action(request) }) }
             if (state.library.continueWatching.any { it.key == entry.key }) add(
@@ -1430,6 +1431,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
         Text(text, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         TorrentButton("Retry", Icons.Default.Refresh, Modifier.height(38.dp), onClick = retry)
     }
+    com.nikhil.niktv.ui.ErrorRecovery(text, "Torrent")
 }
 
 @Composable private fun TorrentListCard(title: String, detail: String, modifier: Modifier = Modifier,

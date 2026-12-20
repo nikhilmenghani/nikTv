@@ -154,6 +154,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         if (short) titleDetails()
         LowStorageWarning()
         state.error?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB9C0), maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        state.error?.let { CopyErrorDiagnostics(it, "Alternate sources") }
         servers.forEach { server -> key(server.id) {
             val selected = pickedServer?.id == server.id
             var focused by remember { mutableStateOf(false) }

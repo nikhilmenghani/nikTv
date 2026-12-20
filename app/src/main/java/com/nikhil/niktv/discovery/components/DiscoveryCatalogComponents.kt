@@ -2438,6 +2438,7 @@ internal fun ModernTileActionsMenu(
     val request = alternateItem?.let { alternateSourceRequest(it, type, alternateSource?.series,
         alternateSource?.season, alternateSource?.episode) }
     val sources = sourceTileMenuActions(request, dismiss)
+    val pinMedia = if (expanded) com.nikhil.niktv.discovery.pinMediaAction(alternateSource?.series ?: alternateItem, type) else null
     val prefetch = request?.let { LocalEpisodePrefetchActions.current?.invoke(it) }
     val markUnwatched = LocalMarkUnwatched.current
     val lookup = LocalOpenProviderMetadataLookup.current
@@ -2466,6 +2467,7 @@ internal fun ModernTileActionsMenu(
     }
     val library = buildList {
         if (showFavorite) add(TileMenuAction("favorite", if (isFavorite) "Remove from My List" else "Add to My List", Icons.Default.FavoriteBorder) { dismiss(); toggleFavorite() })
+        pinMedia?.let { pin -> add(TileMenuAction("shortcut", "Add to Home screen", Icons.Default.AddToHomeScreen) { dismiss(); pin() }) }
         togglePin?.let { action -> add(TileMenuAction("pin", if (isPinned) "Unpin" else "Pin channel", Icons.Default.PushPin) { dismiss(); action() }) }
         if (markUnwatched != null && alternateItem != null && (type == CatalogType.MOVIES ||
             (type == CatalogType.SERIES && (alternateSource?.series != null || alternateItem.episodeNumber != null)))) {

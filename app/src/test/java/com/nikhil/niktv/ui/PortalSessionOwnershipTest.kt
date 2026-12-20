@@ -52,9 +52,16 @@ class PortalSessionOwnershipTest {
         state.value = NikTvState(savedProfile = a, session = session(a, "old"), restoring = false)
     }
     @After fun stop() {
-        vm.viewModelScope.cancel()
-        scheduler.runCurrent()
+        val scopeJob = vm.viewModelScope.coroutineContext.job
+        scopeJob.cancel()
+        // IO cancellation can still dispatch its finally block to Main.
+        runBlocking {
+            withTimeout(5_000) {
+                while (!scopeJob.isCompleted) { scheduler.runCurrent(); delay(5) }
+            }
+        }
         runBlocking { storeScope.coroutineContext.job.cancelAndJoin() }
+        scheduler.runCurrent()
         Dispatchers.resetMain()
     }
     @Test fun delayedARefreshCannotOverwriteBOrPersistItAsActive() = runBlocking {

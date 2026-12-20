@@ -155,6 +155,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         tileFocus[slot] = remember(slot) { tileFocus[slot] ?: FocusRequester() }
     }
     val selected = controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first()
+    val seekSeconds = rememberPlayerSwipeControls(rememberPlayerGestureOwner(selected.media)).value.seekSeconds
     val selectedFocus = tileFocus.getValue(selected.slot)
     val canSeek = selected.player?.let { it.isCurrentMediaItemSeekable && it.duration > 0 } == true &&
         (selected.media.catalogType != CatalogType.LIVE_TV || selected.media.allowLiveWindowSeeking)
@@ -289,8 +290,8 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     Modifier.focusProperties { up = selectedFocus }, { selected.player?.seekToDefaultPosition() })
                 MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
                 if (canSeek) {
-                    MultiPlaybackAction("Back 10 seconds", Icons.Default.Replay10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) } })
-                    MultiPlaybackAction("Forward 10 seconds", Icons.Default.Forward10, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition + 10_000).coerceAtMost(it.duration.coerceAtLeast(it.currentPosition))) } })
+                    MultiPlaybackAction("Back $seekSeconds seconds", Icons.Default.FastRewind, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - seekSeconds * 1000L).coerceAtLeast(0)) } })
+                    MultiPlaybackAction("Forward $seekSeconds seconds", Icons.Default.FastForward, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition + seekSeconds * 1000L).coerceAtMost(it.duration.coerceAtLeast(it.currentPosition))) } })
                 }
                 MultiPlaybackAction(if (enlarged != null) "Show all" else "Enlarge", Icons.Default.Fullscreen, Modifier.focusProperties { up = selectedFocus }, onClick = {
                     selectedFocus.requestFocus(); enlarged = if (enlarged != null) null else selected.slot

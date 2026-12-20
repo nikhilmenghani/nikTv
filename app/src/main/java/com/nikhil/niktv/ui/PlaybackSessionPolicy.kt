@@ -1,5 +1,19 @@
 package com.nikhil.niktv.ui
 
+import com.nikhil.niktv.model.EpisodeSeasonCache
+import com.nikhil.niktv.model.MediaItem
+
+/** Refresh provider references without overwriting either the raw or TMDB titles. */
+internal fun EpisodeSeasonCache.repairProviderRecord(old: MediaItem, fresh: MediaItem): EpisodeSeasonCache {
+    if (episodes.none { it.id == old.id } || old.id != fresh.id && episodes.any { it.id == fresh.id }) return this
+    fun repair(rows: List<MediaItem>) = rows.map { row ->
+        if (row.id != old.id) row else row.copy(id = fresh.id, command = fresh.command,
+            portalEpisodeId = fresh.portalEpisodeId, portalSeasonId = fresh.portalSeasonId,
+            portalCategoryId = fresh.portalCategoryId, streamType = fresh.streamType)
+    }
+    return copy(episodes = repair(episodes), iptvEpisodes = repair(iptvEpisodes))
+}
+
 internal const val MAX_DECODER_RECOVERIES = 3
 internal fun allowDecoderRecovery(attempts: Int): Boolean = attempts < MAX_DECODER_RECOVERIES
 
@@ -118,6 +132,16 @@ internal fun adjacentQueueIndex(index: Int, size: Int, delta: Int, wrap: Boolean
 
 internal fun samePlaybackAttempt(current: com.nikhil.niktv.model.PlayingMedia, expected: com.nikhil.niktv.model.PlayingMedia): Boolean =
     current.media.id == expected.media.id && current.url == expected.url && current.playbackAttemptId == expected.playbackAttemptId
+
+/** A refreshed file can have a different ID, or be outside the cached page. */
+internal fun resolvedEpisodeQueue(
+    queue: List<com.nikhil.niktv.model.MediaItem>,
+    requested: com.nikhil.niktv.model.MediaItem,
+    resolved: com.nikhil.niktv.model.MediaItem
+): List<com.nikhil.niktv.model.MediaItem> {
+    if (requested == resolved && queue.any { it.id == resolved.id }) return queue
+    return queue.filterNot { it.id == requested.id || it.id == resolved.id } + resolved
+}
 
 /** Keep pages/metadata that arrived while a selection was resolving in the same context. */
 internal fun reconcilePlaybackQueueSnapshot(

@@ -132,7 +132,10 @@ internal fun TorrentPreparationDialog(state: TorrentPortalState, cancel: () -> U
                                     else "Finding and checking the torrent can take up to 90 seconds.",
                                     fontSize = 11.sp, color = if (stalled >= 20) Color(0xFFFFD79A) else Color.White.copy(alpha = .55f))
                             }
-                            failure?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
+                            failure?.let {
+                                Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                                com.nikhil.niktv.ui.CopyErrorDiagnostics(it, "Torrent preparation")
+                            }
                             if (choosing) Text(if (download) "Select a file to download." else "Select a media file to play, or another file to download.",
                                 fontSize = 12.sp, color = Color.White.copy(alpha = .65f))
                         }

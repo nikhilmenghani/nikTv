@@ -158,6 +158,66 @@ class PlayerPinchZoomDeviceTest {
             main { assertSame("Preference changes do not restart playback", player, playerView(host.window.decorView)?.player) }
         }
     }
+    @Test fun offlineTapAndSeek() = fixture { host, first, _ ->
+        val file = java.io.File(context.cacheDir, "silent-gesture.mp4")
+        val intervalAction = java.util.concurrent.atomic.AtomicReference<PlayerSettingAction>()
+        ins.context.assets.open("playback-video-only.mp4").use { input ->
+            file.outputStream().use { input.copyTo(it) }
+        }
+        val media = PlayingMedia(MediaItem("offline-test", "Silent fixture", null, null),
+            android.net.Uri.fromFile(file).toString(), CatalogType.MOVIES, progressKey = "offline-test",
+            userScope = first, offlinePlayback = true)
+        val frames = AtomicInteger()
+        main { host.setContent { MaterialTheme(colorScheme = NikColors) {
+            val seconds = rememberPlayerSwipeControls(first).value.seekSeconds
+            val action = rememberSeekIntervalAction(first, seconds)
+            SideEffect { intervalAction.set(action) }
+            PlayerScreen(media, {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                playbackEngine = PlaybackEngine.MEDIA3, startFullscreen = true,
+                onVideoFrameRendered = { frames.incrementAndGet() })
+        } } }
+        await("Offline video renders") { frames.get() > 0 && host.hasWindowFocus() }
+        fun touch(start: Float, end: Float = start) = main {
+            val view = requireNotNull(playerView(host.window.decorView))
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x * view.width, view.height * .5f, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN, start)
+            if (end != start) send(MotionEvent.ACTION_MOVE, end)
+            send(MotionEvent.ACTION_UP, end)
+        }
+        fun position(paused: Boolean): Long {
+            var result = -1L
+            main {
+                val player = requireNotNull(playerView(host.window.decorView)?.player)
+                if (player.playWhenReady != paused) result = player.currentPosition
+            }
+            return result
+        }
+        touch(.5f)
+        await("Center pauses") { position(true) >= 0 }
+        val start = position(true)
+        val seconds = PlayerGesturePreferences.swipes(context, first).seekSeconds
+        touch(.85f); SystemClock.sleep(85); touch(.85f)
+        await("Right double tap seeks") { position(true) in (start + seconds * 1000L - 100)..(start + seconds * 1000L + 100) }
+        touch(.75f, .25f)
+        await("Left swipe rewinds") { position(true) in (start - 100)..(start + 100) }
+        for (next in listOf(15, 20, 30, 3, 5, 10)) {
+            main { intervalAction.get().onClick() }
+            await("Seek interval badge updates to $next") { intervalAction.get().badgeText == "${next}s" }
+            if (next == 3) {
+                touch(.25f, .75f)
+                await("Right swipe uses new interval") { position(true) in (start + 2900)..(start + 3100) }
+                touch(.15f); SystemClock.sleep(85); touch(.15f)
+                await("Left double tap uses new interval") { position(true) in (start - 100)..(start + 100) }
+            }
+        }
+        touch(.5f)
+        await("Center resumes") { position(false) >= 0 }
+    }
+
     @Test fun iptvPinchIsOptInAndDoesNotLeakAcrossViewers() = checkPlayer(false)
     @Test fun sportsPinchIsOptInAndDoesNotLeakAcrossViewers() = checkPlayer(true)
 
@@ -181,7 +241,7 @@ class PlayerPinchZoomDeviceTest {
                 }
                 return visit(ins.uiAutomation.rootInActiveWindow)
             }
-            fun swipe(x: Float, downward: Boolean = false, cancel: Boolean = false) {
+            fun swipe(x: Float, downward: Boolean = false, cancel: Boolean = false, start: Float = .70f) {
                 ins.setInTouchMode(true)
                 val metrics = host.resources.displayMetrics
                 val down = SystemClock.uptimeMillis()
@@ -189,7 +249,7 @@ class PlayerPinchZoomDeviceTest {
                     val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, metrics.widthPixels * x, metrics.heightPixels * y, 0)
                     try { ins.sendPointerSync(e) } finally { e.recycle() }
                 }
-                fun y(i: Int) = if (downward) .30f + i * .04f else .70f - i * .04f
+                fun y(i: Int) = if (downward) .30f + i * .04f else start - i * .04f
                 send(MotionEvent.ACTION_DOWN, y(0))
                 for (i in 1..10) { SystemClock.sleep(20); send(MotionEvent.ACTION_MOVE, y(i)) }
                 send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, y(10))
@@ -248,13 +308,15 @@ class PlayerPinchZoomDeviceTest {
                 }
                 runBlocking { PlayerGesturePreferences.setSwipe(context, first, PlayerSwipeGesture.CHANNELS, true) }
                 await("Queue gesture is enabled") { observed.get().channels }
-                swipe(.5f)
+                swipe(.5f, start = .78f)
+                assertFalse("Home gesture region stays clear", queueOpen())
+                swipe(.5f, start = .60f)
                 await("Enabled swipe opens the media list") { queueOpen() }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 await("Back closes the list") { !queueOpen() }
                 main { media.value = media.value.copy(userScope = second) }
                 await("A different viewer starts with every swipe disabled") { observed.get() == PlayerSwipeControls() }
-                swipe(.5f)
+                swipe(.5f, start = .60f)
                 assertFalse(queueOpen())
             } finally {
                 audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, oldVolume, 0)

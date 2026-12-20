@@ -46,6 +46,9 @@ import kotlinx.coroutines.flow.first
 
 private const val EXTRA_PORTAL_FOCUS = "niktv.focus_opened_portal"
 private const val EXTRA_TORRENT_DOWNLOAD = "torrent_download_key"
+// The exported file handler cannot accept a media object supplied by another app.
+private const val EXTRA_HANDOFF = "niktv.authorized_handoff"
+private val shortcutHandoff = java.util.concurrent.atomic.AtomicReference<Pair<String, com.nikhil.niktv.discovery.MediaShortcut>?>(null)
 
 /** The torrent session and its local HTTP lease belong to this activity's retained model. */
 class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
@@ -97,6 +100,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
         } else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
         val users = UserSyncStore.get(applicationContext)
         val capturedOwner = users.selectedScope.value
+        val handoff = shortcutHandoff.get()?.takeIf { it.first == intent.getStringExtra(EXTRA_HANDOFF) &&
+            it.second.owner == capturedOwner && shortcutHandoff.compareAndSet(it, null) }?.second
         val playerStore = ProfileStore(applicationContext).let { store ->
             capturedOwner?.let(store::scoped) ?: store
         }
@@ -126,6 +131,15 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
             val viewer = viewers.firstOrNull { it.id == scope?.profileId }
             val viewerLayout by rememberViewerLayout(scope)
             val state by model.state.collectAsStateWithLifecycle()
+            LaunchedEffect(handoff) {
+                val card = handoff?.discoveryCard() ?: return@LaunchedEffect
+                val access = ProfilePortalAccess.hidden(applicationContext, handoff.owner)
+                if (ProfilePortalAccess.TORRENTS in access || handoff.type.title in ProfilePortalAccess.blocked(access, ProfilePortalAccess.TORRENTS)) return@LaunchedEffect
+                val history = TorrentLibraryStore.observe(application, capturedOwner).first().continueWatching
+                if (users.selectedScope.value != handoff.owner) return@LaunchedEffect
+                val recent = history.firstOrNull { it.card?.key == card.key }
+                if (recent != null) model.resumeLibrary(recent) else model.open(card, startPlayback = true)
+            }
             val alternateState by alternateModel.state.collectAsStateWithLifecycle()
             LaunchedEffect(alternateState.error, alternateState.nowPlaying?.playbackAttemptId) {
                 if (alternateState.nowPlaying != null && alternateState.error != null) {
@@ -160,7 +174,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     runCatching { entryFocus.requestFocus() }
                 }
             }
-            CompositionLocalProvider(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides ProfilePortalAccess.blocked(hidden, ProfilePortalAccess.TORRENTS), LocalViewingOwner provides scope, LocalSelectedUserProfile provides viewer,
+            CompositionLocalProvider(com.nikhil.niktv.discovery.LocalShortcutPortal provides ProfilePortalAccess.TORRENTS,
+                com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides ProfilePortalAccess.blocked(hidden, ProfilePortalAccess.TORRENTS), LocalViewingOwner provides scope, LocalSelectedUserProfile provides viewer,
                 LocalViewerLayout provides viewerLayout,
                 LocalOpenUserProfiles provides { openMain(PortalNavigationRequests.PROFILE_CHOOSER) },
                 LocalPlayAlternateSource provides alternateModel::playAlternateSourceAutomatically,
@@ -239,6 +254,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
                             if (state.error == null) CircularProgressIndicator()
                             Text(state.error ?: state.loading ?: "Opening downloaded video…")
+                            state.error?.let { com.nikhil.niktv.ui.ErrorRecovery(it, "Offline playback") }
                             NikTvActionButton("Close", ::finish)
                         }
                     } else if (loadedHidden != null && ProfilePortalAccess.TORRENTS !in hidden)
@@ -328,9 +344,14 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
     override fun finish() { super.finish(); if (Build.VERSION.SDK_INT < 34) @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
 }
 
-internal fun Context.openTorrents(focusPortal: Boolean = false) {
+internal fun Context.openTorrents(focusPortal: Boolean = false, shortcut: com.nikhil.niktv.discovery.MediaShortcut? = null) {
     val intent = Intent(this, TorrentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
         .putExtra(EXTRA_PORTAL_FOCUS, focusPortal)
+    if (shortcut != null) {
+        val nonce = java.util.UUID.randomUUID().toString()
+        shortcutHandoff.set(nonce to shortcut)
+        intent.putExtra(EXTRA_HANDOFF, nonce)
+    }
     if (findActivity() == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     startActivity(intent, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
 }

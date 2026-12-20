@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +128,59 @@ class EasyHomeDeviceTest {
             SystemClock.sleep(230)
         }
         await("$label is reachable in the list") { control(label) != null }
+    }
+
+    @Test fun holdSeriesOffersPinAndLauncherRequestIsConsumedOnce() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 26 &&
+            context.getSystemService(android.content.pm.ShortcutManager::class.java)?.isRequestPinShortcutSupported == true)
+        val host = ins.startActivitySync(Intent(context, PortraitFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PortraitFixtureHostActivity
+        val owner = UserScope("77", "test-person")
+        val series = MediaItem("series", "Fixture series", null, "private command")
+        val id = java.util.UUID.randomUUID().toString()
+        val prefs = context.getSharedPreferences("pinned_media", android.content.Context.MODE_PRIVATE)
+        val requests = com.nikhil.niktv.discovery.PortalNavigationRequests
+        val shortcuts = com.nikhil.niktv.discovery.MediaShortcuts
+        try {
+            ins.setInTouchMode(false)
+            ins.runOnMainSync { host.setContent {
+                CompositionLocalProvider(LocalViewingOwner provides owner,
+                    com.nikhil.niktv.discovery.LocalShortcutPortal provides "portal") {
+                    MaterialTheme(colorScheme = NikColors) {
+                        Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
+                            com.nikhil.niktv.discovery.EasyMediaTile(
+                                com.nikhil.niktv.discovery.EasyBrowseEntry("show", series.title,
+                                    androidx.compose.material.icons.Icons.Default.Tv, shortcutItem = series,
+                                    shortcutType = CatalogType.SERIES), {},
+                                listOf(com.nikhil.niktv.discovery.easySaveAction(false) {}))
+                        } }
+                    }
+                }
+            } }
+            await("Shortcut fixture is ready") { control(series.title) != null }
+            control(series.title)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            await("Series has focus") { control(series.title)?.isFocused == true }
+            holdCenter()
+            await("Long press offers a Home screen shortcut") { control("Add to Home screen") != null }
+            NavigationAuditEvidence.capture("easy-shortcut")
+            // Simulate launcher delivery without pinning anything to the test device.
+            val target = requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(owner, "portal", CatalogType.SERIES, series))
+            prefs.edit().putString(id, kotlinx.serialization.json.Json.encodeToString(
+                com.nikhil.niktv.discovery.MediaShortcut.serializer(), target)).commit()
+            val intent = Intent(shortcuts.ACTION).putExtra(shortcuts.EXTRA, id)
+            requests.receive(intent, context)
+            assertEquals(target, requests.pending.value?.shortcut)
+            requests.pending.value = null
+            requests.receive(intent, context)
+            assertNull(requests.pending.value)
+        } finally {
+            requests.pending.value = null
+            prefs.edit().remove(id).commit()
+            ins.runOnMainSync { host.finish() }
+            ins.setInTouchMode(true)
+        }
     }
 
     @Test fun easyLayoutIsSelectableAndAllPagesWorkByRemoteAndTouch() {

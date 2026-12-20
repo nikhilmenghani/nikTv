@@ -214,6 +214,8 @@ class ModernModalAndMatchDeviceTest {
             }
         }) {
             await("Re-authenticate receives initial focus") { focused("Re-authenticate") }
+            // Android reports translated bounds during the dialog entrance animation.
+            instrumentation.uiAutomation.waitForIdle(350, 3000)
             val close = bounds(requireNotNull(button("Close")))
             val primary = bounds(requireNotNull(button("Re-authenticate")))
             assertEquals(close.top, primary.top); assertEquals(close.bottom, primary.bottom)
@@ -229,13 +231,13 @@ class ModernModalAndMatchDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(1, calls.get())
             instrumentation.runOnMainSync { busy.value = false; diagnostics.value = true }
-            await("Expanded diagnostics retain Re-authenticate focus") { focused("Re-authenticate") && button("Copy diagnostics") != null }
-            val copy = bounds(requireNotNull(button("Copy diagnostics")))
+            await("Expanded diagnostics retain Re-authenticate focus") { focused("Re-authenticate") && button("Copy logs") != null }
+            val copy = bounds(requireNotNull(button("Copy logs")))
             val after = bounds(requireNotNull(button("Re-authenticate")))
             assertEquals(close.top, copy.top); assertEquals(copy.top, after.top)
             assertEquals(close.bottom, copy.bottom); assertEquals(copy.bottom, after.bottom)
             key(KeyEvent.KEYCODE_DPAD_LEFT)
-            await("Copy is reachable") { focused("Copy diagnostics") }
+            await("Copy is reachable") { focused("Copy logs") }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Close is reachable") { focused("Close") }
         }
@@ -255,10 +257,10 @@ class ModernModalAndMatchDeviceTest {
         }) {
             await("Close remains default for ordinary diagnostics") { focused("Close") }
             val close = bounds(requireNotNull(button("Close")))
-            val copy = bounds(requireNotNull(button("Copy diagnostics")))
+            val copy = bounds(requireNotNull(button("Copy logs")))
             assertEquals(close.top, copy.top); assertEquals(close.bottom, copy.bottom)
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Copy is reachable from Close") { focused("Copy diagnostics") }
+            await("Copy is reachable from Close") { focused("Copy logs") }
         }
     }
     @Test fun profilePopupStartsOnCurrentSecondProfileAndKeepsUserMovement() {

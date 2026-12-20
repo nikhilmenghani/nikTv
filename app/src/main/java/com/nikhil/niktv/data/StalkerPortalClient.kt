@@ -562,8 +562,12 @@ class StalkerPortalClient(private val context: Context,
             error("This episode is no longer listed by the provider. Refresh the series.")
         }
         if (type == CatalogType.SERIES && series != null) {
-            return xtreamEpisodes(session, series).firstOrNull { it.id == item.id ||
-                (it.portalEpisodeId != null && it.portalEpisodeId == item.portalEpisodeId && it.episodeNumber == item.episodeNumber) }
+            val episodes = xtreamEpisodes(session, series)
+            return episodes.firstOrNull { it.id == item.id &&
+                (item.seasonNumber == null || it.seasonNumber == null || it.seasonNumber == item.seasonNumber) &&
+                (item.episodeNumber == null || it.episodeNumber == null || it.episodeNumber == item.episodeNumber) }
+                ?: episodes.singleOrNull { item.seasonNumber != null && item.episodeNumber != null &&
+                    it.seasonNumber == item.seasonNumber && it.episodeNumber == item.episodeNumber }
                 ?: error("This episode is no longer listed by the provider. Refresh the series.")
         }
         val searchType = when (type) {
@@ -580,8 +584,8 @@ class StalkerPortalClient(private val context: Context,
         return item.takeIf { !it.command.isNullOrBlank() } ?: error("Item is not available locally or in provider search.")
     }
 
-    suspend fun playableUrl(session: PortalSession, item: MediaItem, type: CatalogType): String =
-        resolvePlayback(session, item, type).url
+    suspend fun playableUrl(session: PortalSession, item: MediaItem, type: CatalogType, parentSeriesId: String? = null): String =
+        resolvePlayback(session, item, type, parentSeriesId = parentSeriesId).url
 
     suspend fun resolvePlayback(session: PortalSession, item: MediaItem, type: CatalogType,
         preferredHeight: Int = 0, preferredId: String? = null,
@@ -1684,7 +1688,14 @@ class StalkerPortalClient(private val context: Context,
                 !episodeId.isNullOrBlank() && row.value("is_file")?.lowercase() in setOf("1", "true", "yes") &&
                     row.value("series_id") == episodeId && row.value("video_id") == movieId
             }
-            val legacyDetail = details.firstOrNull { it.value("id") == episodeId } ?: details.singleOrNull()
+            // A provider can ignore the episode filter and return just one file
+            // from another episode. Only unscoped legacy rows can stand in for it.
+            val legacy = details.filter { row ->
+                val video = row.value("video_id")?.takeUnless { it.isBlank() || it == "0" }
+                val episode = row.value("series_id")?.takeUnless { it.isBlank() || it == "0" }
+                (video == null || video == movieId) && (episode == null || episode == episodeId)
+            }
+            val legacyDetail = legacy.firstOrNull { it.value("id") == episodeId } ?: legacy.singleOrNull()
             val selected = scopedFiles.ifEmpty { listOfNotNull(legacyDetail) }
             return selected.mapNotNull { row -> row.value("id")?.let { "/media/file_$it.mpg" } }
                 .distinct().ifEmpty { listOf(originalCommand) }

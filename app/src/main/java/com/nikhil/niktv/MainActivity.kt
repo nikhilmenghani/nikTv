@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictureInPic
             playerTransportKeyHandler?.invoke(event) == true
         }
         PairingInvites.accept(intent?.data)
-        intent?.let(com.nikhil.niktv.discovery.PortalNavigationRequests::receive)
+        intent?.let { com.nikhil.niktv.discovery.PortalNavigationRequests.receive(it, this) }
         setContent { com.nikhil.niktv.ui.SetupRecoveryGate(prepare = {
             AppUpdates.initialize(applicationContext)
             GitHubBackupScheduler.initialize(applicationContext)
@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity(), com.nikhil.niktv.ui.PlayerPictureInPic
         super.onNewIntent(intent)
         setIntent(intent)
         PairingInvites.accept(intent.data)
-        com.nikhil.niktv.discovery.PortalNavigationRequests.receive(intent)
+        com.nikhil.niktv.discovery.PortalNavigationRequests.receive(intent, this)
     }
 
     override fun onStart() {

@@ -75,8 +75,12 @@ class ExternalVideoActivity : ComponentActivity(), PlayerPictureInPictureHost {
                             onControlsTimeoutChanged = model::controlsTimeout,
                             onPlaybackIntentChanged = { model.playbackIntent(media.playbackAttemptId, it) }, startFullscreen = true)
                         state.error != null -> AlertDialog(onDismissRequest = ::finish,
-                            title = { Text("Could not open video") }, text = { Text(state.error!!) },
-                            confirmButton = { NikTvActionButton("Close", onClick = ::finish) })
+                            title = { Text("Could not open video") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val failure = state.error.orEmpty()
+                                Text(failure)
+                                com.nikhil.niktv.ui.ErrorRecovery(failure, "External video")
+                            } },
+                            confirmButton = { NikTvActionButton("Close", ::finish, Modifier.width(92.dp).height(44.dp)) })
                         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     }
                 }

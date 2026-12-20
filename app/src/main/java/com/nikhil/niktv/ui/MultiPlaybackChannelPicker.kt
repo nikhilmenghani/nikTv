@@ -91,6 +91,7 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = NikColors.primary)
                 error?.let { Text(it, color = Color(0xFFFFBE87), style = MaterialTheme.typography.bodySmall) }
+                error?.let { CopyErrorDiagnostics(it, "Multi-View") }
                 key(category?.id) {
                     val channelList = rememberLazyListState()
                     val list = if (category == null) categoryList else channelList

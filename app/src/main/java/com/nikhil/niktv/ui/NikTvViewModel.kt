@@ -7417,7 +7417,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)) return@runCatching
                 val downloadPolicy = com.nikhil.niktv.data.DownloadPolicy(getApplication())
                 downloadPolicy.checkPortal(session.profile.cacheKey())
-                val url = portal.playableUrl(session, item, type)
+                val url = portal.playableUrl(session, item, type, series?.id)
                 enqueueIptvFile(OfflineMediaDownload(sourceUrl = url, profileKey = session.profile.cacheKey(),
                     catalogType = type, media = item.copy(isAdult = isAdultMedia(series ?: item, type)), series = series),
                     existing, downloadOwner)
@@ -7513,7 +7513,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                     val session = _state.value.session?.takeIf { it.profile.cacheKey() == entry.profileKey }
                     session?.let {
                         com.nikhil.niktv.data.DownloadPolicy(getApplication()).checkPortal(entry.profileKey)
-                        portal.playableUrl(it, entry.media, entry.catalogType)
+                        portal.playableUrl(it, entry.media, entry.catalogType, entry.series?.id)
                     }
                 }
                 if (store.captureScope() == owner) _state.update { it.copy(
@@ -7555,7 +7555,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 }
                 onlineUrl = runCatching {
                     withAutomaticSessionRetry(session) { activeSession ->
-                        portal.playableUrl(activeSession, entry.media, entry.catalogType)
+                        portal.playableUrl(activeSession, entry.media, entry.catalogType, entry.series?.id)
                     }
                 }
                     .getOrElse { failure ->
@@ -7665,7 +7665,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 var phase = "resolve"
                 try {
                     val result = portal.resolvePlayback(session, playing.media, playing.catalogType,
-                        preferredHeight, variantId, quality.variants.takeIf { picker.error == null })
+                        preferredHeight, variantId, quality.variants.takeIf { picker.error == null }, parentSeriesId = playing.series?.id)
                     if (!latestPlaybackRequest.isCurrent(requestId) || store.captureScope() != owner ||
                         _state.value.nowPlaying?.playbackAttemptId != playing.playbackAttemptId || _state.value.session != session ||
                         _state.value.portalQualityPicker?.id != picker.id) return@run
@@ -7832,7 +7832,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         // Offline downloads never require a provider request, even when provider-first is selected.
         val preferredHeight = com.nikhil.niktv.data.PortalQualityPreferences.height(getApplication(), userScope)
         val resolution = if (offlineUrl != null) PortalPlaybackResolution(offlineUrl) else try {
-            portal.resolvePlayback(session, item, type, preferredHeight)
+            portal.resolvePlayback(session, item, type, preferredHeight, parentSeriesId = series?.id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (container: com.nikhil.niktv.data.PortalVodSeriesContainerException) { throw container }
         catch (failure: Exception) {
@@ -7843,7 +7843,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             val refreshed = portal.refreshPlaybackItem(session, item, type, series)
             if (channel && (refreshed.command.isNullOrBlank() || refreshed.command == item.command)) throw failure
             item = refreshed
-            portal.resolvePlayback(session, item, type, preferredHeight)
+            portal.resolvePlayback(session, item, type, preferredHeight, parentSeriesId = series?.id)
         }
         val url = resolution.url
         val linkResolvedAt = SystemClock.elapsedRealtime()
@@ -7877,7 +7877,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val playbackQueue = withContext(Dispatchers.Default) {
             val supplied = reconcilePlaybackQueueSnapshot(episodes, activeQueueOwner?.episodeQueue.orEmpty(), item.id)
             when (type) {
-            CatalogType.SERIES -> supplied.filter {
+            CatalogType.SERIES -> resolvedEpisodeQueue(supplied, requestedItem, item).filter {
                 item.seasonNumber == null || it.seasonNumber == null || it.seasonNumber == item.seasonNumber
             }.sortedWith(
                 compareBy<MediaItem>(
@@ -8117,6 +8117,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             }
         }
         recordRecent(item, type, series, session.profile.cacheKey(), userScope)
+        if (type == CatalogType.SERIES && series != null && item != requestedItem && ownsPortal() &&
+            userScope == store.captureScope() && latestPlaybackRequest.isCurrent(requestId)) {
+            val cache = episodeSeasonCaches.firstOrNull { it.profileKey == profileKey &&
+                it.seriesId == series.id && it.season == item.seasonNumber }
+            val repaired = cache?.repairProviderRecord(requestedItem, item)
+            if (repaired != null && repaired != cache) {
+                try { cacheSeason(repaired, metadataOnly = true) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { Log.w("NikTvPlayback", "Could not save the refreshed episode reference") }
+            }
+        }
     }
 
     private suspend fun playbackCatalogQueue(
@@ -8214,13 +8225,17 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
      */
     fun collectPortalDiagnostics(error: String, ready: (String) -> Unit) {
         val snapshot = _state.value
+        val profile = snapshot.session?.profile ?: snapshot.savedProfile ?: return ready("")
         viewModelScope.launch {
-            val report = withContext(Dispatchers.IO) {
-                com.nikhil.niktv.data.PortalTrafficDiagnostics(getApplication()).report(
-                    error, snapshot.session?.profile ?: snapshot.savedProfile, portal.cooldownDeadlineMillis()) +
-                    "Browse state: type=${snapshot.selectedType}; category=${com.nikhil.niktv.data.portalDiagnosticIdentifier(snapshot.selectedCategory?.id) ?: "[custom]"}; " +
-                    "loaded=${snapshot.items.size}; page=${snapshot.catalogPage}; hasMore=${snapshot.catalogHasMore}\n"
-            }
+            val report = try {
+                withContext(Dispatchers.IO) {
+                    com.nikhil.niktv.data.PortalTrafficDiagnostics(getApplication()).report(
+                        error, profile, portal.cooldownDeadlineMillis()) +
+                        "Browse state: type=${snapshot.selectedType}; category=${com.nikhil.niktv.data.portalDiagnosticIdentifier(snapshot.selectedCategory?.id) ?: "[custom]"}; " +
+                        "loaded=${snapshot.items.size}; page=${snapshot.catalogPage}; hasMore=${snapshot.catalogHasMore}\n"
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { "Portal event history unavailable." }
             ready(report)
         }
     }
@@ -9635,6 +9650,42 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         return raw
     }
 
+    internal fun openMediaShortcut(target: com.nikhil.niktv.discovery.MediaShortcut) {
+        val snapshot = _state.value
+        val session = snapshot.session ?: return
+        val item = target.item
+        val type = target.type
+        if (com.nikhil.niktv.data.ProfilePortalAccess.key(session.profile) != target.portal || userSyncStore.selectedScope.value != target.owner ||
+            (type != CatalogType.SERIES && type != CatalogType.MOVIES) || type.title in restrictedTabs()) {
+            _state.update { it.copy(error = "This shortcut is unavailable for this profile.") }
+            return
+        }
+        if (!guardProfileContent(item, type) || gateAdultAction(item, type) { openMediaShortcut(target) }) return
+        val recent = snapshot.recentlyPlayed.firstOrNull {
+            it.profileKey == session.profile.cacheKey() && when (it.kind) {
+                FavoriteKind.MOVIE -> type == CatalogType.MOVIES && it.media.id == item.id
+                FavoriteKind.SERIES -> type == CatalogType.SERIES && it.media.id == item.id && it.lastPlayed != null
+                FavoriteKind.EPISODE -> type == CatalogType.SERIES && it.series?.id == item.id
+                else -> false
+            }
+        }
+        if (recent != null) return openRecent(recent)
+        if (item.id.startsWith("tmdb-")) target.discoveryCard()?.let { card ->
+            if (card.series) openTrendingSeries(TrendingSeries(card.show())) else openTrendingMovie(TrendingMovie(card.movie()))
+            return
+        }
+        if (type == CatalogType.MOVIES) return play(item, type)
+        val requestId = beginPlaybackRequest()
+        playbackTask(requestId) {
+            val first = withAutomaticSessionRetry(session, playbackRequestId = requestId) {
+                portal.episodeSeason(it, item, com.nikhil.niktv.model.SeriesStartSeason.FIRST)
+            }
+            val episode = first.episodes.minByOrNull { it.episodeNumber ?: Int.MAX_VALUE }
+                ?: error("No episodes available for this series.")
+            playInternal(episode, type, item, first.episodes, requestId = requestId)
+        }
+    }
+
     fun openRecent(recent: RecentItem) {
         recent.alternateTarget?.let { target ->
             if (recent.profileKey != alternateProfile()) return
@@ -10078,7 +10129,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                             .sortedWith(compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: Int.MAX_VALUE }, { it.title })) else emptyList()
                     val item = if (latest.command.isNullOrBlank() && session.profile.portalType == PortalType.STALKER)
                         portal.refreshPlaybackItem(session, latest, pane.type, pane.series) else latest
-                    val link = portal.resolvePlayback(session, item, pane.type, 720)
+                    val link = portal.resolvePlayback(session, item, pane.type, 720, parentSeriesId = pane.series?.id)
                     check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
                     val key = progressKeyFor(session.profile, item, pane.type, pane.series)
                     val sample = progress.firstOrNull { it.key == key }
@@ -10105,7 +10156,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val scope = store.captureScope()
         check(current.profileKey == session.profile.cacheKey() && current.userScope == scope) { "Profile changed. Reopen playback." }
         check(contentGate().allows(item, current.catalogType)) { "Media is hidden by this profile." }
-        val resolution = portal.resolvePlayback(session, item, current.catalogType, 720)
+        val resolution = portal.resolvePlayback(session, item, current.catalogType, 720, parentSeriesId = current.series?.id)
         check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
         val index = current.episodeQueue.indexOfFirst { it.id == item.id }
         return current.copy(media = item, url = resolution.url, resumePositionMillis = 0,

@@ -310,6 +310,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
     }
     if (panel == "diagnostics") NikMenuSheet(true, ::backPanel, title = "Torrent search diagnostics") {
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        state.error?.let { com.nikhil.niktv.ui.CopyErrorDiagnostics(it, "Torrent search") }
         sources.providerChoices().forEach { name ->
             Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Text(if (state.sourceSearchStopped && name in sources.pending) "Not completed · Search stopped" else sources.providerStatus(name),

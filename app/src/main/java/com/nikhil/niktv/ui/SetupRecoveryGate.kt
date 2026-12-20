@@ -28,7 +28,11 @@ internal fun SetupRecoveryGate(prepare: () -> Unit = {}, content: @Composable ()
         if (ready) content() else MaterialTheme(colorScheme = NikColors) {
             if (failed) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text("Setup recovery could not finish. Your recovery file is preserved. Restart NikTV to retry.", color = MaterialTheme.colorScheme.onBackground)
+                    val message = "Setup recovery could not finish. Your recovery file is preserved. Restart NikTV to retry."
+                    Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(message, color = MaterialTheme.colorScheme.onBackground)
+                        ErrorRecovery(message, "Setup recovery")
+                    }
                 }
             } else NikTvLaunchBranding()
         }

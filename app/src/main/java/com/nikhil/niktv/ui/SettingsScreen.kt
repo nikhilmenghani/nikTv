@@ -1470,6 +1470,7 @@ internal fun ModernSettingsScreen(
                                                 MaterialTheme.colorScheme.error
                                             }
                                     )
+                                    if (!message.startsWith("No encrypted NikTV backups")) CopyErrorDiagnostics(message, "Backup restore")
                                 }
 
                                 if (githubBackupFiles.isNotEmpty()) {

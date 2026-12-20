@@ -26,6 +26,12 @@ class StalkerPlaybackCommandTest {
             StalkerPortalClient.episodePlaybackCommands("93826", "3070139", "/media/93826.mpg", rows))
     }
 
+    @Test fun singleFileWithAnotherEpisodesIdentityIsNotALegacyResponse() {
+        val row = Json.parseToJsonElement("""{"id":"wrong","is_file":true,"video_id":"93826","series_id":"different"}""").jsonObject
+        assertEquals(listOf("/media/93826.mpg"),
+            StalkerPortalClient.episodePlaybackCommands("93826", "3070139", "/media/93826.mpg", listOf(row)))
+    }
+
     @Test fun singleLegacyEpisodeDetailKeepsItsFileId() {
         val row = Json.parseToJsonElement("""{"id":"legacy-file"}""").jsonObject
         assertEquals(listOf("/media/file_legacy-file.mpg"),

@@ -70,6 +70,7 @@ internal fun SportsPlayer(stream: SportsStream, title: String, onBack: () -> Uni
             }
         }
         AlertDialog(onDismissRequest = onBack, title = { Text("Unable to play this stream") },
+            dismissButton = { com.nikhil.niktv.ui.ErrorRecovery("Unsupported playback configuration", "Sports") },
             text = { Text("This stream's playback configuration is unsupported. Please choose another stream.") },
             confirmButton = { TextButton(onClick = onBack) { Text("Choose another stream") } })
         return

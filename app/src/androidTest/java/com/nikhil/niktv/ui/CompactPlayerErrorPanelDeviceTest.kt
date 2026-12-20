@@ -23,6 +23,10 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
+import com.nikhil.niktv.model.CatalogType
+import com.nikhil.niktv.model.MediaItem
+import com.nikhil.niktv.model.PlayingMedia
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
@@ -109,8 +113,8 @@ class CompactPlayerErrorPanelDeviceTest {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val retry = remember { FocusRequester() }
                 Box(Modifier.fillMaxSize().then(parentKeyProbe())) {
-                    PlayerErrorPanel("Source error: NoDeclaredBrand", retry, Modifier.align(Alignment.Center)) {
-                        PlayerErrorActions(false, false, {}, {}, {}, {}, {}, retryModifier = Modifier.focusRequester(retry))
+                    PlayerErrorPanel("Source error: NoDeclaredBrand", retry, Modifier.align(Alignment.Center)) { copyLogs ->
+                        PlayerErrorActions(false, false, {}, {}, {}, {}, {}, copyLogs, retryModifier = Modifier.focusRequester(retry))
                     }
                 }
             } } }
@@ -146,9 +150,14 @@ class CompactPlayerErrorPanelDeviceTest {
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 val retry = remember { FocusRequester() }
                 Box(Modifier.fillMaxSize().then(parentKeyProbe())) {
-                    PlayerErrorPanel(failure, retry, Modifier.align(Alignment.Center)) {
+                    val episode = PlayingMedia(MediaItem("episode", "Episode 12", null, null,
+                        seasonNumber = 1, episodeNumber = 12), "https://media.invalid", CatalogType.SERIES,
+                        series = MediaItem("show", "Bigg Boss", null, null))
+                    PlayerErrorPanel(failure, retry, Modifier.align(Alignment.Center).padding(16.dp),
+                        playing = episode, engine = "ExoPlayer") { copyLogs ->
                         PlayerErrorActions(false, true, { selected += "previous" }, { selected += "back" },
                             { retries.incrementAndGet() }, { selected += "next" }, { selected += "player" },
+                            onCopyLogs = copyLogs,
                             retryModifier = Modifier.focusRequester(retry), onReauthenticate = { authentications.incrementAndGet(); busy = true }, reauthenticating = busy,
                             onChooseSource = { selected += "source" })
                     }
@@ -157,9 +166,28 @@ class CompactPlayerErrorPanelDeviceTest {
             await("Recovery enters its persistent Retry action") { focused("Retry") }
             assertNull("Technical output is hidden until requested", node("Playback error details"))
             val height = rect("Retry").height()
+            NavigationAuditEvidence.capture("aligned-recovery-$wide")
+            val width = rect("Retry").width()
+            if (width * 2 <= host.resources.displayMetrics.widthPixels) {
+                val previous = rect("Previous channel")
+                val next = rect("Next channel")
+                val back = rect("Go back")
+                assertEquals(previous.top, next.top)
+                assertTrue(previous.right < next.left)
+                if (previous.top == back.top) {
+                    assertTrue(previous.right < back.left && back.right < next.left)
+                } else assertEquals(back.top, rect("Retry").top)
+                assertEquals(rect("Choose source and quality").top, rect("Copy logs").top)
+            }
+            for (label in listOf("Copy logs", "Restart app", "Exit app")) {
+                navigateSheetDpadTo(label)
+                assertEquals("Equal height for $label", height, rect(label).height())
+                assertEquals("Equal width for $label", width, rect(label).width())
+            }
             for (label in listOf("Previous channel", "Go back", "Next channel", "Reauthenticate", "Choose player", "Choose source and quality")) {
                 navigateSheetDpadTo(label)
                 assertEquals("All recovery buttons share one compact height", height, rect(label).height())
+                assertEquals("All recovery buttons share one width", width, rect(label).width())
             }
             navigateSheetDpadTo("Retry")
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)

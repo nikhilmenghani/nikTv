@@ -27,6 +27,7 @@ internal fun AlternateEpisodeProgress(vm: NikTvViewModel, transition: AlternateE
                 Text("Preparing episode ${transition.target.episode ?: 1}", style = MaterialTheme.typography.titleMedium)
                 if (transition.error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(transition.error ?: transition.message, style = MaterialTheme.typography.bodyMedium)
+                transition.error?.let { CopyErrorDiagnostics(it, "Next episode") }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NikTvActionButton("Cancel", vm::cancelAlternateEpisodeTransition, modifier = Modifier.width(88.dp).height(42.dp).focusRequester(closeFocus))
                     NikTvActionButton("Choose source", vm::chooseAlternateEpisodeSource, modifier = Modifier.width(130.dp).height(42.dp))

@@ -255,11 +255,16 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             throw IllegalStateException(vm.state.value.error ?: "Could not open ${portal.displayName}.")
     }
     suspend fun openViewer(profileId: String, offlineOnly: Boolean = false, atLaunch: Boolean = false,
-        afterSetup: Boolean = false) {
+        afterSetup: Boolean = false, shortcutRequest: PortalNavigationRequests.Request? = null) {
         require(profileId in store.enabledProfileIds(requireNotNull(store.selectedAccount.value))) { "Ask the administrator to enable this profile on this device." }
         val targetProfile = store.profiles.first().first { it.id == profileId }
         if (!afterSetup && !authorizeProfile(targetProfile)) { choosingProfile = true; return }
         val owner = UserScope(requireNotNull(store.selectedAccount.value), profileId)
+        val shortcut = shortcutRequest?.shortcut
+        if (shortcut != null) {
+            require(shortcut.owner == owner)
+            if (PortalNavigationRequests.pending.value !== shortcutRequest) return
+        }
         com.nikhil.niktv.data.UserProfilePreferences.warm(context, owner)
         val current = vm.state.value
         val previousOwner = store.selectedScope.value
@@ -283,6 +288,26 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             if (atLaunch && launchBranding != null) snapshotFlow { launchBranding.value }.first { it >= 1f }
         }
         val portalHidden = ProfilePortalAccess.hidden(context, owner)
+        if (shortcut != null) {
+            if (PortalNavigationRequests.pending.value !== shortcutRequest) return
+            val torrents = shortcut.portal == ProfilePortalAccess.TORRENTS
+            val portal = portals.firstOrNull { ProfilePortalAccess.key(it) == shortcut.portal }
+            val key = if (torrents) ProfilePortalAccess.TORRENTS else ProfilePortalAccess.key(requireNotNull(portal))
+            require(key !in portalHidden && shortcut.type.title !in ProfilePortalAccess.blocked(portalHidden, key))
+            if (previousOwner != owner || torrents) vm.resetPortalSession()
+            else {
+                if (current.nowPlaying != null) vm.closePlayer()
+                vm.closeSettings()
+            }
+            // Wait for this viewer’s local history before choosing the episode.
+            if (!torrents) activateViewerPortal(owner, requireNotNull(portal), waitForHome = true)
+            if (PortalNavigationRequests.pending.value !== shortcutRequest || store.selectedScope.value != owner) return
+            selectedUser = profileId
+            choosingProfile = false
+            showSettings = false
+            if (torrents) context.openTorrents(shortcut = shortcut) else vm.openMediaShortcut(shortcut)
+            return
+        }
         val sportsDestination = when (destination?.kind) {
             ViewerDestinationKind.SPORTS -> ProfilePortalAccess.sportsAllowed(portalHidden)
             ViewerDestinationKind.PLAYFY -> ProfilePortalAccess.PLAYFY !in portalHidden
@@ -305,7 +330,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             vm.resetPortalSession()
         }
         // An explicit Sports -> IPTV handoff takes priority over the saved Sports destination.
-        val requested = PortalNavigationRequests.pending.value?.takeUnless { afterSetup || it.key == PortalNavigationRequests.PROFILE_CHOOSER }
+        val requested = PortalNavigationRequests.pending.value?.takeUnless { afterSetup || it.shortcut != null || it.key == PortalNavigationRequests.PROFILE_CHOOSER }
         if (requested != null) {
             try {
                 val portal = portals.firstOrNull { it.cacheKey() == requested.key }
@@ -392,7 +417,7 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             } else if (request?.key == PortalNavigationRequests.PROFILE_CHOOSER && PortalNavigationRequests.pending.compareAndSet(request, null)) {
                 openProfiles()
             } else {
-                store.rememberedProfileId(id)?.let { profileId ->
+                if (request?.shortcut == null) store.rememberedProfileId(id)?.let { profileId ->
                     if (store.selectedAccount.value == id && profileId in store.enabledProfileIds(id)) {
                         profileAction("Could not restore this profile. Select a profile to continue.") {
                             openViewer(profileId, atLaunch = atLaunch)
@@ -448,6 +473,23 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             return@LaunchedEffect
         }
         if (showAccount || account.reconnectRequired && !useCachedProfiles) return@LaunchedEffect
+        val shortcut = requested.shortcut
+        if (shortcut != null) {
+            restoringViewer = true
+            scope.launch {
+                try {
+                    profileAction("Shortcut unavailable. Check the profile and portal access or add the shortcut again.") {
+                        require(shortcut.owner.accountId == store.selectedAccount.value)
+                        openViewer(shortcut.owner.profileId, shortcutRequest = requested)
+                    }
+                    if (profileError != null) choosingProfile = true
+                } finally {
+                    PortalNavigationRequests.pending.compareAndSet(requested, null)
+                    restoringViewer = false
+                }
+            }
+            return@LaunchedEffect
+        }
         val viewer = selectedUser ?: return@LaunchedEffect
         val owner = selectedScope ?: return@LaunchedEffect
         if (owner.accountId != account.accountId || owner.profileId != viewer || viewer !in enabledIds) return@LaunchedEffect
@@ -710,6 +752,7 @@ private fun ProfileOpenRecovery(name: String, retry: () -> Unit, edit: () -> Uni
             Text("Check the portal connection or choose another starting portal.", textAlign = TextAlign.Center)
             NikTvPrimaryActionButton(retry, Modifier.focusRequester(retryFocus)) { Text("Retry") }
             NikTvSecondaryActionButton(edit) { Text("Edit profile setup") }
+            CopyErrorDiagnostics("Could not open the starting portal", "Profile setup")
             NikTvTextActionButton(back) { Text("Back to profiles") }
         }
     }
@@ -829,6 +872,7 @@ internal fun GitHubAccountScreen(
                 Text(state.message.ifBlank { "Connecting and syncing…" })
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            state.error?.let { CopyErrorDiagnostics(it, "Account") }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.initialized) NikTvPrimaryActionButton(onClick = onProfiles, modifier = Modifier.weight(1f)) {
                     Text(if (state.error == null && !state.reconnectRequired) "User profiles" else "Cached profiles")
@@ -1071,6 +1115,7 @@ internal fun UserProfilesScreen(
             }
             (error ?: state.error)?.let { Text(it, modifier = Modifier.widthIn(max = 640.dp),
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
+            (error ?: state.error)?.let { CopyErrorDiagnostics(it, "Profiles") }
             if (state.syncing || showMessage) Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                 if (state.syncing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)

@@ -126,7 +126,8 @@ internal fun easyHomeMedia(
         val favorite = FavoriteItem(FavoriteKind.EPISODE, episode, watched.series, profileKey = profile,
             categoryTitle = watched.categoryTitle)
         EasyBrowseRow(
-            EasyBrowseEntry(key, watched.series.title, Icons.Default.PlayArrow, detail, kindLabel = "Series", artwork = watched.series),
+            EasyBrowseEntry(key, watched.series.title, Icons.Default.PlayArrow, detail, kindLabel = "Series", artwork = watched.series,
+                shortcutItem = watched.series, shortcutType = CatalogType.SERIES),
             { returnTo(key); openEpisode(watched, episode) },
             listOf(
                 EasyMediaAction("Open series", Icons.Default.Tv) { returnTo(key); openSeries(watched.series) },
@@ -153,6 +154,12 @@ internal fun easyHomeMedia(
                 episodeLabel, progress = progress.easyProgressFraction(),
                 status = episodeRemainingLabel(progress), kindLabel = recent.kind.easyDestination().label,
                 artwork = series?.takeUnless { it.logo.isNullOrBlank() } ?: recent.media,
+                shortcutItem = series ?: recent.media,
+                shortcutType = when (recent.kind) {
+                    FavoriteKind.CHANNEL -> null
+                    FavoriteKind.MOVIE -> CatalogType.MOVIES
+                    else -> CatalogType.SERIES
+                },
                 logoArtwork = recent.kind == FavoriteKind.CHANNEL),
             { returnTo(key); openRecent(recent) },
             buildList {

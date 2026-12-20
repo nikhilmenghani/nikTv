@@ -31,7 +31,10 @@ internal fun PortalQualityDialog(state: PortalQualityPickerState, close: () -> U
         } }
         Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
             if (state.loading) Text("Switching quality…", style = MaterialTheme.typography.bodySmall)
-            else state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            else state.error?.let { androidx.compose.foundation.layout.Column {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                CopyErrorDiagnostics(it, "Portal")
+            } }
         }
     }
 }

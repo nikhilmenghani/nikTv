@@ -172,7 +172,9 @@ internal data class EasyBrowseEntry(
     val artwork: MediaItem? = null,
     val logoArtwork: Boolean = false,
     val selected: Boolean = false,
-    val episodeStatus: EasyEpisodeStatus? = null
+    val episodeStatus: EasyEpisodeStatus? = null,
+    val shortcutItem: MediaItem? = null,
+    val shortcutType: CatalogType? = null
 )
 
 internal data class EasyEpisodeStatus(val remaining: String?, val lastWatched: Boolean, val isNew: Boolean = false)
@@ -330,12 +332,13 @@ private fun EasyMediaBadge(label: String, emphasized: Boolean) {
 @Composable
 internal fun EasyMediaTile(entry: EasyBrowseEntry, open: () -> Unit, actions: List<EasyMediaAction>,
     modifier: Modifier = Modifier, beforeRemoval: () -> Unit = {}) {
-    if (actions.isEmpty()) {
+    if (actions.isEmpty() && entry.shortcutItem == null) {
         EasyBrowseTile(entry, open, modifier)
         return
     }
     var menuOpen by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<EasyMediaAction?>(null) }
+    val pin = if (menuOpen) pinMediaAction(entry.shortcutItem, entry.shortcutType) else null
     val menuItem = remember { FocusRequester() }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val focusBeforeRemoval by rememberUpdatedState(beforeRemoval)
@@ -351,7 +354,8 @@ internal fun EasyMediaTile(entry: EasyBrowseEntry, open: () -> Unit, actions: Li
         NikMenuSheet(menuOpen,
             { menuOpen = false }, title = "Media options",
             modifier = Modifier.initialFocusEntry(menuItem)) {
-            actions.forEachIndexed { index, action ->
+            val options = if (pin == null) actions else actions + EasyMediaAction("Add to Home screen", Icons.Default.AddToHomeScreen) { pin() }
+            options.forEachIndexed { index, action ->
                 NikDropdownMenuItem(text = { Text(action.label) },
                     onClick = { menuOpen = false; pending = action },
                     modifier = if (index == 0) Modifier.focusRequester(menuItem) else Modifier,
@@ -605,7 +609,8 @@ internal fun EasyTitlesPage(state: NikTvState, category: Category, home: () -> U
     }
     EasyBrowsePage(category.title, items.map { media ->
         EasyBrowseEntry(media.id, media.title, if (opensList) destination.icon else Icons.Default.PlayArrow,
-            opensList = opensList, artwork = media, logoArtwork = category.type == CatalogType.LIVE_TV)
+            opensList = opensList, artwork = media, logoArtwork = category.type == CatalogType.LIVE_TV,
+            shortcutItem = media, shortcutType = category.type)
     }, if (state.loading) "Loading ${destination.label.lowercase()}…" else "No titles available in this category.",
         home = home, back = back, loading = state.loading || state.catalogLoadingMore,
         hasMore = state.catalogHasMore, loadMore = loadMore,
@@ -668,6 +673,7 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
         EasyBrowseEntry(episode.id, heading, if (status == "Watched") Icons.Default.Check else Icons.Default.PlayArrow,
             label?.takeUnless { it == heading }, progress = saved.easyProgressFraction(),
             episodeStatus = EasyEpisodeStatus(status, episode.id == lastPlayed?.id, episode.id in newIds),
+            shortcutItem = series, shortcutType = CatalogType.SERIES,
             artwork = episode.takeUnless { it.logo.isNullOrBlank() } ?: series)
     }, if (state.loading) "Loading episodes…" else "No episodes available for this season.",
         home = home, back = back, loading = state.loading || state.episodeLoadingMore,
@@ -770,6 +776,12 @@ internal fun EasyMyListPage(state: NikTvState, home: () -> Unit, downloads: () -
         val opensList = favorite.kind == FavoriteKind.SERIES
         EasyBrowseEntry(favorite.key, favorite.media.title, if (opensList) destination.icon else Icons.Default.PlayArrow,
             favorite.media.easyEpisodeLabel(), opensList, kindLabel = destination.label,
+            shortcutItem = favorite.series ?: favorite.media,
+            shortcutType = when (favorite.kind) {
+                FavoriteKind.CHANNEL -> null
+                FavoriteKind.MOVIE -> CatalogType.MOVIES
+                else -> CatalogType.SERIES
+            },
             artwork = favorite.media.takeUnless { it.logo.isNullOrBlank() } ?: favorite.series ?: favorite.media,
             logoArtwork = favorite.kind == FavoriteKind.CHANNEL)
     }, "No saved IPTV titles yet.", home = home,

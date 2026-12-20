@@ -162,6 +162,7 @@ internal fun MandatoryNikTvUpdateScreen(
                             Text(updateDownloadSizeText(downloaded, total), color = Color(0xFFCCD4E0), style = MaterialTheme.typography.bodySmall)
                         Text(guidance, color = if (problem != null) Color(0xFFFFC277) else Color(0xFFADB8C9),
                             style = MaterialTheme.typography.bodySmall)
+                        if (problem != null) CopyErrorDiagnostics(problem, "App update")
                         if (problem != null && onSaveApk != null && !AppUpdates.canWritePublicDownloads(context)) {
                             NikTvTextActionButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                 Uri.parse("package:${context.packageName}"))) }) { Text("Open Android app settings") }

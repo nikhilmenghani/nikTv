@@ -160,7 +160,7 @@ internal fun Modifier.playerQueueSwipeObserver(
             val change = event.changes.firstOrNull() ?: continue
             if (change.pressed && !change.previousPressed) {
                 start = change.position
-                tracking = start.x in (size.width * .25f)..(size.width * .75f)
+                tracking = com.nikhil.niktv.ui.mediaListStart(start.x, start.y, size.width, size.height)
                 opened = false
             } else if (change.pressed && tracking && !opened) {
                 val delta = change.position - start
@@ -642,6 +642,8 @@ fun PlayerScreen(
     val gestureOwner = rememberPlayerGestureOwner(media)
     val swipeControls by com.nikhil.niktv.ui.rememberPlayerSwipeControls(gestureOwner)
     val currentSwipeControls by rememberUpdatedState(swipeControls)
+    val seekIntervalAction = com.nikhil.niktv.ui.rememberSeekIntervalAction(gestureOwner, swipeControls.seekSeconds)
+    val seekStepMs by rememberUpdatedState(swipeControls.seekSeconds * 1000L)
     val playerQueueItems = remember(media.media.id, media.episodeQueue) {
         val unique = providerPlayerQueue(media.episodeQueue)
         if (unique.any { it.id == media.media.id }) unique
@@ -1145,6 +1147,11 @@ fun PlayerScreen(
         val target = buttonSeekTarget.target(player.currentPosition, duration, delta, android.os.SystemClock.elapsedRealtime())
         seekPlaybackTo(target)
         buttonSeekRevision++
+    }
+    val currentOfflineSkip by rememberUpdatedState<(Long) -> Unit> { delta ->
+        // A tap can arrive on the first frame, before the progress ticker runs.
+        if (duration <= 0L) duration = player.duration.coerceAtLeast(0L)
+        if (duration > 0L) skipPlayback(delta)
     }
     val introSecondsRemaining = introSettings.timings.effective?.skipSecondsRemaining(position, duration)
         ?.takeIf { player.isCurrentMediaItemSeekable }
@@ -1911,6 +1918,7 @@ fun PlayerScreen(
                     var adjustingLevel = false
                     var gestureConsumed = false
                     var tapCandidate = false
+                    var gestureStartX = 0f
                     var lastTapAtMillis = 0L
                     var lastTapOnRight = false
                     var pendingSingleTap: Runnable? = null
@@ -2020,7 +2028,7 @@ fun PlayerScreen(
                                             .takeIf { it > 0L }
                                             ?: Long.MAX_VALUE
                                     keyPlayer.seekTo(
-                                        (keyPlayer.currentPosition + 10_000L)
+                                        (keyPlayer.currentPosition + seekStepMs)
                                             .coerceAtMost(maxPosition)
                                     )
                                     controlsVisible = true
@@ -2035,7 +2043,7 @@ fun PlayerScreen(
                                     onPlayPrevious()
                                 } else if (media.catalogType != CatalogType.LIVE_TV || liveWindowSeekingAvailable) {
                                     keyPlayer.seekTo(
-                                        (keyPlayer.currentPosition - 10_000L)
+                                        (keyPlayer.currentPosition - seekStepMs)
                                             .coerceAtLeast(0L)
                                     )
                                     controlsVisible = true
@@ -2081,6 +2089,7 @@ fun PlayerScreen(
                                 dpadInteraction++
                                 watching.interact()
                                 lastTouch = Offset(event.x, event.y)
+                                gestureStartX = event.x
                                 gestureStartY = event.y
                                 // Reserve the outer quarters for level gestures. The
                                 // entire middle half belongs to the playback queue,
@@ -2098,9 +2107,7 @@ fun PlayerScreen(
                                         hasPlaybackQueue &&
                                         !pictureEditorVisible &&
                                         !playerOptionsOpen &&
-                                        ((event.x >= playerView.width * 0.25f &&
-                                            event.x <= playerView.width * 0.75f) ||
-                                            (!smallTouchDevice && event.y >= playerView.height * 0.72f))
+                                        com.nikhil.niktv.ui.mediaListStart(event.x, event.y, playerView.width, playerView.height)
                                 gestureStartValue = when {
                                     !levelGestureEligible -> 0f
                                     brightnessGesture -> {
@@ -2129,7 +2136,7 @@ fun PlayerScreen(
                                     val progress =
                                         (queueSwipeDistance / (playerView.height * 0.32f))
                                             .coerceIn(0f, 1f)
-                                    if (progress > 0f) {
+                                    if (progress > 0f && gestureStartY - event.y > maxOf(tapSlop.toFloat(), kotlin.math.abs(event.x - gestureStartX))) {
                                         queueVisible = true
                                         queueRevealDragging = true
                                         queueRevealProgress = progress
@@ -2137,8 +2144,6 @@ fun PlayerScreen(
                                         controlsFocused = false
                                         gestureConsumed = true
                                     }
-                                    // The bottom-edge swipe belongs to the queue sheet,
-                                    // not brightness/volume adjustment.
                                     Unit
                                 } else if (currentPinchToZoomEnabled && videoScale > 1f) {
                                     val current = Offset(event.x, event.y)
@@ -2183,16 +2188,36 @@ fun PlayerScreen(
                                     }
                                     queueGestureOwned = false
                                 }
+                                val offlineSwipe = if (media.offlinePlayback && !adjustingLevel && !gestureConsumed && !panned && !scaleDetector.isInProgress)
+                                    com.nikhil.niktv.ui.offlineSwipeDirection(event.x - gestureStartX, event.y - gestureStartY, playerView.resources.displayMetrics.density)
+                                else 0
+                                if (offlineSwipe != 0) {
+                                    pendingSingleTap?.let(playerView::removeCallbacks)
+                                    pendingSingleTap = null
+                                    currentOfflineSkip(offlineSwipe * seekStepMs)
+                                    return@setOnTouchListener true
+                                }
                                 if (tapCandidate && !gestureConsumed && !adjustingLevel && !scaleDetector.isInProgress) {
+                                    if (media.offlinePlayback && com.nikhil.niktv.ui.offlineTapSide(event.x, playerView.width) == 0) {
+                                        pendingSingleTap?.let(playerView::removeCallbacks)
+                                        pendingSingleTap = null
+                                        playbackRequested = !playbackRequested
+                                        if (playbackRequested) player.play() else player.pause()
+                                        return@setOnTouchListener true
+                                    }
                                     val tappedOnRight = event.x >= playerView.width / 2f
                                     val doubleTap =
-                                        hasPlaybackQueue &&
+                                        (media.offlinePlayback || hasPlaybackQueue) && pendingSingleTap != null &&
                                             tappedOnRight == lastTapOnRight &&
                                             event.eventTime - lastTapAtMillis in
                                                 1..ViewConfiguration.getDoubleTapTimeout().toLong()
                                     if (doubleTap) {
                                         pendingSingleTap?.let(playerView::removeCallbacks)
                                         pendingSingleTap = null
+                                        if (media.offlinePlayback) {
+                                            currentOfflineSkip(if (tappedOnRight) seekStepMs else -seekStepMs)
+                                            return@setOnTouchListener true
+                                        }
                                         lastTapAtMillis = 0L
                                         advancing = true
                                         if (tappedOnRight) currentOnPlayNext()
@@ -2201,7 +2226,7 @@ fun PlayerScreen(
                                         lastTapAtMillis = event.eventTime
                                         lastTapOnRight = tappedOnRight
                                         val targetVisibility = !controlsVisible
-                                        if (hasPlaybackQueue) {
+                                        if (media.offlinePlayback || hasPlaybackQueue) {
                                             pendingSingleTap?.let(playerView::removeCallbacks)
                                             val singleTapAction = Runnable {
                                                 controlsVisible = targetVisibility
@@ -2313,24 +2338,7 @@ fun PlayerScreen(
         }
 
         VideoAppearanceOverlay(activeAppearanceProfile)
-        MobileQueueSwipeHandle(
-            visible =
-                compactMobileControls &&
-                    focusMode &&
-                    hasPlaybackQueue &&
-                    !queueVisible &&
-                    !pictureEditorVisible &&
-                    !playerOptionsOpen &&
-                    !inPictureInPicture,
-            controlsVisible = controlsVisible,
-            onOpen = {
-                controlsVisible = false
-                controlsFocused = false
-                queueRevealDragging = false
-                queueRevealProgress = 1f
-                queueVisible = true
-            }
-        )
+
         }
         PlayerControlsLayer(transition = controlsTransition, previewingCaptions = previewingCaptions, openingFocus = controlsOpeningFocus,
             entryRequester = if (playbackError != null || startupTimedOut) errorRetryFocusRequester else playPauseFocusRequester,
@@ -2571,6 +2579,7 @@ fun PlayerScreen(
                                     modeFeedback = playerControlsTimeoutFeedback(seconds)
                                 }
                             ))
+                        if (seekable) add(seekIntervalAction)
                         if (gestureOwner != null) add(PlayerSettingAction(
                             kind = PlayerSettingKind.GESTURES, requester = gesturesFocusRequester,
                             icon = Icons.Default.TouchApp, contentDescription = "Gestures",
@@ -2795,10 +2804,11 @@ fun PlayerScreen(
                                     }
                                     if (seekable) {
                                         PlayerChromeIconButton(
-                                            icon = Icons.Default.Replay10,
-                                            contentDescription = "Back 10 seconds",
+                                            icon = Icons.Default.FastRewind,
+                                            badgeText = "${swipeControls.seekSeconds}s",
+                                            contentDescription = "Back ${swipeControls.seekSeconds} seconds",
                                             onClick = {
-                                                skipPlayback(-10_000L)
+                                                skipPlayback(-seekStepMs)
                                             },
                                             modifier = Modifier.focusRequester(rewindFocusRequester)
                                                 .focusProperties {
@@ -2857,9 +2867,10 @@ fun PlayerScreen(
                                     )
                                     if (seekable) {
                                         PlayerChromeIconButton(
-                                            icon = Icons.Default.Forward10,
-                                            contentDescription = "Forward 10 seconds",
-                                            onClick = { skipPlayback(10_000L) },
+                                            icon = Icons.Default.FastForward,
+                                            badgeText = "${swipeControls.seekSeconds}s",
+                                            contentDescription = "Forward ${swipeControls.seekSeconds} seconds",
+                                            onClick = { skipPlayback(seekStepMs) },
                                             modifier = Modifier.focusRequester(forwardFocusRequester)
                                                 .focusProperties {
                                                     up = progressFocusRequester
@@ -3198,8 +3209,10 @@ fun PlayerScreen(
         }
         val failure = playbackError ?: if (startupTimedOut) "The stream did not start within 25 seconds." else null
         if (failure != null && (controlsVisible || (!focusMode && !embeddedMode))) {
-            PlayerErrorPanel(failure, errorRetryFocusRequester, Modifier.align(Alignment.Center).padding(16.dp)) {
+            PlayerErrorPanel(failure, errorRetryFocusRequester, Modifier.align(Alignment.Center).padding(16.dp),
+                playing = media, engine = "Sports / ${effectiveEngine.name}") { copyLogs ->
                     PlayerErrorActions(
+                        onCopyLogs = copyLogs,
                         compact = compactPlayerSpacing,
                         canNavigate = hasPlaybackQueue,
                         onPrevious = onPlayPrevious,

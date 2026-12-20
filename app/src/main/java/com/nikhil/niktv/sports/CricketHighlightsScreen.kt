@@ -249,7 +249,10 @@ internal fun CricketHighlightsContent(state: CricketHighlightsState, onClose: ()
     if (regionOpen) SportsBrowseChoiceDialog("Cricbuzz region", if (state.region == "IN") "India" else "Canada",
         listOf("Canada", "India"), { closeFilter(); selectRegion(if (it == "India") "IN" else "CA") }, ::closeFilter)
     if (state.selected != null && state.error != null) AlertDialog(onDismissRequest = dismissPlayback,
-        containerColor = SportsSurface, title = { Text("Highlight unavailable") }, text = { Text(state.error) },
+        containerColor = SportsSurface, title = { Text("Highlight unavailable") }, text = { Column {
+            Text(state.error)
+            com.nikhil.niktv.ui.ErrorRecovery(state.error, "Highlight playback")
+        } },
         confirmButton = { TextButton(onClick = retryPlayback) { Text("Refresh and retry") } },
         dismissButton = { TextButton(onClick = dismissPlayback) { Text("Back to highlights") } })
 }

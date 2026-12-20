@@ -456,7 +456,10 @@ internal fun OfflineDownloadsScreen(
                     Text(job.cardState().count, color = Color(0xFFBDC3CF))
                     Text("Completed episodes stay in Offline downloads when this queue is paused or cancelled.",
                         style = MaterialTheme.typography.bodySmall, color = Color(0xFFBDC3CF))
-                    job.error?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    job.error?.takeIf(String::isNotBlank)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall)
+                        CopyErrorDiagnostics(it, "Series downloads")
+                    }
                 }
             },
             dismissButton = { NikTvTextActionButton(onClick = {

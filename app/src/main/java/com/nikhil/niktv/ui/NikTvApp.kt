@@ -9,7 +9,6 @@ import com.nikhil.niktv.discovery.components.LocalRefreshProviderCategories
 import com.nikhil.niktv.discovery.DiscoveryScreenHost
 
 import android.Manifest
-import android.content.ClipData
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -506,9 +505,6 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
         }
     }
 
-    val clipboard = remember(appContext) {
-        appContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-    }
     val playbackActive = state.nowPlaying != null
     val requiredUpdate = pendingUpdate ?: updateDownloadState.updateInfoOrNull()
     val profileColors = if (state.savedProfile?.portalType == PortalType.XTREAM) XtreamColors else NikColors
@@ -553,6 +549,10 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                 }
             }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hiddenPortals })
     CompositionLocalProvider(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides state.blockedTabs,
+        LocalDiagnosticCollector provides vm,
+        com.nikhil.niktv.discovery.LocalShortcutPortal provides remember(state.session?.profile) {
+            state.session?.profile?.let { com.nikhil.niktv.data.ProfilePortalAccess.key(it) }
+        },
         com.nikhil.niktv.discovery.LocalDirectPortalActions provides directPortals,
         LocalViewerLayout provides viewerLayout, LocalUpNextEpisodeTitle provides remember(vm) { vm::observeUpNextEpisodeTitle }) {
     MaterialTheme(colorScheme = profileColors) {
@@ -910,6 +910,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                 var showDiagnostics by remember(error) { mutableStateOf(!authorizationExpired) }
                 val reauthenticateRequester = remember(error) { FocusRequester() }
                 val diagnosticsCloseRequester = remember(error) { FocusRequester() }
+                val copyReport = diagnosticCopyAction(diagnosticsText, "Portal")
                 Dialog(
                     onDismissRequest = vm::dismissError,
                     properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
@@ -922,7 +923,7 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                         tonalElevation = 2.dp,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(Modifier.size(48.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -949,12 +950,11 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            PortalDiagnosticsActions(authorizationExpired, state.reauthenticating, showDiagnostics,
+                            PortalDiagnosticsActions(authorizationExpired, state.reauthenticating, true,
                                 reauthenticateRequester, diagnosticsCloseRequester,
                                 close = vm::dismissError, reauthenticate = vm::reauthenticate,
-                                copy = { vm.collectPortalDiagnostics(diagnosticsText) { report ->
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("NikTV diagnostics", report))
-                                } })
+                                copy = copyReport)
+                            ErrorRecovery(error, "Portal", includeCopy = false)
                         }
                     }
                 }
@@ -964,7 +964,10 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     onDismissRequest = vm::dismissBackupMessage,
                     confirmButton = { NikTvPrimaryActionButton(onClick = vm::dismissBackupMessage) { Text("OK") } },
                     title = { Text("NikTV backup") },
-                    text = { Text(message) }
+                    text = { Column {
+                        Text(message)
+                        if (message.startsWith("Could not")) CopyErrorDiagnostics(message, "Backup")
+                    } }
                 )
             }
             state.alternateSources?.let { sources -> AlternateSourceDialog(sources, vm::minimizeAlternateSources,

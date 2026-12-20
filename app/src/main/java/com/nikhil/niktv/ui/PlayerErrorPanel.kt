@@ -40,7 +40,8 @@ internal fun playbackErrorSummary(message: String): String = when {
 /** All player engines share a restrained recovery panel; technical output is opt-in. */
 @Composable
 internal fun PlayerErrorPanel(message: String, retry: FocusRequester, modifier: Modifier = Modifier,
-    torrent: Boolean = false, actions: @Composable () -> Unit) {
+    torrent: Boolean = false, playing: com.nikhil.niktv.model.PlayingMedia? = null,
+    engine: String = "Playback", actions: @Composable (copyLogs: () -> Unit) -> Unit) {
     var details by remember { mutableStateOf(false) }
     var returnPending by remember { mutableStateOf(false) }
     var directionalReturn by remember { mutableStateOf(false) }
@@ -84,11 +85,18 @@ internal fun PlayerErrorPanel(message: String, retry: FocusRequester, modifier: 
                 NikTvActionButton("Details", { returnPending = true; directionalReturn = remote; details = true },
                     Modifier.width(80.dp).height(44.dp).focusRequester(detailOrigin).focusProperties { down = retry })
             }
+            playing?.let { current ->
+                val episode = current.media.episodeNumber
+                Text(listOfNotNull(current.series?.title ?: current.media.title,
+                    current.media.seasonNumber?.let { "Season $it" }, episode?.let { "Episode $it" }).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFC6CCD6),
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             Text(if (torrent && (message.contains("timeout", true) || message.contains("timed out", true)))
                 "Still waiting for video pieces. Retry uses the saved pieces for this torrent."
                 else playbackErrorSummary(message), style = MaterialTheme.typography.bodySmall, color = Color(0xFFC6CCD6))
             HorizontalDivider(color = Color(0xFF343945))
-            actions()
+            actions(diagnosticCopyAction(message, engine, playing))
         }
     }
     if (details) NikContentSheet(onDismissRequest = { details = false }, sheetMaxWidth = 560.dp) {

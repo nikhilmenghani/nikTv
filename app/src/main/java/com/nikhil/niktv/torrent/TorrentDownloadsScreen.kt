@@ -395,6 +395,7 @@ internal fun TorrentFileSelectionSheet(request: String, close: () -> Unit) {
         if (files == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else if (files.isNullOrEmpty()) Text("No files awaiting selection.")
         error?.let { Text(it) }
+        error?.let { com.nikhil.niktv.ui.CopyErrorDiagnostics(it, "Torrent downloads") }
         files.orEmpty().forEach { file ->
             SourcePickerButton("${torrentPreparationFileName(file.name)} · ${torrentSize(file.size)}", {
                 if (!busy && owner != null) {

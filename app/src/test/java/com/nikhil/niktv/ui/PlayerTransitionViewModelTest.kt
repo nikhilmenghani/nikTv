@@ -30,6 +30,7 @@ class PlayerTransitionViewModelTest {
     private val scheduler = TestCoroutineScheduler()
     private lateinit var storage: CoroutineScope
     private lateinit var vm: NikTvViewModel
+    private lateinit var profileStore: ProfileStore
     private lateinit var mutable: MutableStateFlow<NikTvState>
     private lateinit var server: ServerSocket
     private lateinit var worker: Thread
@@ -72,7 +73,8 @@ class PlayerTransitionViewModelTest {
         storage = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val preferences = PreferenceDataStoreFactory.create(scope = storage,
             produceFile = { temporary.newFolder().resolve("player-transitions.preferences_pb") })
-        vm = NikTvViewModel(app, ProfileStore(app, preferences))
+        profileStore = ProfileStore(app, preferences)
+        vm = NikTvViewModel(app, profileStore)
         vm.viewModelScope.coroutineContext.cancelChildren()
         scheduler.runCurrent()
         @Suppress("UNCHECKED_CAST")
@@ -246,7 +248,74 @@ class PlayerTransitionViewModelTest {
         checkRecentProviderRecord(FavoriteKind.SERIES)
     }
 
-    private fun checkRecentProviderRecord(kind: FavoriteKind) {
+    @Test fun repairUpdatesBothEpisodeListsWithoutLosingArtworkOrTitles() {
+        val old = series.copy(id = "old", title = "Provider", portalEpisodeId = "stale")
+        val current = old.copy(id = "new", portalEpisodeId = "fresh", command = "new command")
+        val cache = EpisodeSeasonCache("portal", "series", 1, listOf(1),
+            listOf(old.copy(title = "TMDB", logo = "poster")), iptvEpisodes = listOf(old))
+        val repaired = cache.repairProviderRecord(old, current)
+        assertEquals(current, repaired.iptvEpisodes.single())
+        assertEquals(current.copy(title = "TMDB", logo = "poster"), repaired.episodes.single())
+    }
+
+    @Test fun recentSeriesFallbackStaysOnTheEpisodeWhenQualitiesChange() {
+        val playing = start(PortalType.STALKER)
+        val current = playing.episodeQueue.last()
+        val container = series.copy(command = "/media/container.mpg")
+        val cache = EpisodeSeasonCache(playing.profileKey, series.id, 1, listOf(1),
+            playing.episodeQueue, iptvEpisodes = playing.episodeQueue)
+        NikTvViewModel::class.java.getDeclaredField("episodeSeasonCaches").apply { isAccessible = true }
+            .set(vm, listOf(cache))
+        val recent = RecentItem(FavoriteKind.SERIES, container, lastPlayed = current, profileKey = playing.profileKey)
+        val low = """{"id":"low","is_file":true,"video_id":"show","series_id":"provider2","name":"Hindi / 720p"}"""
+        val high = """{"id":"high","is_file":true,"video_id":"show","series_id":"provider2","name":"Hindi / 1080p"}"""
+        val other = """{"id":"wrong","is_file":true,"video_id":"show","series_id":"provider1","name":"Hindi / 4K"}"""
+        for (rows in listOf(listOf(other, low, high), listOf(high, low, other), listOf(other, low))) {
+            requests.clear()
+            mutable.value = mutable.value.copy(nowPlaying = null)
+            responseOverride = { request -> when {
+                "action=create_link" !in request -> """{"js":{"data":[${rows.joinToString(",")}]}}"""
+                "file_low.mpg" in request -> """{"js":{"cmd":"ffmpeg https://media.invalid/current.m3u8"}}"""
+                else -> """{"js":{"error":"nothing_to_play"}}"""
+            } }
+            vm.openRecent(recent)
+            await { mutable.value.nowPlaying != null }
+            val result = requireNotNull(mutable.value.nowPlaying)
+            assertEquals(current.id, result.media.id)
+            assertEquals("low", result.portalQuality?.selectedId)
+            assertEquals("https://media.invalid/current.m3u8", result.url)
+            assertEquals(if (high in rows) 3 else 2, requests.size)
+            assertTrue(requests.none { "file_wrong" in it })
+            if (high in rows) assertTrue("file_high" in requests[1])
+        }
+    }
+
+    @Test fun pinnedSeriesUsesCurrentProgressAndRenewsAnExpiredSessionOnce() {
+        checkRecentProviderRecord(FavoriteKind.SERIES, viaShortcut = true)
+    }
+
+    @Test fun shortcutDropsPrivateLinkAndCannotStartAnotherViewersPlayback() {
+        start(PortalType.STALKER)
+        val target = requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(
+            com.nikhil.niktv.data.UserScope("7", "another"), com.nikhil.niktv.data.ProfilePortalAccess.key(mutable.value.session!!.profile),
+            CatalogType.MOVIES, MediaItem("2", "Fixture", "https://private.invalid/art", "https://private.invalid/file")))
+        assertNull(target.item.command)
+        assertNull(target.item.logo)
+        mutable.value = mutable.value.copy(nowPlaying = null)
+        vm.openMediaShortcut(target)
+        scheduler.runCurrent()
+        assertNull(mutable.value.nowPlaying)
+        assertNotNull(mutable.value.error)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun copyDiagnosticsIncludesEpisodeAndRedactsSignedUrlsAndCredentials() {
+        val text = errorSummaryForCopy("HTTP 403 https://private.invalid/video?token=abc\nAuthorization: Bearer secret\npassword=hidden", "ExoPlayer", start(PortalType.STALKER))
+        assertTrue("S1 E1" in text && "HTTP 403" in text && "ExoPlayer" in text)
+        assertFalse(listOf("private.invalid", "abc", "secret", "hidden").any { it in text })
+    }
+
+    private fun checkRecentProviderRecord(kind: FavoriteKind, viaShortcut: Boolean = false) {
         val playing = start(PortalType.STALKER)
         val current = playing.episodeQueue.last()
         val container = series.copy(command = "/media/container.mpg")
@@ -258,15 +327,33 @@ class PlayerTransitionViewModelTest {
         mutable.value = mutable.value.copy(nowPlaying = null,
             playbackProgress = listOf(PlaybackProgress(providerProgressKey(playing.profileKey, current,
                 CatalogType.SERIES, container), 32_000, 600_000)))
-        vm.openRecent(if (kind == FavoriteKind.EPISODE)
+        val recent = if (kind == FavoriteKind.EPISODE)
             RecentItem(kind, saved, series = container, profileKey = playing.profileKey)
-        else RecentItem(kind, container, lastPlayed = saved, profileKey = playing.profileKey))
+        else RecentItem(kind, container, lastPlayed = saved, profileKey = playing.profileKey)
+        var renewals = 0
+        if (viaShortcut) {
+            val users = UserSyncStore.get(RuntimeEnvironment.getApplication())
+            runBlocking(Dispatchers.IO) {
+                users.selectAccount("7")
+                users.selectProfile(users.createProfile("Fixture").id)
+                // A real selected profile resumes from persisted, owner-scoped progress.
+                profileStore.savePlaybackProgress(mutable.value.playbackProgress)
+            }
+            mutable.value = mutable.value.copy(recentlyPlayed = listOf(recent))
+            rejectExpiredLink = true
+            vm.authenticatePortal = { renewals++; mutable.value.session!!.copy(token = "fresh-token") }
+            vm.openMediaShortcut(requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(
+                requireNotNull(users.selectedScope.value), com.nikhil.niktv.data.ProfilePortalAccess.key(mutable.value.session!!.profile),
+                CatalogType.SERIES, container)))
+        } else vm.openRecent(recent)
         await { mutable.value.nowPlaying != null }
         val resumed = requireNotNull(mutable.value.nowPlaying)
         assertEquals(current.command, resumed.media.command)
         assertEquals(current.portalEpisodeId, resumed.media.portalEpisodeId)
         assertEquals(32_000L, resumed.resumePositionMillis)
-        assertEquals(2, requests.size)
+        assertEquals(if (viaShortcut) 1 else 0, renewals)
+        assertEquals(if (viaShortcut) 4 else 2, requests.size)
+        assertTrue("A plain episode ID must not become the parent series ID", "movie_id=show" in requests.first())
         assertTrue(requests.first(), "episode_id=provider2" in requests.first())
         assertNull(mutable.value.error)
     }
@@ -283,6 +370,8 @@ class PlayerTransitionViewModelTest {
         val retried = requireNotNull(mutable.value.nowPlaying)
         assertEquals("https://media.invalid/rebuilt.m3u8", retried.url)
         assertEquals("new-file", retried.media.portalEpisodeId)
+        assertEquals(listOf("new-file", "provider2"), retried.episodeQueue.map { it.portalEpisodeId })
+        assertEquals("provider2", retried.nextEpisode?.portalEpisodeId)
         assertEquals(32_000L, retried.resumePositionMillis)
         assertNotEquals(failed.decoderSessionId, retried.decoderSessionId)
         assertEquals(0, retried.decoderRecoveryCount)
@@ -310,10 +399,26 @@ class PlayerTransitionViewModelTest {
         vm.openRecent(RecentItem(FavoriteKind.EPISODE, saved, series = container, profileKey = playing.profileKey))
         await { mutable.value.nowPlaying != null }
         assertEquals("current-file", mutable.value.nowPlaying?.media?.portalEpisodeId)
+        assertEquals(listOf("provider1", "current-file"), mutable.value.nowPlaying?.episodeQueue?.map { it.portalEpisodeId })
         assertEquals("/media/file_current-file.mpg", mutable.value.nowPlaying?.media?.command)
         assertEquals(32_000L, mutable.value.nowPlaying?.resumePositionMillis)
         assertEquals(3, requests.size)
         assertNull(mutable.value.error)
+    }
+
+    @Test fun xtreamRetryRecoversAReplacedEpisodeWithoutChangingSeasonOrPosition() {
+        val failed = start(PortalType.XTREAM)
+        responseOverride = { """{"episodes":{"2":[{"id":"other","episode_num":1}],
+            "1":[{"id":"replacement","episode_num":1,"container_extension":"mkv"}]}}""" }
+        vm.retryPlayback(32_000L, failed)
+        await { mutable.value.error != null || mutable.value.nowPlaying?.playbackAttemptId != failed.playbackAttemptId }
+        assertNull(mutable.value.error)
+        val resumed = requireNotNull(mutable.value.nowPlaying)
+        assertEquals("replacement", resumed.media.id)
+        assertTrue(resumed.url.endsWith("/replacement.mkv"))
+        assertEquals(32_000L, resumed.resumePositionMillis)
+        assertEquals(listOf("replacement", "2"), resumed.episodeQueue.map { it.id })
+        assertEquals(1, requests.size)
     }
 
     @Test fun explicitProviderRetryResetsExhaustedDecoderSessionAndKeepsResumePosition() {
