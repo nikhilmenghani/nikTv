@@ -130,6 +130,28 @@ class EasyHomeDeviceTest {
         await("$label is reachable in the list") { control(label) != null }
     }
 
+    @Test fun longEasyHomeTitlesAndDatesWrap() {
+        val context = ins.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val host = ins.startActivitySync(Intent(context, PortraitFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PortraitFixtureHostActivity
+        val detail = "S20:E105 · 2026-12-19 · Weekend episode with special guests"
+        val title = "Sony Sab Hindi · Taarak Mehta Ka Ooltah Chashmah - Hindi TV Show"
+        try {
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
+                Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
+                    for ((name, subtitle) in listOf("Colors TV Hindi · Bigg Boss" to detail, title to "Series · S49:E4897")) {
+                        com.nikhil.niktv.discovery.EasyBrowseTile(com.nikhil.niktv.discovery.EasyBrowseEntry(
+                            name, name, androidx.compose.material.icons.Icons.Default.Tv, subtitle,
+                            artwork = MediaItem(name, name, null, null), status = if (name == title) "Watched" else null), {})
+                    }
+                } }
+            } } }
+            await("Both cards visible") { find(title) != null && find(detail) != null }
+            NavigationAuditEvidence.capture("easy-home-wrap")
+        } finally { ins.runOnMainSync { host.finish() } }
+    }
+
     @Test fun holdSeriesOffersPinAndLauncherRequestIsConsumedOnce() {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
@@ -143,12 +165,14 @@ class EasyHomeDeviceTest {
         val prefs = context.getSharedPreferences("pinned_media", android.content.Context.MODE_PRIVATE)
         val requests = com.nikhil.niktv.discovery.PortalNavigationRequests
         val shortcuts = com.nikhil.niktv.discovery.MediaShortcuts
+        val picker = com.nikhil.niktv.discovery.ShortcutPicker("portal")
         try {
             ins.setInTouchMode(false)
             ins.runOnMainSync { host.setContent {
                 CompositionLocalProvider(LocalViewingOwner provides owner,
-                    com.nikhil.niktv.discovery.LocalShortcutPortal provides "portal") {
+                    com.nikhil.niktv.discovery.LocalShortcutPicker provides picker) {
                     MaterialTheme(colorScheme = NikColors) {
+                        com.nikhil.niktv.discovery.MediaShortcutSheet()
                         Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
                             com.nikhil.niktv.discovery.EasyMediaTile(
                                 com.nikhil.niktv.discovery.EasyBrowseEntry("show", series.title,
@@ -164,14 +188,28 @@ class EasyHomeDeviceTest {
             await("Series has focus") { control(series.title)?.isFocused == true }
             holdCenter()
             await("Long press offers a Home screen shortcut") { control("Add to Home screen") != null }
+            control("Add to Home screen")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            await("Shortcut offers playback, details and menu") {
+                control("Continue watching") != null && control("Open series") != null && control("Ask each time") != null
+            }
             NavigationAuditEvidence.capture("easy-shortcut")
             // Simulate launcher delivery without pinning anything to the test device.
-            val target = requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(owner, "portal", CatalogType.SERIES, series))
+            val target = requireNotNull(picker.pending).copy(action = com.nikhil.niktv.discovery.ShortcutAction.ASK)
             prefs.edit().putString(id, kotlinx.serialization.json.Json.encodeToString(
                 com.nikhil.niktv.discovery.MediaShortcut.serializer(), target)).commit()
             val intent = Intent(shortcuts.ACTION).putExtra(shortcuts.EXTRA, id)
             requests.receive(intent, context)
             assertEquals(target, requests.pending.value?.shortcut)
+            val prompt = com.nikhil.niktv.discovery.MediaShortcutPrompt(requireNotNull(requests.pending.value?.shortcut))
+            ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) { prompt.Show() } } }
+            await("Launcher menu offers actions without a second pin prompt") {
+                control("Open series") != null && control("Continue watching") != null && control("Ask each time") == null &&
+                    control("Search alternate sources") != null && control("Search torrent files") == null
+            }
+            tap("Open series")
+            await("Series details selected") { prompt.result.isCompleted }
+            assertEquals(com.nikhil.niktv.discovery.ShortcutAction.DETAILS, runBlocking { prompt.result.await() }?.action)
+            assertEquals(target, shortcuts.read(context, id))
             requests.pending.value = null
             requests.receive(intent, context)
             assertNull(requests.pending.value)

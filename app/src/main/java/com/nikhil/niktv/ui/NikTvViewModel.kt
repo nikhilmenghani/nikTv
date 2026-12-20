@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import com.nikhil.niktv.update.AppUpdates
+import com.nikhil.niktv.discovery.ShortcutAction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
@@ -456,7 +457,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             refreshProfileLibrary()
         } }
         viewModelScope.launch { collectForViewer({ it.playbackProgress }) { progress ->
-            _state.update { it.copy(playbackProgress = progress) }
+            _state.update { it.copy(playbackProgress = progress,
+                watchedSeries = it.watchedSeries.unstartedEpisodes(it.recentlyPlayed, progress)) }
             scheduleHistoryRecommendations()
         } }
         viewModelScope.launch { collectForViewer({ it.requestedRecommendations }) {
@@ -944,7 +946,8 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         _state.update { it.copy(
             favorites = if (profileKey == null) emptyList() else allFavorites.filter { entry -> entry.profileKey == profileKey },
             recentlyPlayed = if (profileKey == null) emptyList() else allRecentlyPlayed.filter { entry -> entry.profileKey == profileKey },
-            watchedSeries = if (profileKey == null) emptyList() else allWatchedSeries.filter { entry -> entry.profileKey == profileKey },
+            watchedSeries = if (profileKey == null) emptyList() else allWatchedSeries.filter { entry -> entry.profileKey == profileKey }
+                .unstartedEpisodes(allRecentlyPlayed, it.playbackProgress),
             browseLayout = profileKey?.let(browseLayouts::get) ?: BrowseLayout.SECTIONS
             ,tmdbSectionsBySurface = if (profileKey == null) emptyMap() else DashboardSurface.entries.associateWith { surface ->
                 tmdbDashboardConfigs["$profileKey|${surface.name}"].orEmpty()
@@ -9650,6 +9653,15 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         return raw
     }
 
+    internal fun openShortcutSource(action: ShortcutAction, request: AlternateSourceRequest) {
+        when (action) {
+            ShortcutAction.SEARCH -> searchAlternateSources(request)
+            ShortcutAction.ALTERNATE -> playAlternateSourceAutomatically(request)
+            ShortcutAction.MOVIEBOX -> searchMovieBoxSources(request)
+            else -> return
+        }
+    }
+
     internal fun openMediaShortcut(target: com.nikhil.niktv.discovery.MediaShortcut) {
         val snapshot = _state.value
         val session = snapshot.session ?: return
@@ -9661,6 +9673,16 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             return
         }
         if (!guardProfileContent(item, type) || gateAdultAction(item, type) { openMediaShortcut(target) }) return
+        if (target.action == ShortcutAction.DETAILS) {
+            if (type == CatalogType.MOVIES) {
+                openProviderMovieDetails(item)
+                return
+            }
+            val card = target.discoveryCard()?.takeIf { item.id.startsWith("tmdb-") }
+            if (card != null) openTrendingSeries(TrendingSeries(card.show()))
+            else openSeriesFromHome(item)
+            return
+        }
         val recent = snapshot.recentlyPlayed.firstOrNull {
             it.profileKey == session.profile.cacheKey() && when (it.kind) {
                 FavoriteKind.MOVIE -> type == CatalogType.MOVIES && it.media.id == item.id
@@ -9668,6 +9690,12 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
                 FavoriteKind.EPISODE -> type == CatalogType.SERIES && it.series?.id == item.id
                 else -> false
             }
+        }
+        if (target.action != ShortcutAction.PLAY) {
+            val episode = recent?.lastPlayed ?: recent?.media?.takeIf { recent.kind == FavoriteKind.EPISODE }
+            val request = AlternateSourceRequest(episode ?: item, type, item.takeIf { type == CatalogType.SERIES },
+                episode?.seasonNumber, episode?.episodeNumber)
+            return openShortcutSource(target.action, request)
         }
         if (recent != null) return openRecent(recent)
         if (item.id.startsWith("tmdb-")) target.discoveryCard()?.let { card ->
@@ -9790,6 +9818,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             _state.update { it.copy(watchedSeries = updated) }
             allWatchedSeries = allWatchedSeries.filterNot { it.profileKey == profileKey } + updated
             store.saveWatchedSeries(allWatchedSeries, userScope)
+            accountSync.requestSync("series-unfollow", immediate = true)
             return@launch
         }
 
@@ -9808,6 +9837,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         _state.update { it.copy(watchedSeries = updated) }
         allWatchedSeries = allWatchedSeries.filterNot { it.profileKey == profileKey } + updated
         store.saveWatchedSeries(allWatchedSeries, userScope)
+        accountSync.requestSync("series-follow")
 
         val latest = runCatching {
             portal.episodeSeason(session, series, SeriesStartSeason.LAST)
@@ -9828,6 +9858,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         _state.update { it.copy(watchedSeries = refreshedList) }
         allWatchedSeries = allWatchedSeries.filterNot { it.profileKey == profileKey } + refreshedList
         store.saveWatchedSeries(allWatchedSeries, userScope)
+        accountSync.requestSync("series-baseline")
     }
 
     internal suspend fun refreshWatchedSeriesIfDue() {

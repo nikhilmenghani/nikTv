@@ -101,6 +101,8 @@ import com.nikhil.niktv.data.UserScope
 import com.nikhil.niktv.model.PortalProfile
 import com.nikhil.niktv.R
 import com.nikhil.niktv.discovery.PortalNavigationRequests
+import com.nikhil.niktv.discovery.MediaShortcutPrompt
+import com.nikhil.niktv.discovery.ShortcutAction
 import com.nikhil.niktv.discovery.LocalPortalFocusReturn
 import com.nikhil.niktv.discovery.PortalFocusReturn
 import kotlinx.coroutines.flow.first
@@ -187,6 +189,14 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
     var profileError by remember { mutableStateOf<String?>(null) }
     var mappingProfile by remember { mutableStateOf<UserProfile?>(null) }
     var pendingProfilePin by remember { mutableStateOf<ProfilePinRequest?>(null) }
+    var shortcutChoice by remember { mutableStateOf<MediaShortcutPrompt?>(null) }
+    LaunchedEffect(requestedPortal, account.accountId, shortcutChoice) {
+        // A new launcher intent supersedes an unanswered menu.
+        shortcutChoice?.let {
+            if (it.target !== requestedPortal?.shortcut || it.target.owner.accountId != account.accountId)
+                it.result.complete(null)
+        }
+    }
     var settingProfilePin by remember { mutableStateOf<UserProfile?>(null) }
     var viewerSetup by remember { mutableStateOf<UserProfile?>(null) }
     var openingConfiguredViewer by remember { mutableStateOf<UserProfile?>(null) }
@@ -260,10 +270,18 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
         val targetProfile = store.profiles.first().first { it.id == profileId }
         if (!afterSetup && !authorizeProfile(targetProfile)) { choosingProfile = true; return }
         val owner = UserScope(requireNotNull(store.selectedAccount.value), profileId)
-        val shortcut = shortcutRequest?.shortcut
-        if (shortcut != null) {
-            require(shortcut.owner == owner)
+        val shortcut = shortcutRequest?.shortcut?.let { target ->
+            require(target.owner == owner)
             if (PortalNavigationRequests.pending.value !== shortcutRequest) return
+            if (target.action != ShortcutAction.ASK && target.action in target.options(
+                    adding = false, movieBox = com.nikhil.niktv.data.movieBoxSigningKey().isNotBlank())) return@let target
+            // Ask before switching profiles or starting any portal requests.
+            val prompt = MediaShortcutPrompt(target)
+            shortcutChoice = prompt
+            val choice = try { prompt.result.await() } finally { shortcutChoice = null }
+            if (choice == null || PortalNavigationRequests.pending.value !== shortcutRequest ||
+                store.selectedAccount.value != owner.accountId) return
+            choice
         }
         com.nikhil.niktv.data.UserProfilePreferences.warm(context, owner)
         val current = vm.state.value
@@ -546,7 +564,9 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
             Surface(Modifier.fillMaxSize()) {
                 when {
                     !launchComplete -> NikTvLaunchBranding()
-                    restoringViewer -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    restoringViewer -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (shortcutChoice == null) CircularProgressIndicator()
+                    }
                     openingConfiguredViewer != null -> {
                         val profile = requireNotNull(openingConfiguredViewer)
                         BackHandler { leaveConfiguredViewer(edit = false) }
@@ -703,6 +723,16 @@ internal fun AccountProfileGate(vm: NikTvViewModel, content: @Composable (Boolea
                 account.accountId?.let { accountId -> PortalMappingsDialog(UserScope(accountId, profile.id), profile.name, store, legacyStore) { mappingProfile = null } }
             }
             pendingProfilePin?.let { ProfilePinPrompt(it) }
+            shortcutChoice?.let { prompt ->
+                prompt.Show {
+                    // Only a user dismissal of the current launcher request should leave NikTV.
+                    val request = PortalNavigationRequests.pending.value
+                    if (request?.shortcut === prompt.target &&
+                        PortalNavigationRequests.pending.compareAndSet(request, null)) {
+                        context.findActivity()?.moveTaskToBack(true)
+                    }
+                }
+            }
             settingProfilePin?.let { profile -> SetProfilePinPrompt(profile, { settingProfilePin = null }) { verifier, pinValue ->
                 val updated = store.setProfilePin(profile.id, verifier, onlyIfUnset = profile.pinVerifier == null, adminPinValue = pinValue)
                 store.selectedAccount.value?.let {

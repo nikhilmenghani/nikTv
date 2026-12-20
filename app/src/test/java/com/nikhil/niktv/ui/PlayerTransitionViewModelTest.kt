@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.viewModelScope
 import com.nikhil.niktv.data.ProfileStore
 import com.nikhil.niktv.data.UserSyncStore
+import com.nikhil.niktv.discovery.ShortcutAction
 import com.nikhil.niktv.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -292,6 +293,50 @@ class PlayerTransitionViewModelTest {
 
     @Test fun pinnedSeriesUsesCurrentProgressAndRenewsAnExpiredSessionOnce() {
         checkRecentProviderRecord(FavoriteKind.SERIES, viaShortcut = true)
+    }
+
+    @Test fun shortcutOptionsRespectPortalAndConfiguredSources() {
+        val owner = com.nikhil.niktv.data.UserScope("7", "viewer")
+        val target = requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(owner, "iptv", CatalogType.SERIES, series))
+        val options = target.options(adding = false, movieBox = false)
+        assertEquals(listOf(ShortcutAction.PLAY, ShortcutAction.DETAILS, ShortcutAction.SEARCH, ShortcutAction.ALTERNATE), options)
+        val torrent = target.copy(portal = com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS)
+        val all = torrent.options(adding = true, movieBox = true)
+        assertEquals(ShortcutAction.entries.toSet(), all.toSet())
+        assertEquals(all.size, all.map { torrent.copy(action = it).launcherLabel }.distinct().size)
+        assertNull(com.nikhil.niktv.discovery.shortcutTarget(owner, "iptv", CatalogType.LIVE_TV, series))
+    }
+
+    @Test fun seriesDetailsShortcutOpensWatchedSeriesWithoutStartingPlayback() {
+        val playing = start(PortalType.STALKER)
+        val users = UserSyncStore.get(RuntimeEnvironment.getApplication())
+        runBlocking(Dispatchers.IO) {
+            users.selectAccount("7")
+            users.selectProfile(users.createProfile("Fixture").id)
+        }
+        val recent = RecentItem(FavoriteKind.SERIES, series, lastPlayed = playing.episodeQueue.last(),
+            profileKey = playing.profileKey)
+        mutable.value = mutable.value.copy(nowPlaying = null, selectedSeries = null, homeOpen = true,
+            recentlyPlayed = listOf(recent))
+        val play = requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(
+            requireNotNull(users.selectedScope.value), com.nikhil.niktv.data.ProfilePortalAccess.key(mutable.value.session!!.profile),
+            CatalogType.SERIES, series))
+        val details = play.copy(action = com.nikhil.niktv.discovery.ShortcutAction.DETAILS)
+        val menu = play.copy(action = com.nikhil.niktv.discovery.ShortcutAction.ASK)
+        val json = kotlinx.serialization.json.Json
+        val serializer = com.nikhil.niktv.discovery.MediaShortcut.serializer()
+        val legacy = json.encodeToString(serializer, play)
+        assertFalse(legacy.contains("\"action\""))
+        assertEquals(com.nikhil.niktv.discovery.ShortcutAction.PLAY, json.decodeFromString(serializer, legacy).action)
+        assertEquals(3, listOf(play, details, menu).map { json.encodeToString(serializer, it) }.distinct().size)
+        assertEquals("Menu · Fixture series", menu.launcherLabel)
+        assertEquals("Play Fixture series", play.launcherLabel)
+        assertEquals("Open Fixture series", details.launcherLabel)
+        vm.openMediaShortcut(details)
+        await { mutable.value.selectedSeries?.id == series.id }
+        assertFalse(mutable.value.homeOpen)
+        assertNull(mutable.value.nowPlaying)
+        assertFalse(requests.any { "action=create_link" in it })
     }
 
     @Test fun shortcutDropsPrivateLinkAndCannotStartAnotherViewersPlayback() {

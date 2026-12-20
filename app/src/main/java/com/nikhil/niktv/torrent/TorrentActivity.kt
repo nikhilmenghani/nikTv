@@ -35,6 +35,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.nikhil.niktv.MainActivity
+import com.nikhil.niktv.discovery.ShortcutAction
 import com.nikhil.niktv.data.*
 import com.nikhil.niktv.discovery.*
 import com.nikhil.niktv.model.PortalType
@@ -138,7 +139,16 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 val history = TorrentLibraryStore.observe(application, capturedOwner).first().continueWatching
                 if (users.selectedScope.value != handoff.owner) return@LaunchedEffect
                 val recent = history.firstOrNull { it.card?.key == card.key }
-                if (recent != null) model.resumeLibrary(recent) else model.open(card, startPlayback = true)
+                val current = recent?.card ?: card
+                when (handoff.action) {
+                    ShortcutAction.DETAILS -> model.open(current, initialEpisode = recent?.tmdbEpisode)
+                    ShortcutAction.PLAY -> if (recent != null) model.resumeLibrary(recent) else model.open(card, startPlayback = true)
+                    ShortcutAction.TORRENTS -> model.open(current, preferAlternate = false,
+                        initialEpisode = recent?.tmdbEpisode, startPlayback = true)
+                    ShortcutAction.ASK -> return@LaunchedEffect
+                    else -> alternateModel.openShortcutSource(handoff.action,
+                        torrentAlternateRequest(current, recent?.tmdbEpisode).copy(resumePositionMillis = recent?.positionMillis))
+                }
             }
             val alternateState by alternateModel.state.collectAsStateWithLifecycle()
             LaunchedEffect(alternateState.error, alternateState.nowPlaying?.playbackAttemptId) {
@@ -174,7 +184,9 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                     runCatching { entryFocus.requestFocus() }
                 }
             }
-            CompositionLocalProvider(com.nikhil.niktv.discovery.LocalShortcutPortal provides ProfilePortalAccess.TORRENTS,
+            CompositionLocalProvider(com.nikhil.niktv.discovery.LocalShortcutPicker provides remember(scope) {
+                com.nikhil.niktv.discovery.ShortcutPicker(ProfilePortalAccess.TORRENTS)
+            },
                 com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides ProfilePortalAccess.blocked(hidden, ProfilePortalAccess.TORRENTS), LocalViewingOwner provides scope, LocalSelectedUserProfile provides viewer,
                 LocalViewerLayout provides viewerLayout,
                 LocalOpenUserProfiles provides { openMain(PortalNavigationRequests.PROFILE_CHOOSER) },
@@ -186,6 +198,7 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                 com.nikhil.niktv.ui.LocalResetTileSources provides alternateModel::resetTileSources,
                 LocalUpNextEpisodeTitle provides remember { alternateModel::observeUpNextEpisodeTitle },
                 LocalDirectPortalActions provides actions, LocalPortalFocusReturn provides portalFocus) {
+                com.nikhil.niktv.discovery.MediaShortcutSheet()
                 Surface(color = NikColors.background, contentColor = NikColors.onBackground) {
                     Box(Modifier.fillMaxSize()) {
                     if (state.playing != null) {

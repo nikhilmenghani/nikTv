@@ -550,12 +550,13 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
             }).takeIf { com.nikhil.niktv.data.ProfilePortalAccess.TORRENTS !in hiddenPortals })
     CompositionLocalProvider(com.nikhil.niktv.data.ProfilePortalAccess.LocalBlockedTabs provides state.blockedTabs,
         LocalDiagnosticCollector provides vm,
-        com.nikhil.niktv.discovery.LocalShortcutPortal provides remember(state.session?.profile) {
-            state.session?.profile?.let { com.nikhil.niktv.data.ProfilePortalAccess.key(it) }
+        com.nikhil.niktv.discovery.LocalShortcutPicker provides remember(directPortalOwner, state.session?.profile) {
+            state.session?.profile?.let { com.nikhil.niktv.discovery.ShortcutPicker(com.nikhil.niktv.data.ProfilePortalAccess.key(it)) }
         },
         com.nikhil.niktv.discovery.LocalDirectPortalActions provides directPortals,
         LocalViewerLayout provides viewerLayout, LocalUpNextEpisodeTitle provides remember(vm) { vm::observeUpNextEpisodeTitle }) {
     MaterialTheme(colorScheme = profileColors) {
+        com.nikhil.niktv.discovery.MediaShortcutSheet()
         state.portalQualityPicker?.let { PortalQualityDialog(it, vm::closePortalQuality, vm::choosePortalQuality) }
         if (state.profileSwitcherOpen) ModernProfileSwitchDialog(accessiblePortals, state.savedProfile,
             close = vm::closeProfileSwitcher, select = vm::switchProfile,

@@ -128,6 +128,26 @@ class UserSyncStoreTest {
             lookup = { _, _ -> error("A fresh device must not need to search an already confirmed title") }, publish = { artwork = it })
         assertEquals(listOf(card.poster), artwork.values.toList())
     }
+    @Test fun subscriptionAndBaselineRestoreAfterLocalRemoval(): Unit = runBlocking {
+        users.selectAccount("101"); users.initializeDefaults("101")
+        val owner = UserScope("101", UserSyncStore.defaultProfileId("101", UserProfileType.GENERAL))
+        users.selectProfile(owner.profileId)
+        val portal = PortalProfile("Fixture", "https://provider.invalid", "local")
+        users.associatePortal(owner, portal)
+        val store = ProfileStore(context, memoryPreferences())
+        val show = MediaItem("show", "Fixture show", null, null)
+        store.saveWatchedSeries(listOf(WatchedSeries(portal.cacheKey(), show, knownEpisodeIds = setOf("105"), checkedAtMillis = 123)))
+        val snapshot = users.snapshot("101").filter { it.profileId == owner.profileId }
+        assertTrue(snapshot.any { it.collection == "series" && !it.deleted })
+        store.saveWatchedSeries(emptyList())
+        assertTrue(store.watchedSeries.first().isEmpty())
+        users.replaceProfileFromRemote(owner, snapshot)
+        val restored = store.watchedSeries.first().single()
+        assertEquals(portal.cacheKey(), restored.profileKey)
+        assertEquals(show.id, restored.series.id)
+        assertEquals(setOf("105"), restored.knownEpisodeIds)
+    }
+
     @Test fun manualPullOverridesNewerLocalEditsAndDropsOnlyThisProfilesQueue(): Unit = runBlocking {
         users.selectAccount("101"); users.initializeDefaults("101")
         val profile = users.profiles.first().first()

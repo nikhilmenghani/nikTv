@@ -121,12 +121,14 @@ internal fun easyHomeMedia(
         watched to episode
     }
     val newEpisodes = easyBrowseRows(followed, { (watched, _) -> "new:${watched.key}" }) { (watched, episode), key ->
-        val detail = listOfNotNull(episode.easyEpisodeLabel(), episode.episodeTitleWithoutIdentity().takeIf { it.isNotBlank() })
+        val name = episode.episodeTitleWithoutIdentity()
+        val date = episode.episodeAirDate?.takeIf { it.isNotBlank() && it !in name }
+        val detail = listOfNotNull(episode.episodeIdentityLabel(), date, name.takeIf { it.isNotBlank() })
             .joinToString(" · ").ifBlank { null }
         val favorite = FavoriteItem(FavoriteKind.EPISODE, episode, watched.series, profileKey = profile,
             categoryTitle = watched.categoryTitle)
         EasyBrowseRow(
-            EasyBrowseEntry(key, watched.series.title, Icons.Default.PlayArrow, detail, kindLabel = "Series", artwork = watched.series,
+            EasyBrowseEntry(key, watched.series.title, Icons.Default.PlayArrow, detail, artwork = watched.series,
                 shortcutItem = watched.series, shortcutType = CatalogType.SERIES),
             { returnTo(key); openEpisode(watched, episode) },
             listOf(

@@ -9,6 +9,17 @@ class NewEpisodeGroupsTest {
     private fun episode(id: String, season: Int, number: Int) =
         MediaItem(id, "Episode $number", null, "play-$id", seasonNumber = season, episodeNumber = number)
 
+    @Test fun partialPlaybackAndQualityVariantsAreNotNewButLaterEpisodesRemain() {
+        val current = episode("hd", 20, 105)
+        val next = episode("next", 20, 106)
+        val watch = WatchedSeries("portal", series, newEpisodes = listOf(current, next))
+        val recent = RecentItem(FavoriteKind.SERIES, series, lastPlayed = current.copy(id = "sd"), profileKey = "portal")
+        val progress = PlaybackProgress(providerProgressKey("portal", current, CatalogType.SERIES, series), 12000, 90000)
+        assertEquals(listOf(next), listOf(watch).unstartedEpisodes(listOf(recent), emptyList()).single().newEpisodes)
+        assertEquals(listOf(next), listOf(watch).unstartedEpisodes(emptyList(), listOf(progress)).single().newEpisodes)
+        assertEquals(listOf(watch), listOf(watch).unstartedEpisodes(listOf(recent.copy(profileKey = "other")), emptyList()))
+    }
+
     @Test fun backlogBecomesOneSeriesWithEarliestEpisodeFirstAcrossSeasons() {
         val episodes = listOf(episode("3", 2, 1), episode("2", 1, 11), episode("1", 1, 2))
         val group = newEpisodeGroups(listOf(WatchedSeries("profile", series, newEpisodes = episodes)), "profile").single()

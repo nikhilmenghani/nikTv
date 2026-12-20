@@ -1129,7 +1129,10 @@ internal class TorrentPortalViewModel @JvmOverloads constructor(app: Application
                     mutable.update { it.copy(episodes = if (selectedEpisode != null && episodes.none {
                         row -> row.seasonNumber == selectedEpisode.seasonNumber && row.episodeNumber == selectedEpisode.episodeNumber
                     }) episodes + selectedEpisode else episodes, episode = selectedEpisode) }
-                    if (startPlayback) selectedEpisode?.let { episode(it, preferAlternate) }
+                    if (startPlayback) {
+                        val start = selectedEpisode ?: episodes.minByOrNull { it.episodeNumber }
+                        start?.let { episode(it, preferAlternate) }
+                    }
                 }
             }
         }

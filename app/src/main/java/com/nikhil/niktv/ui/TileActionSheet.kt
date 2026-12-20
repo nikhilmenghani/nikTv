@@ -39,11 +39,12 @@ internal fun tileActionSheetWidth(): androidx.compose.ui.unit.Dp {
 
 /** Content-sized rows keep visual and remote/touch bounds inside the sheet. */
 @Composable
-internal fun TileActionSheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun TileActionSheet(title: String, close: () -> Unit, heading: String = "Tile options",
+    content: @Composable ColumnScope.() -> Unit) {
     val menuEntry = remember { TileMenuEntry() }
     CompositionLocalProvider(LocalTileMenuEntry provides menuEntry) {
     ProgressiveOptionsSheet(close, modifier = Modifier.tileMenuEntry(menuEntry), bodyFocus = menuEntry.body,
-        header = { TileSheetHeader(close, title, closeFocus = menuEntry.close) }, content = content)
+        header = { TileSheetHeader(close, title, closeFocus = menuEntry.close, heading = heading) }, content = content)
     }
 }
 
@@ -100,11 +101,12 @@ internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Un
 }
 
 @Composable
-internal fun TileSheetHeader(close: () -> Unit, title: String? = null, closeFocus: FocusRequester? = null) {
+internal fun TileSheetHeader(close: () -> Unit, title: String? = null, closeFocus: FocusRequester? = null,
+    heading: String = "Tile options") {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("Tile options", fontSize = if (title == null) 18.sp else 12.sp,
+            Text(heading, fontSize = if (title == null) 18.sp else 12.sp,
                 fontWeight = if (title == null) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (title == null) Color.White else Color(0xFFADB5C5))
             if (title != null) {

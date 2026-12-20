@@ -26,6 +26,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class TorrentSourcePresentationTest {
+    @Test fun torrentShortcutSearchesWatchedEpisodeWithoutAutoplay() = runTest(scheduler) {
+        model.detailSeasonsLookup = { listOf(1) }
+        model.detailEpisodesLookup = { _, _ -> listOf(episode) }
+        model.open(DiscoveryCard(8630, true, "Series"), preferAlternate = false,
+            initialEpisode = episode, startPlayback = true)
+        model.state.first { it.sources?.pending == setOf("Fixture") }
+        assertEquals(episode, data.value.episode)
+        assertTrue(data.value.sourcesOpen)
+        assertEquals(1, torrentCalls)
+        assertEquals(0, alternateCalls)
+        assertNull(data.value.playing)
+        pending.complete(TorrentSearchSnapshot(listOf(source)))
+        scheduler.runCurrent()
+        assertNull(data.value.playing)
+    }
+
+    @Test fun playShortcutWithoutHistoryStartsTheFirstEpisode() = runTest(scheduler) {
+        model.detailSeasonsLookup = { listOf(1) }
+        model.detailEpisodesLookup = { _, _ ->
+            listOf(2, 1).map { TmdbEpisode(1, it, "Episode $it", null, null, null) }
+        }
+        model.open(DiscoveryCard(8630, true, "Series"), startPlayback = true)
+        model.state.first { it.episode?.episodeNumber == 1 && it.loading == null }
+        assertEquals(1, alternateCalls)
+        assertEquals(0, torrentCalls)
+    }
+
     @Test fun openLibraryDetailsRestoresSavedSeasonEpisodeAndFocusWithoutSourceSearch() = runTest(scheduler) {
         val entry = TorrentLibraryEntry("tmdb-tv:1668", tmdbId = 1668, title = "Friends", series = true,
             season = 5, episode = 10, episodeName = "Saved title", positionMillis = 300_000, durationMillis = 1_333_000)

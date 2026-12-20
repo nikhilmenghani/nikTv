@@ -299,14 +299,13 @@ private fun EasyArtworkCardContent(entry: EasyBrowseEntry) {
         }
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, color = palette.onBackground,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                fontWeight = FontWeight.SemiBold, color = palette.onBackground)
             if (detail.isNotEmpty() || entry.status != null) Row(
                 Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(detail,
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    color = palette.onSurfaceVariant)
                 entry.status?.let { EasyMediaBadge(it, emphasized = entry.progress != null) }
             }
             entry.episodeStatus?.let { EpisodeViewingStatus(it.remaining, it.lastWatched, it.isNew) }
