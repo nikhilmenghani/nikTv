@@ -178,9 +178,8 @@ internal fun SourcePickerButton(label: String, click: () -> Unit, modifier: Modi
         modifier = modifier.then(if (!iconOnly && actionWidth != null) Modifier.sheetActionCell() else Modifier)
             .onFocusChanged { focused = it.isFocused }.semantics { selected = chosen },
         shape = RoundedCornerShape(10.dp), contentColor = if (enabled) Color.White else Color(0xFF7E8797),
-        color = when { showFocus -> Color(0xFF354052); chosen -> Color(0xFF55202D); else -> Color(0xFF272D39) },
-        border = BorderStroke(if (showFocus) 2.dp else 1.dp,
-            when { showFocus -> Color.White; chosen -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
+        color = SheetStyle.fill(showFocus, chosen),
+        border = BorderStroke(if (showFocus) 2.dp else 1.dp, SheetStyle.edge(showFocus, chosen))) {
         Row(Modifier.heightIn(min = if (dense) 40.dp else if (compact) 44.dp else 48.dp).padding(horizontal = if (iconOnly) 0.dp else if (fitLabel) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(if (fitLabel) 16.dp else 18.dp))

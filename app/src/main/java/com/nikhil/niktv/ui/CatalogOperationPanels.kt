@@ -335,7 +335,7 @@ internal fun CatalogOperationPanel(
                         Text(row.detail); Text(operationTime(row.time), style = MaterialTheme.typography.bodySmall); HorizontalDivider() }
                 }
             } },
-            confirmButton = { NikTvSecondaryActionButton(onClick = { detail = null }) { Text("Close") } }, scrollBody = false)
+            closeModifier = Modifier, scrollBody = false)
     }
 }
 
@@ -661,7 +661,7 @@ internal fun CatalogDatabasePanel(profile: PortalProfile) {
             catch (_: Exception) { failed = true }
         }
         val json = remember { Json { ignoreUnknownKeys = true } }
-        NikChoiceSheet(onDismissRequest = { browseType = null },
+        NikChoiceSheet(onDismissRequest = { browseType = null }, closeModifier = Modifier,
             title = { Text("${type.title} · newest records ${offset + 1}–${offset + (rows?.size ?: 0)}") },
             text = { LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rows == null) item { Text(if (failed) "Could not read database." else "Reading Room…") }
@@ -679,7 +679,6 @@ internal fun CatalogDatabasePanel(profile: PortalProfile) {
             confirmButton = { Row {
                 NikTvSecondaryActionButton(enabled = offset > 0, onClick = { offset = (offset - 50).coerceAtLeast(0) }) { Text("Previous") }
                 NikTvSecondaryActionButton(enabled = rows?.size == 50, onClick = { offset += 50 }) { Text("Next") }
-                NikTvSecondaryActionButton(onClick = { browseType = null }) { Text("Close") }
             } }, scrollBody = false)
     }
 }

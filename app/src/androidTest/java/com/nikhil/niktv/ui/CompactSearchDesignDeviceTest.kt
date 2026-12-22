@@ -20,6 +20,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nikhil.niktv.discovery.EasyHomeAction
+import com.nikhil.niktv.discovery.EasyNavigation
+import com.nikhil.niktv.discovery.LocalEasyNavigation
 import com.nikhil.niktv.discovery.components.DiscoverySearchContent
 import com.nikhil.niktv.model.*
 import org.junit.Assert.*
@@ -100,18 +103,22 @@ class CompactSearchDesignDeviceTest {
         val ready = AtomicBoolean()
         val query = FocusRequester()
         try {
+            val navigation = if (easy) EasyNavigation(EasyHomeAction.SEARCH,
+                EasyHomeAction.entries.associateWith { FocusRequester() }) {} else null
             ins.runOnMainSync { host.setContent { MaterialTheme(colorScheme = NikColors) {
-                Column(Modifier.fillMaxSize().safeDrawingPadding().onGloballyPositioned { ready.set(true) }) {
-                    DiscoverySearchContent(state.value, {}, {}, {}, { state.value = state.value.copy(searchQuery = it) }, {},
-                        useRecent = {
-                            opened.incrementAndGet()
-                            state.value = state.value.copy(searchQuery = it.query)
-                        },
-                        deleteRecent = { recent ->
-                            removed.incrementAndGet()
-                            state.value = state.value.copy(recentSearches = state.value.recentSearches.filterNot { it.key == recent.key })
-                        }, openResult = {}, loadMore = {}, toggleFavorite = {}, queryFocusRequester = query,
-                        easyHome = if (easy) ({}) else null)
+                CompositionLocalProvider(LocalEasyNavigation provides navigation) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().onGloballyPositioned { ready.set(true) }) {
+                        DiscoverySearchContent(state.value, {}, {}, {}, { state.value = state.value.copy(searchQuery = it) }, {},
+                            useRecent = {
+                                opened.incrementAndGet()
+                                state.value = state.value.copy(searchQuery = it.query)
+                            },
+                            deleteRecent = { recent ->
+                                removed.incrementAndGet()
+                                state.value = state.value.copy(recentSearches = state.value.recentSearches.filterNot { it.key == recent.key })
+                            }, openResult = {}, loadMore = {}, toggleFavorite = {}, queryFocusRequester = query,
+                            easyHome = if (easy) ({}) else null)
+                    }
                 }
             } } }
             await("The real search window has laid out its history") { ready.get() && action("History title 1") != null }
@@ -119,6 +126,11 @@ class CompactSearchDesignDeviceTest {
                 assertNotNull("Choose $label before typing, including in Easy mode", node("Search type: $label"))
             }
             val density = ins.targetContext.resources.displayMetrics.density
+            if (easy) {
+                val back = bounds(requireNotNull(action("Back")))
+                val title = bounds(nodes().first { it.text?.toString() == "Search" })
+                assertTrue("Search shares the Back row", title.centerY() in back.top..back.bottom)
+            }
             val rowBefore = bounds(requireNotNull(action("History title 1")))
             val removeBefore = bounds(requireNotNull(action("Remove History title 1")))
             val phone = host.resources.configuration.smallestScreenWidthDp < 600
@@ -186,7 +198,11 @@ class CompactSearchDesignDeviceTest {
                 assertEquals("Selecting a query does not delete another row", 1, removed.get())
                 assertFalse("History touch actions must not open an unrelated keyboard", SearchTestWindows.keyboardVisible(ins))
                 await("Selected recent query has a clear action") { action("Clear search") != null }
-                tap(bounds(requireNotNull(action("Clear search"))))
+                val clear = bounds(requireNotNull(action("Clear search")))
+                val submit = bounds(nodes().first { it.contentDescription?.toString() == "Search" && it.isClickable })
+                assertEquals("Only the 8dp row gap separates Clear and Submit", 8f, (submit.left - clear.right) / density, 1f)
+                NavigationAuditEvidence.capture("compact-search-clear-${if (easy) "easy" else "standard"}")
+                tap(clear)
                 await("Clearing returns to history") { state.value.searchQuery.isEmpty() && action("History title 2") != null }
                 assertFalse("Clearing does not open the keyboard", SearchTestWindows.keyboardVisible(ins))
                 assertEquals(1, opened.get())

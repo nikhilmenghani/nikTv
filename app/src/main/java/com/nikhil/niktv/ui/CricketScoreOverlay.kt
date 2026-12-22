@@ -535,7 +535,7 @@ private fun CricketMatchPicker(controller: CricketScoreController) {
             Surface(Modifier.widthIn(max = 860.dp).fillMaxWidth().heightIn(max = maxHeight.coerceAtMost(560.dp)),
             color = Color.Transparent,
             contentColor = Color.White) {
-                Column(Modifier.background(Brush.linearGradient(listOf(Color(0xF02A3039), Color(0xF0111721)))).padding(16.dp),
+                Column(Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (match != null) {
                         CricketMatchDetails(match, controller.repository, controller.refreshIntervalMillis, onBack)
@@ -545,9 +545,8 @@ private fun CricketMatchPicker(controller: CricketScoreController) {
                         NikTvSecondaryActionButton({ controller.refresh++ }, Modifier.size(40.dp), contentPadding = PaddingValues(0.dp)) {
                             Icon(Icons.Default.Refresh, "Refresh matches", Modifier.size(19.dp))
                         }
-                        NikTvSecondaryActionButton({ controller.pickerOpen = false }, Modifier.size(40.dp).focusRequester(entry), contentPadding = PaddingValues(0.dp)) {
-                            Icon(Icons.Default.Close, "Done", Modifier.size(19.dp))
-                        }
+                        TileSheetCloseButton({ controller.pickerOpen = false }, Modifier.focusRequester(entry),
+                            label = "Close live cricket scores", size = 40.dp)
                     }
                     if (wide) Row(Modifier.fillMaxWidth().weight(1f, fill = false).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         CricketBadgeControls(controller, Modifier.weight(.36f).verticalScroll(rememberScrollState()))

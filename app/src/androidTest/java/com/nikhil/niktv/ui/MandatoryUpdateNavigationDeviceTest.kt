@@ -54,10 +54,10 @@ class MandatoryUpdateNavigationDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Update settings reachable") { focused("Update settings") }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Managed policy focuses Done") { focused("Done") && label(managedUpdateDescription(true)) != null }
+            await("Managed policy focuses Close") { focused("Close") && label(managedUpdateDescription(true)) != null }
             assertNull(label("Require updates before using NikTV"))
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Done returns to Settings") { focused("Update settings") && label("Done") == null }
+            await("Close returns to Settings") { focused("Update settings") && label("Close") == null }
             assertTrue(enforcement.value)
         }
     }
@@ -73,13 +73,13 @@ class MandatoryUpdateNavigationDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Settings initially focuses the enforcement switch") { focusedSwitch() }
             NavigationAuditEvidence.capture("mandatory-update-settings")
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("Switch Down reaches Done") { focused("Done") }
             key(KeyEvent.KEYCODE_DPAD_UP)
-            await("Done Up returns to switch") { focusedSwitch() }
+            await("Switch Up reaches Close") { focused("Close") }
             key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Close Down returns to switch") { focusedSwitch() }
+            key(KeyEvent.KEYCODE_DPAD_UP)
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Done restores the originating Settings action") { focused("Update settings") && label("Done") == null }
+            await("Close restores the originating Settings action") { focused("Update settings") && label("Close") == null }
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             await("Settings Left returns to download") { focused("Download & Install") }
 
@@ -107,7 +107,7 @@ class MandatoryUpdateNavigationDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Reopened Settings focuses switch") { focusedSwitch() }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("Remote toggle disables enforcement and closes settings") { !enforcement.value && label("Done") == null }
+            await("Remote toggle disables enforcement and closes settings") { !enforcement.value && label("Close") == null }
             assertFalse(checking.value)
         }
     }
@@ -132,10 +132,10 @@ class MandatoryUpdateNavigationDeviceTest {
                 NavigationAuditEvidence.capture("mandatory-update-busy-$index")
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
                 await("Busy state $index can open Settings") { focusedSwitch() }
-                key(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Busy state $index exposes Done") { focused("Done") }
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("Busy state $index exposes Close") { focused("Close") }
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
-                await("Busy state $index restores Settings") { focused("Update settings") && label("Done") == null }
+                await("Busy state $index restores Settings") { focused("Update settings") && label("Close") == null }
             }
             assertTrue(downloads.isEmpty())
             assertTrue(installs.isEmpty())
@@ -144,7 +144,10 @@ class MandatoryUpdateNavigationDeviceTest {
             key(KeyEvent.KEYCODE_BACK)
             await("Back retains the mandatory in-app gate") { label("Checking for updates…") != null }
             NavigationAuditEvidence.capture("mandatory-update-checking")
-            instrumentation.runOnMainSync { checking.value = false }
+            await("A slow check offers Skip to the remote") { focused("Skip") }
+            NavigationAuditEvidence.capture("mandatory-update-skip")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Skip ends the wait") { !checking.value && label("Skip") == null }
             await("Completed check restores its first actionable control") { focused("Download & Install") }
         }
     }
@@ -254,6 +257,7 @@ class MandatoryUpdateNavigationDeviceTest {
                     androidx.compose.runtime.CompositionLocalProvider(LocalManagedUpdateEnforcement provides managed) {
                         MandatoryNikTvUpdateScreen(checking.value, update, state.value, enforcement.value,
                             setEnforcementEnabled = { enforcement.value = it },
+                            onSkipCheck = { checking.value = false },
                             downloadUpdate = { downloads.add(it) }, installUpdate = { installs.add(Unit) },
                             cancelUpdate = { state.value = UpdateDownloadState.Idle },
                             embedded = embedded, onLater = if (embedded) ({ dismissed.value = true }) else null,

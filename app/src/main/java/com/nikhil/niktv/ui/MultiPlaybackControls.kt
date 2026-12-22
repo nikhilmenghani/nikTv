@@ -63,8 +63,7 @@ internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onMute: (() -> Unit)
     NikContentSheet(onDismissRequest = onDismiss) {
         NikPopupSurface(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             LazyColumn(Modifier.padding(12.dp).playerChoiceFocusEntry(close), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                item { MultiPlaybackAction("Close pane settings", Icons.Default.Close, Modifier.focusRequester(close), onDismiss) }
-                item { Text(tile.media.media.title, color = Color.White, style = MaterialTheme.typography.titleMedium) }
+                item { SheetTitleRow(tile.media.media.title, onDismiss, Modifier.focusRequester(close), "Close pane settings") }
                 item { com.nikhil.niktv.discovery.DiscoveryAction("Playback speed", Icons.Default.Speed,
                     modifier = Modifier.fillMaxWidth().focusRequester(speed), onClick = { speedOpen = true }) }
                 item { com.nikhil.niktv.discovery.DiscoveryAction("Captions", Icons.Default.Subtitles,

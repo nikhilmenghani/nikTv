@@ -1,5 +1,13 @@
 package com.nikhil.niktv.ui
 
+internal enum class HomeExit { CONFIRM, HINT, EXIT }
+
+internal fun homeExit(phone: Boolean, previous: Long?, now: Long): HomeExit = when {
+    !phone -> HomeExit.CONFIRM
+    previous != null && now - previous in 0L..2_000L -> HomeExit.EXIT
+    else -> HomeExit.HINT
+}
+
 internal enum class CatalogBackAction {
     CLOSE_MOVIE_MATCHES,
     CLOSE_SERIES_MATCHES,

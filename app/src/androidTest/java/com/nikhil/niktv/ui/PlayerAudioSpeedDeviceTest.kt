@@ -132,11 +132,9 @@ class PlayerAudioSpeedDeviceTest {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Speed popup opens") { label("Playback speed adjustment") != null }
             await("Speed popup focuses the selected 1× preset") { focused("1×") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches 1.25×") { focused("1.25×") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Right reaches 1.5×") { focused("1.5×") }
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Plus adjusts speeds beyond the presets") { focused("Increase speed") }
+            repeat(5) { key(KeyEvent.KEYCODE_DPAD_CENTER) }
             await("Speed selection is reflected without closing the popup") { label("Playback speed · 1.5×") != null }
             key(KeyEvent.KEYCODE_BACK)
             await("Back returns to the Playback speed control") { label("Playback speed adjustment") == null && focused("Playback speed") }

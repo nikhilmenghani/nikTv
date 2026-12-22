@@ -43,6 +43,7 @@ class DiscoveryStartupDeviceTest {
         val trial = mutableStateOf(false)
         val rendered = AtomicReference<String>()
         val draws = AtomicInteger()
+        val exitRequests = AtomicInteger()
         lateinit var vm: DiscoveryViewModel
         var vmReady = false
         try {
@@ -56,7 +57,7 @@ class DiscoveryStartupDeviceTest {
                     DiscoveryPreviewScreen(
                         app = NikTvState(savedProfile = profile, homeOpen = true, discoverySurface = route,
                             tmdbSectionsBySurface = mapOf(route to emptyList())),
-                        surface = route, selectSurface = { surface.value = it }, exit = {}, navigate = {},
+                        surface = route, selectSurface = { surface.value = it }, exit = { exitRequests.incrementAndGet() }, navigate = {},
                         playCard = {}, playEpisode = { _, _, _ -> }, openRecent = {}, openWatched = { _, _ -> },
                         toggleFavorite = {}, openCategory = {}, openSection = {}, removeRecent = {},
                         markWatched = { _, _ -> }, dismissEpisode = { _, _ -> }, vm = vm, experiment = trial.value)
@@ -69,6 +70,14 @@ class DiscoveryStartupDeviceTest {
                 await("$destination trial=$experiment must compose and draw without ART rejecting the screen") {
                     rendered.get() == "${destination.name}:$experiment" && draws.get() > before &&
                         vm.state.value.surface == destination
+                }
+                if (destination == DashboardSurface.HOME) {
+                    val beforeBack = exitRequests.get()
+                    instrumentation.runOnMainSync { host.onBackPressedDispatcher.onBackPressed() }
+                    await("Back dispatch requests the host exit confirmation") { exitRequests.get() == beforeBack + 1 }
+                    instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                    await("Back key takes the same path without finishing the activity") { exitRequests.get() == beforeBack + 2 }
+                    assertFalse(host.isFinishing)
                 }
             }
             assertFalse(host.isFinishing)

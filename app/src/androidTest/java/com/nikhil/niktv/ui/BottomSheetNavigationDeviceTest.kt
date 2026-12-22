@@ -76,6 +76,40 @@ class BottomSheetNavigationDeviceTest {
         } finally { ins.runOnMainSync { host.finish() } }
     }
 
+    @Test fun easySeasonHeaderDismissAndReopenRestoreFocus() = fixture({
+        val origin = remember { FocusRequester() }
+        CompositionLocalProvider(LocalViewerLayout provides com.nikhil.niktv.data.ViewerLayout.EASY) {
+            Column(Modifier.fillMaxSize().padding(16.dp).initialFocusEntry(origin)) {
+                Box(Modifier.focusRequester(origin)) {
+                    com.nikhil.niktv.discovery.EasySeasonPicker(listOf(1, 2), 2, mapOf(2 to 10)) {}
+                }
+            }
+        }
+    }) {
+        await("Season trigger receives entry") { focused("Season 2") }
+        repeat(2) { pass ->
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected season owns initial focus") { node("Choose season") != null && focused("Season 2") }
+            await("Close shares title row after the entrance animation") {
+                val header = bounds("Choose season")
+                val close = bounds("Close season picker")
+                close.left >= header.right && header.centerY() in close.top..close.bottom
+            }
+            assertNotNull("Easy mode spells out Close", node("Close"))
+            NavigationAuditEvidence.capture("amoled-easy-season")
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up reaches first option") { focused("Season 1") }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up reaches header Close") { focused("Close season picker") }
+            if (pass == 0) {
+                key(KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Down reenters first season") { focused("Season 1") }
+                key(KeyEvent.KEYCODE_BACK)
+            } else key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Dismiss restores the original trigger") { node("Choose season") == null && focused("Season 2") }
+        }
+    }
+
     @Test fun seasonSheetEntersSelectedSeasonScrollsWithoutDraggingAndReturnsDirectly() = fixture({
         val origin = remember { FocusRequester() }
         Column(Modifier.fillMaxSize().padding(16.dp).initialFocusEntry(origin)) {

@@ -278,6 +278,14 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                         IconButton(onClick = { selected = null; refresh() }, enabled = !state.busy) {
                             Icon(Icons.Default.Refresh, "Refresh devices")
                         }
+                        TileSheetCloseButton(close, Modifier.focusRequester(doneFocus).focusProperties {
+                            down = when {
+                                state.receiving -> footerFocus
+                                state.target != null -> remoteBackFocus
+                                canConnect -> connectFocus
+                                else -> manualFocus
+                            }
+                        }, label = "Close remote")
                     }
                     Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         (pendingTitle ?: state.remoteVideo)?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
@@ -297,7 +305,7 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                                 }
                             }
                             LanUiRemoteControls(remote, backModifier = Modifier.focusRequester(remoteBackFocus)
-                                .focusProperties { down = doneFocus })
+                                .focusProperties { down = footerFocus })
                         } else {
                             Text("On your TV or tablet, choose Receive.", style = MaterialTheme.typography.bodySmall, color = muted)
                             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -324,11 +332,6 @@ internal fun LanPlaybackDialog(state: com.nikhil.niktv.data.LanPlaybackState, cl
                                     if (canConnect) left = connectFocus
                                     right = doneFocus
                                 }) { Text("Receive") }
-                        NikTvSecondaryActionButton(close, modifier = Modifier.weight(1f).focusRequester(doneFocus).focusProperties {
-                            if (state.receiving || state.target != null) left = footerFocus
-                            else if (allowReceiving) left = receiveFocus else if (canConnect) left = connectFocus
-                            if (!state.receiving && state.target != null) up = remoteBackFocus
-                        }) { Text("Done") }
                     }
                 }
             }

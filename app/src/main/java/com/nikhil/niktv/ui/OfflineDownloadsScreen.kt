@@ -466,8 +466,7 @@ internal fun OfflineDownloadsScreen(
                 seriesDetails = null
                 pendingSeriesDeletion = job
             }) { Text("Delete series downloads", color = MaterialTheme.colorScheme.error) } },
-            confirmButton = { NikTvSecondaryActionButton(onClick = { seriesDetails = null },
-                modifier = Modifier.focusRequester(closeFocus)) { Text("Close") } })
+            closeModifier = Modifier.focusRequester(closeFocus))
     }
     pendingSeriesDeletion?.let { job ->
         val deleting = job.id in busySeriesJobs

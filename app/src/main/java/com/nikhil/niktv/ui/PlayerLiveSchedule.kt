@@ -92,20 +92,12 @@ internal fun PlayerLiveScheduleSummary(
             NikTvTextActionButton(
                 onClick = onExpand,
                 modifier = Modifier.focusRequester(expandRequester)
-                    .focusProperties { left = closeRequester }
+                    .focusProperties { up = closeRequester }
                     .playerControlFocus(RoundedCornerShape(12.dp)) {},
                 shape = RoundedCornerShape(12.dp)
             ) { Text("Full guide") }
         },
-        dismissButton = {
-            NikTvTextActionButton(
-                onClick = onDismiss,
-                modifier = Modifier.focusRequester(closeRequester)
-                    .focusProperties { right = expandRequester }
-                    .playerControlFocus(RoundedCornerShape(12.dp)) {},
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Close") }
-        })
+        closeModifier = Modifier.focusRequester(closeRequester).focusProperties { down = expandRequester })
 }
 
 /** Compact guide rendered from the playing channel's already-fetched metadata. */
@@ -171,8 +163,7 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
                                 // Let LazyColumn discover off-screen neighbours.
                                 // An explicit requester is unattached until its
                                 // row is composed and can swallow the key.
-                                if (index == 0) up = FocusRequester.Cancel
-                                if (index == programmes.lastIndex) down = closeRequester
+                                if (index == 0) up = closeRequester
                             }
                             .onFocusChanged { state ->
                                 if (!state.isFocused && focusedProgrammeIndex == index) focusedProgrammeIndex = -1
@@ -236,11 +227,5 @@ internal fun PlayerLiveScheduleOverlay(item: MediaItem, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = {
-            NikTvTextActionButton(
-                onClick = onDismiss,
-                modifier = Modifier.focusRequester(closeRequester).playerControlFocus(RoundedCornerShape(12.dp)) {},
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Back") }
-        }, scrollBody = false)
+        closeModifier = Modifier.focusRequester(closeRequester), scrollBody = false)
 }

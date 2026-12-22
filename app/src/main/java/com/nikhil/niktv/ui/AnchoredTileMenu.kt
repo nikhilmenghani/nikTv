@@ -58,7 +58,7 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
     scrollContent: Boolean = true, modifier: Modifier = Modifier,
     properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-    containerColor: Color = Color(0xF51D222D),
+    paintsOwnFrame: Boolean = false,
     content: @Composable ColumnScope.() -> Unit) {
     val ownerView = androidx.compose.ui.platform.LocalView.current
     // A sheet is a new Window. Preserve the owner's immersive policy before its
@@ -71,8 +71,8 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
     }
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = close, sheetState = sheetState,
-        containerColor = containerColor, contentColor = Color.White,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (paintsOwnFrame) Color.Transparent else Color.Black, contentColor = Color.White,
+        tonalElevation = 0.dp, shape = SheetStyle.shape,
         // Body scrolling and edge overscroll belong to the content on every
         // input mode. Dismiss explicitly with Close, Back or an allowed outside
         // tap; never let nested touch scrolling collapse or dismiss the host.
@@ -115,7 +115,9 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
             }
             onDispose { back.remove(); dialog?.setOnKeyListener(null) }
         }
+        SheetTheme {
         Column(modifier.fillMaxWidth()
+            .then(if (paintsOwnFrame) Modifier else Modifier.sheetFrame())
             .onPreviewKeyEvent { event ->
                 if (event.key == Key.Escape) {
                     if (event.type == KeyEventType.KeyUp && properties.dismissOnBackPress) close()
@@ -128,6 +130,7 @@ internal fun TileOptionsSheet(close: () -> Unit, maxHeightFraction: Float = .72f
             .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * maxHeightFraction)
             .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(contentPadding), content = content)
+        }
         }
         }
     }

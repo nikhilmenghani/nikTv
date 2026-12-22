@@ -24,6 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import com.nikhil.niktv.ui.SheetStyle
+import com.nikhil.niktv.ui.TileSheetCloseButton
+import com.nikhil.niktv.ui.LocalNikBottomSheet
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -112,7 +116,8 @@ internal fun EasyPage(
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 440
     val navigation = LocalEasyNavigation.current
-    val separateTitle = back != null && configuration.screenWidthDp < 520 * configuration.fontScale
+    val separateTitle = back != null && navigation?.selected != EasyHomeAction.SEARCH &&
+        configuration.screenWidthDp < 520 * configuration.fontScale
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().then(if (keyboardInsets) Modifier.imePadding() else Modifier),
             contentAlignment = Alignment.TopCenter) {
@@ -224,6 +229,7 @@ internal fun EasyBrowseTile(
     val compact = LocalConfiguration.current.screenHeightDp < 440
     val palette = MaterialTheme.colorScheme
     val focusColor = LocalRemoteFocusColor.current
+    val sheet = LocalNikBottomSheet.current
     val directionalInput = com.nikhil.niktv.ui.playerUsesDirectionalInput()
     var focused by remember { mutableStateOf(false) }
     Surface(
@@ -234,7 +240,7 @@ internal fun EasyBrowseTile(
             when {
                 focused && directionalInput -> focusColor
                 entry.opening -> palette.primary
-                entry.selected -> palette.primary
+                entry.selected -> if (sheet) SheetStyle.accent else palette.primary
                 else -> palette.onSurface.copy(alpha = .12f)
             })
     ) {
@@ -244,8 +250,8 @@ internal fun EasyBrowseTile(
         Row(Modifier.heightIn(min = if (compact) 48.dp else 58.dp)
             .padding(horizontal = if (entry.alignWithPoster) 10.dp else 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(shape = RoundedCornerShape(8.dp), color = palette.onSurface.copy(alpha = .08f),
-                contentColor = palette.onSurfaceVariant) {
+            Surface(shape = RoundedCornerShape(8.dp), color = if (sheet) Color.Transparent else palette.onSurface.copy(alpha = .08f),
+                contentColor = if (sheet && entry.selected) SheetStyle.accent else palette.onSurfaceVariant) {
                 val size = if (compact) 32.dp else 38.dp
                 Box(Modifier.size(if (entry.alignWithPoster) easyPosterWidth(compact) else size, size), contentAlignment = Alignment.Center) {
                     Icon(entry.icon, null, Modifier.size(20.dp))
@@ -735,38 +741,51 @@ internal fun EasySeriesPage(state: NikTvState, series: MediaItem, home: () -> Un
 }
 
 @Composable
-private fun EasySeasonPicker(seasons: List<Int>, current: Int?, counts: Map<Int, Int>, select: (Int) -> Unit) {
+internal fun EasySeasonPicker(seasons: List<Int>, current: Int?, counts: Map<Int, Int>, select: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    NikTvSecondaryActionButton({ open = true }) {
+    val origin = remember { FocusRequester() }
+    val directional = com.nikhil.niktv.ui.playerUsesDirectionalInput()
+    fun dismiss() {
+        open = false
+        if (directional) origin.requestFocus()
+    }
+    NikTvSecondaryActionButton({ open = true }, Modifier.focusRequester(origin)) {
         Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(current?.let { "Season $it" } ?: "Choose season")
     }
-    if (open) NikContentSheet(onDismissRequest = { open = false }) {
+    if (open) NikContentSheet(onDismissRequest = ::dismiss) {
         val options = (seasons + listOfNotNull(current)).distinct().sorted()
         val index = options.indexOf(current).coerceAtLeast(0)
         val list = rememberLazyListState(initialFirstVisibleItemIndex = index)
-        val entry = remember { FocusRequester() }
+        val close = remember { FocusRequester() }
+        val targets = remember(options) { options.associateWith { FocusRequester() } }
+        val entry = options.getOrNull(index)?.let(targets::getValue) ?: close
         val height = (LocalConfiguration.current.screenHeightDp * .65f).dp
         Surface(color = Color.Transparent,
             contentColor = Color.White) {
             Column(Modifier.fillMaxWidth().padding(12.dp).initialFocusEntry(entry),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Choose season", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleLarge)
-                LazyColumn(Modifier.heightIn(max = height), state = list, contentPadding = PaddingValues(4.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose season", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TileSheetCloseButton(::dismiss, Modifier.focusRequester(close).focusProperties {
+                        options.getOrNull(list.firstVisibleItemIndex)?.let { down = targets.getValue(it) }
+                    }, label = "Close season picker", size = 44.dp, easy = true)
+                }
+                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = height), state = list, contentPadding = PaddingValues(4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(options, key = { it }) { season ->
                         val selected = season == current
                         EasyBrowseTile(EasyBrowseEntry("season-$season", "Season $season",
                             if (selected) Icons.Default.Check else Icons.Default.Tv,
                             counts[season]?.let { seriesEpisodeCountLabel(it, hasMore = false, filtered = false) }, selected = selected),
-                            open = { open = false; if (!selected) select(season) },
+                            open = { dismiss(); if (!selected) select(season) },
                             modifier = Modifier.semantics { this.selected = selected }
-                                .then(if (season == options.getOrNull(index)) Modifier.focusRequester(entry) else Modifier))
+                                .focusRequester(targets.getValue(season))
+                                .focusProperties { if (season == options.first()) up = close })
                     }
                 }
-                NikTvSecondaryActionButton({ open = false },
-                    if (options.isEmpty()) Modifier.focusRequester(entry) else Modifier) { Text("Close") }
             }
         }
     }
@@ -794,7 +813,7 @@ internal fun EasyMyListPage(state: NikTvState, home: () -> Unit, downloads: () -
             favorite.media.easyEpisodeLabel(), opensList, kindLabel = destination.label,
             shortcutItem = favorite.series ?: favorite.media,
             shortcutType = when (favorite.kind) {
-                FavoriteKind.CHANNEL -> null
+                FavoriteKind.CHANNEL -> CatalogType.LIVE_TV
                 FavoriteKind.MOVIE -> CatalogType.MOVIES
                 else -> CatalogType.SERIES
             },

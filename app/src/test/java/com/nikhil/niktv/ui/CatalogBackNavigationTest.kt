@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CatalogBackNavigationTest {
+    @Test fun phoneBackRequiresTwoPressesWithinTwoSeconds() {
+        assertEquals(HomeExit.HINT, homeExit(true, null, 100))
+        assertEquals(HomeExit.EXIT, homeExit(true, 100, 2100))
+        assertEquals(HomeExit.HINT, homeExit(true, 100, 2101))
+        assertEquals(HomeExit.CONFIRM, homeExit(false, null, 100))
+        assertEquals(HomeExit.CONFIRM, homeExit(false, 100, 200))
+    }
+
     @Test fun `movie match closes before the collection or other underlying panes`() {
         assertEquals(CatalogBackAction.CLOSE_MOVIE_MATCHES, catalogBackAction(
             movieMatchesOpen = true, seriesMatchesOpen = true, downloadsOpen = true,

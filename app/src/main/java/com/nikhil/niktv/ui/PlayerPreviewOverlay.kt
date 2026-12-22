@@ -41,7 +41,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-/** Live picture/size previews need an unobscured, undimmed video behind their controls. */
+internal val PlayerPanelWidth = 440.dp
+internal val PlayerPanelMargin = 12.dp
+
 @Composable
 internal fun PlayerPreviewOverlay(
     title: String,
@@ -52,6 +54,28 @@ internal fun PlayerPreviewOverlay(
     actions: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
+    PlayerPreviewPanel("$title preview options", onDismissRequest, modifier, alignTop) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC6CCD6))
+            }
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+            androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .12f))
+            actions()
+        }
+    }
+}
+
+/** Anchor compact playback controls at the right without dimming the video. */
+@Composable
+internal fun PlayerPreviewPanel(
+    description: String,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    alignTop: Boolean = false,
+    content: @Composable () -> Unit
+) {
     val config = LocalConfiguration.current
     val density = LocalDensity.current
     val owner = LocalView.current
@@ -60,9 +84,9 @@ internal fun PlayerPreviewOverlay(
         listOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars())
             .filter { insets != null && !insets.isVisible(it) }.fold(0) { mask, type -> mask or type }
     }
-    val width = (config.screenWidthDp - 24).dp.coerceAtMost(440.dp)
+    val width = (config.screenWidthDp.dp - PlayerPanelMargin * 2).coerceAtMost(PlayerPanelWidth)
     val height = (config.screenHeightDp * .75f).dp
-    val margin = with(density) { 12.dp.roundToPx() }
+    val margin = with(density) { PlayerPanelMargin.roundToPx() }
     Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         DisposableEffect(view, hiddenBars, margin) {
@@ -91,22 +115,12 @@ internal fun PlayerPreviewOverlay(
                     if (!panelBounds.contains(hostOrigin + point)) onDismissRequest()
                 }
             }
-            .padding(horizontal = 12.dp), contentAlignment = Alignment.BottomEnd) {
+            .padding(horizontal = PlayerPanelMargin), contentAlignment = Alignment.BottomEnd) {
             Surface(modifier.width(width).heightIn(max = height)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
-                .semantics { contentDescription = "$title preview options" },
-                shape = shape, color = Color(0xF21D222D), contentColor = Color.White,
-                border = BorderStroke(1.dp, Color(0xFF454D5B))) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC6CCD6))
-                    }
-                    Box(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
-                    androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = .12f))
-                    actions()
-                }
-            }
+                .semantics { contentDescription = description },
+                shape = shape, color = Color.Black, contentColor = Color.White,
+                border = BorderStroke(1.dp, SheetStyle.outline), content = content)
         }
     }
 }

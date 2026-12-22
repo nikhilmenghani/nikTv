@@ -158,7 +158,7 @@ internal fun easyHomeMedia(
                 artwork = series?.takeUnless { it.logo.isNullOrBlank() } ?: recent.media,
                 shortcutItem = series ?: recent.media,
                 shortcutType = when (recent.kind) {
-                    FavoriteKind.CHANNEL -> null
+                    FavoriteKind.CHANNEL -> CatalogType.LIVE_TV
                     FavoriteKind.MOVIE -> CatalogType.MOVIES
                     else -> CatalogType.SERIES
                 },

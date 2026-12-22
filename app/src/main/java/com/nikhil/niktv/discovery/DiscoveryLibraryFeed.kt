@@ -351,7 +351,7 @@ internal fun DiscoveryLibraryFeed(state: NikTvState, destination: DiscoveryLibra
     guide?.let { channel ->
         val guideClose = remember(channel.id) { FocusRequester() }
         LaunchedEffect(channel.id) { withFrameNanos { }; runCatching { guideClose.requestFocus() } }
-        NikChoiceSheet(onDismissRequest = ::closeGuide,
+        NikChoiceSheet(onDismissRequest = ::closeGuide, closeModifier = Modifier.focusRequester(guideClose),
             title = { Text(channel.title) },
             text = { Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                 val cached = state.withCachedLiveGuide(profile, channel)
@@ -361,7 +361,6 @@ internal fun DiscoveryLibraryFeed(state: NikTvState, destination: DiscoveryLibra
             } },
             confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DiscoveryAction("Fetch programme") { refreshProgramme(channel) }
-                DiscoveryAction("Close", modifier = Modifier.focusRequester(guideClose), onClick = ::closeGuide)
             } }, scrollBody = false)
     }
 }

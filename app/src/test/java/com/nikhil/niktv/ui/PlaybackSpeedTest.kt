@@ -4,11 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackSpeedTest {
-    @Test fun selectableRatesIncludeSlowMotionNormalAndFastPlayback() {
-        assertEquals(.1f, PLAYBACK_SPEED_PRESETS.first())
-        assertEquals(4f, PLAYBACK_SPEED_PRESETS.last())
-        assertTrue(1f in PLAYBACK_SPEED_PRESETS)
-        assertEquals(PLAYBACK_SPEED_PRESETS.sorted().distinct(), PLAYBACK_SPEED_PRESETS)
+    @Test fun quickChoicesStopAtNormalButSliderKeepsTheFullRange() {
+        assertEquals(listOf(.1f, .25f, .5f, .75f, 1f), PLAYBACK_SPEED_PRESETS)
+        assertEquals(.1f, sliderPlaybackSpeed(0f))
+        assertEquals(.37f, sliderPlaybackSpeed(.369f))
+        assertEquals(1.25f, sliderPlaybackSpeed(1.25f))
+        assertEquals(4f, sliderPlaybackSpeed(5f))
+        assertEquals(.99f, adjustedPlaybackSpeed(1f, -1, fine = true))
+        assertEquals(1.01f, adjustedPlaybackSpeed(1f, 1, fine = true))
     }
     @Test fun invalidAndOutOfRangeValuesCannotReachAnEngine() {
         assertEquals(1f, normalizedPlaybackSpeed(Float.NaN))

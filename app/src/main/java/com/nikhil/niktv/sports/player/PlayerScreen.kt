@@ -3934,17 +3934,7 @@ internal fun PlayerMoreOptionsDialog(
 
             }
         },
-        confirmButton = {
-            NikTvTextActionButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .focusRequester(closeRequester)
-                    .playerControlFocus(RoundedCornerShape(12.dp)) {},
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Close")
-            }
-        }, scrollBody = false)
+        closeModifier = Modifier.focusRequester(closeRequester), scrollBody = false)
 }
 
 /**

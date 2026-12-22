@@ -77,7 +77,7 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
                 .initialFocusEntry(closeFocus),
             contentColor = Color.White) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Find TMDB details", style = MaterialTheme.typography.titleLarge)
+                SheetTitleRow("Find TMDB details", close, Modifier.focusRequester(closeFocus), label = "Close")
                 Text("Choose the correct title and year.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(query, { query = it }, label = { Text("Extracted title") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
@@ -88,7 +88,6 @@ internal fun ProviderMetadataLookupDialog(item: MediaItem, type: CatalogType,
                     }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, showKeyboardOnFocus = !remote),
                     keyboardActions = KeyboardActions(onSearch = { scope.launch { fetch() } }))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NikTvSecondaryActionButton(close, Modifier.weight(1f).focusRequester(closeFocus)) { Text("Close") }
                     NikTvPrimaryActionButton({ scope.launch { fetch() } }, Modifier.weight(1f).focusRequester(search),
                         enabled = !busy && query.isNotBlank()) { Text(if (busy) "Searching…" else "Search") }
                 }

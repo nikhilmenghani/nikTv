@@ -88,8 +88,8 @@ internal fun NewEpisodesSection(
             contentColor = Color.White) {
                 Column(Modifier.initialFocusEntry(firstFocus, enabled = playerUsesDirectionalInput()).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(selected?.watched?.series?.title ?: "New Episodes", color = Color.White,
-                        style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    SheetTitleRow(selected?.watched?.series?.title ?: "New Episodes", ::close,
+                        if (empty) Modifier.focusRequester(firstFocus) else Modifier, label = "Close")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (selected != null) "${selected.episodes.size} unwatched" else "${groups.size} series with new episodes",
@@ -139,10 +139,9 @@ internal fun NewEpisodesSection(
                             }
                         }
                     }
-                    NikTvSecondaryActionButton(
-                        onClick = ::back,
-                        modifier = Modifier.fillMaxWidth().then(if (empty) Modifier.focusRequester(firstFocus) else Modifier)
-                    ) { Text(if (selectedKey != null && showAll) "Back to series" else "Close") }
+                    if (selectedKey != null && showAll) NikTvSecondaryActionButton(
+                        onClick = ::back, modifier = Modifier.fillMaxWidth()
+                    ) { Text("Back to series") }
                 }
             }
         }

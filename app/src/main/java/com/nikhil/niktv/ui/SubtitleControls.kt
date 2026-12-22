@@ -412,9 +412,9 @@ internal fun SubtitleSelectionDialog(
                             Icon(Icons.Default.Delete, downloadedSubtitleName?.let { "Delete downloaded subtitle $it" }
                                 ?: "Delete downloaded subtitle")
                         }
-                        NikTvTextActionButton(
-                            onClick = ::dismissPopup,
-                            modifier = Modifier.width(84.dp).height(48.dp).focusRequester(closeFocusRequester).focusProperties {
+                        TileSheetCloseButton(
+                            close = ::dismissPopup, label = "Close",
+                            modifier = Modifier.focusRequester(closeFocusRequester).focusProperties {
                                 canFocus = true
                                 left = when {
                                     !searchMode && onDeleteDownloadedSubtitle != null -> deleteFocusRequester
@@ -426,7 +426,7 @@ internal fun SubtitleSelectionDialog(
                             }.onPreviewKeyEvent {
                                 if (!searchMode && it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) focusTrack(0) else false
                             }
-                        ) { Text("Close") }
+                        )
                     }
                     if (canSearch && !searchMode && !compact) Text("Embedded and downloaded tracks", style = MaterialTheme.typography.labelSmall)
                     if (searchMode) {

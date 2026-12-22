@@ -3953,27 +3953,30 @@ internal fun PlayerVisualChoiceButton(
     val isTv = context.isTvLikeDevice(configuration)
     val controlHeight = if (isTv && !compact) 56.dp else 44.dp
     val shape = RoundedCornerShape(10.dp)
+    var focused by remember { mutableStateOf(false) }
+    val showFocus = actionFocusVisible(focused)
 
+    // Paint one stroke on the visible surface. The outer touch target can be
+    // taller than a compact choice and its outline gets clipped by the row.
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .height(controlHeight).focusProperties { canFocus = enabled }
-            // Preview choices share a compact grid and own their exact bounds.
-            // Zooming a focused choice paints over its neighbours in a corner dialog.
-            .playerControlFocus(shape, scaleOnFocus = false, minimumTargetSize = controlHeight) {},
+            .height(controlHeight).widthIn(min = controlHeight)
+            .focusProperties { canFocus = enabled }
+            .onFocusChanged { focused = it.isFocused },
         shape = shape,
-        color = if (selected) {
-            Color(0xFF303A49)
-        } else {
-            Color.White.copy(alpha = 0.055f)
+        color = when {
+            selected -> Color(0xFF303A49)
+            showFocus -> SheetStyle.focus
+            else -> Color.White.copy(alpha = 0.055f)
         },
         border = androidx.compose.foundation.BorderStroke(
-            if (selected) 1.5.dp else 1.dp,
-            if (selected) {
-                Color(0xFF9AA9BD)
-            } else {
-                Color.White.copy(alpha = 0.10f)
+            if (showFocus) 2.dp else if (selected) 1.5.dp else 1.dp,
+            when {
+                showFocus -> Color.White
+                selected -> Color(0xFF9AA9BD)
+                else -> Color.White.copy(alpha = 0.10f)
             }
         ),
         contentColor = Color.White
@@ -4137,17 +4140,7 @@ internal fun PlayerMoreOptionsDialog(
 
             }
         },
-        confirmButton = {
-            NikTvTextActionButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .focusRequester(closeRequester)
-                    .playerControlFocus(RoundedCornerShape(12.dp)) {},
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Close")
-            }
-        }, scrollBody = false)
+        closeModifier = Modifier.focusRequester(closeRequester), scrollBody = false)
 }
 
 /**

@@ -171,10 +171,12 @@ class PlayerPreviewOverlayDeviceTest {
             val title = if (picture) "Picture mode" else "Video resize"
             val initial = if (picture) "Default" else "Fit"
             await("Selected mode receives entry focus") { node(title) != null && focused(initial) }
-            val before = UiGeometrySettler.stableBounds(ins, host,
-                readBounds = { node(initial)?.let { bounds(initial, true) } },
-                ready = { focused(initial) })
-            val overlay = bounds("$title preview options")
+            // The native window can still be sliding in after the focused
+            // button has settled. Check the whole panel before sampling its children.
+            val overlay = UiGeometrySettler.stableBounds(ins, host,
+                readBounds = { node("$title preview options")?.let { bounds("$title preview options") } },
+                ready = { focused(initial) }, stableFrames = 16)
+            val before = bounds(initial, true)
             // Accessibility bounds are screen coordinates. Application-context
             // DisplayMetrics can exclude bars or retain a previous orientation.
             val screen = if (Build.VERSION.SDK_INT >= 30) Rect(host.windowManager.currentWindowMetrics.bounds)
@@ -184,6 +186,7 @@ class PlayerPreviewOverlayDeviceTest {
                     Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
                 }
             assertTrue("A corner overlay must leave most video visible", overlay.width().toLong() * overlay.height() < screen.width().toLong() * screen.height() * .55)
+            if (!screen.contains(overlay)) NavigationAuditEvidence.capture("preview-outside-$initial")
             assertTrue("Overlay fits the current native window: overlay=$overlay screen=$screen", screen.contains(overlay))
             val edgeGap = (12 * host.resources.displayMetrics.density).toInt()
             assertTrue("Compact overlay stays at the right edge instead of centering in its full-width window",

@@ -93,12 +93,37 @@ class CompactPlayerChoiceSheetsDeviceTest {
         await("Speed enters selected preset") { focused("1×") }
         val density = host.resources.displayMetrics.density
         val initial = UiGeometrySettler.stableBounds(ins, host, { bounds("1×") })
+        val adjacent = bounds("0.75×")
         assertTrue("Speed presets are compact", initial.height() <= 48 * density + 1)
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Adjacent speed remains reachable") { focused("1.25×") }
-        assertEquals("Focusing does not resize a preset", initial.height(), bounds("1.25×").height())
+        assertNull(node("1.25×"))
+        assertNull(node("4×"))
+        NavigationAuditEvidence.capture("amoled-speed-$wide")
+        if (wide && host.resources.configuration.screenWidthDp > 464) {
+            val panel = Rect().also { requireNotNull(node("Playback speed controls")).getBoundsInScreen(it) }
+            val window = Rect().also { checkNotNull(ins.uiAutomation.rootInActiveWindow?.window).getBoundsInScreen(it) }
+            assertTrue("Speed panel sits at bottom right: $panel in $window",
+                kotlin.math.abs(window.right - panel.right - 12 * density) <= 2 &&
+                    panel.bottom >= window.bottom - 2)
+            assertTrue("Speed controls fit inside the panel", panel.contains(initial) && panel.contains(bounds("Close")))
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Down reaches plus") { focused("Increase speed") }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        await("Explicit OK updates speed") { speed == 1.25f }
+        await("Plus still enables fast playback") { speed == 1.1f }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Left reaches custom speed") { focused("Playback speed adjustment") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Slider supports hundredths") { speed == 1.09f }
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Custom rate can return to normal") { focused("1×") }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Adjacent speed remains reachable") { focused("0.75×") }
+        assertEquals("Leaving a preset preserves its bounds", initial, bounds("1×"))
+        assertEquals("Entering a preset preserves its bounds", adjacent, bounds("0.75×"))
+        assertEquals("Preset tops align", initial.top, adjacent.top)
+        assertEquals("Preset bottoms align", initial.bottom, adjacent.bottom)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Explicit OK updates speed") { speed == .75f }
         repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_UP) }
         await("Up reaches the formerly inaccessible dismiss control") { focused("Close") }
         val close = bounds("Close")
@@ -108,7 +133,7 @@ class CompactPlayerChoiceSheetsDeviceTest {
         if (!nativeWindow.contains(close)) NavigationAuditEvidence.capture("compact-speed-dismiss-outside-$wide")
         assertTrue("Entire dismiss frame stays in the native window: Close=$close, window=$nativeWindow", nativeWindow.contains(close))
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        await("Close Down returns to current preset") { focused("1.25×") }
+        await("Close Down returns to current preset") { focused("0.75×") }
         repeat(3) { if (!focused("Close")) key(KeyEvent.KEYCODE_DPAD_UP) }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("Dismiss is a separate reachable action", 1, closed.get())

@@ -280,8 +280,8 @@ class MultiPlaybackDeviceTest {
             main { c.select(1); host.setContent { MaterialTheme(colorScheme = NikColors) { MultiPlaybackSettings(c.tiles[1], onMute = { c.toggleMute(1) }) {} } } }
             await("Pane settings close receives focus") { focused("Close pane settings") }
             activate("Playback speed")
-            activate(playbackSpeedLabel(1.5f))
-            main { assertEquals(1.5f, c.tiles[1].player!!.playbackParameters.speed, .0001f); assertEquals(1f, first!!.playbackParameters.speed, .0001f) }
+            activate(playbackSpeedLabel(.5f))
+            main { assertEquals(.5f, c.tiles[1].player!!.playbackParameters.speed, .0001f); assertEquals(1f, first!!.playbackParameters.speed, .0001f) }
             key(KeyEvent.KEYCODE_BACK)
             await("Speed dismissal returns to speed trigger") { focused("Playback speed") }
             activate("Video fit: Fit")

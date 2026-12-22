@@ -37,7 +37,7 @@ internal fun SeriesExtrasSheet(open: Boolean, title: String, origin: FocusReques
         if (remote || remoteReturn) runCatching { origin.requestFocus() }
         close()
     }
-    NikContentSheet(dismiss, sheetMaxWidth = Dp.Unspecified, containerColor = Color(0xFA1D222D)) {
+    NikContentSheet(dismiss, sheetMaxWidth = Dp.Unspecified) {
         val sheetMode = LocalInputModeManager.current.inputMode
         LaunchedEffect(sheetMode) { if (sheetMode == InputMode.Keyboard) remoteReturn = true }
         val closeFocus = remember { FocusRequester() }

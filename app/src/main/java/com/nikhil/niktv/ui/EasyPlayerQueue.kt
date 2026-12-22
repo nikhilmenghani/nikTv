@@ -61,9 +61,8 @@ internal fun EasyPlayerQueue(items: List<MediaItem>, type: CatalogType?, playing
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(type.easyPlayerListTitle(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    NikTvSecondaryActionButton(dismiss, if (items.isEmpty()) Modifier.focusRequester(entry) else Modifier) {
-                        Text("Close")
-                    }
+                    TileSheetCloseButton(dismiss, if (items.isEmpty()) Modifier.focusRequester(entry) else Modifier,
+                        label = "Close", easy = true)
                 }
                 LazyColumn(Modifier.heightIn(max = maxHeight), state = list, contentPadding = PaddingValues(4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {

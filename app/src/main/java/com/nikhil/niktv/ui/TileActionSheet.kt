@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -58,9 +59,9 @@ internal fun TileSheetAction(label: String, icon: ImageVector?, modifier: Modifi
     Surface(onClick = onClick, enabled = enabled, shape = shape,
         modifier = (if (preferredEntry) modifier.preferredTileMenuAction() else modifier)
             .sheetActionCell().fillMaxWidth().onFocusChanged { focused = it.isFocused },
-        color = if (showFocus) Color(0xFF354052) else Color(0xFF272D39),
+        color = SheetStyle.fill(showFocus),
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
-        border = BorderStroke(if (showFocus) 2.dp else 1.dp, if (showFocus) Color.White else Color(0xFF414B5D))) {
+        border = BorderStroke(if (showFocus) 2.dp else 1.dp, SheetStyle.edge(showFocus))) {
         // Tile action menus use concise titles with consistent row geometry.
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
         Row(Modifier.heightIn(min = 48.dp * fontScale).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -85,9 +86,9 @@ internal fun TileSheetGridAction(text: @Composable () -> Unit, onClick: () -> Un
     Surface(onClick = onClick, enabled = enabled, shape = shape,
         modifier = modifier.sheetActionCell().fillMaxWidth().onFocusChanged { focused = it.isFocused }
             .semantics { this.selected = selected },
-        color = when { showFocus -> Color(0xFF354052); selected -> Color(0xFF55202D); else -> Color(0xFF272D39) },
+        color = SheetStyle.fill(showFocus, selected),
         contentColor = if (enabled) Color.White else Color(0xFF7E8797),
-        border = BorderStroke(if (showFocus) 2.dp else 1.dp, when { showFocus -> Color.White; selected -> Color(0xFFED536A); else -> Color(0xFF414B5D) })) {
+        border = BorderStroke(if (showFocus) 2.dp else 1.dp, SheetStyle.edge(showFocus, selected))) {
         Row(Modifier.heightIn(min = if (compact) 48.dp else 52.dp)
             .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 7.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
@@ -124,17 +125,23 @@ internal fun TileSheetHeader(close: () -> Unit, title: String? = null, closeFocu
 
 @Composable
 internal fun TileSheetCloseButton(close: () -> Unit, modifier: Modifier = Modifier,
-    label: String = "Close tile options", size: androidx.compose.ui.unit.Dp = 48.dp) {
+    label: String = "Close tile options", size: androidx.compose.ui.unit.Dp = 48.dp,
+    easy: Boolean = LocalNikBottomSheet.current && LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY,
+    enabled: Boolean = true) {
     var focused by remember { mutableStateOf(false) }
     val directionalInput = playerUsesDirectionalInput()
     val showFocus = focused && directionalInput
     val shape = RoundedCornerShape(10.dp)
-    Surface(onClick = close, shape = shape,
-        modifier = modifier.size(size).onFocusChanged { focused = it.isFocused },
-        color = if (showFocus) Color(0xFF354052) else Color(0xFF272D39),
-        border = BorderStroke(if (showFocus) 2.dp else 1.dp, if (showFocus) Color.White else Color(0xFF414B5D))) {
+    val bounds = if (easy) Modifier.heightIn(min = size).widthIn(min = 72.dp) else Modifier.size(size)
+    Surface(onClick = close, enabled = enabled, shape = shape,
+        modifier = modifier.then(bounds).onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = label },
+        color = SheetStyle.fill(showFocus), contentColor = Color.White,
+        border = BorderStroke(if (showFocus) 2.dp else 1.dp, SheetStyle.edge(showFocus))) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Close, label, Modifier.size(22.dp), tint = Color.White)
+            if (easy) Text("Close", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge)
+            else Icon(Icons.Default.Close, null, Modifier.size(22.dp))
         }
     }
 }

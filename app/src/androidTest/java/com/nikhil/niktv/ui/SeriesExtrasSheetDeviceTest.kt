@@ -73,7 +73,8 @@ class SeriesExtrasSheetDeviceTest {
             for ((kind, first) in listOf("Cast" to "Fixture actor", "Related" to "Related fixture")) {
                 click("More")
                 await("Trailer stays available in More") { node("Watch trailer") != null }
-                assertNotNull("Series description stays available in More", node("More info"))
+                NavigationAuditEvidence.capture("series-more-$wide")
+                await("Series description stays available in More") { action("More info") != null }
                 click(kind)
                 await("$kind native window is active") { action("Close $kind") != null }
                 if (touch) key(KeyEvent.KEYCODE_DPAD_UP)
@@ -112,6 +113,7 @@ class SeriesExtrasSheetDeviceTest {
                     await("Actor filters return to their origin") { node("Close filters") == null && focus("Sort & filter") }
                     key(KeyEvent.KEYCODE_BACK)
                     await("Closing actor details restores its cast tile") { node("Back to cast") == null && focus(first) }
+                    UiGeometrySettler.stableBounds(ins, host, { rect(first) }, ready = { focus(first) })
                 }
                 key(KeyEvent.KEYCODE_DPAD_UP)
                 await("Up returns to sheet Close") { focus("Close $kind") }

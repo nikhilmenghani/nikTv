@@ -28,12 +28,16 @@ class CompactSourceSheetDeviceTest {
     private fun await(label: String, condition: () -> Boolean) {
         val until = SystemClock.uptimeMillis() + 12_000
         while (!condition() && SystemClock.uptimeMillis() < until) Thread.sleep(40)
-        assertTrue(label, condition())
+        if (!condition()) { NavigationAuditEvidence.capture("source-nav-failure"); fail(label) }
     }
     private fun nodes(): List<AccessibilityNodeInfo> {
         if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         val result = mutableListOf<AccessibilityNodeInfo>()
-        fun visit(node: AccessibilityNodeInfo?) { node ?: return; result += node; for (i in 0 until node.childCount) visit(node.getChild(i)) }
+        fun visit(node: AccessibilityNodeInfo?) {
+            if (node == null || (android.os.Build.VERSION.SDK_INT < 33 && !node.refresh())) return
+            result += node
+            for (i in 0 until node.childCount) visit(node.getChild(i))
+        }
         visit(ins.uiAutomation.rootInActiveWindow)
         return result
     }
@@ -143,11 +147,17 @@ class CompactSourceSheetDeviceTest {
                 } }
                 val actionLabel = if (download) "Download" else "Play"
                 await("$layout ready media action gets entry") { focused(actionLabel) }
-                var selectedServer: AccessibilityNodeInfo? = nodes().first { matches(it, "Server 5: 2 links, 1080p") }
-                while (selectedServer != null && !selectedServer.isFocusable) selectedServer = selectedServer.parent
-                assertTrue(selectedServer?.performAction(AccessibilityNodeInfo.ACTION_FOCUS) == true)
-                await("Selected server can receive focus without playing") { focused("Server 5: 2 links, 1080p") }
-                await("Fixed action visible after sheet entrance settles") { visible(actionLabel) }
+                UiGeometrySettler.stableBounds(ins, activity, {
+                    nodes().firstOrNull { matches(it, actionLabel) }
+                        ?.let { action -> android.graphics.Rect().also(action::getBoundsInScreen) }
+                })
+                NavigationAuditEvidence.capture("source-entry-$layout-$download")
+                key(KeyEvent.KEYCODE_DPAD_UP)
+                await("$layout Up from the footer reveals and focuses the selected server") {
+                    visible("Server 5: 2 links, 1080p") && focused("Server 5: 2 links, 1080p")
+                }
+                NavigationAuditEvidence.capture("source-selected-$layout-$download")
+                await("$layout $actionLabel stays visible with a server focused") { visible(actionLabel) }
                 fun serverBounds(server: Int): android.graphics.Rect? = nodes()
                     .firstOrNull { matches(it, "Server $server: 2 links, 1080p") && it.isVisibleToUser }
                     ?.let { node -> android.graphics.Rect().also(node::getBoundsInScreen) }

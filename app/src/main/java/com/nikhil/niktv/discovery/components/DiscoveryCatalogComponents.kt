@@ -1308,11 +1308,7 @@ private fun ModernCustomizeHomeDialog(
                 }
             }
         },
-        confirmButton = {
-            NikTvTextActionButton(
-                onClick = dismiss
-            ) { Text("Done") }
-        }, scrollBody = false)
+        closeModifier = Modifier, scrollBody = false)
     LaunchedEffect(Unit) {
         withFrameNanos { }
         firstAction.requestFocus()
@@ -1390,9 +1386,7 @@ private fun ModernBrowseOptionsDialog(
                 }
             }
         },
-        confirmButton = {
-            NikTvTextActionButton(onClick = dismiss) { Text("Done") }
-        }, scrollBody = false)
+        closeModifier = Modifier, scrollBody = false)
     LaunchedEffect(Unit) {
         withFrameNanos { }
         firstAction.requestFocus()
@@ -4153,17 +4147,8 @@ internal fun FullDescriptionDialog(
                 )
             }
         },
-        confirmButton = {
-            NikTvSecondaryActionButton(
-                onClick = dismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(closeFocusRequester)
-                    .focusProperties { up = scrollFocusRequester; down = scrollFocusRequester }
-            ) {
-                Text("Close")
-            }
-        }, scrollBody = false)
+        closeModifier = Modifier.focusRequester(closeFocusRequester)
+            .focusProperties { up = scrollFocusRequester; down = scrollFocusRequester }, scrollBody = false)
 }
 
 @Composable

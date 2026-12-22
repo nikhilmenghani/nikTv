@@ -2,7 +2,7 @@
 <resources>
     <string name="widget_name">NikTV Media</string>
     <string name="widget_setup">Set up NikTV Media</string>
-    <string name="widget_help">In NikTV, hold a movie or series, choose Add to Home screen, select an action, then choose Add widget manually.</string>
+    <string name="widget_help">In NikTV, press and hold a live channel, movie or series. Choose Add to Home screen, select an action if asked, then choose Add widget manually.</string>
     <string name="app_name">NikTV</string>
     <string name="offline_download_channel">Offline downloads</string>
     <string name="offline_download_progress">Saving media for offline playback</string>

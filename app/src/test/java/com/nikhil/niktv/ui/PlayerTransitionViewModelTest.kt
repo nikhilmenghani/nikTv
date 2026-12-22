@@ -151,6 +151,41 @@ class PlayerTransitionViewModelTest {
         return requireNotNull(mutable.value.nowPlaying)
     }
 
+    @Test fun pinnedXtreamChannelUsesCurrentCredentialsWithoutLoadingCategories() {
+        openPinnedChannel(PortalType.XTREAM)
+        assertEquals("$root/live/fixture/fixture/42.ts", mutable.value.nowPlaying?.url)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun pinnedStalkerChannelLooksUpTheIdBeforeRequestingItsFreshLink() {
+        responseOverride = { request -> when {
+            "action=get_ordered_list" in request -> """{"js":{"data":[{"id":"43","name":"Fixture channel","cmd":"/live/other"},{"id":"42","name":"Fixture channel","cmd":"/live/replacement"}],"total_items":2}}"""
+            "cmd=/live/replacement" in request -> """{"js":{"cmd":"ffmpeg https://media.invalid/repaired.m3u8"}}"""
+            else -> """{"js":{"error":"nothing_to_play"}}"""
+        } }
+        openPinnedChannel(PortalType.STALKER)
+        assertEquals("https://media.invalid/repaired.m3u8", mutable.value.nowPlaying?.url)
+        assertEquals(2, requests.size)
+    }
+
+    private fun openPinnedChannel(type: PortalType) {
+        start(type)
+        val users = UserSyncStore.get(RuntimeEnvironment.getApplication())
+        runBlocking(Dispatchers.IO) {
+            users.selectAccount("7")
+            users.selectProfile(users.createProfile("Fixture").id)
+        }
+        mutable.value = mutable.value.copy(nowPlaying = null, selectedSeries = null, homeOpen = true, items = emptyList())
+        val target = requireNotNull(com.nikhil.niktv.discovery.shortcutTarget(
+            requireNotNull(users.selectedScope.value), com.nikhil.niktv.data.ProfilePortalAccess.key(mutable.value.session!!.profile),
+            CatalogType.LIVE_TV, MediaItem("42", "Fixture channel", null, "/live/old", portalCategoryId = "1")))
+        assertNull(target.item.command)
+        vm.openMediaShortcut(target)
+        await { mutable.value.nowPlaying != null || mutable.value.error != null }
+        assertNull(mutable.value.error)
+        assertEquals(CatalogType.LIVE_TV, mutable.value.nowPlaying?.catalogType)
+    }
+
     @Test fun xtreamLiveRetryRebuildsUrlWithoutDownloadingTheCatalogue() {
         assertEquals("$root/live/fixture/fixture/42.ts", retryLiveChannel(PortalType.XTREAM).url)
         assertTrue(requests.isEmpty())
@@ -304,7 +339,7 @@ class PlayerTransitionViewModelTest {
         val all = torrent.options(adding = true, movieBox = true)
         assertEquals(ShortcutAction.entries.toSet(), all.toSet())
         assertEquals(all.size, all.map { torrent.copy(action = it).launcherLabel }.distinct().size)
-        assertNull(com.nikhil.niktv.discovery.shortcutTarget(owner, "iptv", CatalogType.LIVE_TV, series))
+        assertNull(com.nikhil.niktv.discovery.shortcutTarget(owner, torrent.portal, CatalogType.LIVE_TV, series))
     }
 
     @Test fun seriesDetailsShortcutOpensWatchedSeriesWithoutStartingPlayback() {

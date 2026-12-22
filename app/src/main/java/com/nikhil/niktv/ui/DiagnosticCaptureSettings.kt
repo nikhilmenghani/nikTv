@@ -81,9 +81,7 @@ internal fun DiagnosticCaptureSettings() {
                     }
                 }
             },
-            dismissButton = {
-                NikTvTextActionButton(onClick = closeReport, modifier = Modifier.focusRequester(closeRequester)) { Text("Close") }
-            },
+            closeModifier = Modifier.focusRequester(closeRequester),
             confirmButton = {
                 NikTvTextActionButton(onClick = {
                     scope.launch {

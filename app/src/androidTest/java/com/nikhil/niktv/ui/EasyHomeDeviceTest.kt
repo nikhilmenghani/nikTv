@@ -152,7 +152,10 @@ class EasyHomeDeviceTest {
         } finally { ins.runOnMainSync { host.finish() } }
     }
 
-    @Test fun holdSeriesOffersPinAndLauncherRequestIsConsumedOnce() {
+    @Test fun holdSeriesOffersPinAndLauncherRequestIsConsumedOnce() = verifyShortcut(CatalogType.SERIES)
+    @Test fun holdChannelOffersDirectWidgetAndDismissesInOneStep() = verifyShortcut(CatalogType.LIVE_TV)
+
+    private fun verifyShortcut(type: CatalogType) {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
         val widgets = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_APP_WIDGETS)
@@ -161,7 +164,7 @@ class EasyHomeDeviceTest {
         val host = ins.startActivitySync(Intent(context, PortraitFixtureHostActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PortraitFixtureHostActivity
         val owner = UserScope("77", "test-person")
-        val series = MediaItem("series", "Fixture series", null, "private command")
+        val media = MediaItem("42", "Fixture ${type.title}", null, "private command")
         val id = java.util.UUID.randomUUID().toString()
         val prefs = context.getSharedPreferences("pinned_media", android.content.Context.MODE_PRIVATE)
         val requests = com.nikhil.niktv.discovery.PortalNavigationRequests
@@ -176,20 +179,34 @@ class EasyHomeDeviceTest {
                         com.nikhil.niktv.discovery.MediaShortcutSheet()
                         Surface(Modifier.fillMaxSize()) { Column(Modifier.safeDrawingPadding()) {
                             com.nikhil.niktv.discovery.EasyMediaTile(
-                                com.nikhil.niktv.discovery.EasyBrowseEntry("show", series.title,
-                                    androidx.compose.material.icons.Icons.Default.Tv, shortcutItem = series,
-                                    shortcutType = CatalogType.SERIES), {},
+                                com.nikhil.niktv.discovery.EasyBrowseEntry("show", media.title,
+                                    androidx.compose.material.icons.Icons.Default.Tv, shortcutItem = media,
+                                    shortcutType = type), {},
                                 listOf(com.nikhil.niktv.discovery.easySaveAction(false) {}))
                         } }
                     }
                 }
             } }
-            await("Shortcut fixture is ready") { control(series.title) != null }
-            control(series.title)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            await("Series has focus") { control(series.title)?.isFocused == true }
+            await("Shortcut fixture is ready") { control(media.title) != null }
+            control(media.title)?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            await("Media has focus") { control(media.title)?.isFocused == true }
             holdCenter()
             await("Long press offers a Home screen shortcut") { control("Add to Home screen") != null }
             control("Add to Home screen")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (type == CatalogType.LIVE_TV) {
+                await("Live TV goes straight to launcher placement") {
+                    (!widgets || control("Add widget manually") != null) && (!pin || control("Add shortcut") != null)
+                }
+                assertNull(control("Play movie"))
+                assertNull(control("Search alternate sources"))
+                val channel = requireNotNull(picker.pending)
+                assertEquals(CatalogType.LIVE_TV, channel.type)
+                assertNull(channel.item.command)
+                NavigationAuditEvidence.capture("live-channel-widget")
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Back dismisses placement") { picker.pending == null && control(media.title) != null }
+                return
+            }
             await("Shortcut offers playback, details and menu") {
                 control("Continue watching") != null && control("Open series") != null && control("Ask each time") != null
             }

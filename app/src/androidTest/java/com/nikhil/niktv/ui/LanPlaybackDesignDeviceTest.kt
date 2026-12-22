@@ -48,8 +48,8 @@ class LanPlaybackDesignDeviceTest {
         // A preceding touch test can still be completing its IME resize animation.
         await("$a sits beside $b") {
             val nodes = all()
-            val first = nodes.firstOrNull { it.text?.toString() == a }
-            val second = nodes.firstOrNull { it.text?.toString() == b }
+            val first = nodes.firstOrNull { it.text?.toString() == a || it.contentDescription?.toString() == a }
+            val second = nodes.firstOrNull { it.text?.toString() == b || it.contentDescription?.toString() == b }
             first != null && second != null && kotlin.math.abs(bounds(first).centerY() - bounds(second).centerY()) < 12
         }
     }
@@ -174,7 +174,7 @@ class LanPlaybackDesignDeviceTest {
         tap(all().filter { it.className == "android.widget.EditText" }[0])
         Thread.sleep(700)
         assertTrue("Touch focuses IP address", all().filter { it.className == "android.widget.EditText" }[0].isFocused)
-        // Hardware typing after touch must not enable a new redirect to Done.
+        // Hardware typing after touch must not enable a new redirect to Close.
         instrument.sendStringSync("192.168.1.2")
         await("IP address retains typed text") { find("192.168.1.2") != null }
         assertTrue("IP retains focus through input-mode changes", all().filter { it.className == "android.widget.EditText" }[0].isFocused)
@@ -215,12 +215,12 @@ class LanPlaybackDesignDeviceTest {
             assertTrue(edits[i].performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }))
         }
         await("Connect enabled") { button("Connect")?.isEnabled == true }
-        sameRow("Connect", "Done")
+        sameRow("Refresh devices", "Close remote")
         val fields = all().filter { it.className == "android.widget.EditText" }
         assertEquals(bounds(fields[0]).centerY(), bounds(fields[1]).centerY())
-        val done = bounds(find("Done")!!)
+        val footer = bounds(find("Connect")!!)
         val root = bounds(instrument.uiAutomation.rootInActiveWindow)
-        assertTrue("Footer stays on page", root.contains(done))
+        assertTrue("Footer stays on page", root.contains(footer))
         screenshot("manual-form")
         all().first { it.className == "android.widget.EditText" }.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -229,12 +229,10 @@ class LanPlaybackDesignDeviceTest {
         await("Down enters the pairing code") { all().filter { it.className == "android.widget.EditText" }.getOrNull(2)?.isFocused == true }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         await("Down from code enters footer Connect") { focused("Connect") }
-        // Focus is deliberately initialized on Done; footer and fields follow their visual order.
-        button("Done")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Left from Done enters Connect") { focused("Connect") }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right returns to Done") { focused("Done") }
+        await("Right from Connect enters Receive") { focused("Receive") }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Right reaches header Close") { focused("Close remote") }
     }
     @Test fun receiverShowsBothPairedDevicesOwnerAndAutomaticCodeUpdate() = fixture { activity ->
         val state = mutableStateOf(LanPlaybackState(receiving = true, pin = "123456", address = "192.168.1.2", port = 1234,
@@ -245,18 +243,20 @@ class LanPlaybackDesignDeviceTest {
         } } }
         await("Paired list visible") { find("Samsung") != null && find("POCO") != null }
         assertNotNull(find("Controls playback"))
-        sameRow("Stop receiving", "Done")
+        sameRow("Refresh devices", "Close remote")
         screenshot("receiver-two-devices")
         instrument.runOnMainSync { state.value = state.value.copy(pin = "654321", pinSecondsRemaining = 300) }
         await("New code appears without reopening dialog") { find("654 321") != null }
         assertNotNull(find("Samsung")); assertNotNull(find("POCO"))
         click("Disconnect POCO")
         assertEquals("b", removed)
-        button("Done")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        await("Stop receiving is reachable beside Done") { focused("Stop receiving") }
+        button("Close remote")!!.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Stop receiving is reachable from the header") { focused("Stop receiving") }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right returns to Done") { focused("Done") }
+        await("Right reaches header Close") { focused("Close remote") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("Down returns to Stop receiving") { focused("Stop receiving") }
         key(KeyEvent.KEYCODE_DPAD_UP)
         await("Up reaches second paired device") { focused("Disconnect POCO") }
         key(KeyEvent.KEYCODE_DPAD_UP)
@@ -273,7 +273,7 @@ class LanPlaybackDesignDeviceTest {
         click("Tablet receiver")
         await("Code entry is available") { all().count { it.className == "android.widget.EditText" } == 1 }
         val root = bounds(instrument.uiAutomation.rootInActiveWindow)
-        for (name in listOf("Tablet receiver", "TV receiver", "Connect by address", "Receive on this device", "Done")) {
+        for (name in listOf("Tablet receiver", "TV receiver", "Connect by address", "Receive", "Close remote")) {
             val target = requireNotNull(button(name))
             assertTrue("$name stays visible on the same page", target.isVisibleToUser && root.contains(bounds(target)))
         }
@@ -287,13 +287,13 @@ class LanPlaybackDesignDeviceTest {
             LanPlaybackDialog(LanPlaybackState(target = LanTarget("Tablet receiver", "192.168.1.2", 1234, "fixture"),
                 remoteVideo = "Remote movie fixture"), {}, {}, { actions += "disconnect" }, { _, _ -> }, { actions += it })
         } } }
-        await("Connected remote controls appear") { button("Pause") != null && focused("Done") }
-        key(KeyEvent.KEYCODE_DPAD_UP)
+        await("Connected remote controls appear") { button("Pause") != null && focused("Close remote") }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
         // The navigation/text remote now sits between playback actions and the
         // footer. Its final Back action is the footer's visible predecessor.
-        await("Up enters the bottom remote action") { focused("Back") }
+        await("Down enters the bottom remote action") { focused("Back") }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        await("The remote Back action returns directly to Done") { focused("Done") }
+        await("Down from the remote Back action enters the footer") { focused("Disconnect") }
         key(KeyEvent.KEYCODE_DPAD_UP)
         await("The footer can enter the same remote action again") { focused("Back") }
         // Up has scrolled the long body to its final Back action. The playback
@@ -314,8 +314,8 @@ class LanPlaybackDesignDeviceTest {
         assertTrue(requireNotNull(button("Disconnect")).performAction(AccessibilityNodeInfo.ACTION_FOCUS))
         await("Footer Disconnect receives focus") { focused("Disconnect") }
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        await("Right returns to Done") { focused("Done") }
-        sameRow("Disconnect", "Done")
+        await("Right reaches header Close") { focused("Close remote") }
+        sameRow("Refresh devices", "Close remote")
         screenshot("connected-compact-controls")
     }
 }

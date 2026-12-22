@@ -245,7 +245,8 @@ internal fun DiscoveryScreenHost(
     val state = if (retainSearch) sceneSnapshot.state else liveState
 
     var phoneDetailOpen by remember(state.savedProfile?.cacheKey()) { mutableStateOf(false) }
-    var exitConfirmationOpen by rememberSaveable { mutableStateOf(false) }
+    val phoneExit = usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, isTv)
+    var exitConfirmationOpen by rememberSaveable(phoneExit) { mutableStateOf(false) }
     val exitFocusRequester = remember { FocusRequester() }
     val modernSectionOpen =
         (state.modernTmdbSection != null || state.modernIptvCategory != null)
@@ -262,7 +263,7 @@ internal fun DiscoveryScreenHost(
         !state.favoritesOpen && !state.offlineDownloadsOpen && state.selectedSeries == null &&
         state.movieMatchSelection == null && state.seriesMatchSelection == null && !modernSectionOpen
     val easyLayout = LocalViewerLayout.current == com.nikhil.niktv.data.ViewerLayout.EASY
-    val easyMobileNavigation = usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, isTv)
+    val easyMobileNavigation = phoneExit
     val easyHome = easyLayout && previewVisible && state.discoverySurface == DashboardSurface.HOME
     var easyHomeReturn by rememberSaveable(LocalViewingOwner.current, state.savedProfile?.cacheKey()) {
         mutableStateOf(if (easyMobileNavigation) EasyHomeAction.HOME else EasyHomeAction.LIVE)
@@ -405,9 +406,29 @@ internal fun DiscoveryScreenHost(
         modernSectionOpen = modernSectionOpen,
         homeOpen = state.homeOpen
     )
+    // Both system gestures and navigation buttons reach this same Home action.
+    var lastHomeBack by remember(state.savedProfile?.cacheKey(), state.discoverySurface, backAction,
+        easyHomeCollection, phoneDetailOpen, providersVisible, phoneExit) { mutableStateOf<Long?>(null) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        lastHomeBack = null
+    }
+    fun requestHomeExit() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        when (homeExit(phoneExit, lastHomeBack, now)) {
+            HomeExit.CONFIRM -> exitConfirmationOpen = true
+            HomeExit.EXIT -> {
+                lastHomeBack = null
+                activity?.finishAffinity()
+            }
+            HomeExit.HINT -> {
+                lastHomeBack = now
+                android.widget.Toast.makeText(context, "Press Back again to exit", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     BackHandler(enabled = !exitConfirmationOpen && (!previewVisible || easyHome || easyCategoryRoot) && !providersVisible) {
         if (easyHome && easyHomeCollection != null) closeEasyHomeCollection()
-        else if (easyHome) exitConfirmationOpen = true
+        else if (easyHome) requestHomeExit()
         // A fast Back can arrive between tapping Downloads and its first rendered frame.
         else if (downloadsFromMyList && backAction == CatalogBackAction.CLOSE_FAVORITES) returnFromDownloads()
         else if (easyCategoryRoot || (easyPage && backAction == CatalogBackAction.CLOSE_FAVORITES)) landingHome()
@@ -422,7 +443,7 @@ internal fun DiscoveryScreenHost(
             CatalogBackAction.CLOSE_SERIES -> closeSeries()
             CatalogBackAction.CLOSE_MODERN_SECTION -> closeModernSection()
             CatalogBackAction.OPEN_HOME -> landingHome()
-            CatalogBackAction.SHOW_EXIT_CONFIRMATION -> exitConfirmationOpen = true
+            CatalogBackAction.SHOW_EXIT_CONFIRMATION -> requestHomeExit()
         }
     }
 
@@ -528,7 +549,7 @@ internal fun DiscoveryScreenHost(
                     com.nikhil.niktv.discovery.DiscoveryPreviewScreen(
                     app = if (searchUnderlay) state.copy(searchOpen = false) else state, surface = requireNotNull(state.discoverySurface), selectSurface = openTrial,
                     exit = {
-                        if (state.discoverySurface == DashboardSurface.HOME) exitConfirmationOpen = true
+                        if (state.discoverySurface == DashboardSurface.HOME) requestHomeExit()
                         else landingHome()
                     }, navigate = { label -> when (label) {
                         "Home" -> openHome(); "Home 2" -> openHomeExperiment(); "Previous Home" -> openPreviousHome(); "Live TV" -> selectType(CatalogType.LIVE_TV)
@@ -811,7 +832,7 @@ internal fun DiscoveryScreenHost(
             favorite = toggleFavoriteEntry, download = downloadForOffline, removeDownload = removeOfflineDownload,
             openTmdbMovie = openTrendingMovie, openTmdbSeries = openTrendingSeries)
     }
-    if (exitConfirmationOpen) {
+    if (!phoneExit && exitConfirmationOpen) {
         AlertDialog(
             modifier = Modifier.initialFocusEntry(exitFocusRequester),
             onDismissRequest = { exitConfirmationOpen = false },

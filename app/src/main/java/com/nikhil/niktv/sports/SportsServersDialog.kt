@@ -65,15 +65,8 @@ internal fun SportsServersDialog(state: SportsServersState, check: () -> Unit, c
                 }
             }
         },
-        confirmButton = {
-            if (shortWide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                checkButton(Modifier.weight(1f))
-                NikTvSecondaryActionButton(close, Modifier.weight(1f)) { Text("Close") }
-            } else NikTvSecondaryActionButton(close, Modifier.fillMaxWidth()) { Text("Close") }
-        },
-        dismissButton = {
-            if (!shortWide) checkButton(Modifier.fillMaxWidth())
-        }, scrollBody = false)
+        closeModifier = Modifier,
+        confirmButton = { checkButton(Modifier.fillMaxWidth()) }, scrollBody = false)
 }
 
 @Composable

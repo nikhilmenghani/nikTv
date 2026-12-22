@@ -167,6 +167,7 @@ internal fun IntroTimingDialog(settings: IntroSkipSettings, durationMillis: Long
     val valid = range?.validFor(durationMillis) == true
     val selectedSaved = if (settings.editScope == IntroScope.SEASON) settings.timings.season else settings.timings.episode
     NikChoiceSheet(onDismissRequest = { if (!settings.saving) onDismiss() },
+        closeModifier = Modifier, closeEnabled = !settings.saving,
         properties = androidx.compose.ui.window.DialogProperties(
             dismissOnBackPress = !settings.saving, dismissOnClickOutside = !settings.saving),
         sheetMaxWidth = 440.dp,
@@ -214,7 +215,6 @@ internal fun IntroTimingDialog(settings: IntroSkipSettings, durationMillis: Long
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HorizontalDivider(color = Color(0xFF343945))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                NikTvActionButton("Close", enabled = !settings.saving, modifier = Modifier.width(100.dp).height(44.dp), onClick = onDismiss)
                 NikTvActionButton(if (settings.saving) "Saving…" else "Save", primary = true,
                     enabled = valid && !settings.saving, modifier = Modifier.width(100.dp).height(44.dp),
                     onClick = { range?.takeIf { it.validFor(durationMillis) }?.let { settings.write(it, onDismiss) } })

@@ -320,7 +320,8 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         }
         NikPopupSurface(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(12.dp), state = queueState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                item { MultiPlaybackAction("Close media list", Icons.Default.Close, Modifier.focusRequester(queueClose), onClick = { change.requestFocus(); queueOpen = false }) }
+                item { SheetTitleRow("Media list", { change.requestFocus(); queueOpen = false },
+                    Modifier.focusRequester(queueClose), "Close media list") }
                 items(selected.media.episodeQueue.size) { index ->
                     val item = selected.media.episodeQueue[index]
                     com.nikhil.niktv.discovery.DiscoveryAction(item.title, Icons.Default.PlayArrow, modifier = Modifier.fillMaxWidth().then(if (index == currentIndex) Modifier.focusRequester(currentQueueItem) else Modifier), onClick = { report(); change.requestFocus(); queueOpen = false; controller.replace(selected.slot, item) })

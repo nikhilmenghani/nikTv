@@ -1219,7 +1219,7 @@ internal fun TorrentPortalScreen(model: TorrentPortalViewModel, profile: String,
                     if (!keyboardVisible) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("TMDB categories", Modifier.weight(1f), fontSize = 18.sp, lineHeight = 22.sp,
                             fontWeight = FontWeight.SemiBold)
-                        TorrentButton("Close", Icons.Default.Close, Modifier.size(36.dp), iconOnly = true, onClick = close)
+                        com.nikhil.niktv.ui.TileSheetCloseButton(close, label = "Close", size = 40.dp)
                     }
                     if (!keyboardVisible) TorrentButton("Customize ${surface.displayTitle()}", Icons.Default.Tune,
                         Modifier.fillMaxWidth().height(42.dp), onClick = customize)

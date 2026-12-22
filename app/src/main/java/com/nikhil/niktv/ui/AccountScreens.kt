@@ -1367,5 +1367,5 @@ private fun PortalMappingsDialog(owner: UserScope, name: String, store: UserSync
                 }
             }
         } },
-        confirmButton = { NikTvTextActionButton(onClick = onDismiss) { Text("Done") } }, scrollBody = false)
+        closeModifier = Modifier, scrollBody = false)
 }

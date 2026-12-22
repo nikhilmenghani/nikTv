@@ -222,7 +222,7 @@ internal fun EpisodeSortMenuItem(label: String, icon: ImageVector, selected: Boo
     NikDropdownMenuItem(
         text = { Text(label, color = Color.White, style = MaterialTheme.typography.bodySmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-        leadingIcon = { Icon(if (selected) Icons.Default.Check else icon, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+        leadingIcon = { Icon(if (selected) Icons.Default.Check else icon, null, tint = if (selected) SheetStyle.accent else Color.White, modifier = Modifier.size(18.dp)) },
         selected = selected,
         modifier = modifier.semantics { this.selected = selected },
         onClick = onClick)

@@ -48,7 +48,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.window.PopupProperties
-import androidx.compose.material3.TextButton
 
 internal object AppBrightnessPreferences {
     private const val FILE = "app_display_preferences"
@@ -160,7 +159,6 @@ internal fun AppBrightnessControl(
     val sliderFocus = remember { FocusRequester() }
     val dimmerFocus = remember { FocusRequester() }
     val brighterFocus = remember { FocusRequester() }
-    val closeFocus = remember { FocusRequester() }
     var expanded by remember { mutableStateOf(false) }
     var brightness by remember(context) {
         mutableFloatStateOf(AppBrightnessPreferences.get(context))
@@ -207,8 +205,7 @@ internal fun AppBrightnessControl(
                     Text("Follow system", style = MaterialTheme.typography.labelMedium)
                     SettingsSwitch(
                         modifier = Modifier.focusRequester(switchFocus).focusProperties {
-                            up = FocusRequester.Cancel
-                            down = if (followsSystem) closeFocus else sliderFocus
+                            down = if (followsSystem) FocusRequester.Cancel else sliderFocus
                             left = FocusRequester.Cancel
                             right = FocusRequester.Cancel
                         },
@@ -250,7 +247,7 @@ internal fun AppBrightnessControl(
                 ) {
                     IconButton(
                         modifier = Modifier.focusRequester(dimmerFocus).focusProperties {
-                            up = sliderFocus; down = closeFocus
+                            up = sliderFocus; down = FocusRequester.Cancel
                             left = FocusRequester.Cancel; right = brighterFocus
                         }.remoteFocusFrame(CircleShape),
                         onClick = { update(brightness - .05f) },
@@ -261,7 +258,7 @@ internal fun AppBrightnessControl(
                     Text("${(brightness * 100).toInt()}%")
                     IconButton(
                         modifier = Modifier.focusRequester(brighterFocus).focusProperties {
-                            up = sliderFocus; down = closeFocus
+                            up = sliderFocus; down = FocusRequester.Cancel
                             left = dimmerFocus; right = FocusRequester.Cancel
                         }.remoteFocusFrame(CircleShape),
                         onClick = { update(brightness + .05f) },
@@ -270,14 +267,6 @@ internal fun AppBrightnessControl(
                         Icon(Icons.Default.Add, "Brighter")
                     }
                 }
-                TextButton(
-                    onClick = { expanded = false },
-                    modifier = Modifier.focusRequester(closeFocus).focusProperties {
-                        up = if (followsSystem) switchFocus else dimmerFocus
-                        down = FocusRequester.Cancel
-                        left = FocusRequester.Cancel; right = FocusRequester.Cancel
-                    }.remoteFocusFrame(CircleShape)
-                ) { Text("Close") }
             }
         }
     }

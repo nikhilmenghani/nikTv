@@ -1,5 +1,8 @@
 package com.nikhil.niktv.torrent
 
+import com.nikhil.niktv.ui.SheetStyle
+import com.nikhil.niktv.ui.TileSheetCloseButton
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -155,8 +158,7 @@ internal fun TorrentTitleSourcesSheet(state: TorrentPortalState, close: () -> Un
                         Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     SourcePickerButton("Torrent source options", { returnOption = "refresh"; panel = "options" }, Modifier.size(44.dp).focusRequester(menuFocus),
                         icon = Icons.Default.MoreVert, iconOnly = true)
-                    SourcePickerButton("Close torrent sources", close, Modifier.size(44.dp).focusRequester(closeFocus),
-                        icon = Icons.Default.Close, iconOnly = true)
+                    TileSheetCloseButton(close, Modifier.focusRequester(closeFocus), "Close torrent sources", size = 44.dp)
                 }
                 if (!short) Text(title.title + state.episode?.let { " · S${it.seasonNumber}:E${it.episodeNumber}" }.orEmpty(),
                     fontSize = 13.sp, lineHeight = 17.sp, color = Color(0xFFB8C0CE))
@@ -331,8 +333,8 @@ private fun TorrentSourceChoice(source: TorrentSource, offline: String?, televis
         .remoteCombinedClickable(onClick = select, onLongClick = options,
             interactionSource = remember { MutableInteractionSource() }, showIndication = false)
         .semantics { this.selected = selected; contentDescription = "${source.title}, ${source.quality ?: "Auto"}, ${source.sizeLabel}, ${source.availabilityLabel}" },
-        shape = shape, color = if (selected) Color(0xFF3B2730) else Color(0xFF272D39),
-        border = BorderStroke(2.dp, when { showFocus -> Color.White; selected -> NikColors.primary; else -> Color(0xFF414B5D) })) {
+        shape = shape, color = SheetStyle.fill(showFocus, selected),
+        border = BorderStroke(2.dp, SheetStyle.edge(showFocus, selected))) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = if (television) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null,

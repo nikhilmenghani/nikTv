@@ -84,10 +84,10 @@ internal fun MultiPlaybackChannelPicker(environment: MultiPlaybackEnvironment, c
             .initialFocusEntry(entry, targetReady = category != null || categoryReturnId == null || categoriesReady)) {
             Column(Modifier.padding(NikDesign.popupPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MultiPlaybackAction("Close channel picker", Icons.Default.Close, Modifier.focusRequester(close), onDismiss)
                     Text(category?.title ?: "Choose a live category", Modifier.weight(1f), color = Color.White,
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (category != null) MultiPlaybackAction("Categories", Icons.Default.Category, onClick = ::showCategories)
+                    TileSheetCloseButton(onDismiss, Modifier.focusRequester(close), "Close channel picker", size = 44.dp)
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = NikColors.primary)
                 error?.let { Text(it, color = Color(0xFFFFBE87), style = MaterialTheme.typography.bodySmall) }

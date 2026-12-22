@@ -30,7 +30,7 @@ internal fun BackupActivityDialog(close: () -> Unit) {
             color = Color.Transparent,
             contentColor = Color.White) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Backup and restore activity", style = MaterialTheme.typography.titleLarge)
+                SheetTitleRow("Backup and restore activity", close)
                 Text("Latest 100 events on this device · ${TimeZone.getDefault().displayName}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val loadedEvents = events
@@ -55,9 +55,6 @@ internal fun BackupActivityDialog(close: () -> Unit) {
                             }
                         }
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    NikTvTextActionButton(onClick = close) { Text("Close") }
                 }
             }
         }

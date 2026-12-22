@@ -9670,11 +9670,18 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val item = target.item
         val type = target.type
         if (com.nikhil.niktv.data.ProfilePortalAccess.key(session.profile) != target.portal || userSyncStore.selectedScope.value != target.owner ||
-            (type != CatalogType.SERIES && type != CatalogType.MOVIES) || type.title in restrictedTabs()) {
+            type == CatalogType.RADIO || (type == CatalogType.LIVE_TV && target.action != ShortcutAction.PLAY) ||
+            type.title in restrictedTabs()) {
             _state.update { it.copy(error = "This shortcut is unavailable for this profile.") }
             return
         }
         if (!guardProfileContent(item, type) || gateAdultAction(item, type) { openMediaShortcut(target) }) return
+        if (type == CatalogType.LIVE_TV) {
+            // Opening a channel from the launcher must not wait for the full guide or catalogue.
+            val cached = item.portalCategoryId?.let { snapshot.browseCachesByType[type]?.itemsByCategory?.get(it) }.orEmpty()
+            val queue = if (cached.any { it.id == item.id }) cached else listOf(item)
+            return play(item, type, episodes = queue)
+        }
         if (target.action == ShortcutAction.DETAILS) {
             if (type == CatalogType.MOVIES) {
                 openProviderMovieDetails(item)

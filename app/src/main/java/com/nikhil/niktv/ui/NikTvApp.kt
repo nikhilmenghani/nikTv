@@ -507,6 +507,9 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
 
     val playbackActive = state.nowPlaying != null
     val requiredUpdate = pendingUpdate ?: updateDownloadState.updateInfoOrNull()
+    // Skip only the startup wait. A known required update always takes priority.
+    var skippedCheck by rememberSaveable(checkingForRequiredUpdate) { mutableStateOf(false) }
+    val waitingForCheck = checkingForRequiredUpdate && !skippedCheck && requiredUpdate == null
     val profileColors = if (state.savedProfile?.portalType == PortalType.XTREAM) XtreamColors else NikColors
     val directPortalOwner = LocalViewingOwner.current
     val viewerLayout by rememberViewerLayout(directPortalOwner)
@@ -564,9 +567,10 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
             openOffline = vm::openOfflineDownloads)
         ParentalPinPrompt(vm)
         Surface(Modifier.fillMaxSize()) {
-          if (updateEnforcementEnabled && !playbackActive && !(state.session == null && state.settingsOpen) && (checkingForRequiredUpdate || requiredUpdate != null)) {
+          if (updateEnforcementEnabled && !playbackActive && !(state.session == null && state.settingsOpen) && (waitingForCheck || requiredUpdate != null)) {
             MandatoryNikTvUpdateScreen(
-                checking = checkingForRequiredUpdate,
+                checking = waitingForCheck,
+                onSkipCheck = { skippedCheck = true },
                 update = requiredUpdate,
                 downloadState = updateDownloadState,
                 enforcementEnabled = updateEnforcementEnabled,

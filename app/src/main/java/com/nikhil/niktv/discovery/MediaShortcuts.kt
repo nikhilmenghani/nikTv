@@ -43,7 +43,7 @@ internal fun MediaShortcutSheet() {
     val target = picker.pending ?: return
     val context = LocalContext.current
     var chosen by remember(target) { mutableStateOf<MediaShortcut?>(null) }
-    val selection = chosen
+    val selection = if (target.type == CatalogType.LIVE_TV) target else chosen
     if (selection == null) {
         MediaShortcutActions(target, adding = true, close = { picker.pending = null }) { action ->
             chosen = target.copy(action = action)
@@ -82,7 +82,7 @@ internal fun MediaShortcutSheet() {
     val help = instructions
     key(help) {
         TileActionSheet(help ?: selection.launcherLabel, heading = if (help == null) "Add to Home screen" else "Add widget manually",
-            close = { if (!saving) { if (help == null) chosen = null else picker.pending = null } }) {
+            close = { if (!saving) { if (help == null && chosen != null) chosen = null else picker.pending = null } }) {
             if (help != null) {
                 TileSheetAction("Got it", Icons.Default.Check, preferredEntry = true) { picker.pending = null }
             } else {
@@ -110,7 +110,7 @@ private fun MediaShortcutActions(target: MediaShortcut, adding: Boolean, close: 
         heading = if (adding) "Add to Home screen" else "Choose an action") {
         for (action in choices) key(action) {
             val (label, icon) = when (action) {
-                ShortcutAction.PLAY -> (if (series) "Continue watching" else "Play movie") to Icons.Default.PlayArrow
+                ShortcutAction.PLAY -> (when { series -> "Continue watching"; target.type == CatalogType.LIVE_TV -> "Play channel"; else -> "Play movie" }) to Icons.Default.PlayArrow
                 ShortcutAction.DETAILS -> if (series) "Open series" to Icons.Default.Tv else "Open details" to Icons.Default.Info
                 ShortcutAction.ASK -> "Ask each time" to Icons.Default.List
                 ShortcutAction.SEARCH -> "Search alternate sources" to Icons.Default.ManageSearch
@@ -149,6 +149,7 @@ internal data class MediaShortcut(
     fun options(adding: Boolean, movieBox: Boolean): List<ShortcutAction> = buildList {
         val torrent = portal == ProfilePortalAccess.TORRENTS
         add(ShortcutAction.PLAY)
+        if (type == CatalogType.LIVE_TV) return@buildList
         if (type == CatalogType.SERIES || torrent || !item.id.startsWith("tmdb-")) add(ShortcutAction.DETAILS)
         if (adding) add(ShortcutAction.ASK)
         add(ShortcutAction.SEARCH)
@@ -176,7 +177,8 @@ internal data class MediaShortcut(
 
 /** Store only the identity needed to look up current progress and request fresh playback. */
 internal fun shortcutTarget(owner: UserScope, portal: String, type: CatalogType, item: MediaItem): MediaShortcut? {
-    if ((type != CatalogType.SERIES && type != CatalogType.MOVIES) || item.episodeNumber != null || item.id.isBlank() ||
+    if (type == CatalogType.LIVE_TV && portal == ProfilePortalAccess.TORRENTS) return null
+    if (type == CatalogType.RADIO || item.episodeNumber != null || item.id.isBlank() ||
         item.title.isBlank() || item.isAdult || item.id.contains("://")) return null
     return MediaShortcut(owner, portal, type, MediaItem(item.id, item.title, null, null,
         portalCategoryId = item.portalCategoryId, externalTmdbId = item.externalTmdbId,

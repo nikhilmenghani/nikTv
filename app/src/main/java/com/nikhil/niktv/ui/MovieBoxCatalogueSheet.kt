@@ -47,8 +47,8 @@ internal fun MovieBoxCatalogueSheet(state: MovieBoxCatalogueState, close: () -> 
                     var focused by remember { mutableStateOf(false) }
                     Surface(onClick = { choose(item) }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)
                         .onFocusChanged { focused = it.isFocused }, shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF272D39), border = BorderStroke(if (focused) 2.dp else 1.dp,
-                            if (focused) Color.White else Color(0xFF414B5D))) {
+                        color = SheetStyle.fill(focused), border = BorderStroke(if (focused) 2.dp else 1.dp,
+                            SheetStyle.edge(focused))) {
                         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (item.poster != null) AsyncImage(item.poster, null, Modifier.size(48.dp, 76.dp), contentScale = ContentScale.Crop)
                             Column(Modifier.weight(1f)) {

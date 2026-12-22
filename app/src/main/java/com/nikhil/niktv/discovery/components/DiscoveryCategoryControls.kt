@@ -184,7 +184,7 @@ private fun BrowseModeDialog(mode: CategoryBrowseMode, dismiss: () -> Unit, sele
 @Composable
 internal fun CollectionDialog(
     title: String, subtitle: String, icon: ImageVector, dismiss: () -> Unit,
-    actions: @Composable () -> Unit, listState: LazyListState = rememberLazyListState(),
+    actions: (@Composable () -> Unit)? = null, listState: LazyListState = rememberLazyListState(),
     dialogWidth: Dp? = null,
     entry: FocusRequester? = null,
     content: LazyListScope.() -> Unit
@@ -208,7 +208,7 @@ internal fun CollectionDialog(
                 content()
             }
         },
-        confirmButton = actions, scrollBody = false, sheetMaxWidth = 1120.dp)
+        confirmButton = actions, closeModifier = if (actions == null) Modifier else null, scrollBody = false, sheetMaxWidth = 1120.dp)
 }
 
 @Composable
@@ -283,9 +283,7 @@ internal fun CollectionSourceFilter(categories: List<Category>, selected: String
         Icon(Icons.Default.ExpandMore, "Filter this collection", Modifier.size(20.dp))
     }
     if (open) CollectionDialog("Filter this collection", "Browse all titles or narrow by quality or provider category.",
-        Icons.Default.Tune, dismiss = { open = false }, actions = {
-            NikTvSecondaryActionButton(onClick = { open = false }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
-        }
+        Icons.Default.Tune, dismiss = { open = false }
     ) {
         item("search") { CollectionField(query, { query = it }, "Find a provider category") }
         item("all") { CollectionChoice("All included categories", selected == null, { select(null); open = false }) }

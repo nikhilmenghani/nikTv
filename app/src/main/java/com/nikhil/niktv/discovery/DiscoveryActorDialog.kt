@@ -234,14 +234,10 @@ internal fun ActorInformationDialog(person: DiscoveryPerson, load: suspend (Disc
                                 color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text("Biography and details", style = MaterialTheme.typography.labelSmall, color = Color.LightGray)
                         }
-                        com.nikhil.niktv.ui.NikTvSecondaryActionButton(onClick = close,
-                            modifier = Modifier.height(44.dp).focusRequester(closeFocus).focusProperties {
-                                down = if (failed) retryFocus else bodyFocus
-                                up = if (failed) retryFocus else bodyFocus
-                            }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                            Icon(Icons.Default.Close, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                            Text("Close", style = MaterialTheme.typography.labelMedium)
-                        }
+                        com.nikhil.niktv.ui.TileSheetCloseButton(close, Modifier.focusRequester(closeFocus).focusProperties {
+                            down = if (failed) retryFocus else bodyFocus
+                            up = if (failed) retryFocus else bodyFocus
+                        }, label = "Close", size = 44.dp)
                     }
                     Column(Modifier.weight(1f, fill = false).fillMaxWidth().focusRequester(bodyFocus).onFocusChanged { bodyFocused = it.isFocused }
                         .border(1.dp, if (bodyFocused) Color.White else Color.Transparent, RoundedCornerShape(8.dp))

@@ -46,6 +46,12 @@ class MediaWidgetTest {
     @Test fun differentActionsSurviveRefreshAndManualChoiceIsUsedJustOnce() {
         register(1)
         register(2)
+        register(3)
+        val channel = requireNotNull(shortcutTarget(show.owner, show.portal, CatalogType.LIVE_TV,
+            MediaItem("42", "Channel", null, "/live/expired", portalCategoryId = "12")))
+        assertEquals(listOf(ShortcutAction.PLAY), channel.options(adding = true, movieBox = true))
+        assertNull(channel.item.command)
+        assertTrue(MediaWidget.bind(context, 3, requireNotNull(MediaShortcuts.save(context, channel))))
         val ask = show.copy(action = ShortcutAction.ASK)
         val a = requireNotNull(MediaShortcuts.save(context, ask))
         val b = requireNotNull(MediaShortcuts.save(context, show))
@@ -56,7 +62,7 @@ class MediaWidgetTest {
         assertNull(MediaWidget.staged(context))
         assertFalse(MediaWidget.bind(context, 1, b))
         assertTrue(MediaWidget.bind(context, 2, b))
-        for ((id, expected) in listOf(1 to ask, 2 to show)) {
+        for ((id, expected) in listOf(1 to ask, 2 to show, 3 to channel)) {
             MediaWidget.render(context, id)
             val root = manager.getViewFor(id)
             assertEquals(expected.launcherLabel, root.findViewById<TextView>(R.id.widget_label).text.toString())

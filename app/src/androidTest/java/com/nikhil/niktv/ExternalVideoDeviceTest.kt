@@ -49,6 +49,16 @@ class ExternalVideoDeviceTest {
         }
         fail("Control unreachable: $text")
     }
+    private fun setSpeedOnSlider(rate: Float) {
+        val args = android.os.Bundle().apply {
+            putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, rate)
+        }
+        await("Speed slider is available") { node("Playback speed adjustment") != null }
+        val slider = generateSequence(node("Playback speed adjustment")) { it.parent }
+            .first { it.rangeInfo != null }
+        assertTrue(slider.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args))
+        await("Slider applies $rate") { node("Playback speed · ${com.nikhil.niktv.ui.playbackSpeedLabel(rate)}") != null }
+    }
     private fun focused(text: String): Boolean {
         var current = node(text)
         repeat(6) { if (current?.isFocused == true) return true; current = current?.parent }
@@ -127,7 +137,18 @@ class ExternalVideoDeviceTest {
             }
             fun currentPosition() = if (engine in listOf(PlaybackEngine.MEDIA3, PlaybackEngine.FLOW))
                 requireNotNull(media3Position(requireNotNull(activity))).first else visibleSeconds() * 1000
-            if (node("Playback speed") == null) click("More controls")
+            if (node("Playback speed") == null) {
+                click("More controls")
+                await("Expanded player controls") { node("Hide extra controls") != null }
+                // On narrow phones the speed action is off the left edge of the scrollable dock.
+                for (step in 1..16) {
+                    if (focused("Playback speed")) break
+                    instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+                    instrument.waitForIdleSync()
+                    SystemClock.sleep(100)
+                }
+                await("Speed is reachable from More") { focused("Playback speed") }
+            }
             click("Playback speed")
             await("Speed picker defaults to normal rate") { focused("1×") }
             instrument.uiAutomation.takeScreenshot()?.let { bitmap ->
@@ -135,7 +156,7 @@ class ExternalVideoDeviceTest {
                     bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
                 } } finally { bitmap.recycle() }
             }
-            click("2×"); click("Close")
+            setSpeedOnSlider(2f); click("Close")
             val start = steadyPosition(2f)
             Thread.sleep(4_000)
             val fast = currentPosition() - start
@@ -152,7 +173,7 @@ class ExternalVideoDeviceTest {
             Thread.sleep(10_000)
             val slowest = currentPosition() - verySlow
             assertTrue("$engine 0.1× advances slowly: $slowest ms", slowest in 0L..2_000L)
-            click("Playback speed"); click("4×"); assertNotNull(node("Playback speed · 4×")); click("Close")
+            click("Playback speed"); setSpeedOnSlider(4f); assertNotNull(node("Playback speed · 4×")); click("Close")
             val veryFast = steadyPosition(4f)
             Thread.sleep(2_000)
             val fastest = currentPosition() - veryFast

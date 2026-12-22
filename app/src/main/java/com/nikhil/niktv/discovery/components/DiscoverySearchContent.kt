@@ -523,7 +523,7 @@ internal fun DiscoverySearchContent(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 13.dp, end = 6.dp),
+                            .padding(start = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (inlineHeader == null) Icon(
@@ -903,6 +903,7 @@ internal fun DiscoverySearchContent(
                         else ->
                             "No matches in the device cache"
                     },
+                    color = palette.onBackground,
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
@@ -1368,10 +1369,8 @@ private fun SearchCategoryPickerContent(
                 Text("Choose category", style = if (isTv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("${contentType.title} · ${options.size - 1} available", style = MaterialTheme.typography.bodySmall, color = SearchMuted)
             }
-            IconButton(onClick = close, modifier = Modifier.focusRequester(closeRequester)
-                .focusProperties { down = searchRequester }.remoteFocusFrame(CircleShape)) {
-                Icon(Icons.Default.Close, "Close category picker")
-            }
+            com.nikhil.niktv.ui.TileSheetCloseButton(close, Modifier.focusRequester(closeRequester)
+                .focusProperties { down = searchRequester }, label = "Close category picker")
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(

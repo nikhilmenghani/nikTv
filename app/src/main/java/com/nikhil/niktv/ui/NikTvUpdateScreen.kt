@@ -47,9 +47,17 @@ internal fun MandatoryNikTvUpdateScreen(
     downloadUpdate: ((UpdateInfo) -> Unit)? = null, installUpdate: (() -> Unit)? = null,
     onLater: (() -> Unit)? = null, cancelUpdate: (() -> Unit)? = null,
     embedded: Boolean = false, onSaveApk: (() -> Unit)? = null, externalError: String? = null,
+    onSkipCheck: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val managed = LocalManagedUpdateEnforcement.current
+    var showSkip by remember(checking) { mutableStateOf(false) }
+    LaunchedEffect(checking, onSkipCheck != null) {
+        if (checking && onSkipCheck != null) {
+            kotlinx.coroutines.delay(3_000L)
+            showSkip = true
+        }
+    }
     val actionRequester = remember(checking) { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
     val enforcementRequester = remember { FocusRequester() }
@@ -97,6 +105,7 @@ internal fun MandatoryNikTvUpdateScreen(
         downloadState is UpdateDownloadState.Ready && downloadState.awaitingUnknownSourcesPermission ->
             "Allow NikTV to install apps on the next Android screen, then return and select Install update."
         installing || ready -> "Android will ask you to confirm installation."
+        checking && showSkip -> "You can skip the wait. The check will continue in the background."
         checking -> "Looking for the latest version of NikTV."
         downloading -> "Your download continues in the background."
         else -> "Download & Install uses NikTV’s update cache. No storage permission is needed."
@@ -123,8 +132,8 @@ internal fun MandatoryNikTvUpdateScreen(
                     false
                 }
                 .initialFocusEntry(actionRequester, enabled = !checking && update != null),
-                shape = RoundedCornerShape(20.dp), color = Color(0xFF1D222D),
-                border = BorderStroke(1.dp, Color(0xFF3C4554))) {
+                shape = RoundedCornerShape(20.dp), color = if (embedded) Color.Transparent else Color(0xFF1D222D),
+                border = if (embedded) null else BorderStroke(1.dp, Color(0xFF3C4554))) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -144,11 +153,11 @@ internal fun MandatoryNikTvUpdateScreen(
                     HorizontalDivider(color = Color(0xFF343E4C))
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (!checking) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(status, Modifier.weight(1f), color = if (problem != null) Color(0xFFFFC277) else Color.White,
                                 style = MaterialTheme.typography.titleSmall)
                             if (transferring && percent != null) Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                            else if (!transferring && !checking && total != null) Text("APK size: ${formatDownloadBytes(total)}",
+                            else if (!transferring && total != null) Text("APK size: ${formatDownloadBytes(total)}",
                                 color = Color(0xFFADB8C9), style = MaterialTheme.typography.bodySmall)
                         }
                         if (checking || downloading || downloadState is UpdateDownloadState.Queued || downloadState is UpdateDownloadState.Paused) {
@@ -166,6 +175,12 @@ internal fun MandatoryNikTvUpdateScreen(
                         if (problem != null && onSaveApk != null && !AppUpdates.canWritePublicDownloads(context)) {
                             NikTvTextActionButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                 Uri.parse("package:${context.packageName}"))) }) { Text("Open Android app settings") }
+                        }
+                    }
+                    if (checking && showSkip && onSkipCheck != null) {
+                        NikTvSecondaryActionButton(onClick = onSkipCheck,
+                            modifier = Modifier.fillMaxWidth().focusRequester(actionRequester).initialFocusEntry(actionRequester)) {
+                            Text("Skip")
                         }
                     }
                     if (!checking && update != null) {
@@ -209,10 +224,8 @@ internal fun MandatoryNikTvUpdateScreen(
         else SettingsControlRow("Require updates before using NikTV", checked = enforcementEnabled,
             description = "Turn off to continue without installing an available update.", modifier = Modifier.focusRequester(enforcementRequester)
                 .initialFocusEntry(enforcementRequester), onToggle = { enabled -> setEnforcementEnabled(enabled); if (!enabled) settingsOpen = false })
-    }, confirmButton = {
-        NikTvTextActionButton(onClick = { settingsOpen = false }, modifier = if (managed != null)
-            Modifier.focusRequester(enforcementRequester).initialFocusEntry(enforcementRequester) else Modifier) { Text("Done") }
-    })
+    }, closeModifier = if (managed != null)
+        Modifier.focusRequester(enforcementRequester).initialFocusEntry(enforcementRequester) else Modifier)
 }
 
 /** Android reports in bursts. Only interpolate between confirmed samples. */

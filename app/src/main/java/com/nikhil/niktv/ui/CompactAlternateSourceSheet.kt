@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -68,6 +69,8 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     val pauseFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val cardFocus = remember(state.request, state.lookupTarget) { mutableMapOf<String, FocusRequester>() }
+    val selectedCard = pickedServer?.let { cardFocus.getOrPut(it.id) { FocusRequester() } }
+    val footerNavigation = Modifier.focusProperties { up = selectedCard ?: FocusRequester.Default }
     val initial = remember(state.request) {
         when { readyToPlay -> playFocus
             state.automaticPlay -> pauseFocus
@@ -111,7 +114,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                     Text(if (state.downloadMode) "Download for later" else "Playback sources", Modifier.weight(1f),
                         fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                     SourcePickerButton("Source options", { panel = "options" }, Modifier.size(44.dp).focusRequester(menuFocus), icon = Icons.Default.MoreVert, iconOnly = true)
-                    SourcePickerButton("Close sources", minimize, Modifier.size(44.dp).focusRequester(minimizeFocus), icon = Icons.Default.Close, iconOnly = true)
+                    TileSheetCloseButton(minimize, Modifier.focusRequester(minimizeFocus), "Close sources", size = 44.dp)
                 }
                 if (!short) titleDetails()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,10 +146,10 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                         Text(pickedServer?.let(::sourceServerDisplayName) ?: "Choose a server", fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (picked != null) Text(alternateQualityLabel(picked), fontSize = 11.sp, lineHeight = 14.sp, color = Color(0xFFB8C0CE))
                     }
-                    SourcePickerButton("Quality", { exploring = true; panel = "quality" }, Modifier.focusRequester(qualityFocus), enabled = picked != null,
+                    SourcePickerButton("Quality", { exploring = true; panel = "quality" }, footerNavigation.focusRequester(qualityFocus), enabled = picked != null,
                         icon = Icons.Default.Tune, compact = true)
                     SourcePickerButton(if (state.downloadMode) "Download" else "Play", { picked?.let { commit(it.id) } }, enabled = picked != null,
-                        modifier = Modifier.focusRequester(playFocus),
+                        modifier = footerNavigation.focusRequester(playFocus),
                         chosen = true, icon = if (state.downloadMode) Icons.Default.Download else Icons.Default.PlayArrow, compact = true)
                 }
             }
@@ -164,8 +167,8 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
                 modifier = Modifier.sheetActionCell().fillMaxWidth().heightIn(min = (if (short) 44.dp else 48.dp) * fontScale)
                     .focusRequester(entry).onFocusChanged { focused = it.isFocused }
                     .semantics { this.selected = selected; contentDescription = "${sourceServerDisplayName(server)}: ${server.streams.size} links, ${alternateQualityLabel(server.streams.first())}" },
-                shape = shape, color = if (selected) Color(0xFF3B2730) else Color(0xFF272D39),
-                border = BorderStroke(2.dp, when { focused && directionalInput -> Color.White; selected -> NikColors.primary; else -> Color(0xFF414B5D) })) {
+                shape = shape, color = SheetStyle.fill(focused && directionalInput, selected),
+                border = BorderStroke(2.dp, SheetStyle.edge(focused && directionalInput, selected))) {
                 Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null,
