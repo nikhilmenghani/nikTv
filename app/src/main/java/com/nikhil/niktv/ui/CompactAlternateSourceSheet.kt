@@ -69,7 +69,9 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     val pauseFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val cardFocus = remember(state.request, state.lookupTarget) { mutableMapOf<String, FocusRequester>() }
-    val selectedCard = pickedServer?.let { cardFocus.getOrPut(it.id) { FocusRequester() } }
+    val selectedCard = remember(state.request, state.lookupTarget, pickedServer?.id) {
+        pickedServer?.let { cardFocus.getOrPut(it.id) { FocusRequester() } }
+    }
     val footerNavigation = Modifier.focusProperties { up = selectedCard ?: FocusRequester.Default }
     val initial = remember(state.request) {
         when { readyToPlay -> playFocus
