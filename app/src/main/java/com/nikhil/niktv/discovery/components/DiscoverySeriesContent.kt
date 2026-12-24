@@ -454,8 +454,11 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
         else state.items.minWithOrNull(chronologicalEpisodeOrder)
     var pendingWatchedJump by remember(profile, series.id) { mutableStateOf<MediaItem?>(null) }
     var playbackReturnSeasonHandled by remember(series.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(entryPlaybackReturnFocusId, watchedEntryEpisode, selectedSeason, availableSeasons) {
-        val marker = entryPlaybackReturnFocusId ?: return@LaunchedEffect
+    // Season restoration and episode focus must consume the same entry event.
+    // Otherwise leaving the watched season triggers a second load back to it.
+    val pendingPlaybackReturnMarker = entryPlaybackReturnFocusId?.takeUnless { it == handledPlaybackReturnFocusId }
+    LaunchedEffect(pendingPlaybackReturnMarker, watchedEntryEpisode, selectedSeason, availableSeasons) {
+        val marker = pendingPlaybackReturnMarker ?: return@LaunchedEffect
         val played = watchedEntryEpisode?.takeIf { it.id == marker } ?: return@LaunchedEffect
         val season = played.seasonNumber ?: return@LaunchedEffect
         if (marker != playbackReturnSeasonHandled && season != selectedSeason && season in availableSeasons) {
@@ -602,7 +605,6 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
         onDispose { episodeMove?.cancel(); wideFocusCoordinator.cancel() }
     }
     val episodeIds = remember(filteredEpisodes) { filteredEpisodes.map { it.id } }
-    val pendingPlaybackReturnMarker = entryPlaybackReturnFocusId?.takeUnless { it == handledPlaybackReturnFocusId }
     val pendingPlaybackReturnId = providerEpisodeReturnFocusId(pendingPlaybackReturnMarker, watchedEntryEpisode, filteredEpisodes)
     val entryFocusTarget = seriesEpisodeEntryFocusTarget(
         episodeIds = episodeIds,
@@ -828,6 +830,7 @@ private fun SeriesContentActions.RenderSeriesContent(state: NikTvState) {
                                                 wideFocusCoordinator.cancel()
                                                 initialEpisodeFocusComplete = true
                                                 handledPlaybackReturnFocusId = entryPlaybackReturnFocusId
+                                                pendingWatchedJump = null
                                                 requestedSeasonFocus = season
                                                 loadSeriesSeason(season)
                                 }, refresh = refreshCatalog)

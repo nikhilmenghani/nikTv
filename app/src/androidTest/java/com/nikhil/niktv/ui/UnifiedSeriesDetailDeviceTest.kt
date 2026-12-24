@@ -64,7 +64,10 @@ class UnifiedSeriesDetailDeviceTest {
     @Test fun torrentBackFromRelatedReturnsToSeriesOptions() = verify(false, relatedOnly = true)
     @Test fun torrentPhoneBackFromRelatedReturnsToSeriesOptions() = verify(true, relatedOnly = true)
 
-    private fun verify(phone: Boolean, television: Boolean = false, relatedOnly: Boolean = false) {
+    @Test fun manualSeasonWinsOverWatchedEpisodeOnPhone() = verify(true, switchSeason = true)
+    @Test fun manualSeasonWinsOverWatchedEpisodeOnWideScreen() = verify(false, switchSeason = true)
+
+    private fun verify(phone: Boolean, television: Boolean = false, relatedOnly: Boolean = false, switchSeason: Boolean = false) {
         val context = ins.targetContext
         check(context.packageName.endsWith(".regression"))
         val artwork = File(context.cacheDir, "series-local-art.png")
@@ -101,7 +104,9 @@ class UnifiedSeriesDetailDeviceTest {
         val discovery = DiscoveryState(profile = profile.cacheKey(), detail = card, details = details, episodes = episodes, season = 49)
         var reference: List<Rect>? = null
         var listReference: Rect? = null
-        val portals = if (relatedOnly) listOf("Torrent") else listOf("IPTV", "TMDB", "Torrent")
+        val portals = if (switchSeason) listOf("IPTV") else if (relatedOnly) listOf("Torrent") else listOf("IPTV", "TMDB", "Torrent")
+        var provider by mutableStateOf(app)
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Int>()
         for (portal in portals) {
             val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as ComponentActivity
@@ -140,8 +145,11 @@ class UnifiedSeriesDetailDeviceTest {
                         CompositionLocalProvider(LocalConfiguration provides config) {
                             Box(if (phone) Modifier.widthIn(max = 390.dp).fillMaxSize() else Modifier.fillMaxSize()) {
                                 when (portal) {
-                                    "IPTV" -> DiscoverySeriesContent(app, play = { fail("No playback expected") }, closeSeries = {},
-                                        toggleFavorite = {}, toggleSeriesWatch = {}, loadSeriesSeason = {}, setUseTmdbEpisodeMetadata = {},
+                                    "IPTV" -> DiscoverySeriesContent(provider, play = { fail("No playback expected") }, closeSeries = {},
+                                        toggleFavorite = {}, toggleSeriesWatch = {}, loadSeriesSeason = { season ->
+                                            requests += season
+                                            provider = app.copy(selectedSeriesSeason = season, items = emptyList(), loading = true)
+                                        }, setUseTmdbEpisodeMetadata = {},
                                         refreshTmdbEpisodeCache = {}, downloadForOffline = { _, _, _ -> }, removeOfflineDownload = { _, _ -> },
                                         openSearch = {}, openSettings = {}, refreshCatalog = {}, loadMoreEpisodes = {}, openTmdbMovie = {}, openTmdbSeries = {}, metadataSource = source)
                                     "TMDB" -> DiscoverySeriesDetailScreen(discovery, app, {}, { _, _, _ -> fail("No playback expected") },
@@ -183,6 +191,28 @@ class UnifiedSeriesDetailDeviceTest {
                     continue
                 }
                 await("$portal restores the watched episode") { focused("Chapter 12") }
+                if (switchSeason) {
+                    fun click(label: String) {
+                        await("Can reach $label") { action(label) != null }
+                        assertTrue(action(label)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    }
+                    click("Season 49")
+                    click("Season 50")
+                    await("First selection starts loading") { requests.isNotEmpty() }
+                    ins.runOnMainSync {
+                        if (provider.selectedSeriesSeason == 50) {
+                            provider = provider.copy(loading = false, items = listOf(
+                                played.copy(id = "season-50-4901", seasonNumber = 50, episodeNumber = 4901, title = "New chapter")))
+                        }
+                    }
+                    await("New season renders or an unexpected load occurs") {
+                        requests.size > 1 || action("New chapter") != null
+                    }
+                    ins.waitForIdleSync()
+                    assertEquals("Only the requested season should load", listOf(50), requests.toList())
+                    assertEquals(50, provider.selectedSeriesSeason)
+                    continue
+                }
                 await("$portal renders matching toolbar") { action("Search episodes") != null && action("Episode options") != null }
                 NavigationAuditEvidence.capture("unified-series-entry-${if (phone) "phone" else if (television) "tv" else "wide"}-$portal")
                 ins.runOnMainSync {
