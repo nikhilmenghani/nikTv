@@ -36,6 +36,8 @@ internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia, initialSize
     var captionSupport: MkvSubtitleSeekSupport? = null
     var hasFrame by mutableStateOf(false)
     var refreshOnRetry = true
+    var liveMonitor: Job? = null
+    var reconnects = 0
     var mimeHint: String? = null
     var paused by mutableStateOf(!media.playWhenReady)
     var position = media.resumePositionMillis
@@ -120,7 +122,7 @@ internal class MultiPlaybackController(private val context: Context, private val
                 onReplacing(previous, tile.player?.currentPosition ?: tile.position, tile.player?.duration?.coerceAtLeast(0) ?: tile.duration)
                 release(tile)
                 tile.media = source; tile.resolved = source; tile.position = source.resumePositionMillis
-                tile.paused = false; tile.mimeHint = null
+                tile.paused = false; tile.mimeHint = null; tile.reconnects = 0
                 jobs.remove(slot); start(tile, fresh = false)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -168,6 +170,7 @@ internal class MultiPlaybackController(private val context: Context, private val
         }
         val fresh = tile.media.catalogType == CatalogType.LIVE_TV && tile.refreshOnRetry
         if (fresh) providerWait()?.let { notice = it; return }
+        tile.reconnects = 0
         start(tile, fresh = fresh)
     }
     fun remove(slot: Int) {
@@ -178,12 +181,48 @@ internal class MultiPlaybackController(private val context: Context, private val
         if (selected == slot) select(tiles.last().slot)
     }
     private fun release(tile: MultiPlaybackTile) {
+        tile.liveMonitor?.cancel()
+        tile.liveMonitor = null
         tile.captionSupport?.close(); tile.captionSupport = null
         val player = tile.player ?: return
         tile.position = player.currentPosition.coerceAtLeast(0)
         tile.duration = player.duration.coerceAtLeast(0)
         tile.player = null; activeCodecs.remove(tile.slot)
         player.release()
+    }
+    // One retry with the existing link, then one serialized link renewal. Only
+    // sustained playback earns a new budget, so a flapping stream cannot loop.
+    private fun monitorLive(tile: MultiPlaybackTile, player: ExoPlayer) {
+        tile.liveMonitor = scope.launch {
+            var stalledSince = SystemClock.elapsedRealtime()
+            var healthySince = stalledSince
+            var position = player.currentPosition
+            while (tile.player === player && foreground && !closed) {
+                delay(2_000)
+                if (tile.player !== player || !foreground || closed) return@launch
+                val now = SystemClock.elapsedRealtime()
+                val moving = player.isPlaying && player.currentPosition != position
+                position = player.currentPosition
+                if (moving || tile.paused || tile.slot in jobs) stalledSince = now
+                if (!moving) healthySince = now
+                if (now - healthySince >= 60_000) tile.reconnects = 0
+                if (moving || tile.paused || tile.slot in jobs || tile.error != null) continue
+                val stopped = player.playerError != null || player.playbackState == Player.STATE_ENDED
+                if (now - stalledSince < (if (!stopped) 30_000L else if (tile.reconnects == 0) 2_000L else 6_000L)) continue
+                val wait = providerWait()
+                if (tile.reconnects >= 2 || wait != null) {
+                    tile.loading = false
+                    tile.refreshOnRetry = true
+                    tile.error = wait ?: "Channel stopped responding. Retry this channel."
+                    release(tile)
+                    return@launch
+                }
+                tile.refreshOnRetry = true
+                tile.reconnects++
+                start(tile, fresh = tile.reconnects == 2)
+                return@launch
+            }
+        }
     }
     private fun start(tile: MultiPlaybackTile, fresh: Boolean) {
         if (!foreground || closed || tile !in tiles || tile.slot in jobs) return
@@ -241,6 +280,7 @@ internal class MultiPlaybackController(private val context: Context, private val
                     override fun onPlaybackStateChanged(state: Int) {
                         if (tile.player !== player) return
                         tile.loading = state == Player.STATE_BUFFERING
+                        if (state == Player.STATE_ENDED && tile.liveMonitor != null && !tile.paused) tile.loading = true
                         if (state == Player.STATE_ENDED && tile.media.catalogType == CatalogType.SERIES) {
                             tile.media.nextEpisode?.let { next -> scope.launch { replace(tile.slot, next) } }
                         }
@@ -257,6 +297,14 @@ internal class MultiPlaybackController(private val context: Context, private val
                             player.prepare(); return
                         }
                         val decoderFailure = error.errorCode in 4000..4999
+                        if (tile.liveMonitor != null && !tile.paused && tile.reconnects < 2 &&
+                            error.errorCode in setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                                PlaybackException.ERROR_CODE_TIMEOUT, PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
+                                PlaybackException.ERROR_CODE_IO_UNSPECIFIED)) {
+                            tile.loading = true
+                            return
+                        }
                         tile.refreshOnRetry = !decoderFailure
                         tile.error = if (decoderFailure) "Decoder capacity or format is unsupported. Remove a stream or return to single playback."
                             else "Stream stopped. Retry this tile for a fresh link; other streams will continue."
@@ -293,6 +341,7 @@ internal class MultiPlaybackController(private val context: Context, private val
                     .setMimeType(tile.mimeHint ?: playbackMimeType(source.playbackFormat, source.url))
                     .withStreamDrm(source.streamDrm, source.streamRequestHeaders).build()
                 player.setMediaItem(item, if (source.catalogType == CatalogType.LIVE_TV) 0 else tile.position)
+                if (source.catalogType == CatalogType.LIVE_TV) monitorLive(tile, player)
                 updateAudio(); player.playWhenReady = !tile.paused; player.prepare()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {

@@ -353,9 +353,7 @@ class MultiPlaybackDeviceTest {
             await("Saved combination opens automatically") { button("Save combination") != null && button("Fixture channel 1") != null }
             await("Saved combination finishes entry before explicit save") { focused("Back to My List") }
             NavigationAuditEvidence.capture("saved-combination-before-explicit-save")
-            // Entry also saves a snapshot automatically. Only a new callback can
-            // establish that pressing Save captured the current pane/layout.
-            main { captured = null }
+            assertTrue("Opening a bookmark is read-only", savedSelections.isEmpty())
             activate("Save combination")
             await("Save callback receives pane state") { captured != null }
             val snapshot = requireNotNull(captured)
@@ -417,6 +415,67 @@ class MultiPlaybackDeviceTest {
             await("Replacement secondary renders") { ready(c, 2) }
             main { assertEquals(2, c.tiles.size) }
             assertEquals(2, calls.get())
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
+    @Test fun liveStallWithOpenSocketRecoversWithoutProviderRefresh() {
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        try { PlaybackEngineFixtureTest().FixtureServer(videoOnly = true).use { server ->
+            val slow = AtomicInteger()
+            server.trickleBody = { slow.getAndIncrement() == 0 }
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") },
+                { error("Must reuse the same URL") })
+            main {
+                controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID,
+                    media("${server.base}/movie.mp4"), env)
+                display(host, controller!!)
+                controller!!.resume()
+            }
+            val c = requireNotNull(controller)
+            await("Server is trickling bytes") { slow.get() > 0 }
+            val original = requireNotNull(c.tiles.first().player)
+            await("Stalled live socket is replaced", 45_000) {
+                c.tiles.first().player !== original && ready(c, 1)
+            }
+            assertEquals(1, c.tiles.first().reconnects)
+        } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
+    }
+    @Test fun liveReconnectReusesLinkThenRenewsOnlyFailedPaneAndStops() {
+        val host = host()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var controller: MultiPlaybackController? = null
+        val calls = AtomicInteger()
+        try { PlaybackEngineFixtureTest().FixtureServer(videoOnly = true).use { server ->
+            val url = "${server.base}/movie.mp4"
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item ->
+                calls.incrementAndGet()
+                PlayingMedia(item, url, CatalogType.LIVE_TV)
+            })
+            val group = media(url).copy(companionMedia = listOf(PlayingMedia(channel(1), url, CatalogType.LIVE_TV)))
+            main { controller = MultiPlaybackController(context, scope, MultiPlaybackMode.LIVE_GRID, group, env)
+                display(host, controller!!); controller!!.resume() }
+            val c = requireNotNull(controller)
+            await("Live group starts") { ready(c, 2) }
+            val healthy = c.tiles.first().player
+            repeat(3) { attempt ->
+                val tile = c.tiles.last()
+                val previous = requireNotNull(tile.player)
+                main {
+                    if (attempt == 0) {
+                        // Fail only the active transport. The controller retains the good fixture URL.
+                        previous.setMediaItem(androidx.media3.common.MediaItem.fromUri("http://127.0.0.1:1/unreachable"))
+                        previous.prepare()
+                    } else previous.seekTo(previous.duration)
+                }
+                if (attempt < 2) await("Live pane recovers $attempt") {
+                    tile.player !== previous && ready(c, 2)
+                } else await("Repeated disconnects stop with a manual retry") {
+                    tile.player == null && tile.error != null && !tile.loading
+                }
+                assertEquals(if (attempt == 0) 0 else 1, calls.get())
+                assertSame(healthy, c.tiles.first().player)
+            }
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
     @Test fun removingPendingTileCannotStartALateDecoderOrRepeatResolution() {
@@ -895,8 +954,12 @@ class MultiPlaybackDeviceTest {
             val saved = SavedPlaybackCombination("my-list-live", List(count) { SavedPlaybackPane(channel(it), CatalogType.LIVE_TV) })
             val primary = media("${server.base}/movie.mp4").copy(savedCombination = saved,
                 companionMedia = (1 until count).map { PlayingMedia(channel(it), "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
-            val env = MultiPlaybackEnvironment({ error("No listing") }, { _, _ -> error("No browse") },
-                { error("No new links") }, saveCombination = { _, _ -> })
+            val writes = AtomicInteger()
+            val category = Category("fixture-live", "Fixture live channels", CatalogType.LIVE_TV)
+            val env = MultiPlaybackEnvironment({ listOf(category) },
+                { _, page -> PortalCatalogPage(listOf(channel(5)), page, false) },
+                { item -> PlayingMedia(item, "${server.base}/movie.mp4", CatalogType.LIVE_TV) },
+                saveCombination = { _, _ -> writes.incrementAndGet() })
             val open = androidx.compose.runtime.mutableStateOf(true)
             val singleFrames = AtomicInteger()
             main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
@@ -990,9 +1053,14 @@ class MultiPlaybackDeviceTest {
                 focused("Fixture channel 0") && find("Back to My List") != null && views.all { it.resizeMode == 4 }
             }
             main { assertEquals(players, views.map { it.player }) }
+            activate("Choose media")
+            activate("Fixture live channels")
+            activate("Fixture channel 5")
+            await("Replacement returns to grid") { button("Fixture channel 5") != null && focused("Choose media") }
             key(KeyEvent.KEYCODE_BACK)
             await("Second Back returns to My List without a player") { find("My List") != null && videoViews(window).isEmpty() }
             assertEquals(0, singleFrames.get())
+            assertEquals("Changing channels and leaving must preserve the bookmark", 0, writes.get())
         } } finally {
             main { activity.finish() }
             resize.edit().putString("mode", original).commit()

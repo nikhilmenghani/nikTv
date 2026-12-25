@@ -89,27 +89,21 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val currentQueueItem = remember { FocusRequester() }
     var swapped by remember { mutableStateOf(primary.savedCombination?.swapped ?: false) }
     val videoViews = remember(controller) { mutableMapOf<Int, PlayerView>() }
-    var savedId by remember(controller) { mutableStateOf(primary.savedCombination?.id) }
-    val snapshotTime = remember(controller) { longArrayOf(0L) }
-    fun persistCombination(force: Boolean = false, confirm: Boolean = false) {
-        val id = savedId ?: return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && now - snapshotTime[0] < 30_000L) return
+    // A bookmark is an explicit snapshot. Playback progress is reported separately.
+    val savedId = remember(controller) { primary.savedCombination?.id ?: java.util.UUID.randomUUID().toString() }
+    fun saveCombination() {
         if (controller.tiles.size < 2) return
-        snapshotTime[0] = now
-        val snapshot = com.nikhil.niktv.model.SavedPlaybackCombination(id, controller.tiles.map { tile ->
+        val snapshot = com.nikhil.niktv.model.SavedPlaybackCombination(savedId, controller.tiles.map { tile ->
             com.nikhil.niktv.model.SavedPlaybackPane(tile.media.media, tile.media.catalogType, tile.media.series,
                 if (tile.media.catalogType == CatalogType.LIVE_TV) 0 else tile.player?.currentPosition?.coerceAtLeast(0) ?: tile.position,
                 tile.player?.duration?.coerceAtLeast(0) ?: tile.duration)
         }, paneRatio, swapped, controller.tiles.indexOfFirst { it.slot == controller.selected }.coerceAtLeast(0))
         val owner = controller.tiles.first().media
         scope.launch(kotlinx.coroutines.NonCancellable) {
-            try { environment.saveCombination(snapshot, owner); if (confirm) controller.notice = "Saved to My List." }
+            try { environment.saveCombination(snapshot, owner); controller.notice = "Saved to My List." }
             catch (_: Exception) { controller.notice = "Could not save this combination. Please try again." }
         }
     }
-    val latestPersist by rememberUpdatedState<(Boolean) -> Unit> { persistCombination(it) }
-    LaunchedEffect(controller.tiles.map { it.media.media.id }) { latestPersist(true) }
     val reported = remember(controller) { mutableMapOf<Int, Triple<String, Long, Long>>() }
     fun report() {
         reported.keys.retainAll(controller.tiles.map { it.slot }.toSet())
@@ -126,7 +120,6 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         }
     }
     fun exit() {
-        persistCombination(force = true)
         report()
         // A group opened from My List has no underlying single player to resume.
         if (onExitToLibrary != null) {
@@ -151,7 +144,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     }
     DisposableEffect(controller, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> when (event) {
-            Lifecycle.Event.ON_STOP -> { latestPersist(true); report(); controller.suspendPlayers() }
+            Lifecycle.Event.ON_STOP -> { report(); controller.suspendPlayers() }
             Lifecycle.Event.ON_START -> controller.resume()
             else -> Unit
         } }
@@ -162,7 +155,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     LaunchedEffect(controller) {
         while (true) {
             delay(5_000)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.checkMemory(); report(); latestPersist(false) }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.checkMemory(); report() }
         }
     }
     val slots = controller.tiles.map { it.slot }
@@ -462,7 +455,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                             { paneRatio = (paneRatio + delta).coerceIn(.25f, .75f) })
                     }
                     if (controller.tiles.size > 1) MultiPlaybackAction("Save combination", Icons.Default.Bookmark,
-                        Modifier.focusProperties { up = selectedFocus }, { savedId = savedId ?: java.util.UUID.randomUUID().toString(); persistCombination(force = true, confirm = true) })
+                        Modifier.focusProperties { up = selectedFocus }, { saveCombination() })
                     MultiPlaybackAction("Pane settings", Icons.Default.Settings, Modifier.focusRequester(settings).focusProperties { up = selectedFocus }, { paneSettings = true })
                     if (selected.media.catalogType == CatalogType.LIVE_TV) MultiPlaybackAction("Go live", Icons.Default.LiveTv,
                         Modifier.focusProperties { up = selectedFocus }, { selected.player?.seekToDefaultPosition() })
