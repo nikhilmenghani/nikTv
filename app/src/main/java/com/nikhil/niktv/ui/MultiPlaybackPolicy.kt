@@ -1,5 +1,8 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.ui.unit.IntRect
+import kotlin.math.abs
+
 internal enum class MultiPlaybackMode(val title: String, val maximum: Int) {
     LIVE_GRID("Multi-View", 4), SPLIT("Split Screen", 2)
 }
@@ -31,20 +34,49 @@ internal class MultiPlaybackRequestGate(private val clock: () -> Long) {
     fun forget(slot: Int) { pending -= slot; last.remove(slot) }
 }
 
-internal fun multiPlaybackMove(index: Int, count: Int, columns: Int, dx: Int, dy: Int): Int? {
-    if (dy < 0 && index < columns) return null
-    val target = when {
-        dy != 0 -> index + dy * columns
-        dx < 0 && index % columns == 0 -> index
-        dx > 0 && (index % columns == columns - 1 || index == count - 1) -> index
-        else -> index + dx
+/** Shared pixel boundaries keep the panes flush, including on odd-sized displays. */
+internal fun multiPlaybackPanes(width: Int, height: Int, count: Int, ratio: Float): List<IntRect> {
+    if (count == 1) return listOf(IntRect(0, 0, width, height))
+    if (height > width) {
+        // A tall phone can fit four full-width 16:9 videos. At the neutral ratio
+        // all rows are equal. Resizing the first shares the remainder evenly.
+        val first = (height * 2f * ratio / count).toInt()
+        fun edge(i: Int) = if (i == 0) 0 else first + (height - first) * (i - 1) / (count - 1)
+        return List(count) { i -> IntRect(0, edge(i), width, edge(i + 1)) }
     }
-    return target.takeIf { it in 0 until count } ?: index
+    // On wide phones give the main pane the spare width beside two 16:9
+    // companions. Taper that adjustment to zero at both resize limits so
+    // each press still changes the size all the way from 25% to 75%.
+    val extra = if (count == 3) (width / 2 - height * 8 / 9).coerceIn(0, width / 6) else 0
+    val split = (width * ratio + extra * (1f - abs(ratio - .5f) / .25f)).toInt()
+    val middle = height / 2
+    return when (count) {
+        2 -> listOf(IntRect(0, 0, split, height), IntRect(split, 0, width, height))
+        3 -> listOf(IntRect(0, 0, split, height), IntRect(split, 0, width, middle), IntRect(split, middle, width, height))
+        else -> listOf(IntRect(0, 0, split, middle), IntRect(split, 0, width, middle),
+            IntRect(0, middle, split, height), IntRect(split, middle, width, height))
+    }
 }
 
-internal fun selectedPaneResizeDelta(slots: List<Int>, selected: Int, swapped: Boolean): Float {
+/** Neighbors share an edge. At an outside edge the caller routes focus to the controls. */
+internal fun multiPlaybackMove(panes: List<IntRect>, index: Int, dx: Int, dy: Int): Int? {
+    val from = panes[index]
+    val neighbor = panes.indexOfFirst { to ->
+        if (dy != 0) {
+            (if (dy < 0) to.bottom == from.top else to.top == from.bottom) &&
+                from.left < to.right && to.left < from.right
+        } else {
+            (if (dx < 0) to.right == from.left else to.left == from.right) &&
+                from.top < to.bottom && to.top < from.bottom
+        }
+    }
+    return neighbor.takeIf { it >= 0 }
+}
+
+internal fun selectedPaneResizeDelta(slots: List<Int>, selected: Int, swapped: Boolean, stacked: Boolean = false): Float {
     val ordered = if (swapped) slots.reversed() else slots
-    return if (ordered.indexOf(selected).coerceAtLeast(0) % 2 == 0) .05f else -.05f
+    val index = ordered.indexOf(selected).coerceAtLeast(0)
+    return if (index == 0 || (!stacked && slots.size == 4 && index == 2)) .05f else -.05f
 }
 
 internal fun combinationCategoryIssue(

@@ -88,7 +88,7 @@ class MultiPlaybackDeviceTest {
             val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse expected") },
                 { error("Retained links must not be resolved") }, resolveMedia = { _, _ -> calls.incrementAndGet(); error("No advance while paused") })
             main { host.setContent { MaterialTheme(colorScheme = NikColors) {
-                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
+                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }, controlsTimeoutSeconds = 0) { _, _, _ -> }
             } } }
             await("Split screen entry owns focus") { focused("Single player") }
             fun countdowns(): List<String> {
@@ -280,7 +280,11 @@ class MultiPlaybackDeviceTest {
             main { c.select(1); host.setContent { MaterialTheme(colorScheme = NikColors) { MultiPlaybackSettings(c.tiles[1], onMute = { c.toggleMute(1) }) {} } } }
             await("Pane settings close receives focus") { focused("Close pane settings") }
             activate("Playback speed")
-            activate(playbackSpeedLabel(.5f))
+            await("Current speed receives focus") { focused(playbackSpeedLabel(1f)) }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Remote reaches half speed") { focused(playbackSpeedLabel(.5f)) }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             main { assertEquals(.5f, c.tiles[1].player!!.playbackParameters.speed, .0001f); assertEquals(1f, first!!.playbackParameters.speed, .0001f) }
             key(KeyEvent.KEYCODE_BACK)
             await("Speed dismissal returns to speed trigger") { focused("Playback speed") }
@@ -298,6 +302,7 @@ class MultiPlaybackDeviceTest {
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
     @Test fun savedCombinationReopensBothPanesAndSavesCurrentLayout() {
+        ins.setInTouchMode(false)
         val host = host()
         var captured: SavedPlaybackCombination? = null
         val savedSelections = java.util.concurrent.CopyOnWriteArrayList<Int>()
@@ -335,7 +340,8 @@ class MultiPlaybackDeviceTest {
                 })
             main { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
-                    PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3)
+                    PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3,
+                        controlsTimeoutSeconds = 0)
                 }
             } } }
             await("Saved combination opens automatically") { button("Save combination") != null && button("Fixture channel 1") != null }
@@ -363,7 +369,7 @@ class MultiPlaybackDeviceTest {
             val primary = media("${server.base}/movie.mp4", CatalogType.SERIES).copy(episodeQueue = queue)
             val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { error("No resolution") })
             main { host.setContent { MaterialTheme(colorScheme = NikColors) {
-                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
+                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }, controlsTimeoutSeconds = 0) { _, _, _ -> }
             } } }
             await("Split controls are mounted before remote entry") { button("Single player") != null && button("Choose media") != null }
             ins.waitForIdleSync()
@@ -547,6 +553,9 @@ class MultiPlaybackDeviceTest {
         if (Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
         fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             node ?: return null
+            // Pre-33 UiAutomation cannot clear its cache. Dynamic buttons can
+            // otherwise keep the "Show all" label after the grid is restored.
+            if (Build.VERSION.SDK_INT < 33 && !node.refresh()) return null
             if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
             for (i in 0 until node.childCount) walk(node.getChild(i))?.let { return it }
             return null
@@ -565,7 +574,7 @@ class MultiPlaybackDeviceTest {
             val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { error("Retained links only") },
                 reportProgress = { playing, _, duration -> if (duration > 0) reported += playing.progressKey })
             main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
-                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }) { _, _, _ -> }
+                MultiPlaybackScreen(primary, MultiPlaybackMode.SPLIT, env, { _, _, _ -> }, controlsTimeoutSeconds = 0) { _, _, _ -> }
             } } }
             await("Both paused panes are prepared before exit") {
                 var prepared = 0
@@ -601,9 +610,25 @@ class MultiPlaybackDeviceTest {
         }
         return requireNotNull(result)
     }
+    private fun paneBounds(id: Int) = android.graphics.Rect().also {
+        button("Fixture channel $id")?.getBoundsInScreen(it)
+    }
+    private fun tapPane(id: Int) {
+        val bounds = paneBounds(id)
+        assertFalse(bounds.isEmpty)
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            try { assertTrue(ins.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            SystemClock.sleep(60)
+        }
+    }
     private fun moveBetweenPanes(forward: Boolean) {
-        val first = android.graphics.Rect().also { requireNotNull(button("Fixture channel 0")).getBoundsInScreen(it) }
-        val second = android.graphics.Rect().also { requireNotNull(button("Fixture channel 1")).getBoundsInScreen(it) }
+        val first = paneBounds(0)
+        val second = paneBounds(1)
+        assertFalse(first.isEmpty || second.isEmpty)
         val stacked = second.top >= first.bottom
         key(if (stacked) { if (forward) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP }
             else if (forward) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
@@ -653,7 +678,12 @@ class MultiPlaybackDeviceTest {
     }
     private fun screenshot(label: String) {
         val image = requireNotNull(ins.uiAutomation.takeScreenshot())
-        try { File(context.getExternalFilesDir(null), "multi-$label.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        try {
+            val file = File(context.getExternalFilesDir(null), "multi-$label.png")
+            file.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            // Older scoped-storage images hide the external directory from adb.
+            if (Build.VERSION.SDK_INT < 33) file.copyTo(File(context.cacheDir, file.name), overwrite = true)
+        }
         finally { image.recycle() }
     }
     @Test fun productionPlayerEntryPickerAndDpadReturnDoNotResolveOnLayoutChanges() {
@@ -761,33 +791,170 @@ class MultiPlaybackDeviceTest {
                 await("One resolution per added tile") { resolutions.get() == i }
             }
             assertEquals(1, categories.get()); assertEquals(1, pages.get())
-            await("Grid top left") { focused("Fixture channel 0") }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            await("Grid top right") { focused("Fixture channel 1") }
-            if (admittedCount == 4) {
-                key(KeyEvent.KEYCODE_DPAD_DOWN)
-                await("Grid bottom right") { focused("Fixture channel 3") }
-                key(KeyEvent.KEYCODE_DPAD_LEFT)
-                await("Grid bottom left") { focused("Fixture channel 2") }
-                key(KeyEvent.KEYCODE_DPAD_UP)
-                await("Grid back to primary") { focused("Fixture channel 0") }
+            await("Grid starts on primary") { focused("Fixture channel 0") }
+            val stacked = paneBounds(1).top >= paneBounds(0).bottom
+            if (stacked) {
+                for (i in 1 until admittedCount) {
+                    key(KeyEvent.KEYCODE_DPAD_DOWN)
+                    await("Down to channel $i") { focused("Fixture channel $i") }
+                }
+                for (i in admittedCount - 2 downTo 0) {
+                    key(KeyEvent.KEYCODE_DPAD_UP)
+                    await("Up to channel $i") { focused("Fixture channel $i") }
+                }
             } else {
-                key(KeyEvent.KEYCODE_DPAD_LEFT)
-                await("Two-pane device can return to primary") { focused("Fixture channel 0") }
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Grid top right") { focused("Fixture channel 1") }
+                if (admittedCount == 4) {
+                    key(KeyEvent.KEYCODE_DPAD_DOWN)
+                    await("Grid bottom right") { focused("Fixture channel 3") }
+                    key(KeyEvent.KEYCODE_DPAD_LEFT)
+                    await("Grid bottom left") { focused("Fixture channel 2") }
+                    key(KeyEvent.KEYCODE_DPAD_UP)
+                } else key(KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Grid back to primary") { focused("Fixture channel 0") }
             }
+            val grid = List(admittedCount, ::paneBounds)
+            val screen = grid.reduce { a, b -> android.graphics.Rect(a).apply { union(b) } }
             ins.waitForIdleSync(); screenshot("grid-four-streams")
+            activate("Hide controls")
+            await("Hiding controls preserves all panes") { find("Pause") == null && grid == List(admittedCount, ::paneBounds) }
+            screenshot("grid-clean")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Remote reveals controls without moving the grid") { button("Enlarge") != null && focused("Fixture channel 0") }
             activate("Enlarge")
-            await("Enlarged tile can restore grid") { button("Show all") != null }
+            await("Primary fills the grid with controls hidden") { find("Pause") == null && paneBounds(0) == screen }
+            screenshot("primary-full")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("OK reveals Show all") { button("Show all") != null }
             key(KeyEvent.KEYCODE_BACK)
-            await("Back restores the grid before exiting playback") { button("Enlarge") != null }
-            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Back restores the grid before exiting playback") { button("Enlarge") != null && focused("Fixture channel 0") }
+            moveBetweenPanes(forward = true)
             await("Select removable channel") { focused("Fixture channel 1") }
-            activate("Remove channel")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("OK maximizes the focused companion") { find("Pause") == null && paneBounds(1) == screen }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to the same companion") { focused("Fixture channel 1") && paneBounds(1) == grid[1] }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Outward press goes straight to the controls") { focused("Pause") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Full screen is accessible without crossing another channel") { focused("Enlarge") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Toolbar maximizes the selected companion") { paneBounds(1) == screen && find("Pause") == null }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Companion keeps focus on return") { focused("Fixture channel 1") && paneBounds(1) == grid[1] }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Up restores the right channel") { focused("Fixture channel 1") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            for (step in 1..14) {
+                if (focused("Remove channel")) break
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            }
+            assertTrue("Remove channel is reachable by remote", focused("Remove channel"))
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Removing a selected tile retains the control bar") { focused("Pause") }
+            assertNull("Removed the intended channel", find("Fixture channel 1"))
             assertEquals(admittedCount - 1, resolutions.get())
             key(KeyEvent.KEYCODE_BACK)
             await("Grid exit returns to single player") { find("Single player") == null }
         } } finally { main { host.finish() } }
+    }
+
+    @Test fun landscapeOverlayAndFullscreenRetainTheFocusedPlayer() {
+        check(context.packageName.endsWith(".regression"))
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        ins.setInTouchMode(false)
+        val activity = ins.startActivitySync(Intent(context, LandscapeSearchFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as LandscapeSearchFixtureHostActivity
+        try { PlaybackEngineFixtureTest().FixtureServer().use { server ->
+            val count = minOf(3, multiPlaybackDeviceCapacity(context))
+            assertTrue(count >= 2)
+            val saved = SavedPlaybackCombination("wide-grid", List(count) { SavedPlaybackPane(channel(it), CatalogType.LIVE_TV) })
+            val primary = media("${server.base}/movie.mp4").copy(savedCombination = saved,
+                companionMedia = (1 until count).map { PlayingMedia(channel(it), "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+            val env = MultiPlaybackEnvironment({ error("No listing") }, { _, _ -> error("No browse") },
+                { error("Existing players must keep their streams") }, saveCombination = { _, _ -> })
+            main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                    PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3,
+                        controlsTimeoutSeconds = 2, startFullscreen = true)
+                }
+            } } }
+            val window = activity.window.decorView
+            fun players(): List<androidx.media3.ui.PlayerView> {
+                val views = mutableListOf<androidx.media3.ui.PlayerView>()
+                main {
+                    fun inspect(view: android.view.View) {
+                        if (view is androidx.media3.ui.PlayerView) views += view
+                        else if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+                    }
+                    inspect(window)
+                }
+                return views
+            }
+            await("All streams render frames") {
+                val views = players()
+                var ready = false
+                main { ready = views.size == count && views.all {
+                    ((it.player as? androidx.media3.exoplayer.ExoPlayer)?.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 0
+                } }
+                ready
+            }
+            val screen = android.graphics.Rect(0, 0, window.width, window.height)
+            val grid = List(count, ::paneBounds)
+            assertEquals(screen.width() * screen.height(), grid.sumOf { it.width() * it.height() })
+            await("Idle overlay hides") { find("Single player") == null && find("Pause") == null }
+            assertEquals(grid, List(count, ::paneBounds))
+            screenshot("wide-clean")
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            await("Wake does not change selection") { focused("Fixture channel 0") && find("Pause") != null }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (count == 3) key(KeyEvent.KEYCODE_DPAD_DOWN)
+            val target = count - 1
+            await("Remote selects last pane") { focused("Fixture channel $target") }
+            screenshot("wide-controls")
+            val views = players()
+            lateinit var active: androidx.media3.ui.PlayerView
+            lateinit var player: androidx.media3.common.Player
+            main {
+                active = views.single { (it.player?.volume ?: 0f) > 0f }
+                player = requireNotNull(active.player)
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected native video fills the whole window") {
+                active.width == window.width && active.height == window.height && paneBounds(target) == screen
+            }
+            assertNull(find("Pause"))
+            screenshot("wide-full")
+            tapPane(target)
+            await("Touch restores fullscreen controls") { button("Show all") != null }
+            activate("Pane settings")
+            await("Pane settings opens above fullscreen video") { focused("Close pane settings") }
+            SystemClock.sleep(2_200) // The parent timer must not remove the return target.
+            key(KeyEvent.KEYCODE_BACK)
+            await("Settings return to fullscreen controls") { focused("Pane settings") }
+            activate("Zoom to fill")
+            await("Zoom applies to the visible player") { active.resizeMode == 4 }
+            tapPane(target)
+            await("Zoom fills the screen with no controls") { find("Pause") == null && paneBounds(target) == screen }
+            screenshot("wide-zoom")
+            tapPane(target)
+            activate("Fit video")
+            activate("Show all")
+            await("Show all restores same channel and exact grid") {
+                focused("Fixture channel $target") && grid == List(count, ::paneBounds)
+            }
+            tapPane(0)
+            await("Tap selects a different channel without maximizing") { button("Remove channel") == null && grid == List(count, ::paneBounds) }
+            tapPane(0)
+            await("Second tap maximizes selected channel") { paneBounds(0) == screen }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back restores grid with controls") { grid == List(count, ::paneBounds) && button("Enlarge") != null }
+            assertEquals(views.toSet(), players().toSet())
+            main { assertSame(player, active.player) }
+        } } finally { main { activity.finish() } }
     }
 
     @Test fun vlcEntryAndPausedReturnRetainPrimaryPlaybackIntent() {

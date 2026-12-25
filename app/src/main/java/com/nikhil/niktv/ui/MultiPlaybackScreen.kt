@@ -7,18 +7,27 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -37,6 +46,7 @@ import kotlinx.coroutines.launch
 internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode, environment: MultiPlaybackEnvironment,
     onProgress: (String, Long, Long) -> Unit, onPlaybackIntentChanged: (Boolean) -> Unit = {},
     onPrimaryChanged: (PlayingMedia) -> Unit = {},
+    controlsTimeoutSeconds: Int = 3,
     onExit: (Long, Boolean, android.graphics.Bitmap?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -75,7 +85,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val videoViews = remember(controller) { mutableMapOf<Int, PlayerView>() }
     var savedId by remember(controller) { mutableStateOf(primary.savedCombination?.id) }
     val snapshotTime = remember(controller) { longArrayOf(0L) }
-    fun persistCombination(force: Boolean = false) {
+    fun persistCombination(force: Boolean = false, confirm: Boolean = false) {
         val id = savedId ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         if (!force && now - snapshotTime[0] < 30_000L) return
@@ -88,7 +98,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         }, paneRatio, swapped, controller.tiles.indexOfFirst { it.slot == controller.selected }.coerceAtLeast(0))
         val owner = controller.tiles.first().media
         scope.launch(kotlinx.coroutines.NonCancellable) {
-            try { environment.saveCombination(snapshot, owner); if (force) controller.notice = "Saved to My List." }
+            try { environment.saveCombination(snapshot, owner); if (confirm) controller.notice = "Saved to My List." }
             catch (_: Exception) { controller.notice = "Could not save this combination. Please try again." }
         }
     }
@@ -138,17 +148,11 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         onDispose { report(); lifecycle.removeObserver(observer); controller.close() }
     }
     LaunchedEffect(controller) {
-        withFrameNanos { }
-        close.requestFocus()
         while (true) {
             delay(5_000)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { controller.checkMemory(); report(); latestPersist(false) }
         }
     }
-    BackHandler(!picker) {
-        if (enlarged != null) { enlarged = null; tileFocus[controller.selected]?.requestFocus() } else exit()
-    }
-    val shape = NikDesign.episodeShape
     val slots = controller.tiles.map { it.slot }
     tileFocus.keys.retainAll(slots.toSet())
     slots.forEach { slot ->
@@ -161,145 +165,251 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         (selected.media.catalogType != CatalogType.LIVE_TV || selected.media.allowLiveWindowSeeking)
     val bottomEntry = if (canSeek) seek else pause
     fun returnFromPicker() { if (replacing) change.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus(); picker = false }
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF090B10)) {
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    var controlsVisible by remember(controller) { mutableStateOf(true) }
+    var interaction by remember(controller) { mutableIntStateOf(0) }
+    var touching by remember { mutableStateOf(false) }
+    val menuOpen = picker || queueOpen || paneSettings
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val accessibility = LocalAccessibilityManager.current
+    val actionScroll = rememberScrollState()
+    fun hideControls() {
+        // Hand focus to the playing pane before removing the button that owns it.
+        selectedFocus.requestFocus()
+        controlsVisible = false
+    }
+    fun toggleFullScreen() {
+        if (enlarged == null) {
+            enlarged = selected.slot
+            hideControls()
+        } else {
+            selectedFocus.requestFocus()
+            enlarged = null
+            controlsVisible = true
+            interaction++
+        }
+    }
+    BackHandler(!menuOpen) {
+        if (enlarged != null) toggleFullScreen() else exit()
+    }
+    LaunchedEffect(controlsVisible, controlsTimeoutSeconds, interaction, touching, windowFocused,
+        menuOpen, selected.slot, selected.paused, selected.hasFrame, selected.error, controller.notice) {
+        if (!controlsVisible || controlsTimeoutSeconds == PLAYER_CONTROLS_TIMEOUT_INFINITE ||
+            touching || !windowFocused || menuOpen || selected.paused || !selected.hasFrame || selected.error != null
+        ) return@LaunchedEffect
+        val timeout = controlsTimeoutSeconds.coerceIn(1, 30) * 1_000L
+        delay(accessibility?.calculateRecommendedTimeoutMillis(timeout, containsIcons = true,
+            containsText = true, containsControls = true) ?: timeout)
+        hideControls()
+    }
+    LaunchedEffect(controller.notice) {
+        if (controller.notice == null) return@LaunchedEffect
+        delay(4_000)
+        controller.notice = null
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)
+        .initialFocusEntry(close, enabled = playerUsesDirectionalInput(), fallback = selectedFocus)
+        .pointerInput(Unit) {
+            // Observe gestures without consuming the slider, scrolling row or video taps.
+            awaitPointerEventScope {
+                while (true) touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            }
+        }
+        .onPreviewKeyEvent { event ->
+            interaction++
+            if (!controlsVisible && event.type == KeyEventType.KeyDown &&
+                event.key in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
+                controlsVisible = true
+                true
+            } else false
+        }) {
+        val ordered = if (mode == MultiPlaybackMode.SPLIT && swapped) controller.tiles.reversed() else controller.tiles.toList()
+        val stacked = maxHeight > maxWidth
+        val panes = remember(constraints, ordered.size, paneRatio) {
+            multiPlaybackPanes(constraints.maxWidth, constraints.maxHeight, ordered.size, paneRatio)
+        }
+        // Video always owns the whole window. Showing controls never changes the
+        // player sizes or detaches a decoder, even when one pane is enlarged.
+        Layout(modifier = Modifier.fillMaxSize(), content = {
+            ordered.forEachIndexed { index, tile -> key(tile.slot) {
+                val requester = tileFocus.getValue(tile.slot)
+                var focused by remember { mutableStateOf(false) }
+                val audible = tile.slot == controller.selected
+                val remoteFocus = actionFocusVisible(focused)
+                val border = when {
+                    !controlsVisible -> null
+                    remoteFocus -> BorderStroke(2.dp, Color.White)
+                    audible && ordered.size > 1 -> BorderStroke(2.dp, NikColors.primary)
+                    else -> null
+                }
+                Surface(Modifier.fillMaxSize().focusRequester(requester)
+                    .focusProperties { canFocus = enlarged == null || enlarged == tile.slot }
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        if (it.isFocused && controller.selected != tile.slot) controller.select(tile.slot)
+                    }.onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || !controlsVisible) return@onPreviewKeyEvent false
+                        val (dx, dy) = when (event.key) {
+                            Key.DirectionLeft -> -1 to 0
+                            Key.DirectionRight -> 1 to 0
+                            Key.DirectionUp -> 0 to -1
+                            Key.DirectionDown -> 0 to 1
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        val target = if (enlarged == null) multiPlaybackMove(panes, index, dx, dy) else null
+                        when {
+                            // An outward press goes straight to this pane's controls. Moving
+                            // through other panes to reach them would change the audio source.
+                            target != null -> tileFocus[ordered[target].slot]?.requestFocus()
+                            dx != 0 -> pause.requestFocus()
+                            dy > 0 -> bottomEntry.requestFocus()
+                            enlarged == null && ordered.size < controller.maximum -> add.requestFocus()
+                            else -> close.requestFocus()
+                        }
+                        true
+                    }.semantics {
+                        stateDescription = if (tile.paused) "Paused" else if (tile.hasFrame) "Playing" else "Preparing"
+                    }.clickable(interactionSource = null, indication = null,
+                        onClickLabel = when {
+                            !audible -> "Select channel"
+                            !controlsVisible -> "Show controls"
+                            enlarged == null && ordered.size > 1 -> "Enlarge"
+                            else -> "Hide controls"
+                        }) {
+                        when {
+                            !audible || !controlsVisible -> {
+                                if (!audible) controller.select(tile.slot)
+                                controlsVisible = true
+                                interaction++
+                            }
+                            ordered.size > 1 && enlarged == null -> toggleFullScreen()
+                            else -> hideControls()
+                        }
+                    }, color = Color.Black, border = border) {
+                    Box(Modifier.fillMaxSize()) {
+                        AndroidView(factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.multi_playback_video, null) as PlayerView).apply {
+                            useController = false; isFocusable = false; isFocusableInTouchMode = false
+                            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        } }, update = { videoViews[tile.slot] = it; it.player = tile.player; it.resizeMode = tile.resizeMode; it.subtitleView?.applySubtitleAppearance(tile.subtitleAppearance) }, onRelease = {
+                            if (videoViews[tile.slot] === it) videoViews.remove(tile.slot)
+                            it.player = null
+                        }, modifier = Modifier.fillMaxSize())
+                        if (controlsVisible) {
+                            val firstRow = enlarged != null || panes[index].top == 0
+                            val insets = WindowInsets.displayCutout.only(if (firstRow)
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal)
+                            MultiPlaybackLabel(tile, audible, Modifier.align(Alignment.TopStart)
+                                .windowInsetsPadding(insets)
+                                .padding(top = if (firstRow) 68.dp else 10.dp, start = 12.dp, end = 12.dp))
+                        } else {
+                            // Keep the surface named above the native PlayerView when the
+                            // visible label is absent, without hiding alerts or countdowns.
+                            Spacer(Modifier.matchParentSize().semantics { contentDescription = tile.media.media.title })
+                        }
+                        val atBottom = enlarged != null || panes[index].bottom == this@BoxWithConstraints.constraints.maxHeight
+                        MultiPlaybackCountdown(tile, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp,
+                            bottom = if (controlsVisible && atBottom) { if (canSeek) 112.dp else 64.dp } else 8.dp))
+                        if (tile.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = NikColors.primary)
+                        tile.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = Color.White,
+                            style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            } }
+        }) { measurables, size ->
+            val children = measurables.mapIndexed { index, child ->
+                val pane = panes[index]
+                child.measure(if (enlarged == ordered[index].slot) size else Constraints.fixed(pane.width, pane.height))
+            }
+            layout(size.maxWidth, size.maxHeight) {
+                children.forEachIndexed { index, child ->
+                    if (enlarged == null) child.place(panes[index].left, panes[index].top)
+                    else if (enlarged == ordered[index].slot) child.place(0, 0)
+                }
+            }
+        }
+        if (controlsVisible) {
+            Row(Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent)))
+                    .displayCutoutPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MultiPlaybackAction("Single player", Icons.AutoMirrored.Filled.ArrowBack, Modifier.focusRequester(close)
-                    .focusProperties { down = selectedFocus }, ::exit)
-                Text(mode.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text("${controller.tiles.size}/${controller.maximum}", color = Color(0xFFB9BDC7), style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.weight(1f))
-                if (controller.tiles.size < controller.maximum) MultiPlaybackAction("Add channel", Icons.Default.Add, Modifier.focusRequester(add)
+                MultiPlaybackAction(if (enlarged != null) "Back to grid" else "Single player",
+                    Icons.AutoMirrored.Filled.ArrowBack, Modifier.focusRequester(close)
+                        .focusProperties { down = selectedFocus }, { if (enlarged != null) toggleFullScreen() else exit() })
+                Box(Modifier.weight(1f)) {
+                    Row(Modifier.background(Color.Black.copy(alpha = .72f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(mode.title, style = MaterialTheme.typography.titleMedium, color = Color.White,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (enlarged == null) Text("${ordered.size}/${controller.maximum}", color = Color.White,
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                MultiPlaybackAction("Hide controls", Icons.Default.VisibilityOff, Modifier.focusProperties { down = selectedFocus }, ::hideControls)
+                if (enlarged == null && ordered.size < controller.maximum) MultiPlaybackAction("Add channel", Icons.Default.Add, Modifier.focusRequester(add)
                     .focusProperties { down = selectedFocus }, {
                     controller.admission()?.let { controller.notice = it } ?: run { replacing = false; picker = true }
                 })
-                if (mode == MultiPlaybackMode.SPLIT) {
+                if (enlarged == null && mode == MultiPlaybackMode.SPLIT && ordered.size > 1) {
                     MultiPlaybackAction(if (paneRatio != .5f) "Equal panes" else "Larger movie", Icons.Default.Splitscreen, Modifier.focusProperties { down = selectedFocus }, onClick = { paneRatio = if (paneRatio == .5f) .65f else .5f })
                     MultiPlaybackAction("Swap sides", Icons.Default.SwapHoriz, Modifier.focusProperties { down = selectedFocus }, onClick = { swapped = !swapped })
                 }
             }
-            controller.notice?.let { Text(it, color = Color(0xFFFFBE87), style = MaterialTheme.typography.bodySmall, maxLines = 2) }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val ordered = if (mode == MultiPlaybackMode.SPLIT && swapped) controller.tiles.reversed() else controller.tiles.toList()
-                val columns = if (mode == MultiPlaybackMode.LIVE_GRID && ordered.size > 2) 2 else if (maxWidth > maxHeight) ordered.size.coerceAtMost(2) else 1
-                val rows = (ordered.size + columns - 1) / columns
-                // Keep every tile mounted when enlarging one; switching layouts never resolves links.
-                androidx.compose.ui.layout.Layout(content = {
-                    ordered.forEachIndexed { index, tile -> key(tile.slot) {
-                        val requester = tileFocus.getValue(tile.slot)
-                        var focused by remember { mutableStateOf(false) }
-                        val audible = tile.slot == controller.selected
-                        Surface(Modifier.fillMaxSize().focusRequester(requester).focusProperties { canFocus = enlarged == null || enlarged == tile.slot }.onFocusChanged {
-                            focused = it.isFocused
-                            if (it.isFocused) controller.select(tile.slot)
-                        }.onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) false else {
-                                val direction = when (event.key) {
-                                    Key.DirectionLeft -> -1 to 0; Key.DirectionRight -> 1 to 0
-                                    Key.DirectionUp -> 0 to -1; Key.DirectionDown -> 0 to 1
-                                    else -> null
-                                }
-                                if (direction != null) {
-                                    val target = multiPlaybackMove(index, ordered.size, columns, direction.first, direction.second)
-                                    when { enlarged != null || target == null -> if (direction.second > 0) bottomEntry.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus()
-                                        target != index -> tileFocus[ordered[target].slot]?.requestFocus()
-                                        direction.second > 0 -> bottomEntry.requestFocus() }
-                                    true
-                                } else false
-                            }
-                        }.then(Modifier.semantics { stateDescription = if (tile.paused) "Paused" else if (tile.hasFrame) "Playing" else "Preparing" })
-                            .clickable { controller.select(tile.slot) },
-                            shape = shape, color = Color.Black,
-                            border = BorderStroke(2.dp, if (focused) Color.White else if (audible) NikColors.primary else Color(0xFF343943))) {
-                            Box(Modifier.fillMaxSize().clip(shape)) {
-                                AndroidView(factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.multi_playback_video, null) as PlayerView).apply {
-                                    useController = false; isFocusable = false; isFocusableInTouchMode = false
-                                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                                } }, update = { videoViews[tile.slot] = it; it.player = tile.player; it.resizeMode = tile.resizeMode; it.subtitleView?.applySubtitleAppearance(tile.subtitleAppearance) }, onRelease = {
-                                    if (videoViews[tile.slot] === it) videoViews.remove(tile.slot)
-                                    it.player = null
-                                }, modifier = Modifier.fillMaxSize())
-                                Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color.Black.copy(alpha = .65f)).padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (audible) Icon(Icons.Default.VolumeUp, "Audio selected", Modifier.size(16.dp), tint = NikColors.primary)
-                                    Text(tile.media.media.title, color = Color.White, style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    if (tile.paused) Icon(Icons.Default.Pause, "Paused", Modifier.size(16.dp), tint = Color.White)
-                                }
-                                MultiPlaybackCountdown(tile, Modifier.align(Alignment.BottomEnd).padding(8.dp))
-                                if (tile.loading) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = NikColors.primary)
-                                tile.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = Color.White,
-                                    style = MaterialTheme.typography.bodySmall) }
-                            }
-                        }
-                    } }
-                }) { measurables, constraints ->
-                    val gap = 8.dp.roundToPx()
-                    val width = constraints.maxWidth; val height = constraints.maxHeight
-                    val cellW = ((width - gap * (columns - 1)) / columns).coerceAtLeast(1)
-                    val cellH = ((height - gap * (rows - 1)) / rows).coerceAtLeast(1)
-                    val firstWidth = ((width - gap) * paneRatio).toInt().coerceAtLeast(1)
-                    val firstHeight = ((height - gap) * paneRatio).toInt().coerceAtLeast(1)
-                    val widths = ordered.mapIndexed { index, _ -> when {
-                        enlarged != null -> width
-                        columns == 2 -> if (index % 2 == 0) firstWidth else (width - gap - firstWidth).coerceAtLeast(1)
-                        else -> cellW
-                    } }
-                    val heights = ordered.mapIndexed { index, _ -> when {
-                        enlarged != null -> height
-                        columns == 1 && rows == 2 -> if (index == 0) firstHeight else (height - gap - firstHeight).coerceAtLeast(1)
-                        else -> cellH
-                    } }
-                    val children = measurables.mapIndexed { index, m -> m.measure(androidx.compose.ui.unit.Constraints.fixed(widths[index], heights[index])) }
-                    layout(width, height) {
-                        children.forEachIndexed { index, child ->
-                            if (enlarged == null || enlarged == ordered[index].slot) child.placeRelative(
-                                if (enlarged != null || columns == 1 || index % 2 == 0) 0 else firstWidth + gap,
-                                if (enlarged != null) 0 else if (columns == 1 && rows == 2 && index == 1) firstHeight + gap else (index / columns) * (cellH + gap))
-                        }
-                    }
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
-                if (selected.media.catalogType == CatalogType.LIVE_TV && !selected.media.allowLiveWindowSeeking)
-                    Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                else MultiPlaybackSeekBar(selected, selectedFocus, pause, seek)
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MultiPlaybackAction(if (selected.paused) "Play" else "Pause", if (selected.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    Modifier.focusRequester(pause).focusProperties { up = if (canSeek) seek else selectedFocus }, {
-                        controller.togglePause(selected.slot)
-                        if (selected.slot == 0) onPlaybackIntentChanged(!selected.paused)
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .94f))))
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (canSeek) MultiPlaybackSeekBar(selected, selectedFocus, pause, seek)
+                Row(Modifier.fillMaxWidth().horizontalScroll(actionScroll), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    MultiPlaybackAction(if (selected.paused) "Play" else "Pause", if (selected.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        Modifier.focusRequester(pause).focusProperties { up = if (canSeek) seek else selectedFocus }, {
+                            controller.togglePause(selected.slot)
+                            if (selected.slot == 0) onPlaybackIntentChanged(!selected.paused)
+                        })
+                    MultiPlaybackAction("Choose media", Icons.Default.VideoLibrary, Modifier.focusRequester(change).focusProperties { up = selectedFocus }, {
+                        if (selected.media.catalogType == CatalogType.LIVE_TV) { replacing = true; picker = true }
+                        else queueOpen = true
                     })
-                MultiPlaybackAction("Choose media", Icons.Default.VideoLibrary, Modifier.focusRequester(change).focusProperties { up = selectedFocus }, {
-                    if (selected.media.catalogType == CatalogType.LIVE_TV) { replacing = true; picker = true }
-                    else queueOpen = true
-                })
-                selected.media.previousEpisode?.let { item -> MultiPlaybackAction("Previous episode", Icons.Default.SkipPrevious,
-                    Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
-                selected.media.nextEpisode?.let { item -> MultiPlaybackAction("Next episode", Icons.Default.SkipNext,
-                    Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
-                MultiPlaybackAction("Shrink selected pane", Icons.Default.Remove, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio - selectedPaneResizeDelta(controller.tiles.map { it.slot }, selected.slot, swapped)).coerceIn(.25f, .75f) })
-                MultiPlaybackAction("Grow selected pane", Icons.Default.Add, Modifier.focusProperties { up = selectedFocus }, { paneRatio = (paneRatio + selectedPaneResizeDelta(controller.tiles.map { it.slot }, selected.slot, swapped)).coerceIn(.25f, .75f) })
-                if (controller.tiles.size > 1) MultiPlaybackAction("Save combination", Icons.Default.Bookmark,
-                    Modifier.focusProperties { up = selectedFocus }, { savedId = savedId ?: java.util.UUID.randomUUID().toString(); persistCombination(force = true) })
-                MultiPlaybackAction("Pane settings", Icons.Default.Settings, Modifier.focusRequester(settings).focusProperties { up = selectedFocus }, { paneSettings = true })
-                if (selected.media.catalogType == CatalogType.LIVE_TV) MultiPlaybackAction("Go live", Icons.Default.LiveTv,
-                    Modifier.focusProperties { up = selectedFocus }, { selected.player?.seekToDefaultPosition() })
-                MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
-                if (canSeek) {
-                    MultiPlaybackAction("Back $seekSeconds seconds", Icons.Default.FastRewind, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - seekSeconds * 1000L).coerceAtLeast(0)) } })
-                    MultiPlaybackAction("Forward $seekSeconds seconds", Icons.Default.FastForward, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition + seekSeconds * 1000L).coerceAtMost(it.duration.coerceAtLeast(it.currentPosition))) } })
+                    selected.media.previousEpisode?.let { item -> MultiPlaybackAction("Previous episode", Icons.Default.SkipPrevious,
+                        Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
+                    selected.media.nextEpisode?.let { item -> MultiPlaybackAction("Next episode", Icons.Default.SkipNext,
+                        Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
+                    if (ordered.size > 1) MultiPlaybackAction(if (enlarged != null) "Show all" else "Enlarge",
+                        if (enlarged != null) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        Modifier.focusProperties { up = selectedFocus }, ::toggleFullScreen)
+                    MultiPlaybackAction(if (selected.resizeMode == 0) "Zoom to fill" else "Fit video",
+                        if (selected.resizeMode == 0) Icons.Default.ZoomOutMap else Icons.Default.FitScreen,
+                        Modifier.focusProperties { up = selectedFocus }, {
+                            selected.resizeMode = if (selected.resizeMode == 0) 4 else 0
+                        })
+                    if (controller.tiles.size > 1 && enlarged == null) {
+                        val delta = selectedPaneResizeDelta(slots, selected.slot, swapped, stacked)
+                        MultiPlaybackAction("Shrink selected pane", Icons.Default.Remove, Modifier.focusProperties { up = selectedFocus },
+                            { paneRatio = (paneRatio - delta).coerceIn(.25f, .75f) })
+                        MultiPlaybackAction("Grow selected pane", Icons.Default.Add, Modifier.focusProperties { up = selectedFocus },
+                            { paneRatio = (paneRatio + delta).coerceIn(.25f, .75f) })
+                    }
+                    if (controller.tiles.size > 1) MultiPlaybackAction("Save combination", Icons.Default.Bookmark,
+                        Modifier.focusProperties { up = selectedFocus }, { savedId = savedId ?: java.util.UUID.randomUUID().toString(); persistCombination(force = true, confirm = true) })
+                    MultiPlaybackAction("Pane settings", Icons.Default.Settings, Modifier.focusRequester(settings).focusProperties { up = selectedFocus }, { paneSettings = true })
+                    if (selected.media.catalogType == CatalogType.LIVE_TV) MultiPlaybackAction("Go live", Icons.Default.LiveTv,
+                        Modifier.focusProperties { up = selectedFocus }, { selected.player?.seekToDefaultPosition() })
+                    MultiPlaybackAction("Retry", Icons.Default.Refresh, Modifier.focusProperties { up = selectedFocus }, { controller.retry(selected.slot) })
+                    if (canSeek) {
+                        MultiPlaybackAction("Back $seekSeconds seconds", Icons.Default.FastRewind, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition - seekSeconds * 1000L).coerceAtLeast(0)) } })
+                        MultiPlaybackAction("Forward $seekSeconds seconds", Icons.Default.FastForward, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition + seekSeconds * 1000L).coerceAtMost(it.duration.coerceAtLeast(it.currentPosition))) } })
+                    }
+                    if (selected.slot != 0) MultiPlaybackAction("Remove channel", Icons.Default.Close, Modifier.focusProperties { up = selectedFocus }, onClick = {
+                        pause.requestFocus(); controller.remove(selected.slot); enlarged = null
+                    })
                 }
-                MultiPlaybackAction(if (enlarged != null) "Show all" else "Enlarge", Icons.Default.Fullscreen, Modifier.focusProperties { up = selectedFocus }, onClick = {
-                    selectedFocus.requestFocus(); enlarged = if (enlarged != null) null else selected.slot
-                })
-                if (selected.slot != 0) MultiPlaybackAction("Remove channel", Icons.Default.Close, Modifier.focusProperties { up = selectedFocus }, onClick = {
-                    pause.requestFocus(); controller.remove(selected.slot); enlarged = null
-                })
             }
+        }
+        controller.notice?.let {
+            Text(it, Modifier.align(Alignment.Center).padding(16.dp)
+                .background(Color.Black.copy(alpha = .9f), RoundedCornerShape(10.dp)).padding(12.dp),
+                color = Color.White, style = MaterialTheme.typography.bodySmall)
         }
     }
     if (paneSettings) MultiPlaybackSettings(selected, onMute = { controller.toggleMute(selected.slot) }, onRestart = { controller.restart(selected.slot) }) { settings.requestFocus(); paneSettings = false }
@@ -328,6 +438,21 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MultiPlaybackLabel(tile: MultiPlaybackTile, selected: Boolean, modifier: Modifier) {
+    Row(modifier.background(Color.Black.copy(alpha = .76f), RoundedCornerShape(8.dp))
+        .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (selected) Icon(if (tile.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+            if (tile.muted) "Muted" else "Audio selected", Modifier.size(16.dp), tint = Color.White)
+        Text(tile.media.media.title, color = Color.White, style = MaterialTheme.typography.labelMedium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (tile.paused) Icon(Icons.Default.Pause, "Paused", Modifier.size(16.dp), tint = Color.White)
+        else if (selected && tile.media.catalogType == CatalogType.LIVE_TV)
+            Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }
 

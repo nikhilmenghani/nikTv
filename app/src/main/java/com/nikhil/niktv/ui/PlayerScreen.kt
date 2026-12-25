@@ -370,7 +370,8 @@ fun PlayerScreen(
     multiMedia?.let { primary ->
         if (multiEnvironment != null) {
             var exitPrimary = primary
-            MultiPlaybackScreen(primary, multiMode, multiEnvironment, onProgress, onPlaybackIntentChanged, onPrimaryChanged = { exitPrimary = it }) { position, play, preview ->
+            MultiPlaybackScreen(primary, multiMode, multiEnvironment, onProgress, onPlaybackIntentChanged,
+                onPrimaryChanged = { exitPrimary = it }, controlsTimeoutSeconds = controlsTimeoutSeconds) { position, play, preview ->
                 returnedPreview = preview
                 returnedMedia = exitPrimary.copy(resumePositionMillis = position, playWhenReady = play, savedCombination = null, companionMedia = emptyList(),
                     playbackAttemptId = java.util.UUID.randomUUID().toString(), decoderSessionId = java.util.UUID.randomUUID().toString())

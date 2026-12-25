@@ -23,7 +23,7 @@ import kotlinx.coroutines.delay
 internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, down: FocusRequester, requester: FocusRequester) {
     val player = tile.player ?: return
     var position by remember(player) { mutableFloatStateOf(player.currentPosition.toFloat()) }
-    var duration by remember(player) { mutableLongStateOf(0) }
+    var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0)) }
     var dragging by remember(player) { mutableStateOf(false) }
     LaunchedEffect(player) { while (true) {
         duration = player.duration.coerceAtLeast(0)
