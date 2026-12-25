@@ -51,6 +51,19 @@ private const val EXTRA_TORRENT_DOWNLOAD = "torrent_download_key"
 private const val EXTRA_HANDOFF = "niktv.authorized_handoff"
 private val shortcutHandoff = java.util.concurrent.atomic.AtomicReference<Pair<String, com.nikhil.niktv.discovery.MediaShortcut>?>(null)
 
+/** Both playback routes share the timeout of the viewer who opened the portal. */
+internal class TorrentControlsTimeout(private val store: ProfileStore, private val scope: kotlinx.coroutines.CoroutineScope) {
+    var seconds by mutableIntStateOf(3)
+        private set
+
+    suspend fun observe() = store.playerControlsTimeoutSeconds.collect { seconds = it }
+
+    fun change(value: Int) {
+        seconds = value
+        scope.launch { store.setPlayerControlsTimeoutSeconds(value) }
+    }
+}
+
 /** The torrent session and its local HTTP lease belong to this activity's retained model. */
 class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
     private val model by viewModels<TorrentPortalViewModel>()
@@ -115,10 +128,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
         val focusOpenedPortal = intent.getBooleanExtra(EXTRA_PORTAL_FOCUS, false)
         intent.removeExtra(EXTRA_PORTAL_FOCUS)
         setContent { MaterialTheme(colorScheme = NikColors) {
-            var controlsTimeout by remember { mutableIntStateOf(3) }
-            LaunchedEffect(playerStore) {
-                playerStore.playerControlsTimeoutSeconds.collect { controlsTimeout = it }
-            }
+            val controlsTimeout = remember(playerStore) { TorrentControlsTimeout(playerStore, lifecycleScope) }
+            LaunchedEffect(controlsTimeout) { controlsTimeout.observe() }
             val scope by users.selectedScope.collectAsStateWithLifecycle()
             val loadedHidden: Set<String>? by remember(scope) { ProfilePortalAccess.observe(applicationContext, scope) }
                 .collectAsStateWithLifecycle(initialValue = null)
@@ -226,10 +237,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                 offlineDownloadProgressText = transferInfo?.takeIf { it.status == OfflineDownloadStatus.DOWNLOADING }
                                     ?.progressLabel() ?: state.transfer?.takeIf { it.totalBytes > 0 && !state.playing!!.offlinePlayback }
                                     ?.let { "Stream cache · ${torrentSize(it.downloadedBytes)} / ${torrentSize(it.totalBytes)}" },
-                                controlsTimeoutSeconds = controlsTimeout, onControlsTimeoutChanged = { seconds ->
-                                    controlsTimeout = seconds
-                                    lifecycleScope.launch { playerStore.setPlayerControlsTimeoutSeconds(seconds) }
-                                },
+                                controlsTimeoutSeconds = controlsTimeout.seconds,
+                                onControlsTimeoutChanged = controlsTimeout::change,
                                 onChooseAlternateSource = if (state.title != null && offlineDownloadKey == null) { position, _ -> model.chooseSource(position) } else null,
                                 onPlayItem = model::queueEpisode, onVideoFrameRendered = model::playbackStarted,
                                 onPlaybackEngineChanged = model::playbackEngine, startFullscreen = true)
@@ -305,7 +314,8 @@ class TorrentActivity : ComponentActivity(), PlayerPictureInPictureHost {
                                 onPlaybackIntentChanged = { alternateModel.setPlaybackIntent(playback.playbackAttemptId, it) },
                                 playbackEngine = alternateState.playbackEngine,
                                 onPlaybackEngineChanged = alternateModel::setPlaybackEngine,
-                                controlsTimeoutSeconds = controlsTimeout, startFullscreen = true)
+                                controlsTimeoutSeconds = controlsTimeout.seconds,
+                                onControlsTimeoutChanged = controlsTimeout::change, startFullscreen = true)
                         }
                     }
                     }

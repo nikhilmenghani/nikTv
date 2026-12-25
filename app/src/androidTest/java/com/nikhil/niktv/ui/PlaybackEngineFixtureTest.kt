@@ -7,6 +7,12 @@ import android.os.SystemClock
 import android.view.SurfaceView
 import androidx.activity.compose.setContent
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.lifecycleScope
+import com.nikhil.niktv.data.ProfileStore
+import com.nikhil.niktv.data.UserProfileType
+import com.nikhil.niktv.data.UserScope
+import com.nikhil.niktv.data.UserSyncStore
+import com.nikhil.niktv.torrent.TorrentControlsTimeout
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -122,6 +128,59 @@ class PlaybackEngineFixtureTest {
         })
         runCatching { NavigationAuditEvidence.capture("player-failure-${label.take(64)}") }
         fail(label)
+    }
+
+    @Test fun torrentAlternateControlsChangeAndHideAfterClosingSettings() =
+        checkTorrentTimeout(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, alternate = true)
+
+    @Test fun torrentAlternateVlcControlsRespectTimeout() =
+        checkTorrentTimeout(com.nikhil.niktv.model.PlaybackEngine.VLC, alternate = true)
+
+    @Test fun torrentDirectControlsRespectTimeout() =
+        checkTorrentTimeout(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, alternate = false)
+
+    private fun checkTorrentTimeout(engine: com.nikhil.niktv.model.PlaybackEngine, alternate: Boolean) {
+        val activity = host()
+        val account = "991128"
+        val owner = UserScope(account, UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))
+        val store = ProfileStore(context).scoped(owner)
+        try { FixtureServer(videoOnly = true).use { server ->
+            runBlocking {
+                UserSyncStore.get(context).initializeDefaults(account)
+                store.setPlayerControlsTimeoutSeconds(0)
+            }
+            val title = "Torrent controls timeout"
+            val url = "${server.base}/movie.mp4"
+            val media = PlayingMedia(NikItem("timeout", title, null, null), url, CatalogType.MOVIES,
+                userScope = owner, progressKey = "timeout", profileKey = "alternate:torrents",
+                alternateSource = if (!alternate) null else com.nikhil.niktv.model.AlternatePlaybackSource(
+                    com.nikhil.niktv.data.AlternateSourceTarget(title, false),
+                    listOf(com.nikhil.niktv.data.AlternateStream("fixture", "1080p", url, format = "mp4")),
+                    "fixture", "alternate:torrents"))
+            val timeout = TorrentControlsTimeout(store, activity.lifecycleScope)
+            val frames = AtomicInteger()
+            main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
+                LaunchedEffect(timeout) { timeout.observe() }
+                PlayerScreen(media, {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                    playbackEngine = engine, startFullscreen = true, torrentDownloadEnabled = !alternate,
+                    controlsTimeoutSeconds = timeout.seconds, onControlsTimeoutChanged = timeout::change,
+                    onVideoFrameRendered = { frames.incrementAndGet() }, onChooseAlternateSource = { _, _ -> })
+            } } }
+            await("Stored infinite timeout loads during playback") { frames.get() > 0 && timeout.seconds == 0 }
+            showStabilityControls(activity, title)
+            clickControl("More controls")
+            clickControl("Controls timeout: Infinite")
+            await("Timeout badge updates to three seconds") { control("Controls timeout: 3s") != null }
+            await("Viewer timeout persists") { runBlocking { store.playerControlsTimeoutSeconds.first() } == 3 }
+            clickControl("Hide extra controls")
+            await("Settings closed") { control("More controls") != null }
+            val start = SystemClock.elapsedRealtime()
+            await("Controls auto-hide after closing settings", 5_500) { control("More controls") == null }
+            assertTrue("Timer did not hide prematurely", SystemClock.elapsedRealtime() - start >= 2_400)
+            showStabilityControls(activity, title)
+            await("Controls auto-hide again after a tap", 5_500) { control("More controls") == null }
+            assertNull(control("Playback unavailable"))
+        } } finally { main { activity.finish() } }
     }
 
     /** Inject the logged renderer failure after a real -10s seek; no IPTV requests. */
