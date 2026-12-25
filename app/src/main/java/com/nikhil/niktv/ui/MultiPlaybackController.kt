@@ -23,7 +23,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia) {
+internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia, initialSize: VideoResizeMode = VideoResizeMode.FIT) {
     var media by mutableStateOf(media)
     var player by mutableStateOf<ExoPlayer?>(null)
     var resolved = media
@@ -31,7 +31,7 @@ internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia) {
     var error by mutableStateOf<String?>(null)
     var decoder by mutableStateOf("")
     var muted by mutableStateOf(false)
-    var resizeMode by mutableIntStateOf(0)
+    var gridSize by mutableStateOf(initialSize)
     var subtitleAppearance by mutableStateOf(SubtitleAppearancePreset.STANDARD)
     var captionSupport: MkvSubtitleSeekSupport? = null
     var hasFrame by mutableStateOf(false)
@@ -47,7 +47,12 @@ internal class MultiPlaybackTile(val slot: Int, media: PlayingMedia) {
 internal class MultiPlaybackController(private val context: Context, private val scope: CoroutineScope,
     val mode: MultiPlaybackMode, primary: PlayingMedia, private val environment: MultiPlaybackEnvironment,
     private val onReplacing: (PlayingMedia, Long, Long) -> Unit = { _, _, _ -> }) : ComponentCallbacks2 {
-    val tiles = mutableStateListOf(MultiPlaybackTile(0, primary))
+    private var gridSize = if (mode == MultiPlaybackMode.LIVE_GRID) VideoResizeMode.FILL else VideoResizeMode.FIT
+    val tiles = mutableStateListOf(MultiPlaybackTile(0, primary, gridSize))
+    fun sizeGrid(mode: VideoResizeMode) {
+        gridSize = mode
+        tiles.forEach { it.gridSize = mode }
+    }
     var selected by mutableIntStateOf(0)
     var notice by mutableStateOf<String?>(null)
     private val initialCapacity = minOf(mode.maximum, deviceCapacity())
@@ -67,7 +72,7 @@ internal class MultiPlaybackController(private val context: Context, private val
     private val activeCodecs = mutableMapOf<Int, String>()
     private val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     init {
-        primary.companionMedia.take((maximum - 1).coerceAtLeast(0)).forEach { tiles += MultiPlaybackTile(nextSlot++, it) }
+        primary.companionMedia.take((maximum - 1).coerceAtLeast(0)).forEach { tiles += MultiPlaybackTile(nextSlot++, it, gridSize) }
         selected = primary.savedCombination?.selectedIndex?.coerceIn(0, tiles.lastIndex) ?: 0
         context.registerComponentCallbacks(this)
     }
@@ -89,7 +94,7 @@ internal class MultiPlaybackController(private val context: Context, private val
             select(it.slot); notice = "This channel is already open."; return it.slot
         }
         admission()?.let { notice = it; return null }
-        val tile = MultiPlaybackTile(nextSlot++, PlayingMedia(channel, "", CatalogType.LIVE_TV))
+        val tile = MultiPlaybackTile(nextSlot++, PlayingMedia(channel, "", CatalogType.LIVE_TV), gridSize)
         tiles += tile
         start(tile, fresh = true)
         return tile.slot
@@ -104,9 +109,14 @@ internal class MultiPlaybackController(private val context: Context, private val
         val previous = tile.media
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val source = resolutions.withLock { environment.resolveMedia(previous, item) }
+                val resolved = resolutions.withLock { environment.resolveMedia(previous, item) }
                 ensureActive()
                 if (!foreground || closed || tile !in tiles) return@launch
+                // Channel resolution only returns the stream. Keep its local neighbours
+                // available for the next double tap, without retaining another category.
+                val source = if (previous.catalogType == CatalogType.LIVE_TV && resolved.episodeQueue.isEmpty() &&
+                    previous.episodeQueue.any { it.id == item.id }
+                ) resolved.copy(episodeQueue = previous.episodeQueue) else resolved
                 onReplacing(previous, tile.player?.currentPosition ?: tile.position, tile.player?.duration?.coerceAtLeast(0) ?: tile.duration)
                 release(tile)
                 tile.media = source; tile.resolved = source; tile.position = source.resumePositionMillis
@@ -196,6 +206,9 @@ internal class MultiPlaybackController(private val context: Context, private val
                 ensureActive()
                 if (closed || !foreground || tile !in tiles) return@launch
                 check(source.url.isNotBlank()) { "No playback link was returned." }
+                if (fresh && tile.media.userScope != source.userScope && source.userScope != null) {
+                    tile.media = tile.media.copy(userScope = source.userScope)
+                }
                 tile.resolved = source
                 val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.streamRequestHeaders)
                     .setConnectTimeoutMs(12_000).setReadTimeoutMs(15_000)

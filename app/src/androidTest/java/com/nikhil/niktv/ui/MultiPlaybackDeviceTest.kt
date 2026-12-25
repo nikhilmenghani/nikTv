@@ -289,7 +289,11 @@ class MultiPlaybackDeviceTest {
             key(KeyEvent.KEYCODE_BACK)
             await("Speed dismissal returns to speed trigger") { focused("Playback speed") }
             activate("Video fit: Fit")
-            main { assertEquals(3, c.tiles[1].resizeMode); assertEquals(0, c.tiles[0].resizeMode); assertSame(first, c.tiles[0].player) }
+            main {
+                assertEquals(VideoResizeMode.FILL, c.tiles[1].gridSize)
+                assertEquals(VideoResizeMode.FIT, c.tiles[0].gridSize)
+                assertSame(first, c.tiles[0].player)
+            }
             activate("Mute selected pane")
             main { assertEquals(0f, c.tiles[1].player!!.volume, .0001f); c.select(0); c.select(1); assertEquals(0f, c.tiles[1].player!!.volume, .0001f) }
             activate("Unmute selected pane")
@@ -338,14 +342,16 @@ class MultiPlaybackDeviceTest {
                         putString("stream", "\nSaved-combination snapshot selected=${value.selectedIndex} panes=${value.panes.size} ratio=${value.ratio}\n")
                     })
                 })
+            val playing = androidx.compose.runtime.mutableStateOf(true)
             main { host.setContent { MaterialTheme(colorScheme = NikColors) {
                 CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
-                    PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3,
+                    if (playing.value) PlayerScreen(primary, { playing.value = false }, {}, {}, {}, {}, {}, { _, _, _ -> }, playbackEngine = PlaybackEngine.MEDIA3,
                         controlsTimeoutSeconds = 0)
+                    else androidx.compose.material3.Text("My List")
                 }
             } } }
             await("Saved combination opens automatically") { button("Save combination") != null && button("Fixture channel 1") != null }
-            await("Saved combination finishes entry before explicit save") { focused("Single player") }
+            await("Saved combination finishes entry before explicit save") { focused("Back to My List") }
             NavigationAuditEvidence.capture("saved-combination-before-explicit-save")
             // Entry also saves a snapshot automatically. Only a new callback can
             // establish that pressing Save captured the current pane/layout.
@@ -359,7 +365,7 @@ class MultiPlaybackDeviceTest {
             assertEquals(0L, snapshot.panes[1].positionMillis)
             assertTrue(snapshot.panes[0].positionMillis >= 1200)
             key(KeyEvent.KEYCODE_BACK)
-            await("Back exits saved multi playback") { button("Save combination") == null }
+            await("Back exits saved multi playback directly to My List") { find("My List") != null }
         } } finally { main { host.finish() } }
     }
     @Test fun mediaListInitiallyFocusesCurrentEpisodeAndReturnsToTrigger() {
@@ -862,6 +868,138 @@ class MultiPlaybackDeviceTest {
         } } finally { main { host.finish() } }
     }
 
+    private fun videoViews(root: android.view.View): List<androidx.media3.ui.PlayerView> {
+        val views = mutableListOf<androidx.media3.ui.PlayerView>()
+        main {
+            fun inspect(view: android.view.View) {
+                if (view is androidx.media3.ui.PlayerView) views += view
+                else if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+            }
+            inspect(root)
+        }
+        return views
+    }
+
+    @Test fun savedLiveGroupSizingAndBackPreserveGridAndReturnToMyList() {
+        ins.setInTouchMode(false)
+        val activity = host()
+        val window = activity.window.decorView
+        val resize = VideoResizePreferences.preferences(context)
+        val original = resize.getString("mode", null)
+        val appearance = VideoAppearancePreferences.activeId(context)
+        try { PlaybackEngineFixtureTest().FixtureServer(videoOnly = true).use { server ->
+            resize.edit().remove("mode").commit()
+            VideoAppearancePreferences.setActive(context, "default")
+            val count = minOf(4, multiPlaybackDeviceCapacity(context))
+            assertTrue(count >= 2)
+            val saved = SavedPlaybackCombination("my-list-live", List(count) { SavedPlaybackPane(channel(it), CatalogType.LIVE_TV) })
+            val primary = media("${server.base}/movie.mp4").copy(savedCombination = saved,
+                companionMedia = (1 until count).map { PlayingMedia(channel(it), "${server.base}/movie.mp4", CatalogType.LIVE_TV) })
+            val env = MultiPlaybackEnvironment({ error("No listing") }, { _, _ -> error("No browse") },
+                { error("No new links") }, saveCombination = { _, _ -> })
+            val open = androidx.compose.runtime.mutableStateOf(true)
+            val singleFrames = AtomicInteger()
+            main { activity.setContent { MaterialTheme(colorScheme = NikColors) {
+                CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                    if (open.value) PlayerScreen(primary, { open.value = false }, {}, {}, {}, {}, {}, { _, _, _ -> },
+                        playbackEngine = PlaybackEngine.MEDIA3, controlsTimeoutSeconds = 0, startFullscreen = true,
+                        onVideoFrameRendered = { singleFrames.incrementAndGet() })
+                    else androidx.compose.material3.Text("My List")
+                }
+            } } }
+            await("Saved grid opens on Back to My List") { focused("Back to My List") }
+            val views = videoViews(window)
+            assertEquals(count, views.size)
+            await("Every live pane starts filled") {
+                var ready = false
+                main { ready = views.all { view ->
+                    view.resizeMode == 4 && ((view.player as? androidx.media3.exoplayer.ExoPlayer)
+                        ?.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 0
+                } }
+                ready
+            }
+            val players = views.map { it.player }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Down enters selected video") { focused("Fixture channel 0") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Outward arrow reaches Pause") { focused("Pause") }
+            for (name in listOf("Choose media", "Enlarge", "Fit all videos")) {
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("D-pad reaches $name") { focused(name) }
+            }
+            screenshot("saved-fill")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Fit shows all video frames and keeps toggle focus") {
+                focused("Fill all panes") && views.all { it.resizeMode == 0 }
+            }
+            screenshot("saved-fit")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Fill restores every pane") { focused("Fit all videos") && views.all { it.resizeMode == 4 } }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Enlarge keeps the selected pane") { focused("Enlarge") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Primary maximizes") { paneBounds(0).width() == window.width && paneBounds(0).height() == window.height }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Remote shows the fullscreen controls") { find("Back to grid") != null }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Left enters the toolbar") { focused("Pause") }
+            for (name in listOf("Choose media", "Show all", "Fit video", "Video fit: Fill")) {
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("Fullscreen D-pad reaches $name") { focused(name) }
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Saved video size has first focus") { focused("Fill") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Fit is reachable") { focused("Fit") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Only the maximized pane previews Fit") { views.first().resizeMode == 0 && views.drop(1).all { it.resizeMode == 4 } }
+            screenshot("video-size")
+            key(KeyEvent.KEYCODE_BACK)
+            await("Size cancellation restores Fill") { focused("Video fit: Fill") && views.first().resizeMode == 4 }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Picture mode is reachable") { focused("Choose picture mode: Default") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Picture mode enters on Default") { focused("Default") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Preview Movie is reachable") { focused("Movie") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Movie preview selected") { find("Preview: Movie | Apply to save") != null }
+            screenshot("picture-mode")
+            key(KeyEvent.KEYCODE_BACK)
+            await("Picture mode dismisses to its trigger") { focused("Choose picture mode: Default") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Skipped movie preview did not change settings") { focused("Default") }
+            activate("Movie")
+            await("Movie chosen before applying") { find("Preview: Movie | Apply to save") != null }
+            activate("Apply")
+            await("Picture mode updates the player preference and restores focus") {
+                focused("Choose picture mode: Movie") && VideoAppearancePreferences.activeId(context) == "movie"
+            }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Size trigger survives the mode change") { focused("Video fit: Fill") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Fill remains selected after cancelled preview") { focused("Fill") }
+            activate("Fit")
+            await("Fit selected before saving") { find("Preview: Fit | Save to keep") != null }
+            activate("Save")
+            await("Saved size returns to the same button") {
+                focused("Video fit: Fit") && VideoResizePreferences.mode(context, VideoResizeMode.FILL) == VideoResizeMode.FIT
+            }
+            key(KeyEvent.KEYCODE_BACK)
+            await("First Back restores all panes with independent grid sizing") {
+                focused("Fixture channel 0") && find("Back to My List") != null && views.all { it.resizeMode == 4 }
+            }
+            main { assertEquals(players, views.map { it.player }) }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Second Back returns to My List without a player") { find("My List") != null && videoViews(window).isEmpty() }
+            assertEquals(0, singleFrames.get())
+        } } finally {
+            main { activity.finish() }
+            resize.edit().putString("mode", original).commit()
+            VideoAppearancePreferences.setActive(context, appearance)
+        }
+    }
+
     @Test fun landscapeOverlayAndFullscreenRetainTheFocusedPlayer() {
         check(context.packageName.endsWith(".regression"))
         (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
@@ -883,17 +1021,7 @@ class MultiPlaybackDeviceTest {
                 }
             } } }
             val window = activity.window.decorView
-            fun players(): List<androidx.media3.ui.PlayerView> {
-                val views = mutableListOf<androidx.media3.ui.PlayerView>()
-                main {
-                    fun inspect(view: android.view.View) {
-                        if (view is androidx.media3.ui.PlayerView) views += view
-                        else if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
-                    }
-                    inspect(window)
-                }
-                return views
-            }
+            fun players() = videoViews(window)
             await("All streams render frames") {
                 val views = players()
                 var ready = false
@@ -905,7 +1033,7 @@ class MultiPlaybackDeviceTest {
             val screen = android.graphics.Rect(0, 0, window.width, window.height)
             val grid = List(count, ::paneBounds)
             assertEquals(screen.width() * screen.height(), grid.sumOf { it.width() * it.height() })
-            await("Idle overlay hides") { find("Single player") == null && find("Pause") == null }
+            await("Idle overlay hides") { find("Back to My List") == null && find("Pause") == null }
             assertEquals(grid, List(count, ::paneBounds))
             screenshot("wide-clean")
             key(KeyEvent.KEYCODE_DPAD_UP)
@@ -935,13 +1063,14 @@ class MultiPlaybackDeviceTest {
             SystemClock.sleep(2_200) // The parent timer must not remove the return target.
             key(KeyEvent.KEYCODE_BACK)
             await("Settings return to fullscreen controls") { focused("Pane settings") }
+            activate("Fit video")
+            await("Fit applies to the visible player") { active.resizeMode == 0 }
+            tapPane(target)
+            await("Fit keeps full window with no controls") { find("Pause") == null && paneBounds(target) == screen }
+            screenshot("wide-fit")
+            tapPane(target)
             activate("Zoom to fill")
             await("Zoom applies to the visible player") { active.resizeMode == 4 }
-            tapPane(target)
-            await("Zoom fills the screen with no controls") { find("Pause") == null && paneBounds(target) == screen }
-            screenshot("wide-zoom")
-            tapPane(target)
-            activate("Fit video")
             activate("Show all")
             await("Show all restores same channel and exact grid") {
                 focused("Fixture channel $target") && grid == List(count, ::paneBounds)

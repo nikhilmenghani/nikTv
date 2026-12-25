@@ -1,5 +1,8 @@
 package com.nikhil.niktv.ui
 
+import android.content.Context
+import android.media.AudioManager
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +17,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+internal fun Context.playerLevel(brightness: Boolean): Float {
+    if (brightness) {
+        val value = findActivity()?.window?.attributes?.screenBrightness ?: -1f
+        return if (value >= 0f) value else
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
+    }
+    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    return audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
+        audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+}
+
+internal fun Context.applyPlayerLevel(brightness: Boolean, level: Float) {
+    if (brightness) {
+        val window = findActivity()?.window ?: return
+        window.attributes = window.attributes.apply { screenBrightness = level.coerceAtLeast(.01f) }
+    } else {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).toInt(), 0)
+    }
+}
 
 // Identity matters: a new swipe at the same clamped value can arrive between
 // clearing the old event and the next frame. It still needs its own timeout.

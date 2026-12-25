@@ -17,6 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import androidx.media3.ui.PlayerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +29,8 @@ import com.nikhil.niktv.model.CatalogType
 import com.nikhil.niktv.model.MediaItem
 import com.nikhil.niktv.model.PlaybackEngine
 import com.nikhil.niktv.model.PlayingMedia
+import com.nikhil.niktv.model.SavedPlaybackCombination
+import com.nikhil.niktv.model.SavedPlaybackPane
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
@@ -55,6 +61,11 @@ class PlayerPinchZoomDeviceTest {
         runBlocking {
             users.selectAccount(account); users.initializeDefaults(account)
             users.selectProfile(first.profileId)
+            // The interval cycle can be interrupted in the middle by a previous run.
+            repeat(PlayerGesturePreferences.seekChoices.size) {
+                if (PlayerGesturePreferences.swipes(context, first).seekSeconds != 10)
+                    PlayerGesturePreferences.cycleSeek(context, first)
+            }
             PlayerGesturePreferences.setPinchToZoom(context, first, false)
             PlayerGesturePreferences.setPinchToZoom(context, second, false)
             for (gesture in PlayerSwipeGesture.entries) {
@@ -202,13 +213,16 @@ class PlayerPinchZoomDeviceTest {
         val seconds = PlayerGesturePreferences.swipes(context, first).seekSeconds
         touch(.85f); SystemClock.sleep(85); touch(.85f)
         await("Right double tap seeks") { position(true) in (start + seconds * 1000L - 100)..(start + seconds * 1000L + 100) }
-        touch(.75f, .25f)
+        // A long drag projects farther than one interval. Use the fine-adjustment
+        // distance on every device when asserting an exact one-step seek.
+        val oneStep = 49f * host.resources.displayMetrics.density / host.window.decorView.width
+        touch(.75f, .75f - oneStep)
         await("Left swipe rewinds") { position(true) in (start - 100)..(start + 100) }
         for (next in listOf(15, 20, 30, 3, 5, 10)) {
             main { intervalAction.get().onClick() }
             await("Seek interval badge updates to $next") { intervalAction.get().badgeText == "${next}s" }
             if (next == 3) {
-                touch(.25f, .75f)
+                touch(.25f, .25f + oneStep)
                 await("Right swipe uses new interval") { position(true) in (start + 2900)..(start + 3100) }
                 touch(.15f); SystemClock.sleep(85); touch(.15f)
                 await("Left double tap uses new interval") { position(true) in (start - 100)..(start + 100) }
@@ -221,6 +235,230 @@ class PlayerPinchZoomDeviceTest {
     @Test fun iptvPinchIsOptInAndDoesNotLeakAcrossViewers() = checkPlayer(false)
     @Test fun sportsPinchIsOptInAndDoesNotLeakAcrossViewers() = checkPlayer(true)
 
+    private fun label(text: String): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+        fun visit(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            n ?: return null
+            if (android.os.Build.VERSION.SDK_INT < 33 && !n.refresh()) return null
+            if (n.text?.toString() == text || n.contentDescription?.toString() == text) return n
+            for (i in 0 until n.childCount) visit(n.getChild(i))?.let { return it }
+            return null
+        }
+        return visit(ins.uiAutomation.rootInActiveWindow)
+    }
+    private fun PlaybackFixtureHostActivity.swipe(x: Float, downward: Boolean = false, cancel: Boolean = false, start: Float = .70f) {
+        ins.setInTouchMode(true)
+        val metrics = resources.displayMetrics
+        val down = SystemClock.uptimeMillis()
+        fun send(action: Int, y: Float) {
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, metrics.widthPixels * x, metrics.heightPixels * y, 0)
+            try { ins.sendPointerSync(e) } finally { e.recycle() }
+        }
+        fun y(i: Int) = if (downward) .30f + i * .04f else start - i * .04f
+        send(MotionEvent.ACTION_DOWN, y(0))
+        for (i in 1..10) { SystemClock.sleep(20); send(MotionEvent.ACTION_MOVE, y(i)) }
+        send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, y(10))
+        ins.waitForIdleSync()
+    }
+
+    private fun press(label: String) {
+        fun button(): AccessibilityNodeInfo? {
+            var node = label(label)
+            while (node != null && !node.isClickable) node = node.parent
+            return node
+        }
+        await("Available: $label") { button() != null }
+        assertTrue(button()!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun PlaybackFixtureHostActivity.videoTouch(from: Float, to: Float = from, cancel: Boolean = false,
+        beforeRelease: () -> Unit = {}) {
+        ins.setInTouchMode(true)
+        val bounds = Rect()
+        main { requireNotNull(playerView(window.decorView)).getGlobalVisibleRect(bounds) }
+        val down = SystemClock.uptimeMillis()
+        fun event(action: Int, x: Float) {
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                bounds.left + bounds.width() * x, bounds.exactCenterY(), 0)
+            try { ins.sendPointerSync(e) } finally { e.recycle() }
+        }
+        event(MotionEvent.ACTION_DOWN, from)
+        if (from != to) for (i in 1..5) {
+            SystemClock.sleep(18)
+            event(MotionEvent.ACTION_MOVE, from + (to - from) * i / 5)
+        }
+        try { beforeRelease() } finally {
+            event(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, to)
+        }
+    }
+
+    private fun PlaybackFixtureHostActivity.openGroup(first: PlayingMedia, companion: PlayingMedia,
+        env: MultiPlaybackEnvironment) {
+        val saved = SavedPlaybackCombination("gesture-fixture",
+            listOf(first, companion).map { SavedPlaybackPane(it.media, it.catalogType) })
+        val primary = first.copy(companionMedia = listOf(companion), savedCombination = saved)
+        main { setContent { MaterialTheme(colorScheme = NikColors) {
+            CompositionLocalProvider(LocalMultiPlaybackEnvironment provides env) {
+                PlayerScreen(primary, {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                    playbackEngine = PlaybackEngine.MEDIA3, controlsTimeoutSeconds = 0, startFullscreen = true)
+            }
+        } } }
+        await("Both videos mounted") { label(companion.media.title) != null && label("Enlarge") != null }
+        press("Enlarge")
+        await("First pane maximized") {
+            var ready = false
+            main { ready = playerView(window.decorView)?.let {
+                it.width == window.decorView.width && it.height == window.decorView.height &&
+                    ((it.player as? androidx.media3.exoplayer.ExoPlayer)?.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 0
+            } == true }
+            ready && label("Pause") == null
+        }
+    }
+
+    @Test fun maximizedChannelRespectsThePlaybackViewerAndResetsOnGridReturn() = fixture { host, first, second ->
+        PlaybackEngineFixtureTest().FixtureServer(videoOnly = true).use { server ->
+            val url = "${server.base}/movie.mp4"
+            val channels = List(4) { MediaItem("live-$it", "Live $it", null, null) }
+            val live = PlayingMedia(channels[0], url, CatalogType.LIVE_TV, episodeQueue = channels, userScope = second)
+            val companion = PlayingMedia(channels[1], url, CatalogType.LIVE_TV, userScope = first)
+            val requested = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") }, { item ->
+                requested += item.id
+                PlayingMedia(item, url, CatalogType.LIVE_TV, userScope = second)
+            }, saveCombination = { _, _ -> })
+            val brightness = host.window.attributes.screenBrightness
+            try {
+                runBlocking {
+                    for (gesture in PlayerSwipeGesture.entries) PlayerGesturePreferences.setSwipe(context, first, gesture, true)
+                    PlayerGesturePreferences.setPinchToZoom(context, first, true)
+                }
+                // The app has first selected, but this playback lease belongs to second.
+                host.openGroup(live, companion, env)
+                val originalScale = scale(host)
+                host.swipe(.1f)
+                host.swipe(.9f, downward = true)
+                assertNull(label("Volume"))
+                host.swipe(.5f, start = .6f)
+                assertNull(label("Close channel picker"))
+                assertEquals(brightness, host.window.attributes.screenBrightness, .001f)
+                pinch(host)
+                assertEquals(originalScale, scale(host), .01f)
+                assertNull(label("Show all"))
+                host.videoTouch(.5f)
+                press("Gestures")
+                press("Brightness")
+                await("Brightness saved to the playing viewer") { PlayerGesturePreferences.swipes(context, second).brightness }
+                assertFalse(PlayerGesturePreferences.swipes(context, second).volume)
+                press("Channels and episodes")
+                await("Channels enabled") { PlayerGesturePreferences.swipes(context, second).channels }
+                press("Close gestures")
+                await("Gesture dialog dismissed") { label("Show all") != null }
+                press("Hide controls")
+                await("Video visible without toolbar") { label("Show all") == null }
+                host.swipe(.1f, downward = true)
+                await("Left side adjusts brightness") { label("Brightness") != null }
+                assertNotEquals(brightness, host.window.attributes.screenBrightness)
+                await("Brightness feedback clears") { label("Brightness") == null }
+                host.swipe(.9f, downward = true)
+                assertNull(label("Volume"))
+                host.swipe(.5f, start = .78f)
+                assertNull(label("Close channel picker"))
+                host.swipe(.5f, start = .60f)
+                await("Swipe up opens live picker") { label("Close channel picker") != null }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Picker gives back the toolbar") { label("Show all") != null }
+                press("Hide controls")
+                await("Hidden controls stay out of the way") { label("Show all") == null }
+                host.videoTouch(.86f)
+                SystemClock.sleep(65)
+                host.videoTouch(.86f)
+                await("Double tap skips channel already playing in other pane") {
+                    requested == listOf("live-2") && label("Live 2") != null
+                }
+                runBlocking {
+                    PlayerGesturePreferences.setSwipe(context, second, PlayerSwipeGesture.VOLUME, true)
+                    PlayerGesturePreferences.setPinchToZoom(context, second, true)
+                }
+                host.swipe(.9f, downward = true)
+                await("Volume feedback shown") { label("Volume") != null }
+                await("Volume feedback clears") { label("Volume") == null }
+                pinch(host)
+                await("Opted-in pinch scales the selected video") { scale(host) > originalScale + .1f }
+                ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await("Returning to grid resets pinch") { scale(host) == 1f && label("Enlarge") != null }
+                host.swipe(.5f, start = .60f)
+                assertNull(label("Close channel picker"))
+                assertEquals(listOf("live-2"), requested)
+            } finally {
+                main { host.window.attributes = host.window.attributes.apply { screenBrightness = brightness } }
+                runBlocking {
+                    for (viewer in listOf(first, second)) {
+                        PlayerGesturePreferences.setPinchToZoom(context, viewer, false)
+                        for (gesture in PlayerSwipeGesture.entries) PlayerGesturePreferences.setSwipe(context, viewer, gesture, false)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun maximizedOfflinePanePausesPreviewsAndSeeksOnlyOnRelease() = fixture { host, first, _ ->
+        PlaybackEngineFixtureTest().FixtureServer(videoOnly = true).use { server ->
+            val url = "${server.base}/movie.mp4"
+            val movie = PlayingMedia(MediaItem("movie", "Offline", null, null), url, CatalogType.MOVIES,
+                userScope = first, offlinePlayback = true, progressKey = "test-offline")
+            val companion = PlayingMedia(MediaItem("live", "Live channel", null, null), url, CatalogType.LIVE_TV)
+            val env = MultiPlaybackEnvironment({ emptyList() }, { _, _ -> error("No browse") },
+                { error("Retain live stream") }, saveCombination = { _, _ -> })
+            host.openGroup(movie, companion, env)
+            fun position(): Long {
+                var paused = -1L
+                main { playerView(host.window.decorView)?.player?.let { if (!it.playWhenReady) paused = it.currentPosition } }
+                return paused
+            }
+            host.videoTouch(.5f)
+            await("Center pauses only the maximized movie") { position() >= 0L }
+            val start = position()
+            val step = PlayerGesturePreferences.swipes(context, first).seekSeconds * 1000L
+            host.videoTouch(.85f)
+            SystemClock.sleep(65)
+            host.videoTouch(.85f)
+            await("Double tap uses the viewer interval") { kotlin.math.abs(position() - start - step) < 100 }
+            val before = position()
+            fun projectedPosition(): Float? {
+                var value: Float? = null
+                fun inspect(view: View) {
+                    if (view is ViewRootForTest) {
+                        view.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).forEach { node ->
+                            if ("Seek selected pane" in node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()) {
+                                value = node.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
+                            }
+                        }
+                    }
+                    if (view is ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+                }
+                main { inspect(host.window.decorView) }
+                return value
+            }
+            await("Slider reflects double tap") { projectedPosition()?.let { kotlin.math.abs(it - before) < 100 } == true }
+            host.videoTouch(.85f, .15f, cancel = true) {
+                NavigationAuditEvidence.capture("multiview-offline-seek-preview")
+                await("Slider projects before release at ${projectedPosition()}") { projectedPosition() == 0f }
+                assertEquals(before, position())
+            }
+            ins.waitForIdleSync()
+            assertEquals("Cancelled drag keeps the original frame", before, position())
+            await("Cancelled drag clears the projection") { projectedPosition()?.let { kotlin.math.abs(it - before) < 100 } == true }
+            host.videoTouch(.85f, .15f)
+            await("Left swipe commits on lift") { position() in 0..100 }
+            host.videoTouch(.5f)
+            await("Center resumes playback and decoded position advances") {
+                var resumed = false
+                main { playerView(host.window.decorView)?.player?.let { resumed = it.isPlaying && it.currentPosition > 100 } }
+                resumed
+            }
+        }
+    }
+
     private fun checkSwipes(sports: Boolean, engine: PlaybackEngine, easy: Boolean = false, levelsOnly: Boolean = false) = fixture { host, first, second ->
         PlaybackEngineFixtureTest().FixtureServer().use { server ->
             val queue = (1..3).map { MediaItem("swipe-$it", "Swipe item $it", null, null) }
@@ -231,30 +469,6 @@ class PlayerPinchZoomDeviceTest {
             val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
             val oldVolume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
             val oldBrightness = host.window.attributes.screenBrightness
-            fun label(text: String): AccessibilityNodeInfo? {
-                if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
-                fun visit(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-                    n ?: return null
-                    if (n.text?.toString() == text || n.contentDescription?.toString() == text) return n
-                    for (i in 0 until n.childCount) visit(n.getChild(i))?.let { return it }
-                    return null
-                }
-                return visit(ins.uiAutomation.rootInActiveWindow)
-            }
-            fun swipe(x: Float, downward: Boolean = false, cancel: Boolean = false, start: Float = .70f) {
-                ins.setInTouchMode(true)
-                val metrics = host.resources.displayMetrics
-                val down = SystemClock.uptimeMillis()
-                fun send(action: Int, y: Float) {
-                    val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, metrics.widthPixels * x, metrics.heightPixels * y, 0)
-                    try { ins.sendPointerSync(e) } finally { e.recycle() }
-                }
-                fun y(i: Int) = if (downward) .30f + i * .04f else start - i * .04f
-                send(MotionEvent.ACTION_DOWN, y(0))
-                for (i in 1..10) { SystemClock.sleep(20); send(MotionEvent.ACTION_MOVE, y(i)) }
-                send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, y(10))
-                ins.waitForIdleSync()
-            }
             fun queueOpen() = if (easy) label("Close") != null && label("Swipe item 3") != null else label("Choose what to play") != null
             try {
                 main { host.setContent { CompositionLocalProvider(LocalViewerLayout provides if (easy) ViewerLayout.EASY else ViewerLayout.STANDARD) { MaterialTheme(colorScheme = NikColors) {
@@ -275,13 +489,13 @@ class PlayerPinchZoomDeviceTest {
                     for ((x, name) in listOf(.9f to "Volume", .1f to "Brightness")) {
                         // Move down twice so repeated events clamp to the same minimum.
                         repeat(2) {
-                            swipe(x, downward = true)
+                            host.swipe(x, downward = true)
                             await("$name appeared") { label(name) != null }
                             SystemClock.sleep(520)
                         }
                         SystemClock.sleep(650)
                         assertNull("$name disappeared after the last event", label(name))
-                        swipe(x, downward = true, cancel = true)
+                        host.swipe(x, downward = true, cancel = true)
                         SystemClock.sleep(150)
                         assertNull("$name cleared on cancellation", label(name))
                     }
@@ -289,34 +503,34 @@ class PlayerPinchZoomDeviceTest {
                 }
                 val brightness = host.window.attributes.screenBrightness
                 val volume = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-                swipe(.1f); swipe(.9f); swipe(.5f)
+                host.swipe(.1f); host.swipe(.9f); host.swipe(.5f)
                 assertEquals("Disabled brightness swipe has no effect", brightness, host.window.attributes.screenBrightness, .001f)
                 assertEquals("Disabled volume swipe has no effect", volume, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
                 assertFalse("Disabled swipe does not open the queue", queueOpen())
                 runBlocking { PlayerGesturePreferences.setSwipe(context, first, PlayerSwipeGesture.BRIGHTNESS, true) }
                 await("Only brightness is enabled") { observed.get() == PlayerSwipeControls(brightness = true) }
-                swipe(.1f)
+                host.swipe(.1f)
                 assertTrue("Enabled brightness adjusts the level", kotlin.math.abs(brightness - host.window.attributes.screenBrightness) > .01f)
                 // Keep tablet volume at zero throughout. Exercise enabled volume only on Poco.
                 if (android.os.Build.MODEL == "M2102J20SI") {
                     audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
                     runBlocking { PlayerGesturePreferences.setSwipe(context, first, PlayerSwipeGesture.VOLUME, true) }
                     await("Volume is enabled") { observed.get().volume }
-                    swipe(.9f)
+                    host.swipe(.9f)
                     assertTrue("Enabled volume adjusts the level", audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0)
                     audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, oldVolume, 0)
                 }
                 runBlocking { PlayerGesturePreferences.setSwipe(context, first, PlayerSwipeGesture.CHANNELS, true) }
                 await("Queue gesture is enabled") { observed.get().channels }
-                swipe(.5f, start = .78f)
+                host.swipe(.5f, start = .78f)
                 assertFalse("Home gesture region stays clear", queueOpen())
-                swipe(.5f, start = .60f)
+                host.swipe(.5f, start = .60f)
                 await("Enabled swipe opens the media list") { queueOpen() }
                 ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 await("Back closes the list") { !queueOpen() }
                 main { media.value = media.value.copy(userScope = second) }
                 await("A different viewer starts with every swipe disabled") { observed.get() == PlayerSwipeControls() }
-                swipe(.5f, start = .60f)
+                host.swipe(.5f, start = .60f)
                 assertFalse(queueOpen())
             } finally {
                 audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, oldVolume, 0)

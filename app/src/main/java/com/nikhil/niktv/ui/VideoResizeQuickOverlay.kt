@@ -20,23 +20,43 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+
+/** Transform only the video texture. Subtitles, focus bounds and controls stay at window scale. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun PlayerView.applyVideoSizing(mode: VideoResizeMode, scale: Float, offset: androidx.compose.ui.geometry.Offset) {
+    val resize = when (mode) {
+        VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        VideoResizeMode.FILL, VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        VideoResizeMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    }
+    if (resizeMode != resize) resizeMode = resize
+    videoSurfaceView?.apply {
+        val zoom = if (mode == VideoResizeMode.ZOOM) 1.25f else 1f
+        scaleX = scale * zoom
+        scaleY = scale * zoom
+        translationX = offset.x
+        translationY = offset.y
+    }
+}
 
 internal object VideoResizePreferences {
     private fun prefs(context: Context) = context.getSharedPreferences("player_video_sizing", Context.MODE_PRIVATE)
-    fun mode(context: Context): VideoResizeMode = runCatching {
-        VideoResizeMode.valueOf(prefs(context).getString("mode", VideoResizeMode.FIT.name)!!)
-    }.getOrDefault(VideoResizeMode.FIT)
+    fun mode(context: Context, fallback: VideoResizeMode = VideoResizeMode.FIT): VideoResizeMode = runCatching {
+        VideoResizeMode.valueOf(prefs(context).getString("mode", fallback.name)!!)
+    }.getOrDefault(fallback)
     fun save(context: Context, mode: VideoResizeMode) { prefs(context).edit().putString("mode", mode.name).apply() }
     fun preferences(context: Context): SharedPreferences = prefs(context)
 }
 
 @Composable
-internal fun rememberVideoResizeMode(): VideoResizeMode {
+internal fun rememberVideoResizeMode(fallback: VideoResizeMode = VideoResizeMode.FIT): VideoResizeMode {
     val context = LocalContext.current
-    var mode by remember(context) { mutableStateOf(VideoResizePreferences.mode(context)) }
-    DisposableEffect(context) {
+    var mode by remember(context, fallback) { mutableStateOf(VideoResizePreferences.mode(context, fallback)) }
+    DisposableEffect(context, fallback) {
         val prefs = VideoResizePreferences.preferences(context)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> mode = VideoResizePreferences.mode(context) }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> mode = VideoResizePreferences.mode(context, fallback) }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }

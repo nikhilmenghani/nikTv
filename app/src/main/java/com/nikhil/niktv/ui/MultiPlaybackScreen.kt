@@ -13,7 +13,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
@@ -47,6 +49,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     onProgress: (String, Long, Long) -> Unit, onPlaybackIntentChanged: (Boolean) -> Unit = {},
     onPrimaryChanged: (PlayingMedia) -> Unit = {},
     controlsTimeoutSeconds: Int = 3,
+    onExitToLibrary: (() -> Unit)? = null,
     onExit: (Long, Boolean, android.graphics.Bitmap?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -74,7 +77,10 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     var paneSettings by remember { mutableStateOf(false) }
     val browse = remember(controller) { MultiPlaybackBrowseState() }
     var picker by remember { mutableStateOf(false) }
-    var enlarged by remember { mutableStateOf<Int?>(null) }
+    // Memory recovery can move audio and control ownership back to the primary
+    // stream. The full-window picture must always follow that same slot.
+    var maximized by remember(controller) { mutableStateOf(false) }
+    val enlarged = controller.selected.takeIf { maximized }
     var paneRatio by remember { mutableFloatStateOf(primary.savedCombination?.ratio?.coerceIn(.25f, .75f) ?: .5f) }
     var replacing by remember { mutableStateOf(false) }
     var queueOpen by remember { mutableStateOf(false) }
@@ -122,6 +128,12 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     fun exit() {
         persistCombination(force = true)
         report()
+        // A group opened from My List has no underlying single player to resume.
+        if (onExitToLibrary != null) {
+            controller.close()
+            onExitToLibrary()
+            return
+        }
         val position = controller.primaryPosition()
         val play = !controller.tiles.first().paused
         val texture = videoViews[0]?.videoSurfaceView as? android.view.TextureView
@@ -158,8 +170,23 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     slots.forEach { slot ->
         tileFocus[slot] = remember(slot) { tileFocus[slot] ?: FocusRequester() }
     }
-    val selected = controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first()
-    val seekSeconds = rememberPlayerSwipeControls(rememberPlayerGestureOwner(selected.media)).value.seekSeconds
+    // The toolbar survives selection changes. Its callbacks must read the active
+    // player at the time of the action, including after swapping two panes.
+    val selected by remember(controller) {
+        derivedStateOf { controller.tiles.firstOrNull { it.slot == controller.selected } ?: controller.tiles.first() }
+    }
+    // Added live panes initially carry only a catalogue item. Keep the immutable
+    // initiating viewer until the portal supplies an explicit playback owner.
+    val owner = rememberPlayerGestureOwner(selected.media.takeIf { it.userScope != null } ?: primary)
+    val swipes by rememberPlayerSwipeControls(owner)
+    val pinch by rememberPinchToZoomEnabled(owner)
+    val seekSeconds = swipes.seekSeconds
+    val fullscreen = if (enlarged != null || slots.size == 1) {
+        remember(selected, selected.media.playbackAttemptId, owner) { MultiPlaybackFullscreen() }
+    } else null
+    LaunchedEffect(pinch, fullscreen) { if (!pinch) fullscreen?.resetZoom() }
+    val savedSize = rememberVideoResizeMode(if (mode == MultiPlaybackMode.LIVE_GRID) VideoResizeMode.FILL else VideoResizeMode.FIT)
+    val (profiles, savedPicture) = rememberVideoAppearanceProfiles(useSchedule = true)
     val selectedFocus = tileFocus.getValue(selected.slot)
     val canSeek = selected.player?.let { it.isCurrentMediaItemSeekable && it.duration > 0 } == true &&
         (selected.media.catalogType != CatalogType.LIVE_TV || selected.media.allowLiveWindowSeeking)
@@ -168,22 +195,33 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     var controlsVisible by remember(controller) { mutableStateOf(true) }
     var interaction by remember(controller) { mutableIntStateOf(0) }
     var touching by remember { mutableStateOf(false) }
-    val menuOpen = picker || queueOpen || paneSettings
+    val menuOpen = picker || queueOpen || paneSettings || fullscreen?.menuOpen == true
+    val previewing = fullscreen?.menuOpen == true
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val accessibility = LocalAccessibilityManager.current
     val actionScroll = rememberScrollState()
+    fun togglePause() {
+        controller.togglePause(selected.slot)
+        if (selected.slot == 0) onPlaybackIntentChanged(!selected.paused)
+    }
+    fun chooseMedia() {
+        controlsVisible = true
+        interaction++
+        if (selected.media.catalogType == CatalogType.LIVE_TV) { replacing = true; picker = true }
+        else queueOpen = true
+    }
     fun hideControls() {
         // Hand focus to the playing pane before removing the button that owns it.
-        selectedFocus.requestFocus()
+        tileFocus.getValue(selected.slot).requestFocus()
         controlsVisible = false
     }
     fun toggleFullScreen() {
-        if (enlarged == null) {
-            enlarged = selected.slot
+        if (!maximized) {
+            maximized = true
             hideControls()
         } else {
-            selectedFocus.requestFocus()
-            enlarged = null
+            tileFocus.getValue(selected.slot).requestFocus()
+            maximized = false
             controlsVisible = true
             interaction++
         }
@@ -210,9 +248,11 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         .initialFocusEntry(close, enabled = playerUsesDirectionalInput(), fallback = selectedFocus)
         .pointerInput(Unit) {
             // Observe gestures without consuming the slider, scrolling row or video taps.
-            awaitPointerEventScope {
-                while (true) touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
-            }
+            try {
+                awaitPointerEventScope {
+                    while (true) touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                }
+            } finally { touching = false }
         }
         .onPreviewKeyEvent { event ->
             interaction++
@@ -234,6 +274,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 val requester = tileFocus.getValue(tile.slot)
                 var focused by remember { mutableStateOf(false) }
                 val audible = tile.slot == controller.selected
+                val full = fullscreen?.takeIf { audible }
                 val remoteFocus = actionFocusVisible(focused)
                 val border = when {
                     !controlsVisible -> null
@@ -290,11 +331,19 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                             useController = false; isFocusable = false; isFocusableInTouchMode = false
                             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                             descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                        } }, update = { videoViews[tile.slot] = it; it.player = tile.player; it.resizeMode = tile.resizeMode; it.subtitleView?.applySubtitleAppearance(tile.subtitleAppearance) }, onRelease = {
+                        } }, update = {
+                            videoViews[tile.slot] = it
+                            if (it.player !== tile.player) it.player = tile.player
+                            val zoom = full?.takeIf { pinch && !it.previewingSize }
+                            val sizing = full?.size(savedSize) ?: tile.gridSize
+                            it.applyVideoSizing(sizing, zoom?.scale ?: 1f, zoom?.pan ?: Offset.Zero)
+                            it.subtitleView?.applySubtitleAppearance(tile.subtitleAppearance)
+                        }, onRelease = {
                             if (videoViews[tile.slot] === it) videoViews.remove(tile.slot)
                             it.player = null
                         }, modifier = Modifier.fillMaxSize())
-                        if (controlsVisible) {
+                        if (full != null) VideoAppearanceOverlay(full.picture(savedPicture))
+                        if (controlsVisible && !previewing) {
                             val firstRow = enlarged != null || panes[index].top == 0
                             val insets = WindowInsets.displayCutout.only(if (firstRow)
                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal)
@@ -327,12 +376,28 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 }
             }
         }
+        if (fullscreen != null && !menuOpen) {
+            MultiPlaybackGestures(selected, fullscreen, swipes, pinch, browse,
+                otherLiveIds = ordered.filter { it !== selected && it.media.catalogType == CatalogType.LIVE_TV }
+                    .map { it.media.media.id }.toSet(),
+                canSeek = canSeek, onTap = { if (controlsVisible) hideControls() else controlsVisible = true },
+                onPause = ::togglePause, onReveal = { controlsVisible = true }, onList = ::chooseMedia,
+                onChange = { item -> report(); controller.replace(selected.slot, item) })
+        }
         if (controlsVisible) {
-            Row(Modifier.fillMaxWidth().align(Alignment.TopCenter)
+            // Keep the actual return targets mounted, but clear the picture behind
+            // the undimmed player overlays while the viewer judges the preview.
+            val chrome = if (previewing) Modifier.alpha(0f) else Modifier
+            Row(chrome.fillMaxWidth().align(Alignment.TopCenter)
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent)))
                     .displayCutoutPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MultiPlaybackAction(if (enlarged != null) "Back to grid" else "Single player",
+                val backLabel = when {
+                    enlarged != null -> "Back to grid"
+                    onExitToLibrary != null -> "Back to My List"
+                    else -> "Single player"
+                }
+                MultiPlaybackAction(backLabel,
                     Icons.AutoMirrored.Filled.ArrowBack, Modifier.focusRequester(close)
                         .focusProperties { down = selectedFocus }, { if (enlarged != null) toggleFullScreen() else exit() })
                 Box(Modifier.weight(1f)) {
@@ -355,22 +420,17 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     MultiPlaybackAction("Swap sides", Icons.Default.SwapHoriz, Modifier.focusProperties { down = selectedFocus }, onClick = { swapped = !swapped })
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            Column(chrome.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .94f))))
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (canSeek) MultiPlaybackSeekBar(selected, selectedFocus, pause, seek)
+                if (canSeek) MultiPlaybackSeekBar(selected, selectedFocus, pause, seek, seekSeconds, fullscreen?.offline)
                 Row(Modifier.fillMaxWidth().horizontalScroll(actionScroll), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     MultiPlaybackAction(if (selected.paused) "Play" else "Pause", if (selected.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        Modifier.focusRequester(pause).focusProperties { up = if (canSeek) seek else selectedFocus }, {
-                            controller.togglePause(selected.slot)
-                            if (selected.slot == 0) onPlaybackIntentChanged(!selected.paused)
-                        })
-                    MultiPlaybackAction("Choose media", Icons.Default.VideoLibrary, Modifier.focusRequester(change).focusProperties { up = selectedFocus }, {
-                        if (selected.media.catalogType == CatalogType.LIVE_TV) { replacing = true; picker = true }
-                        else queueOpen = true
-                    })
+                        Modifier.focusRequester(pause).focusProperties { up = if (canSeek) seek else selectedFocus }, ::togglePause)
+                    MultiPlaybackAction("Choose media", Icons.Default.VideoLibrary,
+                        Modifier.focusRequester(change).focusProperties { up = selectedFocus }, ::chooseMedia)
                     selected.media.previousEpisode?.let { item -> MultiPlaybackAction("Previous episode", Icons.Default.SkipPrevious,
                         Modifier.focusProperties { up = selectedFocus }, { report(); controller.replace(selected.slot, item) }) }
                     selected.media.nextEpisode?.let { item -> MultiPlaybackAction("Next episode", Icons.Default.SkipNext,
@@ -378,11 +438,22 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     if (ordered.size > 1) MultiPlaybackAction(if (enlarged != null) "Show all" else "Enlarge",
                         if (enlarged != null) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                         Modifier.focusProperties { up = selectedFocus }, ::toggleFullScreen)
-                    MultiPlaybackAction(if (selected.resizeMode == 0) "Zoom to fill" else "Fit video",
-                        if (selected.resizeMode == 0) Icons.Default.ZoomOutMap else Icons.Default.FitScreen,
-                        Modifier.focusProperties { up = selectedFocus }, {
-                            selected.resizeMode = if (selected.resizeMode == 0) 4 else 0
-                        })
+                    if (fullscreen == null) {
+                        val fill = ordered.any { it.gridSize != VideoResizeMode.FILL }
+                        MultiPlaybackAction(if (fill) "Fill all panes" else "Fit all videos",
+                            if (fill) Icons.Default.ZoomOutMap else Icons.Default.FitScreen,
+                            Modifier.focusProperties { up = selectedFocus }) {
+                            controller.sizeGrid(if (fill) VideoResizeMode.FILL else VideoResizeMode.FIT)
+                        }
+                    } else {
+                        val fit = fullscreen.size(savedSize) == VideoResizeMode.FIT
+                        MultiPlaybackAction(if (fit) "Zoom to fill" else "Fit video",
+                            if (fit) Icons.Default.ZoomOutMap else Icons.Default.FitScreen,
+                            Modifier.focusProperties { up = selectedFocus }) {
+                            fullscreen.quickFit(if (fit) VideoResizeMode.FILL else VideoResizeMode.FIT)
+                        }
+                        fullscreen.Actions(selectedFocus, owner, savedSize, savedPicture)
+                    }
                     if (controller.tiles.size > 1 && enlarged == null) {
                         val delta = selectedPaneResizeDelta(slots, selected.slot, swapped, stacked)
                         MultiPlaybackAction("Shrink selected pane", Icons.Default.Remove, Modifier.focusProperties { up = selectedFocus },
@@ -401,7 +472,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                         MultiPlaybackAction("Forward $seekSeconds seconds", Icons.Default.FastForward, Modifier.focusProperties { up = selectedFocus }, onClick = { selected.player?.let { it.seekTo((it.currentPosition + seekSeconds * 1000L).coerceAtMost(it.duration.coerceAtLeast(it.currentPosition))) } })
                     }
                     if (selected.slot != 0) MultiPlaybackAction("Remove channel", Icons.Default.Close, Modifier.focusProperties { up = selectedFocus }, onClick = {
-                        pause.requestFocus(); controller.remove(selected.slot); enlarged = null
+                        pause.requestFocus(); controller.remove(selected.slot); maximized = false
                     })
                 }
             }
@@ -412,7 +483,12 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                 color = Color.White, style = MaterialTheme.typography.bodySmall)
         }
     }
-    if (paneSettings) MultiPlaybackSettings(selected, onMute = { controller.toggleMute(selected.slot) }, onRestart = { controller.restart(selected.slot) }) { settings.requestFocus(); paneSettings = false }
+    fullscreen?.Overlays(owner, savedSize, profiles, savedPicture)
+    if (paneSettings) MultiPlaybackSettings(selected, onMute = { controller.toggleMute(selected.slot) },
+        onRestart = { controller.restart(selected.slot) }, showGridSizing = fullscreen == null) {
+        settings.requestFocus()
+        paneSettings = false
+    }
     if (picker) MultiPlaybackChannelPicker(environment, browse, initialItem = selected.media.media.takeIf { replacing }, usedIds = controller.tiles.filter { it.media.catalogType == CatalogType.LIVE_TV && (!replacing || it.slot != selected.slot) }.map { it.media.media.id }.toSet(),
         onDismiss = ::returnFromPicker, onSelect = { item ->
             if (replacing) { returnFromPicker(); controller.replace(selected.slot, item) }

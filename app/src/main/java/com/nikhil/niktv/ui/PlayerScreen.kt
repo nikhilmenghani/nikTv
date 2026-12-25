@@ -9,7 +9,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.KeyEvent
 import android.view.Gravity
 import android.view.ScaleGestureDetector
@@ -92,7 +91,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.AspectRatioFrameLayout
 import com.nikhil.niktv.R
 import com.nikhil.niktv.MainActivity
 import com.nikhil.niktv.model.PlayingMedia
@@ -371,7 +369,8 @@ fun PlayerScreen(
         if (multiEnvironment != null) {
             var exitPrimary = primary
             MultiPlaybackScreen(primary, multiMode, multiEnvironment, onProgress, onPlaybackIntentChanged,
-                onPrimaryChanged = { exitPrimary = it }, controlsTimeoutSeconds = controlsTimeoutSeconds) { position, play, preview ->
+                onPrimaryChanged = { exitPrimary = it }, controlsTimeoutSeconds = controlsTimeoutSeconds,
+                onExitToLibrary = onBack.takeIf { primary.savedCombination != null }) { position, play, preview ->
                 returnedPreview = preview
                 returnedMedia = exitPrimary.copy(resumePositionMillis = position, playWhenReady = play, savedCombination = null, companionMedia = emptyList(),
                     playbackAttemptId = java.util.UUID.randomUUID().toString(), decoderSessionId = java.util.UUID.randomUUID().toString())
@@ -2179,19 +2178,7 @@ fun PlayerScreen(
                                         !pictureEditorVisible &&
                                         !playerOptionsOpen &&
                                         com.nikhil.niktv.ui.mediaListStart(event.x, event.y, playerView.width, playerView.height)
-                                gestureStartValue = when {
-                                    !levelGestureEligible -> 0f
-                                    brightnessGesture -> {
-                                        val windowValue = activity?.window?.attributes?.screenBrightness ?: -1f
-                                        if (windowValue >= 0f) windowValue else {
-                                            Settings.System.getInt(viewContext.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
-                                        }
-                                    }
-                                    else -> {
-                                        audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
-                                            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    }
-                                }
+                                gestureStartValue = if (levelGestureEligible) viewContext.playerLevel(brightnessGesture) else 0f
                             }
                             MotionEvent.ACTION_POINTER_DOWN -> {
                                 lastTouch = Offset(event.x, event.y)
@@ -2242,12 +2229,7 @@ fun PlayerScreen(
                                     ) {
                                         adjustingLevel = true
                                         val level = (gestureStartValue + deltaY / playerView.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        if (brightnessGesture) {
-                                            activity?.window?.attributes = activity?.window?.attributes?.apply { screenBrightness = level.coerceAtLeast(0.01f) }
-                                        } else {
-                                            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).toInt(), 0)
-                                        }
+                                        viewContext.applyPlayerLevel(brightnessGesture, level)
                                         levels.show(brightnessGesture, level)
                                     }
                                 }
@@ -2349,24 +2331,12 @@ fun PlayerScreen(
                 playerView.subtitleView?.applySubtitleAppearance(subtitleAppearance, bottomInsetDp = if (controlsVisible && !previewingCaptions) 118 else 24)
                 val mpvPlayer = player as? MpvPlayerAdapter
                 if (mpvSupportedSdk(android.os.Build.VERSION.SDK_INT)) mpvPlayer?.setVideoSizing(resizeMode)
-                val requestedResizeMode = if (mpvPlayer != null) AspectRatioFrameLayout.RESIZE_MODE_FILL else when (resizeMode) {
-                    VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    VideoResizeMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                }
-                if (playerView.resizeMode != requestedResizeMode) {
-                    playerView.resizeMode = requestedResizeMode
-                }
-                playerView.videoSurfaceView?.apply {
-                    val modeScale = if (mpvPlayer == null && resizeMode == VideoResizeMode.ZOOM) 1.25f else 1f
-                    val gestureScale = if (resizePreview != null || !pinchToZoomEnabled) 1f else videoScale
-                    val gestureOffset = if (resizePreview != null || !pinchToZoomEnabled) Offset.Zero else videoOffset
-                    scaleX = gestureScale * modeScale
-                    scaleY = gestureScale * modeScale
-                    translationX = gestureOffset.x
-                    translationY = gestureOffset.y
-                }
+                val applyPinch = resizePreview == null && pinchToZoomEnabled
+                playerView.applyVideoSizing(
+                    if (mpvPlayer != null) VideoResizeMode.STRETCH else resizeMode,
+                    if (applyPinch) videoScale else 1f,
+                    if (applyPinch) videoOffset else Offset.Zero
+                )
             },
                 modifier = Modifier
                     .fillMaxSize()

@@ -20,7 +20,8 @@ import kotlinx.coroutines.delay
 /** These controls operate on one existing player; no resolver, decoder or authentication calls. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, down: FocusRequester, requester: FocusRequester) {
+internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, down: FocusRequester, requester: FocusRequester,
+    seekSeconds: Int = 10, feedback: OfflineGestureFeedback? = null) {
     val player = tile.player ?: return
     var position by remember(player) { mutableFloatStateOf(player.currentPosition.toFloat()) }
     var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0)) }
@@ -32,7 +33,7 @@ internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, d
     } }
     if (duration <= 0 || !player.isCurrentMediaItemSeekable ||
         tile.media.catalogType == com.nikhil.niktv.model.CatalogType.LIVE_TV && !tile.media.allowLiveWindowSeeking) return
-    Slider(value = position.coerceIn(0f, duration.toFloat()), valueRange = 0f..duration.toFloat(),
+    Slider(value = (feedback?.preview?.toFloat() ?: position).coerceIn(0f, duration.toFloat()), valueRange = 0f..duration.toFloat(),
         onValueChange = { dragging = true; position = it }, onValueChangeFinished = {
             player.seekTo(position.toLong()); dragging = false
         }, modifier = Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "Seek selected pane" }.focusProperties { this.up = up; this.down = down }
@@ -41,7 +42,8 @@ internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, d
                 else {
                     if (event.type == KeyEventType.KeyDown) {
                         dragging = true
-                        position = (position + if (event.key == Key.DirectionRight) 10000 else -10000).coerceIn(0f, duration.toFloat())
+                        val step = seekSeconds * 1000L
+                        position = (position + if (event.key == Key.DirectionRight) step else -step).coerceIn(0f, duration.toFloat())
                     } else if (event.type == KeyEventType.KeyUp) { player.seekTo(position.toLong()); dragging = false }
                     true
                 }
@@ -50,7 +52,8 @@ internal fun MultiPlaybackSeekBar(tile: MultiPlaybackTile, up: FocusRequester, d
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onMute: (() -> Unit)? = null, onRestart: (() -> Unit)? = null, onDismiss: () -> Unit) {
+internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onMute: (() -> Unit)? = null, onRestart: (() -> Unit)? = null,
+    showGridSizing: Boolean = true, onDismiss: () -> Unit) {
     val player = tile.player
     val close = remember { FocusRequester() }
     val speed = remember { FocusRequester() }
@@ -68,9 +71,9 @@ internal fun MultiPlaybackSettings(tile: MultiPlaybackTile, onMute: (() -> Unit)
                     modifier = Modifier.fillMaxWidth().focusRequester(speed), onClick = { speedOpen = true }) }
                 item { com.nikhil.niktv.discovery.DiscoveryAction("Captions", Icons.Default.Subtitles,
                     modifier = Modifier.fillMaxWidth().focusRequester(captions), onClick = { captionsOpen = true }) }
-                item { com.nikhil.niktv.discovery.DiscoveryAction("Video fit: ${when(tile.resizeMode) { 3 -> "Fill"; 4 -> "Zoom"; else -> "Fit" }}",
+                if (showGridSizing) item { com.nikhil.niktv.discovery.DiscoveryAction("Video fit: ${tile.gridSize.label}",
                     Icons.Default.AspectRatio, modifier = Modifier.fillMaxWidth(), onClick = {
-                        tile.resizeMode = when (tile.resizeMode) { 0 -> 3; 3 -> 4; else -> 0 }
+                        tile.gridSize = tile.gridSize.next()
                     }) }
                 if (onMute != null) item { com.nikhil.niktv.discovery.DiscoveryAction(if (tile.muted) "Unmute selected pane" else "Mute selected pane",
                     if (tile.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, modifier = Modifier.fillMaxWidth(), onClick = onMute) }

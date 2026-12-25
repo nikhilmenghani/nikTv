@@ -1,9 +1,47 @@
 package com.nikhil.niktv.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
+import com.nikhil.niktv.model.CatalogType
+import com.nikhil.niktv.model.MediaItem
+import com.nikhil.niktv.model.PlayingMedia
+import com.nikhil.niktv.model.PortalCatalogPage
 import org.junit.Assert.*
 import org.junit.Test
 
 class MultiPlaybackPolicyTest {
+    @Test fun gesturesUseOnlyNeighboursOfCurrentPaneWithoutDuplicatingOpenChannels() {
+        val channels = List(5) { MediaItem("id-$it", "Channel $it", null, null, portalCategoryId = "sport") }
+        val live = PlayingMedia(channels[2], "", CatalogType.LIVE_TV)
+        val browse = MultiPlaybackBrowseState()
+        assertEquals(null to null, browse.neighbours(live, emptySet()))
+        browse.pages["sport" to 2] = PortalCatalogPage(channels.takeLast(2), 2, false)
+        browse.pages["news" to 1] = PortalCatalogPage(listOf(channels.first()), 1, false)
+        browse.pages["sport" to 1] = PortalCatalogPage(channels.take(3), 1, true)
+        val inUse = setOf("id-1", "id-3")
+        assertEquals(channels[0] to channels[4], browse.neighbours(live, inUse))
+        assertEquals(channels[3] to channels[1], browse.neighbours(live.copy(episodeQueue = channels.reversed(),
+            catalogType = CatalogType.SERIES), inUse))
+        assertEquals(null to null, browse.neighbours(live.copy(offlinePlayback = true), emptySet()))
+    }
+
+    @Test fun fullscreenPinchAndPanAreBoundedAndTemporary() {
+        val view = MultiPlaybackFullscreen()
+        val size = IntSize(640, 360)
+        view.transform(5f, Offset(900f, -800f), size)
+        assertEquals(3f, view.scale)
+        assertEquals(Offset(640f, -360f), view.pan)
+        view.transform(.1f, Offset(50f, 90f), size)
+        assertEquals(1f, view.scale)
+        assertEquals(Offset.Zero, view.pan)
+        view.transform(2f, Offset(50f, 90f), size)
+        view.quickFit(VideoResizeMode.FILL)
+        assertEquals(1f, view.scale)
+        assertEquals(Offset.Zero, view.pan)
+        assertEquals(VideoResizeMode.FILL, view.size(VideoResizeMode.FIT))
+        assertEquals(VideoResizeMode.FIT, MultiPlaybackFullscreen().size(VideoResizeMode.FIT))
+    }
+
     private val mb = 1024L * 1024
     @Test fun hardwareAndLowRamLimitsBothApply() {
         assertEquals(4, multiPlaybackCapacity(false, 16))
