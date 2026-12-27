@@ -18,6 +18,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.update.UpdateDownloadState
 import com.nikhil.niktv.update.UpdateInfo
+import com.nikhil.niktv.update.signerCertificates
+import com.nikhil.niktv.update.updateArchiveSignatureFlags
+import com.nikhil.niktv.update.verifyUpdateSigners
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,6 +29,18 @@ class MandatoryUpdateNavigationDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val update = UpdateInfo("999.0", "https://updates.fixture.invalid/NikTV.apk", totalBytes = 90L * 1024 * 1024)
     private val apk = Uri.parse("content://fixture.invalid/NikTV.apk")
+
+    @Suppress("DEPRECATION")
+    @Test fun apkArchiveMatchesInstalledSigners() {
+        val context = instrumentation.targetContext
+        check(context.packageName.endsWith(".regression"))
+        val pm = context.packageManager
+        val api = android.os.Build.VERSION.SDK_INT
+        val installed = pm.getPackageInfo(context.packageName, if (api >= 28)
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else android.content.pm.PackageManager.GET_SIGNATURES)
+        val archive = requireNotNull(pm.getPackageArchiveInfo(context.applicationInfo.sourceDir, updateArchiveSignatureFlags(api)))
+        verifyUpdateSigners(installed.signerCertificates(), archive.signerCertificates())
+    }
 
     @Test fun progressShowsIntermediatePercentagesWithoutInventingBytes() {
         val ins = instrumentation

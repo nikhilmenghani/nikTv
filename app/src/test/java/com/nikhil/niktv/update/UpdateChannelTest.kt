@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UpdateChannelTest {
+    @Suppress("DEPRECATION")
+    @Test fun archiveFlagsRequestBothCertificateCollectionAndSigningInfoOnPieAndAbove() {
+        val legacy = android.content.pm.PackageManager.GET_SIGNATURES
+        val modern = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        assertEquals(legacy, updateArchiveSignatureFlags(27))
+        for (api in listOf(28, 29, 30, 36)) {
+            assertEquals(legacy or modern, updateArchiveSignatureFlags(api))
+        }
+    }
+
+    @Test fun unreadableAndDifferentSignersFailClosedWithDistinctDiagnostics() {
+        val installed = setOf("one", "two")
+        verifyUpdateSigners(installed, setOf("two", "one"))
+        fun failure(a: Set<String>, b: Set<String>) =
+            assertThrows(IllegalStateException::class.java) { verifyUpdateSigners(a, b) }.message.orEmpty()
+        assertTrue(failure(emptySet(), emptySet()).contains("installed NikTV signing certificate"))
+        assertTrue(failure(installed, emptySet()).contains("update signing certificate"))
+        assertTrue(failure(installed, setOf("two")).contains("signature mismatch"))
+        assertTrue(failure(installed, setOf("other")).contains("signature mismatch"))
+    }
+
     @Test fun packageDeterminesDistribution() {
         assertEquals(UpdateChannel.STABLE, UpdateChannel.forPackage("com.nikhil.niktv"))
         assertEquals(UpdateChannel.DEVELOPMENT, UpdateChannel.forPackage("com.nikhil.niktv.debug"))

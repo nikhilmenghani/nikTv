@@ -1098,8 +1098,8 @@ object AppUpdates {
 
             val packageInfo = context.packageManager.getPackageArchiveInfo(
                 temporaryApk.absolutePath,
-                0
-            ) ?: error("Downloaded file is not a valid Android APK")
+                updateArchiveSignatureFlags(Build.VERSION.SDK_INT)
+            ) ?: error("Android could not verify the downloaded APK. Download it again.")
 
             val expectedPackage = context.packageName
             val downloadedPackage = packageInfo.packageName
@@ -1117,16 +1117,7 @@ object AppUpdates {
                 PackageManager.GET_SIGNATURES
             }
             val installedInfo = context.packageManager.getPackageInfo(expectedPackage, signatureFlags)
-            val signedArchive = context.packageManager.getPackageArchiveInfo(
-                temporaryApk.absolutePath,
-                signatureFlags
-            ) ?: error("Downloaded APK signing information could not be read")
-            check(
-                installedInfo.signerCertificates().isNotEmpty() &&
-                    installedInfo.signerCertificates() == signedArchive.signerCertificates()
-            ) {
-                "APK signature mismatch. The update was not signed by the installed NikTV key."
-            }
+            verifyUpdateSigners(installedInfo.signerCertificates(), packageInfo.signerCertificates())
 
             val downloadedVersion = packageInfo.versionName.orEmpty()
 
@@ -1279,12 +1270,27 @@ internal fun resolveUpdatePackage(
     }
 }
 
+// On Android 9 and 10, getPackageArchiveInfo only collects certificates when
+// GET_SIGNATURES is present. Still require SigningInfo on API 28 and above.
 @Suppress("DEPRECATION")
-private fun android.content.pm.PackageInfo.signerCertificates(): Set<String> {
+internal fun updateArchiveSignatureFlags(sdk: Int): Int =
+    if (sdk >= Build.VERSION_CODES.P) PackageManager.GET_SIGNATURES or PackageManager.GET_SIGNING_CERTIFICATES
+    else PackageManager.GET_SIGNATURES
+
+internal fun verifyUpdateSigners(installed: Set<String>, downloaded: Set<String>) {
+    check(installed.isNotEmpty()) { "Android could not read the installed NikTV signing certificate." }
+    check(downloaded.isNotEmpty()) { "Android could not read the update signing certificate. Download the APK again." }
+    check(installed == downloaded) {
+        "APK signature mismatch. The update was not signed by the installed NikTV key."
+    }
+}
+
+@Suppress("DEPRECATION")
+internal fun android.content.pm.PackageInfo.signerCertificates(): Set<String> {
     val packageSignatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         signingInfo?.let { info ->
-            if (info.hasMultipleSigners()) info.apkContentsSigners.toList()
-            else info.signingCertificateHistory.toList()
+            if (info.hasMultipleSigners()) info.apkContentsSigners.orEmpty().toList()
+            else info.signingCertificateHistory.orEmpty().toList()
         }.orEmpty()
     } else {
         signatures.orEmpty().toList()
