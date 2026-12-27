@@ -32,11 +32,17 @@ internal fun expiredLiveSegment(hasPlayed: Boolean, dataType: Int, status: Int?)
 
 /** A removed live segment needs a fresh playlist, not retries of the same missing file. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class LiveSegmentLoadErrorPolicy(private val hasPlayed: () -> Boolean) :
-    DefaultLoadErrorHandlingPolicy() {
+internal class LiveSegmentLoadErrorPolicy : DefaultLoadErrorHandlingPolicy {
+    private val hasPlayed: () -> Boolean
+    constructor(hasPlayed: () -> Boolean) : super() { this.hasPlayed = hasPlayed }
+    constructor(minimumRetries: Int, hasPlayed: () -> Boolean) : super(minimumRetries) { this.hasPlayed = hasPlayed }
+
     override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-        val status = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-        return if (expiredLiveSegment(hasPlayed(), info.mediaLoadData.dataType, status)) C.TIME_UNSET
+        val response = info.exception as? HttpDataSource.InvalidResponseCodeException
+        val status = response?.responseCode
+        return if (status == 401 || status == 403 || status == 429 ||
+            response?.headerFields?.keys?.any { it.equals("Retry-After", ignoreCase = true) } == true ||
+            expiredLiveSegment(hasPlayed(), info.mediaLoadData.dataType, status)) C.TIME_UNSET
             else super.getRetryDelayMsFor(info)
     }
 }

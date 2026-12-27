@@ -215,6 +215,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         } else {
             tileFocus.getValue(selected.slot).requestFocus()
             maximized = false
+            controller.onGridRestored()
             controlsVisible = true
             interaction++
         }
