@@ -435,10 +435,11 @@ class MultiPlaybackDeviceTest {
             val c = requireNotNull(controller)
             await("Server is trickling bytes") { slow.get() > 0 }
             val original = requireNotNull(c.tiles.first().player)
-            await("Stalled live socket is replaced", 45_000) {
-                c.tiles.first().player !== original && ready(c, 1)
+            await("Stalled live socket reopens on the existing player", 45_000) {
+                slow.get() >= 2 && ready(c, 1)
             }
-            assertEquals(1, c.tiles.first().reconnects)
+            assertSame(original, c.tiles.first().player)
+            assertEquals(1, c.tiles.first().recovery.attempts)
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }
     }
     @Test fun liveReconnectReusesLinkThenRenewsOnlyFailedPaneAndStops() {
@@ -463,17 +464,23 @@ class MultiPlaybackDeviceTest {
                 val previous = requireNotNull(tile.player)
                 main {
                     if (attempt == 0) {
-                        // Fail only the active transport. The controller retains the good fixture URL.
-                        previous.setMediaItem(androidx.media3.common.MediaItem.fromUri("http://127.0.0.1:1/unreachable"))
+                        // Drop a single request on the same live URL, then allow the rejoin.
+                        server.missingOnce = "movie.mp4"
+                        previous.setMediaItem(requireNotNull(previous.currentMediaItem))
                         previous.prepare()
                     } else previous.seekTo(previous.duration)
                 }
                 if (attempt < 2) await("Live pane recovers $attempt") {
-                    tile.player !== previous && ready(c, 2)
+                    tile.recovery.attempts == attempt + 1 && tile.hasFrame && ready(c, 2)
                 } else await("Repeated disconnects stop with a manual retry") {
                     tile.player == null && tile.error != null && !tile.loading
                 }
                 assertEquals(if (attempt == 0) 0 else 1, calls.get())
+                if (attempt == 0) {
+                    assertSame(previous, tile.player)
+                    assertTrue(server.missing.get() >= 2)
+                }
+                if (attempt == 1) assertNotSame(previous, tile.player)
                 assertSame(healthy, c.tiles.first().player)
             }
         } } finally { main { controller?.close(); host.finish() }; scope.cancel() }

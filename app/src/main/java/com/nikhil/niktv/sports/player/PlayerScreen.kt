@@ -1916,6 +1916,7 @@ fun PlayerScreen(
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     var lastFocus = Offset.Zero
                     var lastTouch = Offset.Zero
+                    var multiTouch = false
                     var gestureStartY = 0f
                     var gestureStartValue = 0f
                     var brightnessGesture = false
@@ -1929,14 +1930,7 @@ fun PlayerScreen(
                     var pendingSingleTap: Runnable? = null
                     var queueGestureOwned = false
                     val tapSlop = 14f * resources.displayMetrics.density
-                    fun applyVideoTransform() {
-                        videoSurfaceView?.apply {
-                            scaleX = videoScale
-                            scaleY = videoScale
-                            translationX = videoOffset.x
-                            translationY = videoOffset.y
-                        }
-                    }
+                    // AndroidView.update applies the gesture and the saved resize mode together.
                     fun moveVideoBy(delta: Offset) {
                         val maxX = playerView.width * (videoScale - 1f) / 2f
                         val maxY = playerView.height * (videoScale - 1f) / 2f
@@ -1944,7 +1938,6 @@ fun PlayerScreen(
                             (videoOffset.x + delta.x).coerceIn(-maxX, maxX),
                             (videoOffset.y + delta.y).coerceIn(-maxY, maxY)
                         )
-                        applyVideoTransform()
                     }
                     val scaleDetector = ScaleGestureDetector(viewContext, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
@@ -1969,7 +1962,6 @@ fun PlayerScreen(
                             }
                             videoScale = newScale
                             lastFocus = focus
-                            applyVideoTransform()
                             return true
                         }
                     })
@@ -2095,6 +2087,7 @@ fun PlayerScreen(
                                 }
                                 dpadInteraction++
                                 watching.interact()
+                                multiTouch = false
                                 lastTouch = Offset(event.x, event.y)
                                 gestureStartX = event.x
                                 gestureStartY = event.y
@@ -2110,7 +2103,7 @@ fun PlayerScreen(
                                 gestureConsumed = false
                                 tapCandidate = true
                                 queueGestureOwned =
-                                    currentSwipeControls.channels && focusMode &&
+                                    videoScale <= 1f && currentSwipeControls.channels && focusMode &&
                                         hasPlaybackQueue &&
                                         !pictureEditorVisible &&
                                         !playerOptionsOpen &&
@@ -2130,12 +2123,15 @@ fun PlayerScreen(
                                 }
                             }
                             MotionEvent.ACTION_POINTER_DOWN -> {
-                                lastTouch = Offset(event.x, event.y)
-                                // A disabled pinch must not become a tap when the fingers lift.
+                                // Keep the pinch in control until all fingers lift. The surviving
+                                // finger may be a different pointer and must not start a pan.
+                                multiTouch = true
+                                pendingSingleTap?.let(playerView::removeCallbacks)
+                                pendingSingleTap = null
                                 tapCandidate = false
                                 gestureConsumed = true
                             }
-                            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
+                            MotionEvent.ACTION_MOVE -> if (!multiTouch && event.pointerCount == 1 && !scaleDetector.isInProgress) {
                                 val movement = Offset(event.x, event.y) - lastTouch
                                 if (movement.getDistance() > tapSlop) tapCandidate = false
                                 val queueSwipeDistance = gestureStartY - event.y

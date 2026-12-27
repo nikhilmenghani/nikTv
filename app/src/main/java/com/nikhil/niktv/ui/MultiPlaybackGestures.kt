@@ -96,7 +96,7 @@ internal fun BoxScope.MultiPlaybackGestures(
                         }
                         if (multiple) {
                             feedback.cancel()
-                            if (pinch && !reserved && event.changes.size > 1) {
+                            if (pinch && !reserved && event.changes.count { it.pressed && it.previousPressed } >= 2) {
                                 fullscreen.transform(event.calculateZoom(), event.calculatePan(), size)
                             }
                             if (event.changes.none { it.pressed }) break

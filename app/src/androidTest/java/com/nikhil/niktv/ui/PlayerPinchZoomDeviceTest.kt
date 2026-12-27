@@ -103,7 +103,7 @@ class PlayerPinchZoomDeviceTest {
         main { result = playerView(host.window.decorView)?.videoSurfaceView?.scaleX ?: 0f }
         return result
     }
-    private fun pinch(host: PlaybackFixtureHostActivity) {
+    private fun pinch(host: PlaybackFixtureHostActivity, firstUp: Int = 1) {
         ins.setInTouchMode(true)
         val bounds = Rect()
         main { requireNotNull(playerView(host.window.decorView)).getGlobalVisibleRect(bounds) }
@@ -112,11 +112,11 @@ class PlayerPinchZoomDeviceTest {
         val startSpan = bounds.width() * .18f
         val endSpan = bounds.width() * .8f
         val down = SystemClock.uptimeMillis()
-        fun event(action: Int, span: Float, count: Int = 2) {
-            val properties = Array(count) { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        fun event(action: Int, span: Float, count: Int = 2, startId: Int = 0, drift: Float = 0f) {
+            val properties = Array(count) { MotionEvent.PointerProperties().apply { id = startId + it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
             val coords = Array(count) { MotionEvent.PointerCoords().apply {
-                x = centerX + if (it == 0) -span / 2 else span / 2
-                y = centerY; pressure = 1f; size = 1f
+                x = centerX + drift + (if (properties[it].id == 0) -span / 2 else span / 2)
+                y = centerY + (span - startSpan) * .06f; pressure = 1f; size = 1f
             } }
             val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, count, properties, coords,
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
@@ -125,9 +125,24 @@ class PlayerPinchZoomDeviceTest {
         event(MotionEvent.ACTION_DOWN, startSpan, 1)
         event(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), startSpan)
         for (i in 1..10) { SystemClock.sleep(20); event(MotionEvent.ACTION_MOVE, startSpan + i * (endSpan - startSpan) / 10f) }
-        event(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), endSpan)
-        event(MotionEvent.ACTION_UP, endSpan, 1)
+        fun transform(): List<Float> {
+            var values = emptyList<Float>()
+            main {
+                val surface = requireNotNull(playerView(host.window.decorView)?.videoSurfaceView)
+                values = listOf(surface.scaleX, surface.scaleY, surface.translationX, surface.translationY)
+            }
+            return values
+        }
         ins.waitForIdleSync()
+        val held = transform()
+        event(MotionEvent.ACTION_POINTER_UP or (firstUp shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), endSpan)
+        // Real fingers lift a few frames apart. The survivor can move slightly before UP.
+        SystemClock.sleep(32)
+        event(MotionEvent.ACTION_MOVE, endSpan, 1, 1 - firstUp, 3f)
+        SystemClock.sleep(32)
+        event(MotionEvent.ACTION_UP, endSpan, 1, 1 - firstUp, 3f)
+        ins.waitForIdleSync()
+        assertEquals("Scale and position must stay fixed after finger $firstUp lifts", held, transform())
     }
     private fun checkPlayer(sports: Boolean) = fixture { host, first, second ->
         PlaybackEngineFixtureTest().FixtureServer().use { server ->
@@ -154,13 +169,21 @@ class PlayerPinchZoomDeviceTest {
             ins.waitForIdleSync()
             pinch(host)
             await("Opted-in viewer can zoom without reopening player") { scale(host) > baseline * 1.2f }
+            fun panX(): Float {
+                var value = 0f
+                main { value = requireNotNull(playerView(host.window.decorView)?.videoSurfaceView).translationX }
+                return value
+            }
+            val beforeDrag = panX()
+            host.videoTouch(.5f, .6f)
+            await("A fresh drag still positions the zoomed picture") { panX() > beforeDrag + 10f }
             main { media.value = media.value.copy(userScope = second) }
             await("Switching viewer removes pinch zoom") { !observed.get() && kotlin.math.abs(scale(host) - baseline) < .01f }
             pinch(host)
             assertEquals("Second viewer cannot inherit opt-in", baseline, scale(host), .01f)
             main { media.value = media.value.copy(userScope = first) }
             await("First viewer retains opt-in") { observed.get() }
-            ins.waitForIdleSync(); pinch(host)
+            ins.waitForIdleSync(); pinch(host, firstUp = 0)
             await("First viewer can zoom again") { scale(host) > baseline * 1.2f }
             runBlocking { PlayerGesturePreferences.setPinchToZoom(context, first, false) }
             await("Disabling resets the current gesture transform") { !observed.get() && kotlin.math.abs(scale(host) - baseline) < .01f }
