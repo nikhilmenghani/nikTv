@@ -6,6 +6,7 @@ import com.nikhil.niktv.model.*
 import com.nikhil.niktv.sports.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -175,6 +176,33 @@ class UserProfilePreferencesTest {
         assertTrue(ProfilePortalAccess.allowed(context, portal, family()))
         assertTrue(ProfilePortalAccess.allowed(context, portal.copy(name = "Renamed"), family()))
     }
+    @Test fun settingsNoticeAnAdminBlockEvenWhenStalkerWasAlreadyOff() = runBlocking {
+        val owner = family()
+        val portal = PortalProfile("Stalker", "http://example.test", "00:11:22:33:44:55")
+        val key = ProfilePortalAccess.key(portal)
+        ProfilePortalAccess.setAllowed(context, owner, key, false)
+        val changes = ProfilePortalAccess.observeSettings(context, owner).produceIn(this)
+        suspend fun next(): ProfilePortalAccess.AccessState {
+            repeat(500) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                changes.tryReceive().getOrNull()?.let { return it }
+                delay(10)
+            }
+            error("Portal permissions did not update")
+        }
+        try {
+            val before = next()
+            assertTrue(key in before.hidden && key !in before.limits)
+            val prefs = UserProfilePreferences.get(context, "profile_portal_access_v1", owner = owner)
+            assertTrue(prefs.edit().putStringSet("admin_limits", setOf(key)).commit())
+            assertEquals(before.copy(limits = setOf(key)), next())
+            ProfilePortalAccess.setAllowed(context, owner, key, true)
+            assertFalse(ProfilePortalAccess.allowed(context, portal, owner))
+            assertTrue(prefs.edit().putStringSet("admin_limits", emptySet()).commit())
+            assertEquals(before, next())
+        } finally { changes.cancel() }
+    }
+
     private val context get() = RuntimeEnvironment.getApplication()
     private val users get() = UserSyncStore.get(context)
     private fun family(account: String = "101") = UserScope(account, UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))

@@ -225,8 +225,19 @@ internal fun ModernSettingsScreen(
         small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(10.dp),
         large = RoundedCornerShape(10.dp), extraLarge = RoundedCornerShape(10.dp)
     )) {
-    val profile = state.savedProfile
     val context = LocalContext.current
+    val accessOwner = LocalViewingOwner.current
+    val portalAccess = com.nikhil.niktv.data.ProfilePortalAccess
+    val hiddenAccess = key(accessOwner) {
+        remember(accessOwner) { portalAccess.observe(context, accessOwner) }
+            .collectAsStateWithLifecycle(initialValue = null).value
+    }
+    val visibleProfiles = remember(state.profiles, hiddenAccess) {
+        hiddenAccess?.let { hidden -> state.profiles.filter { portalAccess.key(it) !in hidden } }.orEmpty()
+    }
+    val profile = remember(state.savedProfile, hiddenAccess) {
+        state.savedProfile?.takeIf { hiddenAccess != null && portalAccess.key(it) !in hiddenAccess }
+    }
     val settingsWindow = remember(context) { context.findActivity()?.window }
     DisposableEffect(settingsWindow) {
         val previousMode = settingsWindow?.attributes?.softInputMode
@@ -543,16 +554,16 @@ internal fun ModernSettingsScreen(
     var backupActivityOpen by remember { mutableStateOf(false) }
     if (backupActivityOpen) BackupActivityDialog { backupActivityOpen = false }
     var preferLocalCatalog by remember { mutableStateOf(com.nikhil.niktv.data.CatalogPreferences.preferLocal(context)) }
-    var catalogProfileId by remember(state.profiles) {
+    var catalogProfileId by remember(visibleProfiles) {
         mutableStateOf(
             com.nikhil.niktv.data.CatalogScanPreferences.selectedProfileId(context)
-                ?.takeIf { saved -> state.profiles.any { com.nikhil.niktv.data.CatalogScanPreferences.id(it) == saved } }
-                ?: state.savedProfile?.let(com.nikhil.niktv.data.CatalogScanPreferences::id)
+                ?.takeIf { saved -> visibleProfiles.any { com.nikhil.niktv.data.CatalogScanPreferences.id(it) == saved } }
+                ?: profile?.let(com.nikhil.niktv.data.CatalogScanPreferences::id)
         )
     }
-    val catalogProfile = state.profiles.firstOrNull {
+    val catalogProfile = visibleProfiles.firstOrNull {
         com.nikhil.niktv.data.CatalogScanPreferences.id(it) == catalogProfileId
-    } ?: state.savedProfile ?: state.profiles.firstOrNull()
+    } ?: profile ?: visibleProfiles.firstOrNull()
     val settingsConfiguration = LocalConfiguration.current
     val settingsIsTv = context.isTvLikeDevice(settingsConfiguration)
     val compactSettingsHeader = settingsConfiguration.usesPhoneLayout(settingsIsTv)
@@ -612,13 +623,9 @@ internal fun ModernSettingsScreen(
     val settingsImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val settingsSearchScroll = rememberLazyListState()
     val adminAccess = rememberProfileAdministration()
-    val accessOwner = LocalViewingOwner.current
-    val portalAccess = com.nikhil.niktv.data.ProfilePortalAccess
-    val hiddenAccess by remember(accessOwner) { portalAccess.observe(context, accessOwner) }
-        .collectAsStateWithLifecycle(setOf(portalAccess.TORRENTS))
-    val torrentSettings = portalAccess.TORRENTS !in hiddenAccess
-    val searchableSettings = remember(state.savedProfile != null, adminAccess, torrentSettings) {
-        settingsSearchEntries(state.savedProfile != null, BuildConfig.DEBUG).filterNot {
+    val torrentSettings = hiddenAccess != null && portalAccess.TORRENTS !in hiddenAccess
+    val searchableSettings = remember(profile != null, adminAccess, torrentSettings) {
+        settingsSearchEntries(profile != null, BuildConfig.DEBUG).filterNot {
             (!adminAccess && it.page in setOf(SettingsPage.MANAGE_PROFILES, SettingsPage.PROFILE_DETAILS)) ||
                 (!torrentSettings && it.page == SettingsPage.TORRENT_SOURCES)
         }
@@ -891,8 +898,7 @@ internal fun ModernSettingsScreen(
         if (activePage == SettingsPage.XTREAM_CONTENT) {
             Box(Modifier.weight(1f)) { XtreamContentSettings(managedViewerId, state.profiles) { managedViewerId = it } }
         }
-        if (activePage == SettingsPage.DOWNLOADS) DownloadSettings(
-            state.profiles.filter { portalAccess.key(it) !in hiddenAccess }, torrentSettings)
+        if (activePage == SettingsPage.DOWNLOADS) DownloadSettings(visibleProfiles, torrentSettings)
         if (activePage == SettingsPage.STORAGE) {
             Box(Modifier.weight(1f)) { ProfileStorageSettings(state) }
         }
@@ -1080,8 +1086,9 @@ internal fun ModernSettingsScreen(
         if (activePage in setOf(SettingsPage.CATALOG_UPDATES, SettingsPage.CATALOG_MEDIA_TYPES, SettingsPage.CATALOG_TOOLS)) {
             SettingsSection("Data and sync", page = activePage) {
                 SettingsGroupHeading("Local catalog", "Choose a portal, build its catalog and review scan progress.")
-                if (catalogProfile == null) SettingsControlRow("Configure a portal", description = "A connection is needed before building a catalog.", onClick = addProfile)
-                else CatalogProfileSettings(state.profiles, catalogProfile) { selected ->
+                if (catalogProfile == null && adminAccess) SettingsControlRow("Configure a portal", description = "A connection is needed before building a catalog.", onClick = addProfile)
+                else if (catalogProfile == null) Text("No IPTV portal available for this profile.")
+                else CatalogProfileSettings(visibleProfiles, catalogProfile) { selected ->
                     catalogProfileId = com.nikhil.niktv.data.CatalogScanPreferences.id(selected)
                 }
             }
@@ -2133,8 +2140,16 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
     val profile = profiles.firstOrNull { it.id == profileId }
     val opensDashboard = profile != null && profile.id == activeProfile?.id && openConfiguredViewer != null
     val owner = account?.let { id -> profile?.let { com.nikhil.niktv.data.UserScope(id, it.id) } }
-    val hidden by remember(owner) { com.nikhil.niktv.data.ProfilePortalAccess.observe(context, owner) }
-        .collectAsStateWithLifecycle(emptySet())
+    val access = com.nikhil.niktv.data.ProfilePortalAccess
+    val permissions = key(owner) {
+        remember(owner) { access.observeSettings(context, owner) }
+            .collectAsStateWithLifecycle(initialValue = null).value
+    }
+    if (owner != null && permissions == null) {
+        Text("Loading profile settings…", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    val hidden = permissions?.hidden.orEmpty()
     val pinchToZoom by rememberPinchToZoomEnabled(owner)
     val torrentPrefetch by remember(owner) { com.nikhil.niktv.torrent.TorrentPlaybackPreferences.observe(context, owner) }
         .collectAsStateWithLifecycle(false)
@@ -2175,8 +2190,7 @@ internal fun ViewerProfileSettings(profileId: String?, portals: List<com.nikhil.
                     if (checked && !manager.manualPullOnly.value) manager.requestManualSync()
                 } })
             SettingsDivider()
-            val access = com.nikhil.niktv.data.ProfilePortalAccess
-            val limits = remember(owner, hidden) { access.denied(context, owner) }
+            val limits = requireNotNull(permissions).limits
             val allowedSports = access.sportsSources - limits
             SettingsGroupHeading("Available portals for ${profile.name}", "Choose portals here. Use Edit profile to choose tabs within each portal.")
             choices.filter { it.key !in limits && (it.ready || ProfileAdministration.allowed(owner.accountId)) }.forEach { choice ->

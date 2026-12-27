@@ -9,6 +9,8 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -191,6 +193,45 @@ class ProfileSetupDeviceTest {
         assertEquals(ProfileParentalPolicy(), ParentalControls.policy(context, created))
         assertEquals(portal.cacheKey(), users.rememberedDestination(created)?.portalKey)
         assertEquals(setOf(choice.key), ProfileSetupStore.load(context, next.profile).selected)
+    }
+
+    @Test fun blockAlreadyHiddenPortalWhileViewerSettingsAreOpen() = account { users, watching ->
+        val xtream = portal.copy(portalType = PortalType.XTREAM, username = "test", password = "fixture")
+        val target = users.createProfile("Restricted viewer")
+        val owner = UserScope(watching.accountId, target.id)
+        val blocked = listOf(portal, xtream).map { connection ->
+            ProfileStore(context).scoped(watching).addProfile(connection)
+            ProfileSetupStore.setPortalAllowed(context, owner, connection, false)
+            ProfilePortalAccess.key(connection)
+        }.toSet()
+        val host = ins.startActivitySync(Intent(context, PlaybackFixtureHostActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as PlaybackFixtureHostActivity
+        try {
+            ins.runOnMainSync { host.setContent {
+                MaterialTheme(colorScheme = NikColors) {
+                    CompositionLocalProvider(LocalSettingsPage provides SettingsPage.VIEWER_PORTALS) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            ViewerProfileSettings(target.id, emptyList())
+                        }
+                    }
+                }
+            } }
+            await("Viewer can still enable an unblocked portal") { find("Stalker") != null && find("Xtream") != null }
+            val prefs = UserProfilePreferences.get(context, "profile_portal_access_v1", owner = owner)
+            assertTrue(prefs.edit().putStringSet("admin_limits", blocked).commit())
+            await("Blocked portals disappear without reopening Settings") {
+                find("Sports") != null && find("Stalker") == null && find("Xtream") == null
+            }
+            screenshot(host, "profile-blocked-portals")
+            click("Edit profile")
+            await("Editor ready") { find("Next") != null }
+            click("Next")
+            await("Viewer preferences ready") { find("Playback") != null && find("Safety") != null }
+            assertNull(find("Fixture"))
+            assertNull(find("Content"))
+            assertNull(find("Preferred IPTV quality"))
+            assertEquals(watching, users.selectedScope.value)
+        } finally { ins.runOnMainSync { host.finish() } }
     }
 
     @Test fun oneSwitchAssignsAndAllowsAnUnloadedProfileWithoutRemovingSharedCredentials() = account { users, watching ->

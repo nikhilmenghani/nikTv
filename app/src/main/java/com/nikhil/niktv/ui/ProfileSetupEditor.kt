@@ -111,7 +111,6 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
         mutableStateOf(initial.copy(profile = profile, editingLimits = admin, enabled = alwaysOpen || initial.enabled, selected = initial.selected - unavailable))
     }
     var step by remember { mutableIntStateOf(0) }
-    var options by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var addingPortal by remember { mutableStateOf(false) }
@@ -131,6 +130,10 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
     var pendingStepFocus by remember { mutableStateOf(false) }
     fun visible(key: String) = admin || key !in draft.adminLimits
     val readyPortals = draft.portals.filter { it.ready && visible(it.key) }
+    val showIptv = admin || readyPortals.isNotEmpty()
+    val showContent = admin || readyPortals.any { it.portal.portalType == PortalType.XTREAM }
+    val sections = if (showContent) listOf("Content", "Playback", "Safety") else listOf("Playback", "Safety")
+    var options by remember(showContent) { mutableIntStateOf(0) }
     val sportsKeys = ProfilePortalAccess.sportsSources.filter(::visible)
     val sportsDefaults = sportsKeys.filter { it == ProfilePortalAccess.SPORTS || it == ProfilePortalAccess.CRICBUZZ }
         .ifEmpty { sportsKeys.take(1) }
@@ -319,10 +322,10 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                             }
                             val preferences: @Composable () -> Unit = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ProfileSectionPicker(listOf("Content", "Playback", "Safety"), options) { options = it }
-                                    when (options) {
-                                        0 -> ProfileSetupContentOptions(draft.content) { change(draft.copy(content = it)) }
-                                        1 -> {
+                                    ProfileSectionPicker(sections, options) { options = it }
+                                    when (sections[options]) {
+                                        "Content" -> ProfileSetupContentOptions(draft.content) { change(draft.copy(content = it)) }
+                                        "Playback" -> {
                                             if (ProfilePortalAccess.TORRENTS in draft.selected) SettingsControlRow("Prefetch next torrent episode", checked = draft.torrentPrefetchNext,
                                                 description = "Prepare the next episode in the background while protecting current playback.",
                                                 onToggle = { change(draft.copy(torrentPrefetchNext = it)) })
@@ -331,14 +334,14 @@ private fun ProfileSetupFormContent(initial: ProfileSetupDraft, onDismiss: () ->
                                             PlayerSwipeSettings(draft.swipeControls) { gesture, enabled ->
                                                 change(draft.copy(swipeControls = draft.swipeControls.with(gesture, enabled)))
                                             }
-                                            SettingsPickerRow("Preferred IPTV quality", listOf(0 to "Best available", 2160 to "Up to 4K", 1080 to "Up to 1080p", 720 to "Up to 720p", 480 to "Up to 480p"),
+                                            if (showIptv) SettingsPickerRow("Preferred IPTV quality", listOf(0 to "Best available", 2160 to "Up to 4K", 1080 to "Up to 1080p", 720 to "Up to 720p", 480 to "Up to 480p"),
                                                 draft.quality, { change(draft.copy(quality = it)) }, "Used when the provider offers multiple playback qualities.")
                                         }
                                         else -> {
                                             fun authorize(next: ProfileParentalPolicy) { pendingSafety = next; pin = ""; pinError = null }
                                             SettingsControlRow("Protect sensitive content", checked = draft.parental.protectionEnabled,
                                                 onToggle = { authorize(draft.parental.copy(protectionEnabled = it)) })
-                                            SettingsControlRow("Show sensitive IPTV categories", checked = draft.parental.showSensitiveIptv,
+                                            if (showIptv) SettingsControlRow("Show sensitive IPTV categories", checked = draft.parental.showSensitiveIptv,
                                                 onToggle = { authorize(draft.parental.copy(showSensitiveIptv = it)) })
                                             SettingsPickerRow("Lock again after", ParentalControls.relockOptions, draft.parental.relockMinutes,
                                                 { authorize(draft.parental.copy(relockMinutes = it)) })

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
@@ -60,15 +61,26 @@ internal object ProfilePortalAccess {
     }
     fun allowed(context: Context, portal: PortalProfile, owner: UserScope? = UserSyncStore.get(context).selectedScope.value) =
         key(portal) !in hidden(context, owner)
-    fun observe(context: Context, owner: UserScope?) = callbackFlow {
-        if (owner == null) { trySend(setOf(TORRENTS, FLIXQUEST_LIVE)); close(); return@callbackFlow }
+    // An admin can block an already switched-off portal. Its effective visibility
+    // stays the same, but Settings must remove the switch immediately.
+    data class AccessState(val limits: Set<String>, val hidden: Set<String>)
+
+    fun observeSettings(context: Context, owner: UserScope?) = callbackFlow {
+        if (owner == null) { trySend(AccessState(emptySet(), setOf(TORRENTS, FLIXQUEST_LIVE))); close(); return@callbackFlow }
         UserProfilePreferences.warm(context, owner)
         val prefs = preferences(context, owner)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(hidden(context, owner)) }
+        fun publish() {
+            val limits = denied(context, owner)
+            trySend(AccessState(limits, effective(viewerHidden(context, owner), limits, userTabs(context, owner))))
+        }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> publish() }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        trySend(hidden(context, owner))
+        publish()
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged()
+
+    fun observe(context: Context, owner: UserScope?) =
+        observeSettings(context, owner).map { it.hidden }.distinctUntilChanged()
     suspend fun setAllowed(context: Context, owner: UserScope, key: String, allowed: Boolean) = withContext(Dispatchers.IO) {
         UserProfilePreferences.warm(context, owner)
         edits.lock()
