@@ -230,6 +230,16 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
             TorrentOfflineLibrary.metadata(context, owner, media)?.fileName else null
     }
     val name = (file?.fileName ?: storedName)?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }
+    var confirmDeletion by remember(owner, request, media?.downloadId) { mutableStateOf(false) }
+    if (confirmDeletion) {
+        DeleteDownloadDialog(row.label, name,
+            onDismiss = { confirmDeletion = false; more.requestFocus() },
+            onConfirm = {
+                confirmDeletion = false
+                restore()
+                if (media != null) model.removeDownload(media) else file?.let(model::removeFileDownload)
+            })
+    }
     val tags = remember(name) { transferTags(name.orEmpty()) }
     val title = if (name != null && row.label == name) name.substringBeforeLast('.').replace('.', ' ').replace('_', ' ')
         else row.label
@@ -296,8 +306,7 @@ internal fun groupedTransfers(rows: List<TransferRow>, expanded: List<String>): 
                         TileSheetAction("Redownload", Icons.Default.Refresh) { close(); redownload(media) }
                     TileSheetAction("Delete download", Icons.Default.Delete) {
                         options = false
-                        restore()
-                        if (media != null) model.removeDownload(media) else file?.let(model::removeFileDownload)
+                        confirmDeletion = true
                     }
                 }
             }

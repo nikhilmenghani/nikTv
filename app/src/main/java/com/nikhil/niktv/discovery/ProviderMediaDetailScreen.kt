@@ -636,6 +636,10 @@ internal fun ProviderMovieDetailDialog(app: NikTvState, selected: ProviderMovieD
     openTmdbMovie: (TrendingMovie) -> Unit, openTmdbSeries: (TrendingSeries) -> Unit) {
     val requester = remember(selected.item.id) { FocusRequester() }
     val saved = FavoriteItem(FavoriteKind.MOVIE, selected.item, profileKey = selected.profile)
+    val downloadEntry = app.offlineDownloads.firstOrNull {
+        it.profileKey == selected.profile && it.catalogType == CatalogType.MOVIES && it.media.id == selected.item.id
+    }
+    var confirmDeletion by remember(downloadEntry) { mutableStateOf(false) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         StableTileFocusViewport {
             LazyColumn(Modifier.fillMaxSize().background(Color(0xFF090B10)).safeDrawingPadding()) {
@@ -644,13 +648,18 @@ internal fun ProviderMovieDetailDialog(app: NikTvState, selected: ProviderMovieD
                         favorite = { favorite(saved) }, isFavorite = app.favorites.any { it.key == saved.key },
                         openTmdbMovie = { close(); openTmdbMovie(it) }, openTmdbSeries = { close(); openTmdbSeries(it) }, playRequester = requester,
                         tools = {
-                            if (app.offlineDownloads.any { it.catalogType == CatalogType.MOVIES && it.media.id == selected.item.id })
-                                DiscoveryAction("Remove download", Icons.Default.Delete) { removeDownload(selected.item, CatalogType.MOVIES) }
+                            if (downloadEntry != null)
+                                DiscoveryAction("Remove download", Icons.Default.Delete) { confirmDeletion = true }
                             else DiscoveryAction("Download", Icons.Default.Download) { download(selected.item, CatalogType.MOVIES, null) }
                         })
                 }
             }
         }
+        if (confirmDeletion) DeleteDownloadDialog(
+            name = selected.item.title,
+            onDismiss = { confirmDeletion = false },
+            onConfirm = { confirmDeletion = false; removeDownload(selected.item, CatalogType.MOVIES) }
+        )
         LaunchedEffect(selected.item.id) { repeat(12) { withFrameNanos { }; if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect } }
     }
 }

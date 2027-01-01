@@ -136,17 +136,16 @@ internal fun ProfileStorageSettings(state: NikTvState, initialProfileId: String?
         }
     }
     pending?.let { action ->
-        val cancel = remember { FocusRequester() }
-        AlertDialog(onDismissRequest = { pending = null }, modifier = Modifier.initialFocusEntry(cancel),
-            containerColor = SettingsSurface, shape = RoundedCornerShape(12.dp),
-            title = { Text(action.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = { Text(if (action.sharedKind == "update-apks")
+        NikTvConfirmationDialog(
+            title = action.title,
+            message = if (action.sharedKind == "update-apks")
                 "Remove this app's cached update installers. You can download an update again. Finish or cancel an active update first."
                 else if (action.sharedKind != null)
                 "This clears shared cache for every profile. Cached artwork and subtitles can be fetched again. Clearing legacy video cache can remove older offline copies."
-                else "Only the selected files for ${action.profileName} on this device will be removed. Active streams are kept. Your watch history and saved list remain available.") },
-            dismissButton = { NikTvTextActionButton(onClick = { pending = null }, modifier = Modifier.focusRequester(cancel)) { Text("Cancel") } },
-            confirmButton = { NikTvPrimaryActionButton(onClick = {
+                else "Only the selected files for ${action.profileName} on this device will be removed. Active streams are kept. Your watch history and saved list remain available.",
+            confirmLabel = "Clear",
+            onDismiss = { pending = null },
+            onConfirm = {
                 val captured = action.owner
                 pending = null
                 clearing = true
@@ -169,7 +168,8 @@ internal fun ProfileStorageSettings(state: NikTvState, initialProfileId: String?
                         revision++
                     }
                 }
-            }) { Text("Clear") } })
+            }
+        )
     }
 }
 

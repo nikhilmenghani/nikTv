@@ -1571,11 +1571,9 @@ internal fun ModernEpisodeCard(
             )
         }
     }
-    if (confirmRemoval) AlertDialog(
-        onDismissRequest = { confirmRemoval = false },
-        title = { Text(if (offlineStatus == OfflineDownloadStatus.COMPLETE) "Delete download?" else "Cancel download?") },
-        text = { Text("Remove “${episode.displayTitle(series)}” from offline downloads?") },
-        dismissButton = { NikTvTextActionButton(onClick = { confirmRemoval = false }) { Text("Keep") } },
-        confirmButton = { NikTvPrimaryActionButton(onClick = { confirmRemoval = false; onRemoveDownload?.invoke() }) { Text("Remove") } }
+    if (confirmRemoval) DeleteDownloadDialog(
+        name = episode.displayTitle(series),
+        onDismiss = { confirmRemoval = false },
+        onConfirm = { confirmRemoval = false; onRemoveDownload?.invoke() }
     )
 }

@@ -465,7 +465,9 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
     ApplyUiOrientation(orientationMode, playingVideo = state.nowPlaying != null)
     ApplyAppBrightness()
 
-    var confirmPlayerDownloadRemoval by remember { mutableStateOf(false) }
+    var pendingPlayerDeletion by remember(state.nowPlaying?.playbackAttemptId, LocalViewingOwner.current) {
+        mutableStateOf<OfflineMediaDownload?>(null)
+    }
     val pendingUpdate by AppUpdates.pendingUpdate.collectAsStateWithLifecycle()
     val updateDownloadState by AppUpdates.downloadState.collectAsStateWithLifecycle()
     val deviceEnforcement by AppUpdates.updateEnforcementEnabled.collectAsStateWithLifecycle()
@@ -626,12 +628,12 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     alternateSourceChooserOpen = state.alternateSources?.minimized == false || state.portalQualityPicker != null,
                     onPlaybackIntentChanged = { vm.setPlaybackIntent(playback.playbackAttemptId, it) },
                     onDownload = {
-                        val present = state.offlineDownloads.any { download ->
+                        val existing = state.offlineDownloads.firstOrNull { download ->
                             playerOfflineEntryMatches(download, playback) &&
                                 downloadInfos[download.key]?.status !in
                                     setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)
                         }
-                        if (present) confirmPlayerDownloadRemoval = true else vm.downloadNowPlaying()
+                        if (existing != null) pendingPlayerDeletion = existing else vm.downloadNowPlaying()
                     },
                     offlineDownloadPresent = state.offlineDownloads.any { download ->
                         playerOfflineEntryMatches(download, playback) &&
@@ -841,13 +843,11 @@ private fun NikTvAppContent(vm: NikTvViewModel, checkingForRequiredUpdate: Boole
                     refresh = { vm.refreshProviderCategories(state.categoryManagerType) }
                 )
             }
-            if (confirmPlayerDownloadRemoval) {
-                AlertDialog(
-                    onDismissRequest = { confirmPlayerDownloadRemoval = false },
-                    title = { Text("Remove offline download?") },
-                    text = { Text("Cancel or delete “${state.nowPlaying?.media?.title.orEmpty()}” from offline downloads?") },
-                    dismissButton = { NikTvTextActionButton(onClick = { confirmPlayerDownloadRemoval = false }) { Text("Keep") } },
-                    confirmButton = { NikTvPrimaryActionButton(onClick = { confirmPlayerDownloadRemoval = false; vm.downloadNowPlaying() }) { Text("Remove") } }
+            pendingPlayerDeletion?.let { entry ->
+                DeleteDownloadDialog(
+                    name = entry.media.title,
+                    onDismiss = { pendingPlayerDeletion = null },
+                    onConfirm = { pendingPlayerDeletion = null; vm.removeOfflineEntry(entry) }
                 )
             }
             if (state.feedRefreshing) {

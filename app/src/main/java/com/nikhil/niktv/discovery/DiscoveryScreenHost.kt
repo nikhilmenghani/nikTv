@@ -247,7 +247,6 @@ internal fun DiscoveryScreenHost(
     var phoneDetailOpen by remember(state.savedProfile?.cacheKey()) { mutableStateOf(false) }
     val phoneExit = usesDiscoveryPhoneLayout(configuration.smallestScreenWidthDp, isTv)
     var exitConfirmationOpen by rememberSaveable(phoneExit) { mutableStateOf(false) }
-    val exitFocusRequester = remember { FocusRequester() }
     val modernSectionOpen =
         (state.modernTmdbSection != null || state.modernIptvCategory != null)
     val openTrial = com.nikhil.niktv.discovery.LocalOpenDiscovery.current
@@ -833,36 +832,14 @@ internal fun DiscoveryScreenHost(
             openTmdbMovie = openTrendingMovie, openTmdbSeries = openTrendingSeries)
     }
     if (!phoneExit && exitConfirmationOpen) {
-        AlertDialog(
-            modifier = Modifier.initialFocusEntry(exitFocusRequester),
-            onDismissRequest = { exitConfirmationOpen = false },
-            icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = Color(0xFFE50914)) },
-            title = { Text("Exit NikTV?") },
-            text = { Text("Are you sure you want to close the app?") },
-            confirmButton = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NikTvSecondaryActionButton(
-                        onClick = { exitConfirmationOpen = false },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Cancel", style = MaterialTheme.typography.labelLarge)
-                    }
-                    NikTvPrimaryActionButton(
-                        onClick = { activity?.finishAffinity() },
-                        modifier = Modifier.weight(1f).focusRequester(exitFocusRequester)
-                    ) {
-                        Text("Exit", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = Color(0xFF181818),
-            titleContentColor = Color.White,
-            textContentColor = Color.LightGray
+        NikTvConfirmationDialog(
+            title = "Exit NikTV?",
+            message = "Are you sure you want to close the app?",
+            icon = Icons.AutoMirrored.Filled.ExitToApp,
+            confirmLabel = "Exit",
+            focusConfirm = true,
+            onDismiss = { exitConfirmationOpen = false },
+            onConfirm = { activity?.finishAffinity() }
         )
     }
 }

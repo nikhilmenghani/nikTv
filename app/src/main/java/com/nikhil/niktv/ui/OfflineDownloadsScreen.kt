@@ -233,8 +233,8 @@ internal fun OfflineDownloadsScreen(
     val entryFocusRequester = remember(libraryKey) { FocusRequester() }
     var entryFocusComplete by rememberSaveable(libraryKey) { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    var pendingRemoval by remember { mutableStateOf<OfflineMediaDownload?>(null) }
-    var pendingRecordingRemoval by remember { mutableStateOf<RecordedLiveTvMedia?>(null) }
+    var pendingRemoval by remember(libraryKey) { mutableStateOf<OfflineMediaDownload?>(null) }
+    var pendingRecordingRemoval by remember(libraryKey) { mutableStateOf<RecordedLiveTvMedia?>(null) }
     var recordings by remember { mutableStateOf<List<RecordedLiveTvMedia>>(emptyList()) }
     var recordingsLoaded by remember { mutableStateOf(false) }
     val liveRecording by LiveTvRecorder.state.collectAsState()
@@ -470,16 +470,14 @@ internal fun OfflineDownloadsScreen(
     }
     pendingSeriesDeletion?.let { job ->
         val deleting = job.id in busySeriesJobs
-        val keepFocus = remember(job.id) { FocusRequester() }
-        AlertDialog(onDismissRequest = { if (!deleting) pendingSeriesDeletion = null },
-            modifier = Modifier.initialFocusEntry(keepFocus),
-            shape = RoundedCornerShape(24.dp), containerColor = Color(0xFF1D222D),
-            titleContentColor = Color.White, textContentColor = Color(0xFFBDC3CF),
-            title = { Text("Delete series downloads?") },
-            text = { Text("Delete the downloaded episodes and partial files for “${job.title}” from this device? This also removes its download queue.") },
-            dismissButton = { NikTvSecondaryActionButton(onClick = { if (!deleting) pendingSeriesDeletion = null },
-                modifier = Modifier.widthIn(min = 112.dp).focusRequester(keepFocus)) { Text("Keep files") } },
-            confirmButton = { NikTvPrimaryActionButton(onClick = {
+        NikTvConfirmationDialog(
+            title = "Delete series downloads?",
+            message = "Delete the downloaded episodes and partial files for “${job.title}” from this device? This also removes its download queue.",
+            cancelLabel = "Keep files",
+            confirmLabel = if (deleting) "Deleting…" else "Delete files",
+            busy = deleting,
+            onDismiss = { pendingSeriesDeletion = null },
+            onConfirm = {
                 changeSeriesJob(job, afterSuccess = {
                     // Keep the confirmation's window until the removed card is
                     // gone, then restore a surviving target before dismissal.
@@ -502,7 +500,8 @@ internal fun OfflineDownloadsScreen(
                     }
                     pendingSeriesDeletion = null
                 }) { SeriesDownloadJobs.delete(context, job.id, job.owner) }
-            }, modifier = Modifier.widthIn(min = 112.dp)) { Text(if (deleting) "Deleting…" else "Delete files") } })
+            }
+        )
     }
     if (importingRecordings && owner != null) AlertDialog(
         onDismissRequest = { importingRecordings = false }, title = { Text("Import device recordings?") },
@@ -518,48 +517,23 @@ internal fun OfflineDownloadsScreen(
         dismissButton = { NikTvTextActionButton(onClick = { importingRecordings = false }) { Text("Cancel") } })
 
     pendingRemoval?.let { entry ->
-        AlertDialog(
-            onDismissRequest = { pendingRemoval = null },
-            title = { Text(if (observedOfflineDownloadInfo(entry)?.status == OfflineDownloadStatus.COMPLETE) "Delete download?" else "Cancel download?") },
-            text = { Text("Remove “${entry.media.title}” from offline downloads?") },
-            dismissButton = { NikTvTextActionButton(onClick = { pendingRemoval = null }) { Text("Keep") } },
-            confirmButton = { NikTvPrimaryActionButton(onClick = { remove(entry); pendingRemoval = null }) { Text("Remove") } }
+        DeleteDownloadDialog(
+            name = entry.media.title,
+            onDismiss = { pendingRemoval = null },
+            onConfirm = { pendingRemoval = null; remove(entry) }
         )
     }
     pendingRecordingRemoval?.let { recording ->
-        AlertDialog(
-            onDismissRequest = { pendingRecordingRemoval = null },
-            title = { Text("Delete recording?") },
-            text = { Text("Remove “${recording.title}” from this device?") },
-            confirmButton = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NikTvSecondaryActionButton(
-                        onClick = { pendingRecordingRemoval = null },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Keep", style = MaterialTheme.typography.labelLarge)
-                    }
-                    NikTvPrimaryActionButton(
-                        onClick = {
-                            LiveTvRecorder.delete(context, recording)
-                            recordings = recordings.filterNot { it.uri == recording.uri }
-                            storageRevision++
-                            pendingRecordingRemoval = null
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Delete", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = Color(0xFF181818),
-            titleContentColor = Color.White,
-            textContentColor = Color.LightGray
+        NikTvConfirmationDialog(
+            title = "Delete recording?",
+            message = "Remove “${recording.title}” from this device?",
+            onDismiss = { pendingRecordingRemoval = null },
+            onConfirm = {
+                pendingRecordingRemoval = null
+                LiveTvRecorder.delete(context, recording)
+                recordings = recordings.filterNot { it.uri == recording.uri }
+                storageRevision++
+            }
         )
     }
 }

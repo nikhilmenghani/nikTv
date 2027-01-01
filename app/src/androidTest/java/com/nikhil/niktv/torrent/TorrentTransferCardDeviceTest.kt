@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nikhil.niktv.data.*
 import com.nikhil.niktv.discovery.DiscoveryCard
@@ -98,7 +99,7 @@ class TorrentTransferCardDeviceTest {
         val files = listOf(fileName, secondName, "Example Movie (2026) 720p HDCAM - x264.mkv")
         val downloads = runBlocking {
             files.mapIndexed { index, name ->
-                TorrentOfflineLibrary.register(context, owner, OfflineDownloadHandle(TorrentOfflineDownloads.PREFIX + "transfer-ui-$index"),
+                TorrentOfflineLibrary.register(context, owner, OfflineDownloadHandle(TorrentOfflineDownloads.PREFIX + java.util.UUID.randomUUID()),
                     DiscoveryCard(99001, false, "Example Movie",
                         poster = "android.resource://${context.packageName}/${com.nikhil.niktv.R.drawable.niktv_logo_foreground}"),
                     null, TorrentVideoFile(0, name, 4500000000L), null, torrentVariant = "fixture-$index")
@@ -118,6 +119,7 @@ class TorrentTransferCardDeviceTest {
                 val model = TorrentPortalViewModel(host.application) { _, _, _, _ -> error("Offline fixture") }
                 store.put("downloads", model)
                 model.viewModelScope.coroutineContext.cancelChildren()
+                model.javaClass.getDeclaredField("owner").apply { isAccessible = true }.set(model, owner)
                 @Suppress("UNCHECKED_CAST")
                 val state = model.javaClass.getDeclaredField("mutable").apply { isAccessible = true }
                     .get(model) as MutableStateFlow<TorrentPortalState>
@@ -161,6 +163,23 @@ class TorrentTransferCardDeviceTest {
             assertTrue(peers.bottom <= bounds("Delete download").top)
             ins.waitForIdleSync()
             NavigationAuditEvidence.capture("compact-options")
+            fun storedIds() = runBlocking { ProfileStore(context).scoped(owner).offlineDownloads.first().map { it.requestId }.toSet() }
+            val originalIds = downloads.map { it.requestId }.toSet()
+            fun checkConfirmation(file: String) {
+                select("Delete download")
+                awaitNode("Delete download?")
+                awaitNode("Delete “Example Movie” from this device?")
+                awaitNode(file)
+                assertTrue("Cancel should receive initial focus", focusable("Cancel").isFocused)
+                val cancel = Rect().also { focusable("Cancel").getBoundsInScreen(it) }
+                val delete = Rect().also { focusable("Delete").getBoundsInScreen(it) }
+                NavigationAuditEvidence.capture(if (file == fileName) "delete-download-long" else "delete-download-cancel")
+                assertEquals(cancel.top, delete.top)
+                assertEquals(cancel.bottom, delete.bottom)
+                assertEquals(cancel.width().toDouble(), delete.width().toDouble(), 1.0)
+                assertEquals(originalIds, storedIds())
+            }
+            checkConfirmation(fileName)
             ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             awaitNode("All 3")
             SystemClock.sleep(350)
@@ -174,8 +193,26 @@ class TorrentTransferCardDeviceTest {
             select("Download options")
             awaitNode(secondName)
             awaitNode("Share")
-            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            checkConfirmation(secondName)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             awaitNode("Play")
+            assertEquals(originalIds, storedIds())
+            select("Download options")
+            checkConfirmation(secondName)
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            SystemClock.sleep(250)
+            assertTrue(focusable("Delete").isFocused)
+            NavigationAuditEvidence.capture("delete-download-confirm")
+            ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            awaitNode("Play")
+            val expected = originalIds - downloads[1].requestId
+            runBlocking {
+                kotlinx.coroutines.withTimeout(5_000) {
+                    ProfileStore(context).scoped(owner).offlineDownloads.first { rows ->
+                        rows.map { it.requestId }.toSet() == expected
+                    }
+                }
+            }
         } finally {
             ins.runOnMainSync { store.clear(); host.finish() }
             runBlocking { ProfileStore(context).removeOfflineDownloads(downloads, owner) }

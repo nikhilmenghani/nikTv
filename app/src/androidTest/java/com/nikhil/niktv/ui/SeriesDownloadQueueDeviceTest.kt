@@ -175,11 +175,12 @@ class SeriesDownloadQueueDeviceTest {
                     key(KeyEvent.KEYCODE_DPAD_RIGHT)
                     await("Right reaches retained-file Details") { action("Details")?.isFocused == true }
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
-                    await("Details uses Close as its safe initial action") { action("Close")?.isFocused == true }
-                    key(KeyEvent.KEYCODE_DPAD_LEFT)
+                    await("Details uses Close as its safe initial action") { focused("Close") }
+                    key(KeyEvent.KEYCODE_DPAD_DOWN)
                     await("Delete series downloads is reachable from Close") { action("Delete series downloads")?.isFocused == true }
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Destructive confirmation defaults to keeping files") { action("Keep files")?.isFocused == true }
+                    SystemClock.sleep(300)
                     NavigationAuditEvidence.capture("offline-series-delete-confirmation-$wide")
                     key(KeyEvent.KEYCODE_DPAD_CENTER)
                     await("Keeping files returns to the retained queue") { action("Resume") != null && action("Details") != null }
