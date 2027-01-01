@@ -31,11 +31,28 @@ class MovieBoxPlaybackDeviceTest {
             "avengers" -> listOf(AlternateSourceTarget("The Avengers", false, 24428, 2012, provider = AlternateSourceProvider.MOVIEBOX))
             "ramayana" -> listOf(AlternateSourceTarget("Ramayana: Rise of a Legend", false, year = 2026, provider = AlternateSourceProvider.MOVIEBOX))
             "friends" -> listOf(AlternateSourceTarget("Friends", true, 1668, 1994, 5, 10, AlternateSourceProvider.MOVIEBOX))
+            "falcon" -> {
+                val episode = InstrumentationRegistry.getArguments().getString("movieBoxEpisode", "1").toInt()
+                require(episode in 1..6) { "Choose an episode from season 1 (1–6)." }
+                listOf(AlternateSourceTarget("The Falcon and the Winter Soldier", true, 88396, 2021, 1, episode,
+                    AlternateSourceProvider.MOVIEBOX))
+            }
             else -> listOf(AlternateSourceTarget("Inception", false, 27205, 2010, provider = AlternateSourceProvider.MOVIEBOX),
                 AlternateSourceTarget("Breaking Bad", true, 1396, 2008, 1, 1, AlternateSourceProvider.MOVIEBOX))
         }
+        val catalogue = InstrumentationRegistry.getArguments().getString("movieBoxPath") == "catalogue"
         for (target in targets) {
-            val stream = resolver.resolve(target).maxByOrNull { it.height ?: 0 }
+            val selected = if (catalogue) {
+                // Exercise the same title search and selected-reference path as the tile menu.
+                val item = resolver.movieBoxTitles(target.title, target.series)
+                    .firstOrNull { it.title.equals(target.title, ignoreCase = true) && it.year == target.year }
+                    ?: error("No exact catalogue result for ${target.title} (${target.year})")
+                target.copy(movieBoxSelection = item)
+            } else target
+            val streams = resolver.resolve(selected)
+            android.util.Log.i("NikTvMovieBoxSmoke", "MOVIEBOX_OPTIONS title=${target.title} " +
+                streams.joinToString { "${it.format} ${it.height ?: 0}p" })
+            val stream = streams.maxByOrNull { it.height ?: 0 }
             assertNotNull("No MovieBox stream for ${target.title}", stream)
             val chosen = stream!!
             val error = AtomicReference<String?>(null)
@@ -80,6 +97,10 @@ class MovieBoxPlaybackDeviceTest {
                 await("Could not render beyond preview duration") { player.currentPosition >= 60_000 &&
                     (player.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > previousFrames }
                 instrumentation.runOnMainSync {
+                    val heights = player.currentTracks.groups.flatMap { group ->
+                        (0 until group.length).map { group.getTrackFormat(it).height }.filter { it > 0 }
+                    }.distinct().sorted()
+                    android.util.Log.i("NikTvMovieBoxSmoke", "MOVIEBOX_TRACKS format=${chosen.format} reported=${chosen.height} heights=$heights decoded=${player.videoSize.height}")
                     android.util.Log.i("NikTvMovieBoxSmoke", "MOVIEBOX_SMOKE title=${target.title} season=${target.season ?: 0} episode=${target.episode ?: 0} durationMs=${player.duration} positionMs=${player.currentPosition} height=${player.videoFormat?.height} renderedFrames=${player.videoDecoderCounters?.renderedOutputBufferCount}")
                 }
             } finally {

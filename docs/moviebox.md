@@ -2,7 +2,13 @@
 
 MovieBox uses the existing playback-source picker, progress indicators, quality ordering and preferred-source handling for subsequent episodes. It is one provider with five internal API mirror hosts, rather than five independently searchable sources.
 
-The adapter searches the public catalogue for a matching title/type/year and resolves its MovieBox subject ID. Series season records can share that ID; the native resource request and returned rows must match the requested season and episode. A signed guest session then requests resolution-specific resources. Direct MP4 links are checked with a small byte-range request; signed DASH manifests provide a fallback. API credentials never become media request headers. Unsupported protected manifests, previews, upgrade notices, ambiguous titles and unrelated episodes are rejected. Time, request, response-size and cancellation limits come from the shared alternate-source resolver.
+The adapter searches the public catalogue for a matching title, type and year and resolves its MovieBox subject ID. Series season records can share that ID. The resource request and returned rows must match the requested season and episode. A guest session requests resolution-specific resources. API credentials never become media request headers. The resolver rejects protected manifests, previews, upgrade notices, ambiguous titles and unrelated episodes.
+
+MovieBox can return a 480p file for a 1080p request and advertise other resolutions separately in `collectionResolutions`. Those entries describe a collection, so individual episodes can differ. NikTV checks up to two higher guest-accessible resolutions in descending order, reusing the session and exact episode parameters. If the requested episode has a 1080p entry but every matching 1080p link is blank, NikTV checks just the best advertised lower tier before playback discovery. An explicitly preferred higher resolution still gets checked first when advertised. Each page must match the selected title and each file must match the episode. All pages share a limit of four small MP4 byte-range checks. Only verified files appear in Quality.
+
+If the best direct file is below 1080p or a higher preferred resolution, NikTV allows up to four seconds to check the playback response for better MP4 and DASH options. If the resource list has no playable file, playback discovery uses the remaining shared lookup budget. Full-length MP4 candidates must identify a single resolution and pass the same byte-range check, sharing the four-probe limit with resource files. Short upgrade clips are excluded.
+
+For DASH, NikTV honors the manifest URL supplied for the authorized CDN folder, including filenames such as `index_web.mpd`. When the URL is absent, the default is `index.mpd` in that folder. A higher video height in the manifest puts that stream first while retaining the direct choices. An unavailable, protected or lower-quality adaptive stream leaves the verified files intact. These checks cannot provide a resolution that the provider withholds.
 
 When the public website catalogue omits the requested title, the adapter searches the signed guest catalogue once on the first configured API host. The same strict title/type/year checks apply, and the guest session is reused for playback resources rather than logging in again. This fixes The Avengers (2012), which the website search omitted despite its availability in the guest catalogue.
 
@@ -11,6 +17,12 @@ Recognized trailing quality annotations such as `[CAM]`, `[WEB-DL]` and `[1080p]
 Source options → Search MovieBox opens a catalogue sheet with artwork, year and media type. Searches run on explicit submission, not typing. Choosing a title stores its MovieBox reference for this viewer/portal/library title; subsequent episodes request that reference directly with their exact season/episode, without repeating the title search. Reset this tile clears the stored reference and source caches, including the active player's reference for subsequent requests, while retaining watch progress and My List. Only catalogue metadata is retained: poster URLs, guest tokens and playback links are excluded from the persisted reference.
 
 The important compatibility header is `X-Client-Build`, included both separately and in `X-Client-Info`. Omitting it can produce HTTP 200 and plausible movie metadata while every stream points to the same 23-second **app-update notice**. This is not evidence that guest playback is limited to a preview. The implemented guest flow does not send `isVip=true`, rewrite membership responses or use an existing account token.
+
+## Native playback quality
+
+Quality in NikTV lists playable streams returned for this title and episode. A collection may advertise HD even when the guest response supplies no HD file and its DASH manifest contains only a 480p track. A metadata label alone cannot enable higher resolution.
+
+MovieBox playback stays inside NikTV. The picker requires no separate MovieBox app.
 
 ## GitHub provisioning
 
@@ -33,6 +45,8 @@ Builds without remote configuration or a debug fallback omit MovieBox from the p
 Fixture tests cover request signing (including UTF-8 body lengths and canonical queries), identity, episode selection, quality ordering, upgrade-notice rejection, DASH cookie propagation, protected manifests and mirror/redirect behavior. They do not contact providers.
 
 `MovieBoxPlaybackDeviceTest` is an explicitly opted-in functional provider check (`movieBoxSmoke=true`). It resolves Inception (2010) and Breaking Bad S1E1 through the production resolver, renders native video with Media3, verifies full duration and renders after a seek beyond 60 seconds. It never clears profiles, touches watch history or changes preferred players. Do not run it as part of release/deployment validation.
+
+Set `movieBoxPath=catalogue` alongside that opt-in to exercise Search MovieBox and select the exact title and year before resolving playback. Compare the available formats and heights in `MOVIEBOX_OPTIONS` with the decoded video height in `MOVIEBOX_SMOKE`. An adaptive stream can play below its maximum resolution.
 
 Verified on Samsung SM-S948W on 2026-12-06: all eight fixture tests passed; the opted-in device check passed for both titles with decoded video, duration over 50 minutes, and additional rendered frames after seeking to 60 seconds. The isolated debug APK was installed with app data preserved. Device verification covered direct MP4 playback; DASH cookie/manifest handling has fixture coverage and a successful full-length live manifest probe.
 

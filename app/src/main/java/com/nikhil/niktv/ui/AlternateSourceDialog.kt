@@ -155,12 +155,9 @@ internal fun AlternateSourceDialog(state: AlternateSourcePickerState, close: () 
     searchMovieBox: (String) -> Unit = {},
     chooseMovieBox: (com.nikhil.niktv.data.MovieBoxCatalogueItem) -> Unit = {}, closeMovieBox: () -> Unit = {},
     reset: (() -> Unit)? = null) {
-    val movieBoxReturn = remember { FocusRequester() }
     CompactAlternateSourceSheet(state, close, search, play, prefer, chooseManually, downloadTorrents, select, reopen, pauseSearch, cancelSearch,
-        reset, movieBoxReturn)
-    state.movieBoxCatalogue?.let { MovieBoxCatalogueSheet(it, {
-        runCatching { movieBoxReturn.requestFocus() }; closeMovieBox()
-    }, searchMovieBox, chooseMovieBox) }
+        reset)
+    state.movieBoxCatalogue?.let { MovieBoxCatalogueSheet(it, closeMovieBox, searchMovieBox, chooseMovieBox) }
 }
 
 @Composable

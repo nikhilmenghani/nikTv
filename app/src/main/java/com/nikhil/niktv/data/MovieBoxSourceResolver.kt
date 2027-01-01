@@ -57,56 +57,63 @@ internal class MovieBoxSourceResolver(
                 val token = match.token?.takeIf { host == match.host } ?: guestToken(host)
                 val season = if (target.series) target.season!! else 0
                 val episode = if (target.series) target.episode!! else 0
-                val listing = api(host, "/wefeed-mobile-bff/subject-api/resource/v2", token, query = listOf(
-                    "subjectId" to subject, "page" to "1", "perPage" to "8", "all" to "0",
-                    "startPosition" to "1", "endPosition" to "1", "pagerMode" to "2", "resolution" to "1080",
-                    "se" to "$season", "epFrom" to "$episode", "epTo" to "$episode"))
-                if (listing.optString("subjectId") != subject || listing.optInt("subjectType") != (if (target.series) 2 else 1) ||
-                    normalizedTitle(baseTitle(listing.optString("subjectTitle"), target.series)) != normalizedTitle(baseTitle(selected?.title ?: target.title, target.series)))
-                    throw AlternateSourceException("MovieBox returned a different title.", AlternateSourceFailure.IDENTITY)
-                val rows = listing.optJSONArray("list")
-                val streams = mutableListOf<AlternateStream>()
-                for (i in 0 until minOf(rows?.length() ?: 0, 4)) {
-                    val row = rows!!.optJSONObject(i) ?: continue
-                    if (row.optInt("se", -1) != season || row.optInt("ep", -1) != episode) continue
-                    // Entitlement-gated rows belong to an authenticated integration, not guest playback.
-                    if (row.optInt("requireMemberType", 0) > 0) continue
-                    val url = mediaUrl(row.optString("resourceLink")) ?: continue
-                    if (streams.any { it.url == url.toString() }) continue
-                    val height = row.optInt("resolution").takeIf { it in 144..4320 } ?: continue
-                    // The API can label the upgrade notice as a full movie/1080p. Validate bytes too.
+                suspend fun resources(height: Int): JSONObject {
+                    val page = api(host, "/wefeed-mobile-bff/subject-api/resource/v2", token, query = listOf(
+                        "subjectId" to subject, "page" to "1", "perPage" to "8", "all" to "0",
+                        "startPosition" to "1", "endPosition" to "1", "pagerMode" to "2", "resolution" to "$height",
+                        "se" to "$season", "epFrom" to "$episode", "epTo" to "$episode"))
+                    if (page.optString("subjectId") != subject || page.optInt("subjectType") != (if (target.series) 2 else 1) ||
+                        normalizedTitle(baseTitle(page.optString("subjectTitle"), target.series)) != normalizedTitle(baseTitle(selected?.title ?: target.title, target.series)))
+                        throw AlternateSourceException("MovieBox returned a different title.", AlternateSourceFailure.IDENTITY)
+                    return page
+                }
+                val listing = resources(1080)
+                val id = "moviebox:$subject:$season:$episode"
+                val direct = mutableListOf<AlternateStream>()
+                val checked = mutableSetOf<String>()
+                try {
+                    collectDirectStreams(listing, season, episode, id, direct, checked)
+                    // The default page can contain only 480p when 1080p is unavailable.
+                    // A collection height is a hint, never proof that this episode has it.
+                    for (height in collectionHeights(listing, season, episode, target.preferredHeight)) {
+                        if (height <= (direct.maxOfOrNull { it.height ?: 0 } ?: 0) || checked.size >= MAX_DIRECT_PROBES) break
+                        val extra = try {
+                            resources(height)
+                        } catch (error: AlternateSourceException) {
+                            if (error.kind == AlternateSourceFailure.SOURCE) continue
+                            throw error
+                        }
+                        collectDirectStreams(extra, season, episode, id, direct, checked)
+                    }
+                } catch (error: AlternateSourceException) {
+                    // Stop immediately on authorization, challenge or rate limit responses.
+                    if (direct.isEmpty()) throw error
+                    return direct.sortedByDescending { it.height }
+                }
+                val goal = maxOf(1080, target.preferredHeight ?: 0)
+                if (direct.none { (it.height ?: 0) >= goal }) {
+                    suspend fun checkPlayback() {
+                        val playback = api(host, "/wefeed-mobile-bff/subject-api/play-info/v2", token,
+                            query = listOf("subjectId" to subject, "se" to "$season", "ep" to "$episode"))
+                        val values = playback.optJSONArray("streams") ?: return
+                        val candidates = (0 until values.length()).mapNotNull(values::optJSONObject)
+                            .filter { it.optString("subjectId", subject) == subject &&
+                                it.optInt("se", season) == season && it.optInt("ep", episode) == episode &&
+                                it.optInt("duration") !in 1..30 && it.optInt("requireMemberType") == 0 }
+                        collectPlaybackFiles(candidates, id, direct, checked)
+                        val best = direct.maxOfOrNull { it.height ?: 0 }
+                        if (best != null && best >= goal) return
+                        val dash = bestDash(candidates, id) ?: return
+                        if (best == null || (dash.height ?: 0) > best) direct += dash
+                    }
+                    // Optional lookups must not discard an already verified file on timeout or rejection.
                     try {
-                        val probe = read(AlternateSourceHttpRequest(url.toString(), MEDIA_HEADERS + ("Range" to "bytes=0-1023"), 2048,
-                            timeoutMillis = 4_000), "MovieBox video check")
-                        if (mediaUrl(probe.url) == null || probe.body.length < 8 || probe.body.substring(4, 8) != "ftyp") continue
-                        streams += AlternateStream("moviebox:$subject:$season:$episode:$height", "${height}p · MovieBox",
-                            probe.url, MEDIA_HEADERS, "mp4", height)
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                      catch (error: AlternateSourceException) { if (error.kind != AlternateSourceFailure.SOURCE) throw error }
-                    if (streams.size == 4) break
+                        if (direct.isEmpty()) checkPlayback() else sourceLookupTimeoutOrNull(4_000) { checkPlayback() }
+                    } catch (error: AlternateSourceException) {
+                        if (direct.isEmpty()) throw error
+                    }
                 }
-                if (streams.isNotEmpty()) return streams.sortedByDescending { it.height }
-                val playback = api(host, "/wefeed-mobile-bff/subject-api/play-info/v2", token,
-                    query = listOf("subjectId" to subject, "se" to "$season", "ep" to "$episode"))
-                val values = playback.optJSONArray("streams") ?: return emptyList()
-                for (i in 0 until minOf(values.length(), 8)) {
-                    val value = values.optJSONObject(i) ?: continue
-                    if (value.optInt("duration") in 1..30 || value.optString("format") != "DASH") continue
-                    val cookie = value.optString("signCookie")
-                    val manifest = movieBoxManifest(cookie) ?: continue
-                    val headers = MEDIA_HEADERS + ("Cookie" to cookie)
-                    val response = read(AlternateSourceHttpRequest(manifest.toString(), headers, 512 * 1024,
-                        timeoutMillis = 4_000), "MovieBox manifest")
-                    if (mediaUrl(response.url) == null || !Regex("<(?:\\w+:)?MPD(?:\\s|>)").containsMatchIn(response.body)) continue
-                    if (Regex("ContentProtection|<!DOCTYPE|<!ENTITY", RegexOption.IGNORE_CASE).containsMatchIn(response.body))
-                        throw AlternateSourceException("MovieBox returned protected media.", AlternateSourceFailure.PROTECTED_MEDIA)
-                    val height = Regex("""\bheight\s*=\s*["'](\d+)["']""").findAll(response.body)
-                        .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { height -> height in 144..4320 } }.maxOrNull()
-                        ?: value.optString("resolutions").toIntOrNull()
-                    return listOf(AlternateStream("moviebox:$subject:$season:$episode:dash", "${height?.let { "${it}p" } ?: "Auto"} · MovieBox",
-                        response.url, headers, "dash", height, vlcCompatible = false))
-                }
-                return emptyList()
+                return direct.sortedByDescending { it.height }
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (error: AlternateSourceException) {
                 if (error.kind != AlternateSourceFailure.SOURCE) throw error
@@ -114,6 +121,121 @@ internal class MovieBoxSourceResolver(
             }
         }
         throw last ?: failure("MovieBox is unavailable. Try again later.")
+    }
+
+    private fun collectionHeights(listing: JSONObject, season: Int, episode: Int, preferredHeight: Int?): List<Int> {
+        val options = listing.optJSONArray("collectionResolutions") ?: return emptyList()
+        val heights = (0 until options.length()).mapNotNull { index ->
+            val option = options.optJSONObject(index) ?: return@mapNotNull null
+            if (option.optInt("requireMemberType", -1) != 0) return@mapNotNull null
+            option.optInt("resolution").takeIf { it in 144..4320 && it != 1080 }
+        }.distinct().sortedDescending()
+        // A listed 1080p file with no URL differs from a playable lower-quality
+        // default. Check one lower tier before play-info, without guessing UHD.
+        val rows = listing.optJSONArray("list") ?: return heights.take(2)
+        val fullHd = (0 until rows.length()).mapNotNull(rows::optJSONObject)
+            .filter { it.optInt("se", -1) == season && it.optInt("ep", -1) == episode && it.optInt("resolution") == 1080 }
+        if (fullHd.isNotEmpty() && fullHd.all { it.optString("resourceLink").isBlank() }) {
+            return listOfNotNull(heights.firstOrNull { it > 1080 && it == preferredHeight },
+                heights.firstOrNull { it < 1080 })
+        }
+        return heights.take(2)
+    }
+
+    private suspend fun collectDirectStreams(listing: JSONObject, season: Int, episode: Int, id: String,
+        streams: MutableList<AlternateStream>, checked: MutableSet<String>) {
+        val rows = listing.optJSONArray("list") ?: return
+        // Rank each page and share the same byte-range budget across resolutions.
+        val candidates = (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            if (row.optInt("se", -1) != season || row.optInt("ep", -1) != episode ||
+                row.optInt("requireMemberType") > 0 || row.optInt("duration") in 1..30) return@mapNotNull null
+            val height = row.optInt("resolution").takeIf { it in 144..4320 } ?: return@mapNotNull null
+            val url = mediaUrl(row.optString("resourceLink")) ?: return@mapNotNull null
+            VideoFile(height, url)
+        }
+        probeFiles(candidates, id, streams, checked)
+    }
+
+    private data class VideoFile(val height: Int, val link: HttpUrl, val cookie: String = "")
+
+    private suspend fun collectPlaybackFiles(values: List<JSONObject>, id: String,
+        streams: MutableList<AlternateStream>, checked: MutableSet<String>) {
+        val candidates = values.mapNotNull { row ->
+            if (!row.optString("format").equals("MP4", true) || row.optInt("duration") <= 30) return@mapNotNull null
+            // One MP4 must identify a single rendition. A list of heights isn't a file quality.
+            val height = row.optInt("resolution").takeIf { it in 144..4320 }
+                ?: FILE_RESOLUTION.matchEntire(row.optString("resolutions").trim())?.groupValues?.get(1)
+                    ?.toIntOrNull()?.takeIf { it in 144..4320 } ?: return@mapNotNull null
+            val url = mediaUrl(row.optString("url")) ?: return@mapNotNull null
+            val cookie = row.optString("signCookie")
+            if (cookie.isNotEmpty() && !inCookieScope(url, movieBoxManifest(cookie) ?: return@mapNotNull null))
+                return@mapNotNull null
+            VideoFile(height, url, cookie)
+        }
+        probeFiles(candidates, id, streams, checked)
+    }
+
+    private suspend fun probeFiles(candidates: List<VideoFile>, id: String,
+        streams: MutableList<AlternateStream>, checked: MutableSet<String>) {
+        for ((height, link, cookie) in candidates.sortedByDescending { it.height }) {
+            if (checked.size >= MAX_DIRECT_PROBES) break
+            val url = link.toString()
+            if (streams.any { it.height == height || it.url == url } || !checked.add(url)) continue
+            val headers = if (cookie.isEmpty()) MEDIA_HEADERS else MEDIA_HEADERS + ("Cookie" to cookie)
+            val probe = try {
+                read(AlternateSourceHttpRequest(url, headers + ("Range" to "bytes=0-1023"), 2048,
+                    timeoutMillis = 4_000), "MovieBox video check")
+            } catch (error: AlternateSourceException) {
+                if (error.kind != AlternateSourceFailure.SOURCE) throw error
+                continue
+            }
+            val finalUrl = mediaUrl(probe.url) ?: continue
+            if (cookie.isNotEmpty() && !inCookieScope(finalUrl, movieBoxManifest(cookie) ?: continue)) continue
+            if (!probe.body.startsWith("ftyp", 4) || streams.any { it.url == probe.url }) continue
+            streams += AlternateStream("$id:$height", "${height}p · MovieBox", probe.url, headers, "mp4", height)
+        }
+    }
+
+    private fun inCookieScope(url: HttpUrl, index: HttpUrl): Boolean =
+        sameAlternateOrigin(url, index) && url.encodedPath.startsWith(index.encodedPath.substringBeforeLast('/') + "/")
+
+    private suspend fun bestDash(values: List<JSONObject>, id: String): AlternateStream? {
+        val candidates = values.filter { it.optString("format").equals("DASH", true) }
+            .sortedByDescending { value -> RESOLUTION.findAll(value.optString("resolutions"))
+                .map { it.value.toInt() }.maxOrNull() ?: 0 }
+        val checked = mutableSetOf<HttpUrl>()
+        var best: AlternateStream? = null
+        for (value in candidates) {
+            if (checked.size >= 3) break
+            val cookie = value.optString("signCookie")
+            val index = movieBoxManifest(cookie) ?: continue
+            val supplied = value.optString("url")
+            val manifest = if (supplied.isBlank()) index else mediaUrl(supplied)?.takeIf {
+                it.encodedPath.endsWith(".mpd", true) && inCookieScope(it, index)
+            } ?: continue
+            if (!checked.add(manifest)) continue
+            val headers = MEDIA_HEADERS + ("Cookie" to cookie)
+            val response = try {
+                read(AlternateSourceHttpRequest(manifest.toString(), headers, 512 * 1024,
+                    timeoutMillis = 4_000), "MovieBox manifest")
+            } catch (error: AlternateSourceException) {
+                if (error.kind != AlternateSourceFailure.SOURCE) throw error
+                continue
+            }
+            if (!inCookieScope(mediaUrl(response.url) ?: continue, index) ||
+                !Regex("<(?:\\w+:)?MPD(?:\\s|>)").containsMatchIn(response.body)) continue
+            if (Regex("ContentProtection|<!DOCTYPE|<!ENTITY", RegexOption.IGNORE_CASE).containsMatchIn(response.body))
+                throw AlternateSourceException("MovieBox returned protected media.", AlternateSourceFailure.PROTECTED_MEDIA)
+            val height = Regex("""\bheight\s*=\s*["'](\d+)["']""").findAll(response.body)
+                .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { height -> height in 144..4320 } }.maxOrNull()
+            if (best == null || (height ?: 0) > (best.height ?: 0)) {
+                best = AlternateStream("$id:dash", "${height?.let { "${it}p" } ?: "Auto"} · MovieBox",
+                    response.url, headers, "dash", height, vlcCompatible = false)
+            }
+            if ((height ?: 0) >= 1080) break
+        }
+        return best
     }
 
     private data class Subject(val id: String, val host: String? = null, val token: String? = null)
@@ -184,7 +306,10 @@ internal class MovieBoxSourceResolver(
     }
 
     companion object {
+        private const val MAX_DIRECT_PROBES = 4
         private const val JSON_TYPE = "application/json"
+        private val RESOLUTION = Regex("""(?<!\d)\d{3,4}(?!\d)""")
+        private val FILE_RESOLUTION = Regex("""(?:\d{3,5}[x×])?(\d{3,4})p?""", RegexOption.IGNORE_CASE)
         private val CLIENT_ID = UUID.randomUUID().toString().replace("-", "")
         internal val API_HOSTS = listOf("api6.aoneroom.com", "api4sg.aoneroom.com", "api5.aoneroom.com", "api4.aoneroom.com", "api3.aoneroom.com")
         private val MEDIA_HEADERS = mapOf("User-Agent" to "okhttp/4.12.0")

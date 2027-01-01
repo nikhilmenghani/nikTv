@@ -34,7 +34,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     search: (AlternateSourceTarget) -> Unit, commit: (String) -> Unit, prefer: (Boolean) -> Unit,
     pause: () -> Unit, downloadTorrents: (() -> Unit)?, select: (String) -> Unit, reopen: () -> Unit,
     pauseSearch: () -> Unit, cancelSearch: () -> Unit,
-    reset: (() -> Unit)? = null, menuReturn: FocusRequester? = null) {
+    reset: (() -> Unit)? = null) {
     val config = LocalConfiguration.current
     val short = config.screenHeightDp < 480
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -62,8 +62,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     var exploring by remember(state.request, state.lookupTarget) { mutableStateOf(false) }
     var readyFocusApplied by remember(state.request, state.lookupTarget) { mutableStateOf(false) }
     val readyToPlay = picked != null && (successfulSourceServers(state).size >= 6 || streams.any { sourceStreamHeight(it) >= 1080 })
-    val localMenuFocus = remember { FocusRequester() }
-    val menuFocus = menuReturn ?: localMenuFocus
+    val menuFocus = remember { FocusRequester() }
     val qualityFocus = remember { FocusRequester() }
     val minimizeFocus = remember { FocusRequester() }
     val pauseFocus = remember { FocusRequester() }
@@ -74,7 +73,10 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     }
     val footerNavigation = Modifier.focusProperties { up = selectedCard ?: FocusRequester.Default }
     val initial = remember(state.request) {
-        when { readyToPlay -> playFocus
+        // The catalogue owns a separate window. Enter the underlying picker only
+        // after dismissal, when its focus request can actually take effect.
+        when { state.movieBoxCatalogue != null -> menuFocus
+            readyToPlay -> playFocus
             state.automaticPlay -> pauseFocus
             chosenServer != null -> cardFocus.getOrPut(chosenServer.id) { FocusRequester() }
             else -> minimizeFocus }
@@ -86,17 +88,18 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
         }
     }
     val checked = state.serverChecks.count { it.state == ServerCheck.FOUND || it.state == ServerCheck.FAILED }
-    val status = when { state.searchPaused -> "Search paused · ${servers.size} servers ready"
-        state.searchCancelled -> "Search cancelled · ${servers.size} servers ready"
+    val readyCount = if (servers.size == 1) "1 server ready" else "${servers.size} servers ready"
+    val status = when { state.searchPaused -> "Search paused · $readyCount"
+        state.searchCancelled -> "Search cancelled · $readyCount"
         state.loading && servers.isEmpty() -> "Finding available sources…"
-        state.loading -> "${servers.size} servers ready · Checking more"
+        state.loading -> "$readyCount · Checking more"
         servers.isEmpty() -> "No sources found"
-        else -> "${servers.size} servers ready · Saved for 1 hour" }
+        else -> "$readyCount · Saved for 1 hour" }
     val titleDetails: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(state.target.title + if (!state.target.series) state.target.year?.let { " · $it" }.orEmpty() else "",
                 fontSize = 13.sp, lineHeight = 17.sp, color = Color(0xFFB8C0CE))
-            if (state.target.series) {
+            if (state.target.series && state.target.season != null && state.target.episode != null) {
                 val episodeTitle = state.request.item.title.takeIf {
                     state.request.item.id != state.request.series?.id && !it.equals(state.target.title, ignoreCase = true)
                 }
@@ -107,7 +110,7 @@ internal fun CompactAlternateSourceSheet(state: AlternateSourcePickerState, mini
     }
     ProgressiveOptionsSheet(minimize,
         properties = DialogProperties(dismissOnClickOutside = panel == null),
-        modifier = Modifier.initialFocusEntry(initial, enabled = directionalInput).onPreviewKeyEvent {
+        modifier = Modifier.initialFocusEntry(initial, enabled = directionalInput && state.movieBoxCatalogue == null).onPreviewKeyEvent {
             if (it.type == KeyEventType.KeyDown && it.key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)) exploring = true
             false
         }, header = {

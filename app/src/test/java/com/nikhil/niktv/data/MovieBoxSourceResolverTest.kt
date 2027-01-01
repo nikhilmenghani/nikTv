@@ -2,6 +2,7 @@ package com.nikhil.niktv.data
 
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,9 +40,13 @@ class MovieBoxSourceResolverTest {
         var search = JSONArray().put(JSONObject().put("subjectId", "101").put("subjectType", if (target.series) 2 else 1)
             .put("title", target.title).put("releaseDate", "${target.year}-01-01"))
         var rows = JSONArray().put(row(480)).put(row(1080))
+        var collection = JSONArray()
+        val byResolution = mutableMapOf<Int, JSONArray>()
         var nativeSearch = JSONArray()
         var listingTitle = target.title
         var playback = JSONArray()
+        var videoBody = "0000ftypfixture"
+        var beforeRead: (HttpUrl) -> Unit = {}
         var mpd = "<MPD mediaPresentationDuration=\"PT100M\"><Period><AdaptationSet><Representation height=\"720\"/></AdaptationSet></Period></MPD>"
         var redirectGuest = false
         var firstHostFails = false
@@ -52,25 +57,272 @@ class MovieBoxSourceResolverTest {
             signingKey = key, now = { 1_700_000_000_123L }, identityYear = identityYear, read = { request, _ ->
             requests += request
             val url = request.url.toHttpUrl()
+            beforeRead(url)
             if (firstHostFails && url.host == "api6.aoneroom.com") throw AlternateSourceException("Unavailable", httpCode = 503)
             val data = when {
                 url.encodedPath.endsWith("/search") -> JSONObject().put("items", if (url.host.startsWith("h5-")) search else nativeSearch)
                 url.encodedPath.endsWith("visitor-login") -> JSONObject().put("token", "guest-fixture")
                 url.encodedPath.endsWith("resource/v2") -> JSONObject().put("subjectId", "101").put("subjectType", if (target.series) 2 else 1)
-                    .put("subjectTitle", listingTitle).put("list", rows)
+                    .put("subjectTitle", listingTitle).put("collectionResolutions", collection)
+                    .put("list", byResolution[url.queryParameter("resolution")?.toIntOrNull()] ?: rows)
                 url.encodedPath.endsWith("play-info/v2") -> JSONObject().put("streams", playback)
                 else -> null
             }
             val body = data?.let { JSONObject().put("code", 0).put("data", it).toString() }
-                ?: if (url.encodedPath.endsWith(".mpd")) mpd else "0000ftypfixture"
+                ?: if (url.encodedPath.endsWith(".mpd")) mpd else videoBody
             AlternateSourceHttpResponse(if (redirectGuest && url.encodedPath.endsWith("visitor-login")) "https://unrelated.example.test/session" else request.url, 200, body)
         })
+        fun playbackFile(height: Int) = JSONObject().put("format", "MP4").put("duration", 3501)
+            .put("resolutions", height.toString()).put("url", "https://sbcdn7.hakunaymatata.com/fixture/$height.mp4")
+            .put("signCookie", "")
         fun dash() {
             rows = JSONArray()
             val prefix = Base64.getUrlEncoder().withoutPadding().encodeToString("https://sbcdn7.hakunaymatata.com/fixture/".toByteArray())
             playback = JSONArray().put(JSONObject().put("duration", 6000).put("format", "DASH").put("resolutions", "480")
                 .put("signCookie", "Edge-Cache-Cookie=urlprefix=$prefix:expires=1800000000:signature=fixture"))
         }
+    }
+
+    @Test fun seriesWithOnly480InDefaultPageChecksAdvertised720ForThisEpisode() = runBlocking {
+        val target = AlternateSourceTarget("The Falcon and the Winter Soldier", true, year = 2021, season = 1, episode = 1,
+            movieBoxSelection = MovieBoxCatalogueItem("101", "The Falcon and the Winter Soldier", 2021, true))
+        val f = Fixture(target).apply {
+            rows = JSONArray().put(row(480))
+            // Collection sizes can differ. The 720p entry alone promises no particular episode.
+            for (height in listOf(360, 480, 720)) collection.put(JSONObject()
+                .put("resolution", height).put("requireMemberType", 0).put("epNum", if (height == 720) 5 else 6))
+            byResolution[720] = JSONArray().put(row(720))
+        }
+        val streams = f.resolver().resolve(target)
+        assertEquals(listOf(720, 480), streams.map { it.height })
+        val requests = f.requests.map { it.url.toHttpUrl() }.filter { it.encodedPath.endsWith("/resource/v2") }
+        assertEquals(listOf("1080", "720"), requests.map { it.queryParameter("resolution") })
+        assertTrue(requests.all { it.queryParameter("se") == "1" && it.queryParameter("epFrom") == "1" &&
+            it.queryParameter("epTo") == "1" && it.queryParameter("subjectId") == "101" })
+        assertEquals(1, f.requests.count { it.url.contains("visitor-login") })
+    }
+
+    @Test fun collectionHintsNeverSubstituteForPlayableEpisodeFiles() = runBlocking {
+        val target = AlternateSourceTarget("Series", true, season = 1, episode = 2)
+        val f = Fixture(target).apply {
+            rows = JSONArray().put(row(480))
+            collection.put(JSONObject().put("resolution", 2160).put("requireMemberType", 1))
+            for (height in listOf(1080, 720, 720, 480, 360)) collection.put(JSONObject()
+                .put("resolution", height).put("requireMemberType", 0))
+            byResolution[720] = JSONArray().put(row(720, episode = 1)).put(row(720).put("se", 2))
+                .put(row(720).put("requireMemberType", 1)).put(row(480))
+        }
+        assertEquals(480, f.resolver().resolve(target).single().height)
+        assertEquals(listOf("1080", "720"), f.requests.mapNotNull { it.url.toHttpUrl().queryParameter("resolution") })
+        assertEquals(1, f.requests.count { it.url.endsWith(".mp4") })
+    }
+
+    @Test fun collectionUpgradeRateLimitPreservesVerifiedMovieAndStopsAllChecks() = runBlocking {
+        val f = Fixture().apply {
+            rows = JSONArray().put(row(480))
+            collection.put(JSONObject().put("resolution", "720").put("requireMemberType", 0))
+            beforeRead = { if (it.queryParameter("resolution") == "720")
+                throw AlternateSourceException("Limited", AlternateSourceFailure.RATE_LIMIT, httpCode = 429) }
+        }
+        assertEquals(480, f.resolver().resolve(movie).single().height)
+        assertEquals("720", f.requests.last().url.toHttpUrl().queryParameter("resolution"))
+    }
+
+    @Test fun ranksEntirePageBeforeFourProbesAndSkipsDuplicateQualities() = runBlocking {
+        val f = Fixture()
+        f.rows = JSONArray().put(f.row(240)).put(f.row(360)).put(f.row(480)).put(f.row(720))
+            .put(f.row(1080)).put(f.row(1080, url = "https://bcdn.hakunaymatata.com/duplicate.mp4"))
+            .put(f.row(2160).put("requireMemberType", 1)).put(f.row(1440).put("duration", 23))
+        val chosen = MovieBoxCatalogueItem("101", movie.title, movie.year, false)
+        val result = f.resolver().resolve(movie.copy(movieBoxSelection = chosen))
+        assertEquals(listOf(1080, 720, 480, 360), result.map { it.height })
+        assertEquals(result.map { it.url }, f.requests.filter { it.url.endsWith(".mp4") }.map { it.url })
+        assertFalse(f.requests.any { it.url.contains("play-info") || it.url.contains("search") })
+    }
+
+    @Test fun advertisedHdWithEmptyFileLinksOnlyShowsThePlayableDashHeight() = runBlocking {
+        val target = AlternateSourceTarget("Series", true, season = 1, episode = 1)
+        val f = Fixture(target).apply {
+            dash()
+            fun emptyFile(height: Int) = row(height, url = "").put("sourceUrl", "").put("size", 558176910)
+            rows = JSONArray().put(emptyFile(1080))
+            for (height in listOf(360, 480, 720, 1080, 2160)) {
+                collection.put(JSONObject().put("resolution", height).put("requireMemberType", 0))
+                byResolution[height] = JSONArray().put(emptyFile(height))
+            }
+            playback.getJSONObject(0).put("resolutions", "2160,1080,480")
+            mpd = mpd.replace("720", "480")
+        }
+        val chosen = f.resolver().resolve(target).single()
+        assertEquals("dash", chosen.format)
+        assertEquals(480, chosen.height)
+        assertFalse(f.requests.any { "Range" in it.headers })
+        assertEquals(listOf("1080", "720"), f.requests.mapNotNull { it.url.toHttpUrl().queryParameter("resolution") })
+        assertEquals(1, f.requests.count { it.url.contains("play-info") })
+    }
+
+    @Test fun blankFullHdStillFindsPlayable720AndHonorsExplicitUhdPreference() = runBlocking {
+        val f = Fixture().apply {
+            rows = JSONArray().put(row(1080, url = ""))
+            for (height in listOf(480, 720, 2160)) {
+                collection.put(JSONObject().put("resolution", height).put("requireMemberType", 0))
+                byResolution[height] = JSONArray().put(row(height))
+            }
+        }
+        assertEquals(720, f.resolver().resolve(movie).single().height)
+        assertEquals(listOf("1080", "720"), f.requests.mapNotNull { it.url.toHttpUrl().queryParameter("resolution") })
+        f.requests.clear()
+        assertEquals(2160, f.resolver().resolve(movie.copy(preferredHeight = 2160)).single().height)
+        assertEquals(listOf("1080", "2160"), f.requests.mapNotNull { it.url.toHttpUrl().queryParameter("resolution") })
+    }
+
+    @Test fun blankFullHdForAnotherEpisodeDoesNotSuppressRealUhdUpgrade() = runBlocking {
+        val target = AlternateSourceTarget("Series", true, season = 2, episode = 4)
+        val f = Fixture(target).apply {
+            rows = JSONArray().put(row(1080, episode = 3, url = "")).put(row(480))
+            collection.put(JSONObject().put("resolution", 2160).put("requireMemberType", 0))
+            byResolution[2160] = JSONArray().put(row(2160))
+        }
+        assertEquals(listOf(2160, 480), f.resolver().resolve(target).map { it.height })
+    }
+
+    @Test fun episodePlaybackMp4UpgradesLowResourceAndDoesNotProbeDuplicates() = runBlocking {
+        val target = AlternateSourceTarget("Series", true, season = 1, episode = 2)
+        val f = Fixture(target).apply {
+            dash()
+            rows = JSONArray().put(row(480))
+            playback.put(playbackFile(480)).put(playbackFile(1080).put("se", 1).put("ep", 2)
+                .put("resolutions", "1920x1080")).put(playbackFile(1080))
+        }
+        val streams = f.resolver().resolve(target)
+        assertEquals(listOf(1080, 480), streams.map { it.height })
+        assertTrue(streams.all { it.format == "mp4" && it.headers.keys == setOf("User-Agent") })
+        assertEquals(2, f.requests.count { it.headers["Range"] == "bytes=0-1023" })
+        assertFalse(f.requests.any { it.url.endsWith(".mpd") })
+        assertEquals(1, f.requests.count { it.url.contains("play-info") })
+    }
+
+    @Test fun onlyFullGuestFilesForThisEpisodeAreProbed() = runBlocking {
+        val f = Fixture().apply {
+            rows = JSONArray()
+            playback.put(playbackFile(1080).put("duration", 23))
+                .put(playbackFile(1080).put("url", "https://sbcdn7.hakunaymatata.com/other/upgrade.mp4"))
+                .put(playbackFile(1080).put("requireMemberType", 1))
+                .put(playbackFile(1080).put("ep", 3))
+                .put(playbackFile(1080).put("se", 3))
+                .put(playbackFile(1080).put("subjectId", "102"))
+                .put(playbackFile(1080).put("resolutions", "480,1080"))
+                .put(playbackFile(720).put("resolutions", "720p"))
+        }
+        assertEquals(720, f.resolver().resolve(movie).single().height)
+        assertEquals(1, f.requests.count { "Range" in it.headers })
+        f.videoBody = "<html>Update required</html>"
+        assertTrue(f.resolver().resolve(movie).isEmpty())
+    }
+
+    @Test fun mp4AndResourceChecksShareFourProbeLimit() = runBlocking {
+        val f = Fixture().apply {
+            rows = JSONArray().put(row(240)).put(row(360)).put(row(480))
+            playback.put(playbackFile(720)).put(playbackFile(1080))
+        }
+        assertEquals(listOf(1080, 480, 360, 240), f.resolver().resolve(movie).map { it.height })
+        assertEquals(4, f.requests.count { "Range" in it.headers })
+    }
+
+    @Test fun mixedPlaybackUsesExactManifestPathAndKeepsMp4Fallback() = runBlocking {
+        val url = "https://sbcdn7.hakunaymatata.com/fixture/index_web.mpd?variant=web"
+        val f = Fixture().apply {
+            dash()
+            playback.getJSONObject(0).put("url", url)
+            playback.put(playbackFile(480))
+        }
+        assertEquals(listOf(720, 480), f.resolver().resolve(movie).map { it.height })
+        assertEquals(url, f.requests.last().url)
+        f.beforeRead = { if (it.encodedPath.endsWith(".mpd")) throw AlternateSourceException("Limited",
+            AlternateSourceFailure.RATE_LIMIT, httpCode = 429) }
+        assertEquals(480, f.resolver().resolve(movie).single().height)
+    }
+
+    @Test fun playbackCookiesStayWithinAuthorizedCdnAndFolder() = runBlocking {
+        val f = Fixture().apply {
+            dash()
+            val entry = playback.getJSONObject(0)
+            val cookie = entry.getString("signCookie")
+            entry.put("url", "https://sbcdn7.hakunaymatata.com/fixture2/index.mpd")
+            playback.put(playbackFile(1080).put("signCookie", cookie)
+                .put("url", "https://bcdn.hakunaymatata.com/fixture/1080.mp4"))
+            playback.put(playbackFile(720).put("signCookie", cookie))
+        }
+        val file = f.resolver().resolve(movie).single()
+        assertEquals(720, file.height)
+        assertTrue(file.headers.containsKey("Cookie"))
+        assertEquals(file.url, f.requests.single { "Cookie" in it.headers }.url)
+    }
+
+    @Test fun betterAdaptiveQualityKeepsDirectFilesAndHonorsEpisodeAndMembership() = runBlocking {
+        val target = AlternateSourceTarget("Series", true, season = 2, episode = 7)
+        val f = Fixture(target).apply {
+            dash()
+            rows = JSONArray().put(row(480)).put(row(1080, episode = 8))
+            mpd = mpd.replace("720", "1080")
+            val other = playback.getJSONObject(0).toString()
+            playback.put(JSONObject(other).put("resolutions", "2160").put("ep", 8))
+                .put(JSONObject(other).put("resolutions", "1440").put("requireMemberType", 1))
+        }
+        val streams = f.resolver().resolve(target)
+        assertEquals(listOf(1080, 480), streams.map { it.height })
+        assertEquals(listOf("dash", "mp4"), streams.map { it.format })
+        assertTrue(streams.first().headers.containsKey("Cookie"))
+        assertFalse(streams.last().headers.containsKey("Cookie"))
+        val info = f.requests.single { it.url.contains("play-info") }.url.toHttpUrl()
+        assertEquals("2", info.queryParameter("se"))
+        assertEquals("7", info.queryParameter("ep"))
+    }
+
+    @Test fun skipsGatedAndWrongEpisodeManifestsEvenWhenAdvertisedAsBest() = runBlocking {
+        val f = Fixture().apply {
+            dash()
+            rows = JSONArray().put(row(360))
+            val item = playback.getJSONObject(0).put("requireMemberType", 1)
+            playback.put(JSONObject(item.toString()).put("requireMemberType", 0).put("ep", 1))
+        }
+        assertEquals(360, f.resolver().resolve(movie).single().height)
+        assertFalse(f.requests.any { it.url.endsWith("mpd") })
+    }
+
+    @Test fun equalOrProtectedAdaptiveStreamNeverDisplacesDirectFile() = runBlocking {
+        for (hasProtection in listOf(false, true)) {
+            val f = Fixture().apply {
+                dash()
+                rows = JSONArray().put(row(720))
+                if (hasProtection) mpd = "<MPD><ContentProtection/><Representation height='2160'/></MPD>"
+            }
+            assertEquals("mp4", f.resolver().resolve(movie).single().format)
+            assertEquals(1, f.requests.count { it.url.endsWith(".mpd") })
+        }
+    }
+
+    @Test fun optionalChecksStopAtRateLimitWithoutDiscardingPlayableFile() = runBlocking {
+        for (path in listOf("480.mp4", "play-info/v2", "index.mpd")) {
+            val f = Fixture().apply {
+                dash()
+                rows = JSONArray().put(row(720)).put(row(480))
+                beforeRead = { if (it.encodedPath.endsWith(path)) throw AlternateSourceException(
+                    "Limited", AlternateSourceFailure.RATE_LIMIT, httpCode = 429) }
+            }
+            assertEquals(720, f.resolver().resolve(movie).first().height)
+            assertTrue(f.requests.last().url.toHttpUrl().encodedPath.endsWith(path))
+        }
+    }
+
+    @Test fun cancellingAdaptiveCheckDoesNotStartPlaybackOrRetry() {
+        val f = Fixture().apply {
+            dash()
+            rows = JSONArray().put(row(480))
+            beforeRead = { if (it.encodedPath.endsWith("index.mpd")) throw kotlinx.coroutines.CancellationException() }
+        }
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) { runBlocking { f.resolver().resolve(movie) } }
+        assertEquals(1, f.requests.count { it.url.contains("visitor-login") })
     }
 
     @Test fun resolvesMovieQualitiesInOrderWithoutLeakingGuestHeaders() = runBlocking {
