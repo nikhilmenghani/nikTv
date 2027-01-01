@@ -4,6 +4,11 @@ internal const val MPV_DEMUXER_BUFFER_BYTES = 32L * 1024L * 1024L
 @androidx.annotation.ChecksSdkIntAtLeast(api = 26, parameter = 0)
 internal fun mpvSupportedSdk(sdk: Int): Boolean = sdk >= 26
 
+// The API 36 virtual MediaCodec (c2.goldfish) can hang in mpv teardown,
+// preventing the next stream from starting on the shared native worker.
+internal fun mpvDecoderMode(sdk: Int = android.os.Build.VERSION.SDK_INT, hardware: String? = android.os.Build.HARDWARE): String =
+    if (sdk == 36 && hardware == "ranchu") "no" else "mediacodec-copy"
+
 /** Compressed packet cache limit, independent of decoder/GPU memory and startup. */
 internal fun mpvPlaybackOptions(live: Boolean): Map<String, String> = linkedMapOf(
     "config" to "no",
@@ -15,7 +20,7 @@ internal fun mpvPlaybackOptions(live: Boolean): Map<String, String> = linkedMapO
     "vo" to "null",
     "gpu-context" to "android",
     "gpu-api" to "opengl",
-    "hwdec" to "mediacodec-copy",
+    "hwdec" to mpvDecoderMode(),
     // Prefer Android's native presentation clock; retain AudioTrack for devices
     // whose AAudio output cannot open this stream/channel layout.
     "ao" to "aaudio,audiotrack",

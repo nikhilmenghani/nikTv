@@ -255,6 +255,135 @@ class PlayerTransitionViewModelTest {
         assertNull(mutable.value.error)
     }
 
+    private fun liveBookmark(automatic: Boolean = true): FavoriteItem {
+        val owner = start(PortalType.STALKER).profileKey
+        vm.playbackPaneCapacity = { 4 }
+        val panes = (1..4).map { n ->
+            SavedPlaybackPane(MediaItem("ch$n", "Channel $n", null, "ffmpeg http://localhost/ch/$n"), CatalogType.LIVE_TV)
+        }
+        val saved = SavedPlaybackCombination("four", panes, selectedIndex = 2)
+        val favorite = FavoriteItem(FavoriteKind.MOVIE, panes.first().media.copy(id = "multi:four"),
+            profileKey = owner, combination = saved)
+        mutable.value = mutable.value.copy(nowPlaying = null, automaticReauthentication = automatic,
+            favorites = listOf(favorite))
+        rejectExpiredLink = true
+        return favorite
+    }
+
+    private fun assertOpenedBookmark(favorite: FavoriteItem) {
+        await { mutable.value.nowPlaying != null || mutable.value.error != null && !mutable.value.reauthenticating }
+        assertNull(mutable.value.error)
+        val playing = requireNotNull(mutable.value.nowPlaying)
+        assertEquals(favorite.combination, playing.savedCombination)
+        assertEquals(listOf("ch1", "ch2", "ch3", "ch4"), (listOf(playing) + playing.companionMedia).map { it.media.id })
+        assertTrue(requests.all { "action=create_link" in it })
+    }
+
+    @Test fun bookmarkRenewsExpiredTokenOnceAndOpensAllFourOnFirstTap() {
+        val favorite = liveBookmark()
+        var renewals = 0
+        vm.authenticatePortal = { renewals++; mutable.value.session!!.copy(token = "fresh-token") }
+        vm.openFavorite(favorite)
+        vm.openFavorite(favorite)
+        assertOpenedBookmark(favorite)
+        assertEquals(1, renewals)
+        assertEquals(5, requests.size)
+    }
+
+    @Test fun bookmarkManualAuthenticationResumesWithoutAnotherTap() {
+        val favorite = liveBookmark(automatic = false)
+        var renewals = 0
+        vm.authenticatePortal = { renewals++; mutable.value.session!!.copy(token = "fresh-token") }
+        vm.openFavorite(favorite)
+        await { mutable.value.error != null }
+        assertEquals(0, renewals)
+        vm.reauthenticate()
+        vm.reauthenticate()
+        assertOpenedBookmark(favorite)
+        assertEquals(1, renewals)
+        assertEquals(5, requests.size)
+    }
+
+    @Test fun bookmarkHealthySessionOnlyResolvesFourChannelLinks() {
+        val favorite = liveBookmark()
+        rejectExpiredLink = false
+        vm.authenticatePortal = { error("Healthy sessions must be reused") }
+        vm.openFavorite(favorite)
+        assertOpenedBookmark(favorite)
+        assertEquals(4, requests.size)
+    }
+
+    @Test fun bookmarkLeavingMyListDuringRenewalCancelsPlaybackAndClearsBusyState() {
+        val favorite = liveBookmark()
+        mutable.value = mutable.value.copy(favoritesOpen = true)
+        val renewal = CompletableDeferred<PortalSession>()
+        vm.authenticatePortal = { renewal.await() }
+        vm.openFavorite(favorite)
+        await { mutable.value.reauthenticating }
+        vm.closeFavorites()
+        renewal.complete(mutable.value.session!!.copy(token = "new-token"))
+        scheduler.runCurrent()
+        assertNull(mutable.value.nowPlaying)
+        assertFalse(mutable.value.reauthenticating)
+        assertFalse(mutable.value.loading)
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun bookmarkRebuildsEveryLinkIfSessionExpiresOnThirdChannel() {
+        val favorite = liveBookmark()
+        rejectExpiredLink = false
+        var renewals = 0
+        vm.authenticatePortal = { renewals++; mutable.value.session!!.copy(token = "fresh-token") }
+        responseOverride = {
+            when (requests.size) {
+                1, 2 -> """{"js":{"cmd":"ffmpeg https://media.invalid/obsolete.m3u8"}}"""
+                3 -> "Authorization failed"
+                else -> """{"js":{"cmd":"ffmpeg https://media.invalid/fresh.m3u8"}}"""
+            }
+        }
+        vm.openFavorite(favorite)
+        assertOpenedBookmark(favorite)
+        val playing = requireNotNull(mutable.value.nowPlaying)
+        assertTrue((listOf(playing) + playing.companionMedia).all { it.url.endsWith("/fresh.m3u8") })
+        assertEquals(1, renewals)
+        assertEquals(7, requests.size)
+    }
+
+    @Test fun bookmarkStopsAfterOneRejectedRenewalAndDismissalForgetsIt() {
+        val favorite = liveBookmark()
+        var renewals = 0
+        vm.authenticatePortal = { renewals++; mutable.value.session!! }
+        vm.openFavorite(favorite)
+        await { mutable.value.error != null }
+        assertTrue(mutable.value.error!!.isAuthorizationFailureText())
+        assertEquals(1, renewals)
+        assertEquals(2, requests.size)
+        vm.dismissError()
+        vm.authenticatePortal = { mutable.value.session!!.copy(token = "new-token") }
+        vm.reauthenticate()
+        await { mutable.value.session?.token == "new-token" }
+        assertNull(mutable.value.nowPlaying)
+        assertFalse(mutable.value.loading)
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun bookmarkDoesNotReopenIfClosedDuringManualRenewal() {
+        val favorite = liveBookmark(automatic = false)
+        val renewal = CompletableDeferred<PortalSession>()
+        vm.authenticatePortal = { renewal.await() }
+        vm.openFavorite(favorite)
+        await { mutable.value.error != null }
+        vm.reauthenticate()
+        await { mutable.value.reauthenticating }
+        vm.dismissError()
+        renewal.complete(mutable.value.session!!.copy(token = "new-token"))
+        scheduler.runCurrent()
+        assertNull(mutable.value.error)
+        assertNull(mutable.value.nowPlaying)
+        assertFalse(mutable.value.reauthenticating)
+        assertEquals(1, requests.size)
+    }
+
     @Test fun expiredNextEpisodeLinkRefreshesSessionWithoutRetryingCatalogueWithTheRejectedToken() {
         start(PortalType.STALKER)
         rejectExpiredLink = true

@@ -24,6 +24,8 @@ import androidx.compose.ui.input.InputMode
 import kotlinx.coroutines.delay
 
 internal enum class PlayerSettingKind(val title: String, val primaryOrder: Int? = null) {
+    LAYOUT("Control layout"), QUEUE("Playback list"),
+    GUIDE("Programme guide"), CAST("Cast · Play on NikTV"),
     SUBTITLES("Subtitles", 0), AUDIO("Audio", 1), SPEED("Speed", 2), FIT("Video fit", 3),
     PICTURE("Picture", 4), PLAYER("Player", 5), DECODER("Decoder"), DOWNLOAD("Download", 6), SOURCE("Source", 7), REFRESH("Refresh", 0),
     INTRO("Intro timing"), TIMEOUT("Controls timeout"), SEEK_INTERVAL("Seek interval"), GESTURES("Gestures"), MULTI_VIEW("Multi-View / Split Screen"), CRICKET("Cricket scores"), INFORMATION("Stream info"), PIP("Mini player")
@@ -57,15 +59,8 @@ private val LocalPlayerActionScroll = staticCompositionLocalOf<ScrollState?> { n
 /** Transport stays fixed; only the bounded settings viewport may scroll. */
 @Composable
 internal fun RowScope.PlayerBottomActions(scroll: ScrollState, content: @Composable RowScope.() -> Unit) {
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val television = rememberPlayerTvDevice()
-    val dockHeight = when {
-        configuration.usesPhoneLayout(television) -> 58.dp
-        configuration.usesShortWideLayout(television) -> 64.dp
-        else -> 66.dp
-    }
     CompositionLocalProvider(LocalPlayerActionScroll provides scroll) {
-        Row(Modifier.weight(1f).heightIn(min = dockHeight).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Row(Modifier.weight(1f).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
@@ -127,7 +122,7 @@ internal fun RowScope.PlayerSettingsRibbon(
     Row(Modifier.horizontalScroll(scroll, reverseScrolling = true).widthIn(min = maxWidth).padding(horizontal = 4.dp).onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) { dismiss(); true } else false
     }, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-        // PlayerChromeIconButton already reserves its explicit 40/44dp target.
+        // PlayerChromeIconButton already reserves its explicit focus target.
         // Material's extra 48dp touch bounds otherwise extend beyond that target
         // and are clipped when a focused edge item is brought into this scroller.
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
@@ -158,7 +153,7 @@ internal fun RowScope.PlayerSettingsRibbon(
                     .playerDpadFocusRoutes(left = previous, right = next, up = up),
                 selected = action.selected, progress = action.progress,
                 indeterminateProgress = action.indeterminateProgress, badgeText = action.badgeText,
-                size = 40.dp, iconSize = 19.dp, scaleOnFocus = false, compact = true,
+                scaleOnFocus = false,
                 onFocused = { focused = it; if (!it) showHint = false; onFocused(it) })
             if (showHint && focused && directional && activeWindow)
                 com.nikhil.niktv.discovery.DiscoveryActionHint(action.kind.title + action.displayValue().takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),

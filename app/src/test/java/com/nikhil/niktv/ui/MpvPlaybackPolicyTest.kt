@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MpvPlaybackPolicyTest {
+    @Test fun virtualDecoderWorkaroundPreservesHardwarePlayback() {
+        assertEquals("no", mpvDecoderMode(36, "ranchu"))
+        assertEquals("mediacodec-copy", mpvDecoderMode(36, "qcom"))
+        assertEquals("mediacodec-copy", mpvDecoderMode(35, "ranchu"))
+    }
     @Test fun gpuOutputWaitsForAnAttachedAndroidSurface() {
         assertEquals("null", mpvPlaybackOptions(true)["vo"])
         assertEquals("android", mpvPlaybackOptions(true)["gpu-context"])

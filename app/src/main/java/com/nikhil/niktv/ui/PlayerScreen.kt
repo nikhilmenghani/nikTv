@@ -446,7 +446,9 @@ fun PlayerScreen(
     var videoDecoderMode by remember(context) { mutableStateOf(VideoDecoderPreferences.read(context)) }
     var manualDecoderSession by remember(media.decoderSessionId) { mutableStateOf<String?>(null) }
     val activeDecoderSession = manualDecoderSession ?: media.decoderSessionId
-    var sessionEngineOverride by remember(media.media.id) { mutableStateOf<PlaybackEngine?>(null) }
+    var sessionEngineOverride by remember(media.media.id, media.url.takeIf { media.offlinePlayback }) {
+        mutableStateOf<PlaybackEngine?>(null)
+    }
     val engineFallback = remember(media.playbackAttemptId) { AutomaticPlayerFallback() }
     // Keep intent above the engine branch so a subtitle handoff also preserves Pause.
     var playbackRequested by remember(media.progressKey, media.playbackAttemptId) { mutableStateOf(media.playWhenReady) }
@@ -476,14 +478,21 @@ fun PlayerScreen(
     LaunchedEffect(playbackEngine) {
         selectedPlayerChoice = playbackEngine
     }
-    val configuredEngine = if (media.offlinePlayback && playbackEngine != PlaybackEngine.FLOW) PlaybackEngine.MEDIA3 else when (playbackEngine) {
-        PlaybackEngine.FLOW -> PlaybackEngine.FLOW
-        PlaybackEngine.VLC -> PlaybackEngine.VLC
-        PlaybackEngine.MPV -> if (mpvSupportedSdk(android.os.Build.VERSION.SDK_INT)) PlaybackEngine.MPV else PlaybackEngine.MEDIA3
-        PlaybackEngine.MEDIA3 -> PlaybackEngine.MEDIA3
-        PlaybackEngine.EXOPLAYER -> PlaybackEngine.MEDIA3
-        PlaybackEngine.AUTO -> if (videoDecoderMode != VideoDecoderMode.AUTO) PlaybackEngine.MEDIA3
-            else PlaybackEngine.AUTO.resolvePlayerEngine(context, playbackScope, media.catalogType == CatalogType.LIVE_TV)
+    // A completed local file is directly readable by VLC. Legacy offline URLs
+    // still need Media3's download cache and must never go back to the network.
+    val localDownload = media.offlinePlayback && localPlaybackSource(media.url, offline = false) &&
+        media.streamDrm == null && media.separateAudioUrl == null
+    val configuredEngine = when {
+        localDownload && playbackEngine == PlaybackEngine.VLC -> PlaybackEngine.VLC
+        media.offlinePlayback && playbackEngine != PlaybackEngine.FLOW -> PlaybackEngine.MEDIA3
+        else -> when (playbackEngine) {
+            PlaybackEngine.FLOW -> PlaybackEngine.FLOW
+            PlaybackEngine.VLC -> PlaybackEngine.VLC
+            PlaybackEngine.MPV -> if (mpvSupportedSdk(android.os.Build.VERSION.SDK_INT)) PlaybackEngine.MPV else PlaybackEngine.MEDIA3
+            PlaybackEngine.MEDIA3, PlaybackEngine.EXOPLAYER -> PlaybackEngine.MEDIA3
+            PlaybackEngine.AUTO -> if (videoDecoderMode != VideoDecoderMode.AUTO) PlaybackEngine.MEDIA3
+                else PlaybackEngine.AUTO.resolvePlayerEngine(context, playbackScope, media.catalogType == CatalogType.LIVE_TV)
+        }
     }
 
     fun canSwitchEngines() = !media.offlinePlayback && media.streamDrm == null && media.separateAudioUrl == null &&
@@ -666,8 +675,8 @@ fun PlayerScreen(
     // The parent owns this picker, while the player retains its originating
     // control. A replacement playback attempt cannot inherit a pending return.
     var sourceChooserWasOpen by remember(media.progressKey, media.url, media.playbackAttemptId) { mutableStateOf(false) }
-    val playerOptionsOpen = extraControlsOpen || gestureSettingsVisible || speedPickerVisible || playerPickerVisible || decoderPickerVisible || pictureModePickerVisible || resizePickerVisible || pictureEditorVisible || alternateSourceChooserOpen || introSettings.editorOpen || cricketScores.pickerOpen || cricketScores.moving || cricketScores.badgeHasFocus
-    val currentPlayerOptionsOpen by rememberUpdatedState(playerOptionsOpen)
+    var subtitleDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
+    val playerOptionsOpen = subtitleDialogOpen || extraControlsOpen || gestureSettingsVisible || speedPickerVisible || playerPickerVisible || decoderPickerVisible || pictureModePickerVisible || resizePickerVisible || pictureEditorVisible || alternateSourceChooserOpen || introSettings.editorOpen || cricketScores.pickerOpen || cricketScores.moving || cricketScores.badgeHasFocus
     val gestureOwner = rememberPlayerGestureOwner(media)
     val swipeControls by com.nikhil.niktv.ui.rememberPlayerSwipeControls(gestureOwner)
     val currentSwipeControls by rememberUpdatedState(swipeControls)
@@ -755,10 +764,8 @@ fun PlayerScreen(
     var decoderFailurePending by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf(false) }
     var playbackFailureCode by remember(media.progressKey, media.playbackAttemptId, media.url) { mutableStateOf<Int?>(null) }
     var previewingCaptions by remember { mutableStateOf(false) }
-    var subtitleDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
     var subtitleTracks by remember(media.progressKey) { mutableStateOf<List<Media3SubtitleTrack>>(emptyList()) }
     var audioDialogOpen by remember(media.progressKey) { mutableStateOf(false) }
-    var audioTracks by remember(media.progressKey) { mutableStateOf<List<Media3AudioTrack>>(emptyList()) }
 
     /*
      * MTK_AVC_SEAMLESS_RECOVERY_V14
@@ -819,7 +826,8 @@ fun PlayerScreen(
     LaunchedEffect(returnControlFocus) {
         val target = returnControlFocus ?: return@LaunchedEffect
         controlsVisible = true
-        extraControlsOpen = true
+        // The fit shortcut also lives directly on the collapsed dock.
+        if (target != resizeFocusRequester) extraControlsOpen = true
         settingsRibbon.restore(target)
         returnControlFocus = null
     }
@@ -1169,6 +1177,22 @@ fun PlayerScreen(
             castPlayer = castPlayer,
             localPlayer = localPlayer
         )
+    var audioTracks by remember(player) { mutableStateOf<List<Media3AudioTrack>>(emptyList()) }
+    val audioChoice = rememberOfflineAudioChoice(media, gestureOwner, player)
+    fun selectAudio(id: String, save: Boolean) {
+        val track = audioTracks.firstOrNull { it.id == id } ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex)))
+            .build()
+        if (save) audioChoice?.save(id, track.label)
+    }
+    LaunchedEffect(audioChoice, audioTracks) {
+        audioChoice?.restore(audioTracks.map { PlayerAudioTrackOption(it.id, it.label, it.group.isTrackSelected(it.trackIndex)) }) {
+            selectAudio(it, save = false)
+        }
+    }
     fun activateDownloadedSubtitle(file: File) {
         subtitleFormatNotice = null
         if (downloadedSubtitleUsesOverlay(file.extension)) {
@@ -1203,15 +1227,37 @@ fun PlayerScreen(
     }
     val buttonSeekTarget = remember(player) { com.nikhil.niktv.ui.PlaybackSeekTarget() }
     var buttonSeekRevision by remember(player) { mutableIntStateOf(0) }
-    fun seekPlaybackTo(target: Long) {
-        val bounded = buttonSeekTarget.absolute(target, duration, android.os.SystemClock.elapsedRealtime())
+    // A Matroska file can report its full duration without any seek index.
+    // Media3 maps seeks on that timeline to zero. VLC can seek by cluster instead.
+    LaunchedEffect(player, playbackState, duration, selectedPlayerChoice) {
+        if (localDownload && player === localPlayer && media.catalogType != CatalogType.LIVE_TV &&
+            selectedPlayerChoice == PlaybackEngine.AUTO && effectiveEngine == PlaybackEngine.MEDIA3 &&
+            player.playbackState == Player.STATE_READY && player.duration > 0L &&
+            !player.isCurrentMediaItemSeekable && PlaybackEngine.VLC !in playerEngineUnavailableReasons(media)) {
+            engineSwitchResumePosition = maxOf(engineSwitchResumePosition, player.currentPosition)
+            playbackRequested = player.playWhenReady
+            sessionEngineOverride = PlaybackEngine.VLC
+        }
+    }
+    fun canSeekDownload(): Boolean {
+        if (!media.offlinePlayback || player.isCurrentMediaItemSeekable && duration > 0L) return true
+        modeFeedback = if (player.playbackState == Player.STATE_READY && localDownload)
+            "This player can't seek in this file. Choose VLC." else "Seeking is unavailable"
+        return false
+    }
+    fun applySeek(bounded: Long) {
         player.seekTo(bounded)
         buttonSeekTarget.acknowledge(player.currentPosition)
         position = bounded
     }
+    fun seekPlaybackTo(target: Long) {
+        if (!canSeekDownload()) return
+        applySeek(buttonSeekTarget.absolute(target, duration, android.os.SystemClock.elapsedRealtime()))
+    }
     fun skipPlayback(delta: Long) {
+        if (!canSeekDownload()) return
         val target = buttonSeekTarget.target(player.currentPosition, duration, delta, android.os.SystemClock.elapsedRealtime())
-        seekPlaybackTo(target)
+        applySeek(target)
         buttonSeekRevision++
     }
     val finishOfflineSeek by rememberUpdatedState<(Long) -> Unit> { seekPlaybackTo(it); buttonSeekRevision++ }
@@ -1801,12 +1847,6 @@ fun PlayerScreen(
             }
         }
     }
-    LaunchedEffect(playbackError, startupTimedOut, media.progressKey, watching.awaiting) {
-        if ((playbackError != null || startupTimedOut) && !currentPlayerOptionsOpen && !watching.awaiting) {
-            delay(120L)
-            if (!currentPlayerOptionsOpen && !watching.awaiting) runCatching { errorRetryFocusRequester.requestFocus() }
-        }
-    }
     fun showControlsAndFocusPlayPause() {
         controlsOpeningFocus.requestFromVideo()
         controlsVisible = true
@@ -2083,14 +2123,9 @@ fun PlayerScreen(
                                 ) {
                                     onPlayNext()
                                 } else if (media.catalogType != CatalogType.LIVE_TV) {
-                                    val maxPosition =
-                                        keyPlayer.duration
-                                            .takeIf { it > 0L }
-                                            ?: Long.MAX_VALUE
-                                    keyPlayer.seekTo(
-                                        (keyPlayer.currentPosition + seekStepMs)
-                                            .coerceAtMost(maxPosition)
-                                    )
+                                    if (media.offlinePlayback) currentOfflineSkip(seekStepMs)
+                                    else keyPlayer.seekTo((keyPlayer.currentPosition + seekStepMs)
+                                        .coerceAtMost(keyPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE))
                                     controlsVisible = true
                                 }
                                 true
@@ -2102,10 +2137,8 @@ fun PlayerScreen(
                                 ) {
                                     onPlayPrevious()
                                 } else if (media.catalogType != CatalogType.LIVE_TV) {
-                                    keyPlayer.seekTo(
-                                        (keyPlayer.currentPosition - seekStepMs)
-                                            .coerceAtLeast(0L)
-                                    )
+                                    if (media.offlinePlayback) currentOfflineSkip(-seekStepMs)
+                                    else keyPlayer.seekTo((keyPlayer.currentPosition - seekStepMs).coerceAtLeast(0L))
                                     controlsVisible = true
                                 }
                                 true
@@ -2409,10 +2442,9 @@ fun PlayerScreen(
 
 
             val firstQuickActionRequester = when {
-                !easyPlayer && media.catalogType == CatalogType.LIVE_TV -> programmeGuideFocusRequester
+                !easyPlayer && media.catalogType == CatalogType.LIVE_TV -> firstMediaActionRequester
                 introAvailable -> skipIntroFocusRequester
                 showEasyList -> easyListRequester
-                extraControlsOpen -> settingsRibbon.firstOr(extraControlsRequester)
                 else -> extraControlsRequester
             }
             val lastPlaybackActionRequester = when {
@@ -2427,7 +2459,6 @@ fun PlayerScreen(
                 introAvailable -> skipIntroFocusRequester
                 else -> lastPlaybackActionRequester
             }
-            val controlRowScrollState = rememberScrollState()
             val playbackDetailLines = buildList {
                 add(playerSourceInformation(media))
                 videoDetails.takeIf { it.isNotBlank() }?.let { add(it) }
@@ -2466,21 +2497,16 @@ fun PlayerScreen(
                         modifier = Modifier
                             .focusRequester(backFocusRequester)
                             .focusProperties {
-                                right = if (requestLan != null) lanRequester else firstQuickActionRequester
+                                right = if (hideTransportForSettings) extraControlsRequester else firstQuickActionRequester
                                 down = topDownRequester
                             }
                             .playerDpadFocusRoutes(
-                                right = if (requestLan != null) lanRequester else firstQuickActionRequester,
+                                right = if (hideTransportForSettings) extraControlsRequester else firstQuickActionRequester,
                                 down = topDownRequester
                             ),
                         onFocused = { controlsFocused = it }
                     )
                     Spacer(Modifier.width(if (compactMobileControls) 8.dp else 12.dp))
-                    if (requestLan != null) PlayerChromeIconButton(
-                        icon = Icons.Default.Cast, contentDescription = "Play on NikTV",
-                        onClick = { requestLan(media, player.currentPosition.coerceAtLeast(0)) { player.pause(); onPlaybackIntentChanged(false) } },
-                        modifier = Modifier.focusRequester(lanRequester).playerDpadFocusRoutes(left = backFocusRequester,
-                            right = FocusRequester.Cancel, down = topDownRequester), onFocused = { controlsFocused = it })
                     Column(
                         Modifier.weight(1f).padding(
                             top = 2.dp,
@@ -2696,25 +2722,22 @@ fun PlayerScreen(
                                     }
                                 )) }
 
+                        if (requestLan != null) add(PlayerSettingAction(
+                            kind = PlayerSettingKind.CAST, requester = lanRequester,
+                            icon = Icons.Default.Cast, contentDescription = "Play on NikTV",
+                            onClick = { requestLan(media, player.currentPosition.coerceAtLeast(0)) { player.pause(); onPlaybackIntentChanged(false) } }
+                        ))
+                        if (!easyPlayer && media.catalogType == CatalogType.LIVE_TV) add(PlayerSettingAction(
+                            kind = PlayerSettingKind.GUIDE, requester = programmeGuideFocusRequester,
+                            icon = Icons.Default.EventNote, contentDescription = "Programme guide",
+                            badgeText = media.media.liveSchedule.size.takeIf { it > 0 }?.toString(),
+                            onClick = { programmeGuideOpen = true }
+                        ))
                     }
                 }
                 val settingsActions = settingsActionsFactory()
 
-                val liveActions: @Composable RowScope.() -> Unit = {
-                    PlayerChromeIconButton(
-                        icon = Icons.Default.EventNote,
-                        badgeText = media.media.liveSchedule.size.takeIf { it > 0 }?.toString(),
-                        contentDescription = "Programme guide",
-                        onClick = { programmeGuideOpen = true },
-                        modifier = Modifier
-                            .focusRequester(programmeGuideFocusRequester)
-                            .playerDpadFocusRoutes(
-                                left = lastPlaybackActionRequester,
-                                right = if (recordingThisChannel) recordingPauseFocusRequester else downloadFocusRequester,
-                                up = if (seekable) progressFocusRequester else backFocusRequester
-                            ),
-                        onFocused = { controlsFocused = it }
-                    )
+                val liveActions: @Composable RowScope.(FocusRequester) -> Unit = { next ->
                     if (recordingThisChannel) {
                         PlayerChromeIconButton(
                             icon = if (liveRecording.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
@@ -2731,7 +2754,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .focusRequester(recordingPauseFocusRequester)
                                 .playerDpadFocusRoutes(
-                                    left = programmeGuideFocusRequester,
+                                    left = lastPlaybackActionRequester,
                                     right = downloadFocusRequester,
                                     up = backFocusRequester
                                 ),
@@ -2756,35 +2779,21 @@ fun PlayerScreen(
                         modifier = Modifier
                             .focusRequester(downloadFocusRequester)
                             .playerDpadFocusRoutes(
-                                left = if (recordingThisChannel) recordingPauseFocusRequester else programmeGuideFocusRequester,
-                                right = if (extraControlsOpen) settingsRibbon.firstOr(extraControlsRequester) else extraControlsRequester,
+                                left = if (recordingThisChannel) recordingPauseFocusRequester else lastPlaybackActionRequester,
+                                right = next,
                                 up = backFocusRequester
                             ),
                         onFocused = { controlsFocused = it }
                     )
                 }
 
-                Surface(
+                PlayerDock(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .then(if (focusMode) Modifier.navigationBarsPadding() else Modifier)
-                        .padding(
-                            horizontal = if (compactPlayerSpacing) 10.dp else 24.dp,
-                            vertical = if (compactPlayerSpacing) 8.dp else 14.dp
-                        ),
-                    shape = RoundedCornerShape(if (compactPlayerSpacing) 18.dp else 22.dp),
-                    color = Color.Black.copy(alpha = 0.58f),
-                    contentColor = Color.White,
-                    shadowElevation = if (focusMode) 8.dp else 2.dp
+                        .then(if (focusMode) Modifier.navigationBarsPadding() else Modifier),
+                    compact = compactPlayerSpacing
                 ) {
-                    Column(
-                        Modifier.padding(
-                            horizontal = if (compactPlayerSpacing) 10.dp else 16.dp,
-                            vertical = if (compactPlayerSpacing) 4.dp else 11.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(if (compactPlayerSpacing) 3.dp else 8.dp)
-                    ) {
                         if (seekable) {
                             PlaybackProgressBar(
                                 mediaKey = "${media.progressKey}:${media.playbackAttemptId}",
@@ -2830,38 +2839,26 @@ fun PlayerScreen(
                             }
                         }
                         if (playbackError == null && !startupTimedOut) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-
-                                    .onPreviewKeyEvent { event ->
-                                        if (
-                                            event.type == ComposeKeyEventType.KeyDown &&
-                                            event.key == ComposeKey.DirectionDown &&
-                                            focusMode &&
-                                            hasPlaybackQueue && !easyPlayer
-                                        ) {
-                                            dpadInteraction++
-                                watching.interact()
-                                            showEpisodeQueue()
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    },
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    if (compactMobileControls) 4.dp else 8.dp,
-                                    Alignment.CenterHorizontally
-                                ),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val utilityButtonSize = if (compactMobileControls) 44.dp else 48.dp
-                                val isTv = LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
-
-                                PlayerBottomActions(controlRowScrollState) {
-
-                                if (!hideTransportForSettings) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 0.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                            PlayerDockButtons(
+                                modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                                    if (event.type == ComposeKeyEventType.KeyDown && event.key == ComposeKey.DirectionDown &&
+                                        focusMode && hasPlaybackQueue && !easyPlayer) {
+                                        dpadInteraction++
+                                        watching.interact()
+                                        showEpisodeQueue()
+                                        true
+                                    } else false
+                                },
+                                settings = settingsActions, ribbon = settingsRibbon, expanded = extraControlsOpen,
+                                hideTransport = hideTransportForSettings,
+                                onExpand = { extraControlsOpen = it }, toggle = extraControlsRequester,
+                                previous = lastQuickActionRequester,
+                                up = if (seekable) progressFocusRequester else backFocusRequester, onFocused = { controlsFocused = it },
+                                openQueue = if (focusMode && hasPlaybackQueue && !easyPlayer) ::showEpisodeQueue else null
+                            ) { shortcuts ->
+                                val isTv = rememberPlayerTvDevice()
+                                val nextAction = if (firstQuickActionRequester == extraControlsRequester) shortcuts else firstQuickActionRequester
+                                Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 9.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (media.previousEpisode != null) {
                                         PlayerChromeIconButton(
                                             icon = Icons.Default.SkipPrevious,
@@ -2876,7 +2873,6 @@ fun PlayerScreen(
                                                     right = if (seekable) rewindFocusRequester else playPauseFocusRequester,
                                                     up = if (seekable) progressFocusRequester else backFocusRequester
                                                 ),
-                                            size = if (compactMobileControls) 44.dp else 48.dp,
                                             onFocused = { controlsFocused = it }
                                         )
                                     }
@@ -2899,7 +2895,6 @@ fun PlayerScreen(
                                                     right = playPauseFocusRequester,
                                                     up = progressFocusRequester
                                                 ),
-                                            size = if (compactMobileControls) 44.dp else 48.dp,
                                             onFocused = { controlsFocused = it }
                                         )
                                     }
@@ -2922,7 +2917,7 @@ fun PlayerScreen(
                                                 right = when {
                                                     seekable -> forwardFocusRequester
                                                     media.nextEpisode != null -> nextFocusRequester
-                                                    else -> firstQuickActionRequester
+                                                    else -> nextAction
                                                 }
                                             }
                                             .playerDpadFocusRoutes(
@@ -2934,13 +2929,11 @@ fun PlayerScreen(
                                                 right = when {
                                                     seekable -> forwardFocusRequester
                                                     media.nextEpisode != null -> nextFocusRequester
-                                                    else -> firstQuickActionRequester
+                                                    else -> nextAction
                                                 },
                                                 up = if (seekable) progressFocusRequester else backFocusRequester
                                             ),
                                         primaryAction = true,
-                                        size = if (compactMobileControls) 50.dp else if (shortWideControls) 56.dp else 58.dp,
-                                        iconSize = if (compactMobileControls || shortWideControls) 27.dp else 30.dp,
                                         onFocused = { controlsFocused = it }
                                     )
                                     if (seekable) {
@@ -2953,14 +2946,13 @@ fun PlayerScreen(
                                                 .focusProperties {
                                                     up = progressFocusRequester
                                                     left = playPauseFocusRequester
-                                                    right = if (media.nextEpisode != null) nextFocusRequester else firstQuickActionRequester
+                                                    right = if (media.nextEpisode != null) nextFocusRequester else nextAction
                                                 }
                                                 .playerDpadFocusRoutes(
                                                     left = playPauseFocusRequester,
-                                                    right = if (media.nextEpisode != null) nextFocusRequester else firstQuickActionRequester,
+                                                    right = if (media.nextEpisode != null) nextFocusRequester else nextAction,
                                                     up = progressFocusRequester
                                                 ),
-                                            size = if (compactMobileControls) 44.dp else 48.dp,
                                             onFocused = { controlsFocused = it }
                                         )
                                     }
@@ -2973,14 +2965,13 @@ fun PlayerScreen(
                                                 .focusProperties {
                                                     up = if (seekable) progressFocusRequester else backFocusRequester
                                                     left = if (seekable) forwardFocusRequester else playPauseFocusRequester
-                                                    right = firstQuickActionRequester
+                                                    right = nextAction
                                                 }
                                                 .playerDpadFocusRoutes(
                                                     left = if (seekable) forwardFocusRequester else playPauseFocusRequester,
-                                                    right = firstQuickActionRequester,
+                                                    right = nextAction,
                                                     up = if (seekable) progressFocusRequester else backFocusRequester
                                                 ),
-                                            size = if (compactMobileControls) 44.dp else 48.dp,
                                             onFocused = { controlsFocused = it }
                                         )
                                     }
@@ -2990,15 +2981,14 @@ fun PlayerScreen(
                                     icon = Icons.Default.SkipNext, contentDescription = "Skip intro", onClick = ::skipIntro,
                                     modifier = Modifier.focusRequester(skipIntroFocusRequester).playerDpadFocusRoutes(
                                         left = lastPlaybackActionRequester, right = if (showEasyList) easyListRequester
-                                            else if (extraControlsOpen) settingsRibbon.firstOr(extraControlsRequester) else extraControlsRequester,
+                                            else shortcuts,
                                         up = if (seekable) progressFocusRequester else backFocusRequester),
-                                    size = if (compactMobileControls) 44.dp else 48.dp,
                                     onFocused = { controlsFocused = it })
 
                                 if (showEasyList) EasyPlayerListButton(media.catalogType,
                                     Modifier.focusRequester(easyListRequester).playerDpadFocusRoutes(
                                         left = if (introAvailable) skipIntroFocusRequester else lastPlaybackActionRequester,
-                                        right = if (extraControlsOpen) settingsRibbon.firstOr(extraControlsRequester) else extraControlsRequester,
+                                        right = shortcuts,
                                         up = if (seekable) progressFocusRequester else backFocusRequester)
                                         .onFocusChanged { controlsFocused = it.isFocused },
                                     open = ::showEpisodeQueue)
@@ -3006,43 +2996,11 @@ fun PlayerScreen(
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        content = liveActions
+                                        content = { liveActions(shortcuts) }
                                     )
                                 }
-
-                                }
-                                if (!extraControlsOpen) Spacer(Modifier.weight(1f))
-                                PlayerSettingsRibbon(
-                                    visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
-                                    toggle = extraControlsRequester, left = lastQuickActionRequester,
-                                    up = if (seekable) progressFocusRequester else backFocusRequester,
-                                    onDismiss = { extraControlsOpen = false }, onFocused = { controlsFocused = it }
-                                )
-                                }
-                                PlayerChromeIconButton(
-                                    icon = Icons.Default.Tune,
-                                    contentDescription = if (extraControlsOpen) "Hide extra controls" else "More controls",
-                                    onClick = {
-                                        if (extraControlsOpen) { runCatching { extraControlsRequester.requestFocus() }; extraControlsOpen = false }
-                                        else { runCatching { extraControlsRequester.requestFocus() }; settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
-                                    },
-                                    selected = extraControlsOpen,
-                                    modifier = Modifier.focusRequester(extraControlsRequester)
-                                        .focusProperties {
-                                            left = if (extraControlsOpen) settingsRibbon.entry(settingsActions) else lastQuickActionRequester
-                                            right = FocusRequester.Cancel
-                                            up = if (seekable) progressFocusRequester else backFocusRequester
-                                        }
-                                        .playerDpadFocusRoutes(
-                                            left = if (extraControlsOpen) settingsRibbon.entry(settingsActions) else lastQuickActionRequester,
-                                            right = FocusRequester.Cancel,
-                                            up = if (seekable) progressFocusRequester else backFocusRequester
-                                        ),
-                                    onFocused = { controlsFocused = it }
-                                )
                             }
                         }
-                    }
                 }
             }
             if (moreOptionsOpen) {
@@ -3057,7 +3015,7 @@ fun PlayerScreen(
             if (programmeGuideOpen) {
                 PlayerLiveScheduleOverlay(media.media) {
                     programmeGuideOpen = false
-                    if (directionalInput) coroutineScope.launch { delay(80L); runCatching { programmeGuideFocusRequester.requestFocus() } }
+                    if (directionalInput) settingsRibbon.restore(programmeGuideFocusRequester)
                 }
             }
         }
@@ -3488,15 +3446,7 @@ fun PlayerScreen(
                     )
                 },
                 onSelect = { id ->
-                    audioTracks.firstOrNull { it.id == id }?.let { track ->
-                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                            .setOverrideForType(
-                                TrackSelectionOverride(track.group.mediaTrackGroup, listOf(track.trackIndex))
-                            )
-                            .build()
-                    }
+                    selectAudio(id, save = true)
                     audioDialogOpen = false
                 },
                 onDismiss = { audioDialogOpen = false }
@@ -3671,24 +3621,16 @@ internal fun PlayerChromeIconButton(
     progress: Float? = null,
     indeterminateProgress: Boolean = false,
     badgeText: String? = null,
-    size: Dp = if (primaryAction) 56.dp else 48.dp,
-    iconSize: Dp = if (primaryAction) 28.dp else 23.dp,
     scaleOnFocus: Boolean = true,
-    compact: Boolean = false,
+    round: Boolean = false,
     onFocused: (Boolean) -> Unit = {}
 ) {
-    val configuration = LocalConfiguration.current
-    val context = LocalContext.current
-    val minimumFocusSize = when {
-        compact && rememberPlayerTvDevice() -> 40.dp
-        compact -> 44.dp
-        rememberPlayerTvDevice() -> 48.dp
-        configuration.usesPhoneLayout() -> 44.dp
-        else -> 48.dp
-    }
-    val requestedSize = if (minimumFocusSize == 44.dp && size == 48.dp) 44.dp else size
-    val controlSize = if (requestedSize < minimumFocusSize) minimumFocusSize else requestedSize
-    val shape = RoundedCornerShape(if (primaryAction) 16.dp else 12.dp)
+    val shortWide = LocalConfiguration.current.usesShortWideLayout(rememberPlayerTvDevice())
+    val controlSize = com.nikhil.niktv.discovery.iconActionSize(shortWide)
+    val iconSize = com.nikhil.niktv.discovery.iconGlyphSize(shortWide)
+    val dock = LocalDockStyle.current
+    val shape = if (round || dock == PlayerDockStyle.MINIMAL) androidx.compose.foundation.shape.CircleShape
+        else RoundedCornerShape(if (primaryAction && dock == null) 16.dp else 12.dp)
     var isFocused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
@@ -3696,7 +3638,7 @@ internal fun PlayerChromeIconButton(
             .size(controlSize)
             .playerControlFocus(
                 shape = shape,
-                scaleOnFocus = scaleOnFocus,
+                scaleOnFocus = dock == null && scaleOnFocus,
                 minimumTargetSize = controlSize,
                 onFocused = {
                     isFocused = it
@@ -3707,12 +3649,14 @@ internal fun PlayerChromeIconButton(
         color = when {
             isFocused -> Color(0xFF3B4D68)
             selected -> Color(0xFF303A49)
+            dock == PlayerDockStyle.FLOATING -> Color(0xCF181B22)
+            dock != null -> Color.Transparent
             primaryAction -> Color.Black.copy(alpha = 0.64f)
             else -> Color.Black.copy(alpha = 0.46f)
         },
         border = if (selected) {
             androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF9AA9BD))
-        } else null,
+        } else if (dock == PlayerDockStyle.FLOATING) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .17f)) else null,
         contentColor = Color.White
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

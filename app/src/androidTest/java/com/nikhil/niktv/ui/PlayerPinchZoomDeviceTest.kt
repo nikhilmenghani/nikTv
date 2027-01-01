@@ -192,6 +192,292 @@ class PlayerPinchZoomDeviceTest {
             main { assertSame("Preference changes do not restart playback", player, playerView(host.window.decorView)?.player) }
         }
     }
+    @Test fun switchPlayerDockDuringPlayback() = checkOfflineDock(PlaybackEngine.MEDIA3)
+    @Test fun switchFlowDockDuringPlayback() = checkOfflineDock(PlaybackEngine.FLOW)
+
+    private fun checkOfflineDock(engine: PlaybackEngine) = fixture { host, first, _ ->
+        val file = File(context.cacheDir, "dock-test.mp4")
+        ins.context.assets.open("playback-video-only.mp4").use { input ->
+            file.outputStream().use { input.copyTo(it) }
+        }
+        val media = PlayingMedia(MediaItem("dock-test", "Silent fixture", null, null),
+            android.net.Uri.fromFile(file).toString(), CatalogType.MOVIES, progressKey = "dock-test",
+            userScope = first, offlinePlayback = true)
+        val prefs = context.getSharedPreferences("player_controls", android.content.Context.MODE_PRIVATE)
+        val saved = prefs.getString("layout", null)
+        val frames = AtomicInteger()
+        fun focused(name: String): Boolean {
+            var node = label(name)
+            while (node != null && !node.isFocusable) node = node.parent
+            return node?.isFocused == true
+        }
+        fun key(code: Int) = ins.sendKeyDownUpSync(code)
+        fun capture(name: String) {
+            ins.waitForIdleSync()
+            ins.uiAutomation.takeScreenshot()?.let { bitmap ->
+                File(context.getExternalFilesDir(null), "dock-$engine-$name.png").outputStream().use {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+                bitmap.recycle()
+            }
+        }
+        try {
+            prefs.edit().remove("layout").apply()
+            main {
+                host.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                host.setContent { MaterialTheme(colorScheme = NikColors) {
+                    PlayerScreen(media, {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                        playbackEngine = engine, startFullscreen = true,
+                        onVideoFrameRendered = { frames.incrementAndGet() })
+                } }
+            }
+            await("Fullscreen video playing") { frames.get() > 0 && host.hasWindowFocus() }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("OK shows controls") { label("More controls") != null }
+            lateinit var initial: androidx.media3.common.Player
+            main { initial = requireNotNull(playerView(host.window.decorView)?.player) }
+            for (style in listOf(PlayerDockStyle.UNIFIED, PlayerDockStyle.MINIMAL, PlayerDockStyle.FLOATING)) {
+                val before = longArrayOf(0)
+                main { before[0] = initial.currentPosition }
+                press("More controls")
+                await("Layout action visible") { label("Control layout")?.isVisibleToUser == true }
+                press("Control layout")
+                await("Layout list opens") { label(style.label) != null }
+                press(style.label)
+                await("Choice applied") { prefs.getString("layout", null) == style.name && label("More controls") != null }
+                SystemClock.sleep(300)
+                main {
+                    assertSame(initial, playerView(host.window.decorView)?.player)
+                    assertTrue("Playback advanced", initial.isPlaying && initial.currentPosition > before[0])
+                }
+                capture(style.name)
+            }
+            ins.setInTouchMode(false)
+            ins.waitForIdleSync()
+            press("More controls")
+            await("Opening keeps settings focused") { focused("Hide extra controls") }
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            await("Focus on layout action") { focused("Control layout") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Selected design focused") { focused("Floating icons") }
+            key(KeyEvent.KEYCODE_BACK)
+            await("Back returns to picker trigger") { focused("Control layout") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Layout sheet reopens") { focused("Floating icons") }
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Second option focused") { focused("Unified dock") }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("D-pad selection keeps focus") { focused("More controls") && prefs.getString("layout", null) == "UNIFIED" }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Seek returns to pause") { focused("Pause") }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Right reaches seek forward") { focused("Forward 10 seconds") }
+        } finally {
+            prefs.edit().putString("layout", saved).apply()
+        }
+    }
+
+    @Test fun offlineTorrentVlcFiveSecondButtons() = checkOfflineButtons(PlaybackEngine.VLC)
+    @Test fun offlineTorrentAutoFiveSecondButtons() = checkOfflineButtons(PlaybackEngine.AUTO)
+
+    private fun checkOfflineButtons(engine: PlaybackEngine) = fixture { host, first, _ ->
+        runBlocking {
+            repeat(PlayerGesturePreferences.seekChoices.size) {
+                if (PlayerGesturePreferences.swipes(context, first).seekSeconds != 5)
+                    PlayerGesturePreferences.cycleSeek(context, first)
+            }
+        }
+        val asset = InstrumentationRegistry.getArguments().getString("silentSeekAsset") ?: "playback-video-only.mp4"
+        val file = File(context.cacheDir, "offline-torrent." + asset.substringAfterLast('.'))
+        ins.context.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
+        val media = PlayingMedia(MediaItem("offline-torrent", "Silent fixture", null, null),
+            android.net.Uri.fromFile(file).toString(), CatalogType.MOVIES, progressKey = "torrent:offline-fixture",
+            userScope = first, offlinePlayback = true, externalPlayback = true, directFullscreen = true,
+            playbackFormat = file.extension)
+        openFile(host, media, engine)
+        fun clock(): Long {
+            var time = -1L
+            main { time = playerView(host.window.decorView)?.player?.currentPosition ?: vlcPlayer()?.time ?: -1L }
+            return time
+        }
+        fun tap(description: String) {
+            await(description) { label(description) != null }
+            val bounds = Rect().also { requireNotNull(label(description)).getBoundsInScreen(it) }
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action,
+                    bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { ins.sendPointerSync(event) } finally { event.recycle() }
+            }
+        }
+        await("Clock beyond first interval") { clock() >= 7_000 }
+        fun verify(description: String, delta: Long) {
+            if (label("More controls") == null) ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Revealed controls") { label("More controls") != null }
+            val start = clock()
+            val before = SystemClock.elapsedRealtime()
+            tap(description)
+            // libVLC can echo the requested time immediately. Check again after decoding resumes.
+            SystemClock.sleep(1_400)
+            val actual = clock()
+            val expected = start + delta
+            val elapsed = SystemClock.elapsedRealtime() - before
+            val evidence = "$description start=$start target=$expected settled=$actual elapsed=$elapsed"
+            android.util.Log.i("NikTvOfflineSeek", evidence)
+            assertTrue(evidence, actual in (expected - 500)..(expected + elapsed + 500))
+            await("Video continues after $description") { clock() > actual + 250 }
+        }
+        verify("Forward 5 seconds", 5_000)
+        verify("Back 5 seconds", -5_000)
+    }
+
+    @Test fun offlineTorrentVlcSeekbar() = checkOfflineSeekbar(PlaybackEngine.VLC)
+    @Test fun offlineTorrentAutoSeekbar() = checkOfflineSeekbar(PlaybackEngine.AUTO)
+
+    private fun checkOfflineSeekbar(engine: PlaybackEngine) = checkAudioChoice(engine, seekbar = true)
+
+    private fun scrub(host: PlaybackFixtureHostActivity, engine: PlaybackEngine, reopened: Boolean) {
+        fun clock(): Pair<Long, Long> {
+            lateinit var reading: Pair<Long, Long>
+            main {
+                val player = playerView(host.window.decorView)?.player
+                reading = if (player != null) player.currentPosition to player.duration
+                    else requireNotNull(vlcPlayer()).let { it.time to it.length }
+            }
+            return reading
+        }
+        fun slider(): AccessibilityNodeInfo? {
+            if (android.os.Build.VERSION.SDK_INT >= 33) ins.uiAutomation.clearCache()
+            fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                node ?: return null
+                if (node.packageName == context.packageName && node.rangeInfo?.let { it.max > it.min } == true) return node
+                for (index in 0 until node.childCount) find(node.getChild(index))?.let { return it }
+                return null
+            }
+            return find(ins.uiAutomation.rootInActiveWindow)
+        }
+        if (reopened) ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        await("Seekbar visible") { slider() != null }
+        fun verify(from: Float, to: Float) {
+            val bounds = Rect().also { requireNotNull(slider()).getBoundsInScreen(it) }
+            val (start, duration) = clock()
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, fraction: Float) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    bounds.left + bounds.width() * fraction, bounds.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { ins.sendPointerSync(event) } finally { event.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN, from)
+            if (from != to) for (step in 1..10) {
+                SystemClock.sleep(25)
+                send(MotionEvent.ACTION_MOVE, from + (to - from) * step / 10)
+            }
+            send(MotionEvent.ACTION_UP, to)
+            // Sample the player beyond the optimistic preview, then require the clock to advance.
+            SystemClock.sleep(1_500)
+            val actual = clock().first
+            val target = (duration * to).toLong()
+            val evidence = "$engine reopened=$reopened seekbar $from to $to start=$start target=$target settled=$actual duration=$duration"
+            android.util.Log.i("NikTvOfflineSeek", evidence)
+            assertTrue(evidence, kotlin.math.abs(actual - target) <= duration / 20 + 2_000L)
+            await("Playback continues after seeking") { clock().first > actual + 250L }
+        }
+        verify(.40f, .40f)
+        verify(.45f, .75f)
+    }
+
+    private fun vlcPlayer(): org.videolan.libvlc.MediaPlayer? {
+        val owner = VlcPlaybackSession::class.java.getDeclaredField("owner").apply { isAccessible = true }
+            .get(null) as java.util.concurrent.atomic.AtomicReference<*>
+        return (owner.get() as? VlcPlaybackSession)?.player
+    }
+
+    private fun openFile(host: PlaybackFixtureHostActivity, media: PlayingMedia, engine: PlaybackEngine) {
+        val old = vlcPlayer()
+        var previousPlayer: androidx.media3.common.Player? = null
+        main {
+            previousPlayer = playerView(host.window.decorView)?.player
+            host.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            host.setContent { MaterialTheme(colorScheme = NikColors) {
+                key(media.playbackAttemptId) {
+                    PlayerScreen(media, {}, {}, {}, {}, {}, {}, { _, _, _ -> },
+                        playbackEngine = engine, controlsTimeoutSeconds = 30, startFullscreen = true)
+                }
+            } }
+        }
+        if (engine == PlaybackEngine.VLC) await("VLC playing local file") {
+            val active = vlcPlayer()
+            active != null && active !== old && active.time > 1_000 && host.hasWindowFocus()
+        } else await("Offline player ready") {
+            var ready = false
+            main {
+                val player = playerView(host.window.decorView)?.player?.takeUnless { it === previousPlayer }
+                val currentVlc = vlcPlayer()?.takeUnless { it === old }
+                ready = (player?.currentPosition ?: currentVlc?.time ?: 0L) > 1_000 && host.hasWindowFocus()
+                if (ready) android.util.Log.i("NikTvOfflineSeek", "Media3 seekable=${player?.isCurrentMediaItemSeekable}, VLC=${vlcPlayer() != null}")
+            }
+            ready
+        }
+    }
+
+    @Test fun offlineVlcAudioChoiceSurvivesReopen() = checkAudioChoice(PlaybackEngine.VLC)
+    @Test fun offlineMedia3AudioChoiceSurvivesReopen() = checkAudioChoice(PlaybackEngine.MEDIA3)
+
+    private fun checkAudioChoice(engine: PlaybackEngine, seekbar: Boolean = false) = fixture { host, first, _ ->
+        val asset = if (seekbar) InstrumentationRegistry.getArguments().getString("silentSeekAsset") else null
+        val name = asset ?: "player-audio-speed.mp4"
+        val file = File(context.cacheDir, "offline-audio." + name.substringAfterLast('.'))
+        ins.context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+        val prefs = context.getSharedPreferences("offline_audio", android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val media = PlayingMedia(MediaItem("multi-audio", "Silent audio tracks", null, null),
+            android.net.Uri.fromFile(file).toString(), CatalogType.MOVIES, progressKey = "torrent:audio",
+            userScope = first, offlinePlayback = true, externalPlayback = true, directFullscreen = true,
+            playbackFormat = file.extension)
+        fun tracks(): List<Pair<String, Boolean>> {
+            vlcPlayer()?.let { player ->
+                return player.audioTracks.filter { it.id >= 0 }.map { it.name to (it.id == player.audioTrack) }
+            }
+            var result = emptyList<Pair<String, Boolean>>()
+            main {
+                val player = requireNotNull(playerView(host.window.decorView)?.player)
+                result = player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+                    .flatMap { group -> (0 until group.length).map { index ->
+                        val format = group.getTrackFormat(index)
+                        (format.label ?: java.util.Locale.forLanguageTag(format.language).displayName) to group.isTrackSelected(index)
+                    } }
+            }
+            return result
+        }
+        openFile(host, media, engine)
+        val other = tracks().first { !it.second }.first
+        fun press(name: String) {
+            await(name) { label(name) != null }
+            var node = label(name)
+            while (node != null && !node.isClickable) node = node.parent
+            assertTrue(name, node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+        }
+        ins.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        press("More controls")
+        press("Audio language")
+        press(other)
+        await("Second audio track selected") { tracks().contains(other to true) }
+        if (seekbar) {
+            scrub(host, engine, reopened = false)
+            assertTrue("Selected track survives seek", tracks().contains(other to true))
+        }
+        openFile(host, media.copy(playbackAttemptId = "reopened"), engine)
+        await("Second audio track restored") { tracks().contains(other to true) }
+        if (seekbar) {
+            scrub(host, engine, reopened = true)
+            assertTrue("Restored track survives seek", tracks().contains(other to true))
+        }
+        prefs.edit().clear().commit()
+    }
+
     @Test fun offlineTapAndSeek() = fixture { host, first, _ ->
         val file = java.io.File(context.cacheDir, "silent-gesture.mp4")
         val intervalAction = java.util.concurrent.atomic.AtomicReference<PlayerSettingAction>()

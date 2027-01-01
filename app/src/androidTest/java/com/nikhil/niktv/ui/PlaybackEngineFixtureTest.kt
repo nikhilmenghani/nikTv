@@ -139,7 +139,56 @@ class PlaybackEngineFixtureTest {
     @Test fun torrentDirectControlsRespectTimeout() =
         checkTorrentTimeout(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, alternate = false)
 
-    private fun checkTorrentTimeout(engine: com.nikhil.niktv.model.PlaybackEngine, alternate: Boolean) {
+    @Test fun torrentDirectMedia3RemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, alternate = false)
+    @Test fun torrentAlternateMedia3RemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, alternate = true)
+    @Test fun torrentDirectVlcRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.VLC, alternate = false)
+    @Test fun torrentAlternateVlcRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.VLC, alternate = true)
+    @Test fun torrentDirectMpvRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.MPV, alternate = false)
+    @Test fun torrentAlternateMpvRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.MPV, alternate = true)
+    @Test fun torrentDirectFlowRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.FLOW, alternate = false)
+    @Test fun torrentAlternateFlowRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.FLOW, alternate = true)
+    @Test fun torrentDirectAutoRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.AUTO, alternate = false)
+    @Test fun torrentAlternateAutoRemoteControls() =
+        checkTorrentRemote(com.nikhil.niktv.model.PlaybackEngine.AUTO, alternate = true)
+
+    private fun checkTorrentRemote(engine: com.nikhil.niktv.model.PlaybackEngine, alternate: Boolean) =
+        withTorrentControls(engine, alternate) { _, _, _ ->
+            fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
+            instrumentation.setInTouchMode(false)
+            try {
+                key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+                await("Down focuses Pause") { activeComposeFocused("Pause") }
+                for (step in 0 until 8) {
+                    if (activeComposeFocused("More controls")) break
+                    key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                    instrumentation.waitForIdleSync()
+                }
+                await("Right reaches More controls") { activeComposeFocused("More controls") }
+                key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                await("Settings retain focus") { activeComposeFocused("Hide extra controls") }
+                key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                await("Left enters settings") { activeComposeFocused("Control layout") }
+                key(android.view.KeyEvent.KEYCODE_BACK)
+                await("Back restores More controls") { activeComposeFocused("More controls") }
+                key(android.view.KeyEvent.KEYCODE_BACK)
+                await("Second Back hides the controls") { control("More controls") == null }
+                assertNull(control("Playback unavailable"))
+            } finally { instrumentation.setInTouchMode(true) }
+        }
+
+    private fun withTorrentControls(
+        engine: com.nikhil.niktv.model.PlaybackEngine, alternate: Boolean,
+        verify: (PlaybackFixtureHostActivity, String, ProfileStore) -> Unit,
+    ) {
         val activity = host()
         val account = "991128"
         val owner = UserScope(account, UserSyncStore.defaultProfileId(account, UserProfileType.GENERAL))
@@ -167,6 +216,12 @@ class PlaybackEngineFixtureTest {
                     onVideoFrameRendered = { frames.incrementAndGet() }, onChooseAlternateSource = { _, _ -> })
             } } }
             await("Stored infinite timeout loads during playback") { frames.get() > 0 && timeout.seconds == 0 }
+            verify(activity, title, store)
+        } } finally { main { activity.finish() } }
+    }
+
+    private fun checkTorrentTimeout(engine: com.nikhil.niktv.model.PlaybackEngine, alternate: Boolean) =
+        withTorrentControls(engine, alternate) { activity, title, store ->
             showStabilityControls(activity, title)
             clickControl("More controls")
             clickControl("Controls timeout: Infinite")
@@ -180,8 +235,7 @@ class PlaybackEngineFixtureTest {
             showStabilityControls(activity, title)
             await("Controls auto-hide again after a tap", 5_500) { control("More controls") == null }
             assertNull(control("Playback unavailable"))
-        } } finally { main { activity.finish() } }
-    }
+        }
 
     /** Inject the logged renderer failure after a real -10s seek; no IPTV requests. */
     @Test fun softwareDecoderRewindFailureRecoversPlayingAndPausedWithoutRefreshingSource() {
@@ -307,6 +361,22 @@ class PlaybackEngineFixtureTest {
     @Test fun liveMedia3DownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, true)
     @Test fun liveVlcDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.VLC, true)
     @Test fun liveMpvDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MPV, true)
+    @Test fun liveMedia3GuideAndCastInSettings() =
+        exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, live = true, standard = true)
+    @Test fun liveVlcGuideAndCastInSettings() =
+        exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.VLC, live = true, standard = true)
+    @Test fun liveMpvGuideAndCastInSettings() =
+        exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MPV, live = true, standard = true)
+    @Test fun flowBackUnwindsPlayerControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.FLOW)
+    @Test fun liveFlowDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.FLOW, true)
+    @Test fun liveFlowGuideAndCastInSettings() =
+        exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.FLOW, live = true, standard = true)
+    @Test fun sportsFlowDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.FLOW, true, true)
+    @Test fun autoBackUnwindsPlayerControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.AUTO)
+    @Test fun liveAutoDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.AUTO, true)
+    @Test fun liveAutoGuideAndCastInSettings() =
+        exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.AUTO, live = true, standard = true)
+    @Test fun sportsAutoDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.AUTO, true, true)
     @Test fun sportsMedia3DownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MEDIA3, true, true)
     @Test fun sportsVlcDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.VLC, true, true)
     @Test fun sportsMpvDownBackHidesControls() = exerciseBackLayers(com.nikhil.niktv.model.PlaybackEngine.MPV, true, true)
@@ -318,7 +388,8 @@ class PlaybackEngineFixtureTest {
      * the real Live entry path. Default runs remain audiovisual and playing;
      * no production playback policy is bypassed.
      */
-    private fun exerciseBackLayers(engine: com.nikhil.niktv.model.PlaybackEngine, live: Boolean = false, sports: Boolean = false) {
+    private fun exerciseBackLayers(engine: com.nikhil.niktv.model.PlaybackEngine, live: Boolean = false,
+        sports: Boolean = false, standard: Boolean = false) {
         check(context.packageName.endsWith(".regression"))
         (context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager)
             .setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
@@ -357,13 +428,21 @@ class PlaybackEngineFixtureTest {
             val exits = AtomicInteger()
             val focusEvents = observeControlFocus()
             val item = NikItem("back-current", "Player Back fixture", null, null)
+            val castRequests = AtomicInteger()
             val next = NikItem("back-next", "Next fixture episode", null, null)
             var pausedVlcFrame: PausedVlcFrameTestProbe.Snapshot? = null
             var lastPausedVlcProbe = 0L
             try {
                 instrumentation.setInTouchMode(false)
                 main { activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = NikColors) {
-                    CompositionLocalProvider(LocalViewerLayout provides com.nikhil.niktv.data.ViewerLayout.EASY) {
+                    CompositionLocalProvider(
+                        LocalViewerLayout provides if (standard) com.nikhil.niktv.data.ViewerLayout.STANDARD else com.nikhil.niktv.data.ViewerLayout.EASY,
+                        LocalRequestLanPlayback provides { media, position, _ ->
+                            assertEquals(item.id, media.media.id)
+                            assertTrue(position >= 0)
+                            castRequests.incrementAndGet()
+                        }
+                    ) {
                         val media = remember { PlayingMedia(item, "${server.base}/movie.mp4", if (live) CatalogType.LIVE_TV else CatalogType.SERIES,
                             episodeQueue = listOf(item, next), progressKey = "back-$engine", profileKey = "isolated-back",
                             playWhenReady = !headlessPaused, resumePositionMillis = if (headlessPaused) 1_000L else 0L) }
@@ -413,7 +492,9 @@ class PlaybackEngineFixtureTest {
                 key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
                 await("Down reopens controls") { focused(transportLabel) }
                 if (live) {
-                    if (sports) {
+                    assertNull(control("Programme guide"))
+                    assertNull(control("Play on NikTV"))
+                    if (sports || standard) {
                         // Follow the actual live transport path; ACTION_FOCUS on
                         // API 30 can leave accessibility snapshots behind Compose.
                         // Native engines also expose seek buttons for this local
@@ -423,14 +504,28 @@ class PlaybackEngineFixtureTest {
                             key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
                             instrumentation.waitForIdleSync()
                         }
-                        await("Sports Right reaches More controls") { focused("More controls") }
+                        await("Right reaches More controls") { focused("More controls") }
                         key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-                        await("Sports settings retain their trigger on opening") { focused("Hide extra controls") }
+                        await("Settings retain their trigger on opening") { focused("Hide extra controls") }
                         key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
-                        await("Left enters the last revealed setting") { focused("Playback information") }
+                        await("Left enters the last revealed setting") { focused("Control layout") }
+                        key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                        await("Guide follows layout") { focused("Programme guide") }
+                        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                        await("Guide opens from the ribbon") { control("No programme information was returned for this channel.") != null }
+                        key(android.view.KeyEvent.KEYCODE_BACK)
+                        await("Back restores guide focus") { focused("Programme guide") }
+                        key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                        if (standard) {
+                            await("Left reaches Cast") { focused("Play on NikTV") }
+                            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                            await("Cast sends the current media once") { castRequests.get() == 1 }
+                        } else await("Left continues to information") { focused("Playback information") }
                         val settingsBackAt = focusEvents.size
                         key(android.view.KeyEvent.KEYCODE_BACK)
-                        await("Sports Back closes settings onto its trigger") { focused("More controls") && control("Playback information") == null }
+                        await("Back closes settings onto its trigger") {
+                            focused("More controls") && control("Programme guide") == null && control("Play on NikTV") == null
+                        }
                         assertTrue("Closing Sports settings must not visit transport controls: ${focusEvents.drop(settingsBackAt)}",
                             focusEvents.drop(settingsBackAt).none { it in listOf("Previous", "Play", "Pause") })
                         key(android.view.KeyEvent.KEYCODE_BACK)
@@ -451,8 +546,15 @@ class PlaybackEngineFixtureTest {
                 assertTrue("Back from Episodes must not move through transport controls: ${focusEvents.drop(beforeQueueBack)}",
                     focusEvents.drop(beforeQueueBack).none { it in listOf("Back", "Play", "Pause", "More controls") })
                 assertEquals(0, exits.get())
-                key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
-                await("Right returns to More controls immediately") { focused("More controls") }
+                // Wide docks add shortcuts between Episodes and the settings trigger.
+                val shortcuts = listOfNotNull(
+                    control("Subtitles")?.contentDescription?.toString(),
+                    control("Video fit:", prefix = true)?.contentDescription?.toString()
+                )
+                for (target in shortcuts + "More controls") {
+                    key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                    await("Right from the episode row reaches $target") { focused(target) }
+                }
                 key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
                 await("More controls opens over the transport") { control("Hide extra controls") != null }
                 key(android.view.KeyEvent.KEYCODE_BACK)
@@ -605,8 +707,7 @@ class PlaybackEngineFixtureTest {
             NavigationAuditEvidence.capture("bottom-settings-unreachable-${label.take(20)}")
             fail("D-pad reaches the real inline setting: $label")
         }
-        for (sports in listOf(false, true)) for (engine in listOf(
-            com.nikhil.niktv.model.PlaybackEngine.MEDIA3, com.nikhil.niktv.model.PlaybackEngine.VLC)) {
+        for (sports in listOf(false, true)) for (engine in stabilityEngines) {
             FixtureServer(videoOnly = headlessVideoOnly).use { server ->
                 val activity = host()
                 val frames = AtomicInteger()
@@ -1613,20 +1714,33 @@ class PlaybackEngineFixtureTest {
                             repeat(8) { if (node?.isFocused == true) return true; node = node?.parent }
                             return false
                         }
-                        await("$engine error enters Retry", 35_000) { retryFocused() }
-                        clickControl("Choose player")
-                        await("$engine player picker opens") { control("Close") != null }
-                        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                         fun chooserFocused(): Boolean {
                             var node = control("Choose player")
                             repeat(8) { if (node?.isFocused == true) return true; node = node?.parent }
                             return false
                         }
-                        await("$engine picker returns focus to its originating button") { control("Close") == null && chooserFocused() }
+                        fun key(code: Int) = instrumentation.sendKeyDownUpSync(code)
+                        await("$engine error enters Retry", 35_000) { retryFocused() }
+                        val recoveryFocus = observeControlFocus()
+                        key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                        await("$engine Left from Retry reaches Back") { activeComposeFocused("Go back") }
+                        val leftRetryAt = recoveryFocus.size
+                        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+                        await("$engine Down from Back reaches Choose player") { chooserFocused() }
+                        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                        await("$engine player picker opens") {
+                            control("Close Choose player") != null && activeComposeFocused(engine.playerChoiceLabel())
+                        }
+                        key(android.view.KeyEvent.KEYCODE_BACK)
+                        await("$engine picker returns focus to its originating button") { control("Close Choose player") == null && chooserFocused() }
                         Thread.sleep(300)
                         assertTrue("$engine Retry must not steal picker return focus", chooserFocused())
-                        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
-                        await("$engine Left returns from the adjacent player action to Retry") { retryFocused() }
+                        assertFalse("$engine must not revisit Retry during picker navigation: $recoveryFocus",
+                            recoveryFocus.drop(leftRetryAt).any { it.startsWith("Retry") })
+                        key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+                        await("$engine Up from player returns to Back") { activeComposeFocused("Go back") }
+                        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+                        await("$engine Right returns to Retry") { retryFocused() }
                         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP)
                         await("$engine Retry Up reaches the compact panel's Details action") { activeComposeFocused("Details") }
                         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
@@ -1637,7 +1751,10 @@ class PlaybackEngineFixtureTest {
                             instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
                             await("$engine OK reenters Retry") { retryFocused() }
                         }
-                    } finally { main { activity.finish() } }
+                    } finally {
+                        instrumentation.uiAutomation.setOnAccessibilityEventListener(null)
+                        main { activity.finish() }
+                    }
                 }
             }
         } finally { runBlocking { store.setPlaybackEngine(oldEngine) } }

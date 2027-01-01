@@ -2,6 +2,8 @@ package com.nikhil.niktv.ui
 
 import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +20,7 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,6 +28,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -178,7 +182,9 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         remember(selected, selected.media.playbackAttemptId, owner) { MultiPlaybackFullscreen() }
     } else null
     LaunchedEffect(pinch, fullscreen) { if (!pinch) fullscreen?.resetZoom() }
-    val savedSize = rememberVideoResizeMode(if (mode == MultiPlaybackMode.LIVE_GRID) VideoResizeMode.FILL else VideoResizeMode.FIT)
+    val savedSize = rememberVideoResizeMode(
+        if (mode == MultiPlaybackMode.LIVE_GRID && enlarged == null) VideoResizeMode.FILL else VideoResizeMode.FIT
+    )
     val (profiles, savedPicture) = rememberVideoAppearanceProfiles(useSchedule = true)
     val selectedFocus = tileFocus.getValue(selected.slot)
     val canSeek = selected.player?.let { it.isCurrentMediaItemSeekable && it.duration > 0 } == true &&
@@ -186,6 +192,22 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
     val bottomEntry = if (canSeek) seek else pause
     fun returnFromPicker() { if (replacing) change.requestFocus() else if (controller.tiles.size < controller.maximum) add.requestFocus() else close.requestFocus(); picker = false }
     var controlsVisible by remember(controller) { mutableStateOf(true) }
+    // Introduce the grid once. Selection, control visibility and player retries
+    // must not put the names back over the video.
+    val gridOpen = slots.size > 1
+    var introducingPanes by remember(controller, gridOpen) { mutableStateOf(gridOpen) }
+    LaunchedEffect(controller, gridOpen) {
+        if (gridOpen) {
+            delay(2_000)
+            introducingPanes = false
+        }
+    }
+    // The first label and the header occupy the same space. Complete the fade
+    // before mounting the header, without recomposing the grid on each frame.
+    val labelAlpha = key(controller, gridOpen) {
+        animateFloatAsState(if (introducingPanes) 1f else 0f, tween(200), label = "Pane labels")
+    }
+    val showingLabels by remember(labelAlpha) { derivedStateOf { labelAlpha.value > 0f } }
     var interaction by remember(controller) { mutableIntStateOf(0) }
     var touching by remember { mutableStateOf(false) }
     val menuOpen = picker || queueOpen || paneSettings || fullscreen?.menuOpen == true
@@ -204,6 +226,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
         else queueOpen = true
     }
     fun hideControls() {
+        introducingPanes = false
         // Hand focus to the playing pane before removing the button that owns it.
         tileFocus.getValue(selected.slot).requestFocus()
         controlsVisible = false
@@ -337,17 +360,30 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                             it.player = null
                         }, modifier = Modifier.fillMaxSize())
                         if (full != null) VideoAppearanceOverlay(full.picture(savedPicture))
-                        if (controlsVisible && !previewing) {
-                            val firstRow = enlarged != null || panes[index].top == 0
+                        // Keep a stable accessible name even after the visual label fades.
+                        Spacer(Modifier.matchParentSize().semantics { contentDescription = tile.media.media.title })
+                        if (showingLabels && controlsVisible && !previewing && enlarged == null) {
+                            val firstRow = panes[index].top == 0
+                            val topRight = firstRow && panes[index].right == this@BoxWithConstraints.constraints.maxWidth
+                            val endInset = when {
+                                !topRight -> 12.dp
+                                mode == MultiPlaybackMode.SPLIT -> 180.dp
+                                ordered.size < controller.maximum -> 124.dp
+                                else -> 68.dp
+                            }
+                            val belowButtons = firstRow && (stacked || this@BoxWithConstraints.maxWidth < 600.dp)
                             val insets = WindowInsets.displayCutout.only(if (firstRow)
                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal)
-                            MultiPlaybackLabel(tile, audible, Modifier.align(Alignment.TopStart)
-                                .windowInsetsPadding(insets)
-                                .padding(top = if (firstRow) 68.dp else 10.dp, start = 12.dp, end = 12.dp))
-                        } else {
-                            // Keep the surface named above the native PlayerView when the
-                            // visible label is absent, without hiding alerts or countdowns.
-                            Spacer(Modifier.matchParentSize().semantics { contentDescription = tile.media.media.title })
+                            Text(tile.media.media.title, color = Color.White, style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.TopStart).clearAndSetSemantics {}
+                                    .windowInsetsPadding(insets)
+                                    .padding(top = if (belowButtons) 68.dp else if (firstRow) 18.dp else 10.dp,
+                                        start = if (index == 0 && !belowButtons) 68.dp else 12.dp,
+                                        end = if (belowButtons) 12.dp else endInset)
+                                    .graphicsLayer { alpha = labelAlpha.value }
+                                    .background(Color.Black.copy(alpha = .76f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 9.dp, vertical = 5.dp))
                         }
                         val atBottom = enlarged != null || panes[index].bottom == this@BoxWithConstraints.constraints.maxHeight
                         MultiPlaybackCountdown(tile, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp,
@@ -395,14 +431,7 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
                     Icons.AutoMirrored.Filled.ArrowBack, Modifier.focusRequester(close)
                         .focusProperties { down = selectedFocus }, { if (enlarged != null) toggleFullScreen() else exit() })
                 Box(Modifier.weight(1f)) {
-                    Row(Modifier.background(Color.Black.copy(alpha = .72f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(mode.title, style = MaterialTheme.typography.titleMedium, color = Color.White,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (enlarged == null) Text("${ordered.size}/${controller.maximum}", color = Color.White,
-                            style = MaterialTheme.typography.labelMedium)
-                    }
+                    if (!showingLabels) MultiPlaybackHeader(selected)
                 }
                 MultiPlaybackAction("Hide controls", Icons.Default.VisibilityOff, Modifier.focusProperties { down = selectedFocus }, ::hideControls)
                 if (enlarged == null && ordered.size < controller.maximum) MultiPlaybackAction("Add channel", Icons.Default.Add, Modifier.focusRequester(add)
@@ -512,17 +541,20 @@ internal fun MultiPlaybackScreen(primary: PlayingMedia, mode: MultiPlaybackMode,
 }
 
 @Composable
-private fun MultiPlaybackLabel(tile: MultiPlaybackTile, selected: Boolean, modifier: Modifier) {
-    Row(modifier.background(Color.Black.copy(alpha = .76f), RoundedCornerShape(8.dp))
-        .padding(horizontal = 9.dp, vertical = 5.dp),
+private fun MultiPlaybackHeader(tile: MultiPlaybackTile) {
+    Row(Modifier.background(Color.Black.copy(alpha = .76f), RoundedCornerShape(10.dp))
+        .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (selected) Icon(if (tile.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+        Icon(if (tile.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
             if (tile.muted) "Muted" else "Audio selected", Modifier.size(16.dp), tint = Color.White)
-        Text(tile.media.media.title, color = Color.White, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(tile.media.media.title, color = Color.White, style = MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                .clearAndSetSemantics { contentDescription = "Selected: ${tile.media.media.title}" })
         if (tile.paused) Icon(Icons.Default.Pause, "Paused", Modifier.size(16.dp), tint = Color.White)
-        else if (selected && tile.media.catalogType == CatalogType.LIVE_TV)
+        else if (tile.media.catalogType == CatalogType.LIVE_TV && tile.error == null) {
+            Spacer(Modifier.size(7.dp).background(NikColors.primary, androidx.compose.foundation.shape.CircleShape))
             Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 

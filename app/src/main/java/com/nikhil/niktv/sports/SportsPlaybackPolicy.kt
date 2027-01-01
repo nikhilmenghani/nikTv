@@ -49,7 +49,7 @@ internal object SportsPlaybackPolicy {
     fun mpvOptions(): Map<String, String> = linkedMapOf(
         "config" to "no", "load-scripts" to "no", "osc" to "no",
         "input-default-bindings" to "no", "input-vo-keyboard" to "no", "vo" to "null",
-        "gpu-context" to "android", "gpu-api" to "opengl", "hwdec" to "mediacodec-copy",
+        "gpu-context" to "android", "gpu-api" to "opengl", "hwdec" to com.nikhil.niktv.ui.mpvDecoderMode(),
         "ao" to "aaudio,audiotrack", "video-sync" to "audio", "idle" to "yes",
         "keep-open" to "no", "pause" to "yes", "cache" to "yes", "cache-pause-initial" to "no",
         "cache-pause-wait" to "1", "demuxer-max-bytes" to "33554432", "demuxer-max-back-bytes" to "0",

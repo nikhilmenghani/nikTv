@@ -305,14 +305,11 @@ internal fun VlcPlayerScreen(
     var gestureSettingsVisible by remember(media.progressKey) { mutableStateOf(false) }
     var returnControlFocus by remember(media.progressKey) { mutableStateOf<FocusRequester?>(null) }
     var sourceChooserWasOpen by remember(media.progressKey, media.url, media.playbackAttemptId) { mutableStateOf(false) }
-    val playerOptionsOpen = extraControlsOpen || gestureSettingsVisible || speedPickerVisible || playerPickerVisible || pictureModePickerVisible || resizePickerVisible || pictureEditorVisible || alternateSourceChooserOpen || introSettings.editorOpen || cricketScores.pickerOpen || cricketScores.moving || cricketScores.badgeHasFocus
-    val currentPlayerOptionsOpen by rememberUpdatedState(playerOptionsOpen)
-    var previewingCaptions by remember { mutableStateOf(false) }
     var subtitleDialogOpen by remember(media.media.id) { mutableStateOf(false) }
+    val playerOptionsOpen = subtitleDialogOpen || extraControlsOpen || gestureSettingsVisible || speedPickerVisible || playerPickerVisible || pictureModePickerVisible || resizePickerVisible || pictureEditorVisible || alternateSourceChooserOpen || introSettings.editorOpen || cricketScores.pickerOpen || cricketScores.moving || cricketScores.badgeHasFocus
+    var previewingCaptions by remember { mutableStateOf(false) }
     var subtitleTracks by remember(media.media.id) { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var audioDialogOpen by remember(media.media.id) { mutableStateOf(false) }
-    var audioTracks by remember(media.media.id) { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
-    var selectedAudioTrackId by remember(media.media.id) { mutableStateOf<Int?>(null) }
     var selectedSubtitleTrackId by remember(media.media.id) { mutableStateOf<Int?>(null) }
     var subtitleDelayMs by remember(media.media.id) { mutableLongStateOf(initialSubtitleDelayMs) }
     var externalSubtitleFile by remember(media.media.id) { mutableStateOf(initialExternalSubtitleFile) }
@@ -412,12 +409,6 @@ internal fun VlcPlayerScreen(
     val playNextNowRequester = remember(media.progressKey) { FocusRequester() }
     val errorRetryRequester = remember(media.progressKey) { FocusRequester() }
     val errorPlayerRequester = remember(media.progressKey) { FocusRequester() }
-    LaunchedEffect(error, media.progressKey, watching.awaiting) {
-        if (error != null && !currentPlayerOptionsOpen && !watching.awaiting) {
-            delay(120L)
-            if (!currentPlayerOptionsOpen && !watching.awaiting) runCatching { errorRetryRequester.requestFocus() }
-        }
-    }
     val progressRequester = remember(media.progressKey) { FocusRequester() }
     val videoSurfaceFocusRequester = remember(media.progressKey) { FocusRequester() }
 
@@ -433,7 +424,8 @@ internal fun VlcPlayerScreen(
     LaunchedEffect(returnControlFocus) {
         val target = returnControlFocus ?: return@LaunchedEffect
         controlsVisible = true
-        extraControlsOpen = true
+        // The fit shortcut also lives directly on the collapsed dock.
+        if (target != resizeRequester) extraControlsOpen = true
         settingsRibbon.restore(target)
         returnControlFocus = null
     }
@@ -711,11 +703,22 @@ internal fun VlcPlayerScreen(
         controlsOpeningFocus.requestFromVideo()
         controlsVisible = true
     }
+    var audioTracks by remember(player) { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
+    var selectedAudioTrackId by remember(player) { mutableStateOf<Int?>(null) }
+    val audioChoice = rememberOfflineAudioChoice(media, gestureOwner, player)
     fun refreshAudioTracks() {
         audioTracks = player.audioTracks.orEmpty()
             .filter { it.id >= 0 }
             .map { it.id to (it.name?.takeIf(String::isNotBlank) ?: "Audio ${it.id}") }
         selectedAudioTrackId = player.audioTrack.takeIf { it >= 0 }
+    }
+    LaunchedEffect(audioChoice, audioTracks) {
+        audioChoice?.restore(audioTracks.map { (id, label) ->
+            PlayerAudioTrackOption(id.toString(), label, selectedAudioTrackId == id)
+        }) { id ->
+            val track = id.toInt()
+            if (player.setAudioTrack(track)) selectedAudioTrackId = track
+        }
     }
 
     // The VLC AndroidView is deliberately retained while moving through a queue.
@@ -962,7 +965,7 @@ internal fun VlcPlayerScreen(
             // input dispatch and triggering an ANR.
             withContext(NativePlaybackWorker.dispatcher) {
                 val uri = preparedSession.playbackUri(context, media)
-                val vlcMedia = (if (media.externalPlayback && uri.scheme == "content") {
+                val vlcMedia = (if ((media.externalPlayback || media.offlinePlayback) && uri.scheme == "content") {
                     val fd = context.contentResolver.openFileDescriptor(uri, "r")
                         ?: throw java.io.IOException("File access unavailable")
                     externalDescriptor = fd
@@ -1715,10 +1718,9 @@ internal fun VlcPlayerScreen(
             val lanRequester = remember(media.progressKey) { FocusRequester() }
 
             val firstQuickActionRequester = when {
-                !easyPlayer && media.catalogType == CatalogType.LIVE_TV -> programmeGuideRequester
+                !easyPlayer && media.catalogType == CatalogType.LIVE_TV -> firstMediaActionRequester
                 introAvailable -> skipIntroRequester
                 showEasyList -> easyListRequester
-                extraControlsOpen -> settingsRibbon.firstOr(extraControlsRequester)
                 else -> extraControlsRequester
             }
             val lastPlaybackActionRequester = when {
@@ -1733,7 +1735,6 @@ internal fun VlcPlayerScreen(
                 introAvailable -> skipIntroRequester
                 else -> lastPlaybackActionRequester
             }
-            val controlRowScrollState = rememberScrollState()
             val playbackDetailLines = buildList {
                 add(playerSourceInformation(media))
                 add("${if (media.externalPlayback) "Opened video" else if (media.offlinePlayback) "Offline" else if (onChooseAlternateSource != null) "Alternate source" else "IPTV stream"} · ${media.playbackFormat.ifBlank { mediaFormatLabel(media.url) }}")
@@ -1773,21 +1774,16 @@ internal fun VlcPlayerScreen(
                         modifier = Modifier
                             .focusRequester(backRequester)
                             .focusProperties {
-                                right = if (requestLan != null) lanRequester else firstQuickActionRequester
+                                right = if (hideTransportForSettings) extraControlsRequester else firstQuickActionRequester
                                 down = topDownRequester
                             }
                             .playerDpadFocusRoutes(
-                                right = if (requestLan != null) lanRequester else firstQuickActionRequester,
+                                right = if (hideTransportForSettings) extraControlsRequester else firstQuickActionRequester,
                                 down = topDownRequester
                             ),
                         onFocused = { controlsFocused = it }
                     )
                     Spacer(Modifier.width(if (compactMobileControls) 8.dp else 12.dp))
-                    if (requestLan != null) PlayerChromeIconButton(
-                        icon = Icons.Default.Cast, contentDescription = "Play on NikTV",
-                        onClick = { requestLan(media, position.coerceAtLeast(0)) { requestPlayback(false) } },
-                        modifier = Modifier.focusRequester(lanRequester).playerDpadFocusRoutes(left = backRequester,
-                            right = FocusRequester.Cancel, down = topDownRequester), onFocused = { controlsFocused = it })
                     Column(
                         Modifier.weight(1f).padding(
                             top = 2.dp,
@@ -1994,25 +1990,22 @@ internal fun VlcPlayerScreen(
                                     }
                                 )) }
 
+                        if (requestLan != null) add(PlayerSettingAction(
+                            kind = PlayerSettingKind.CAST, requester = lanRequester,
+                            icon = Icons.Default.Cast, contentDescription = "Play on NikTV",
+                            onClick = { requestLan(media, position.coerceAtLeast(0)) { requestPlayback(false) } }
+                        ))
+                        if (!easyPlayer && media.catalogType == CatalogType.LIVE_TV) add(PlayerSettingAction(
+                            kind = PlayerSettingKind.GUIDE, requester = programmeGuideRequester,
+                            icon = Icons.Default.EventNote, contentDescription = "Programme guide",
+                            badgeText = media.media.liveSchedule.size.takeIf { it > 0 }?.toString(),
+                            onClick = { programmeGuideOpen = true }
+                        ))
                     }
                 }
                 val settingsActions = settingsActionsFactory()
 
-                val liveActions: @Composable RowScope.() -> Unit = {
-                    PlayerChromeIconButton(
-                        icon = Icons.Default.EventNote,
-                        badgeText = media.media.liveSchedule.size.takeIf { it > 0 }?.toString(),
-                        contentDescription = "Programme guide",
-                        onClick = { programmeGuideOpen = true },
-                        modifier = Modifier
-                            .focusRequester(programmeGuideRequester)
-                            .playerDpadFocusRoutes(
-                                left = lastPlaybackActionRequester,
-                                right = if (recordingThisChannel) recordingPauseRequester else downloadRequester,
-                                up = if (seekable) progressRequester else backRequester
-                            ),
-                        onFocused = { controlsFocused = it }
-                    )
+                val liveActions: @Composable RowScope.(FocusRequester) -> Unit = { next ->
                     if (recordingThisChannel) {
                         PlayerChromeIconButton(
                             icon = if (liveRecording.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
@@ -2027,7 +2020,7 @@ internal fun VlcPlayerScreen(
                             modifier = Modifier
                                 .focusRequester(recordingPauseRequester)
                                 .playerDpadFocusRoutes(
-                                    left = programmeGuideRequester,
+                                    left = lastPlaybackActionRequester,
                                     right = downloadRequester,
                                     up = backRequester
                                 ),
@@ -2047,37 +2040,23 @@ internal fun VlcPlayerScreen(
                         modifier = Modifier
                             .focusRequester(downloadRequester)
                             .playerDpadFocusRoutes(
-                                left = if (recordingThisChannel) recordingPauseRequester else programmeGuideRequester,
-                                right = if (extraControlsOpen) settingsRibbon.firstOr(extraControlsRequester) else extraControlsRequester,
+                                left = if (recordingThisChannel) recordingPauseRequester else lastPlaybackActionRequester,
+                                right = next,
                                 up = backRequester
                             ),
                         onFocused = { controlsFocused = it }
                     )
                 }
 
-                Surface(
+                PlayerDock(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .then(if (focusMode) Modifier.navigationBarsPadding() else Modifier)
-                        .padding(
-                            horizontal = if (compactPlayerSpacing) 10.dp else 24.dp,
-                            vertical = if (compactPlayerSpacing) 8.dp else 14.dp
-                        ).onGloballyPositioned { coordinates ->
+                        .then(if (focusMode) Modifier.navigationBarsPadding() else Modifier).onGloballyPositioned { coordinates ->
                             (videoView as? VlcCaptionSafeLayout)?.setBottomControlsTop(coordinates.boundsInWindow().top)
                         },
-                    shape = RoundedCornerShape(if (compactPlayerSpacing) 18.dp else 22.dp),
-                    color = Color.Black.copy(alpha = 0.58f),
-                    contentColor = Color.White,
-                    shadowElevation = if (focusMode) 8.dp else 2.dp
+                    compact = compactPlayerSpacing
                 ) {
-                    Column(
-                        Modifier.padding(
-                            horizontal = if (compactPlayerSpacing) 10.dp else 16.dp,
-                            vertical = if (compactPlayerSpacing) 4.dp else 11.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(if (compactPlayerSpacing) 3.dp else 8.dp)
-                    ) {
                         if (seekable) {
                             PlaybackProgressBar(
                                 mediaKey = "${media.progressKey}:${media.playbackAttemptId}",
@@ -2124,40 +2103,32 @@ internal fun VlcPlayerScreen(
                                 )
                             }
                         }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .onPreviewKeyEvent { event ->
-                                    if (
-                                        event.type == KeyEventType.KeyDown &&
-                                        event.key == ComposeKey.DirectionDown &&
-                                        focusMode &&
-                                        hasPlaybackQueue && !easyPlayer
-                                    ) {
-                                        dpadInteraction++
-                                        queueRevealProgress = 1f
-                                        queueRevealDragging = false
-                                        queueVisible = true
-                                        controlsVisible = false
-                                        controlsFocused = false
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    if (compactMobileControls) 4.dp else 8.dp,
-                                    Alignment.CenterHorizontally
-                                ),
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val utilityButtonSize = if (compactMobileControls) 44.dp else 48.dp
-                                val isTv = LocalContext.current.isTvLikeDevice(LocalConfiguration.current)
-
-                                PlayerBottomActions(controlRowScrollState) {
-
-                                if (!hideTransportForSettings) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 0.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        fun openDockQueue() {
+                            queueRevealProgress = 1f
+                            queueRevealDragging = false
+                            queueVisible = true
+                            controlsVisible = false
+                            controlsFocused = false
+                        }
+                        PlayerDockButtons(
+                            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == ComposeKey.DirectionDown &&
+                                    focusMode && hasPlaybackQueue && !easyPlayer) {
+                                    dpadInteraction++
+                                    openDockQueue()
+                                    true
+                                } else false
+                            },
+                            settings = settingsActions, ribbon = settingsRibbon, expanded = extraControlsOpen,
+                            hideTransport = hideTransportForSettings,
+                            onExpand = { extraControlsOpen = it }, toggle = extraControlsRequester,
+                            previous = lastQuickActionRequester,
+                            up = if (seekable) progressRequester else backRequester, onFocused = { controlsFocused = it },
+                            openQueue = if (focusMode && hasPlaybackQueue && !easyPlayer) ::openDockQueue else null
+                        ) { shortcuts ->
+                            val isTv = rememberPlayerTvDevice()
+                            val nextAction = if (firstQuickActionRequester == extraControlsRequester) shortcuts else firstQuickActionRequester
+                            Row(horizontalArrangement = Arrangement.spacedBy(if (isTv) 9.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (media.previousEpisode != null) {
                                     PlayerChromeIconButton(
                                         icon = Icons.Default.SkipPrevious,
@@ -2172,7 +2143,6 @@ internal fun VlcPlayerScreen(
                                                 right = if (seekable) rewindRequester else playRequester,
                                                 up = if (seekable) progressRequester else backRequester
                                             ),
-                                        size = if (compactMobileControls) 44.dp else 48.dp,
                                         onFocused = { controlsFocused = it }
                                     )
                                 }
@@ -2195,7 +2165,6 @@ internal fun VlcPlayerScreen(
                                                 right = playRequester,
                                                 up = progressRequester
                                             ),
-                                        size = if (compactMobileControls) 44.dp else 48.dp,
                                         onFocused = { controlsFocused = it }
                                     )
                                 }
@@ -2217,7 +2186,7 @@ internal fun VlcPlayerScreen(
                                             right = when {
                                                 seekable -> forwardRequester
                                                 media.nextEpisode != null -> nextRequester
-                                                else -> firstQuickActionRequester
+                                                else -> nextAction
                                             }
                                         }
                                         .playerDpadFocusRoutes(
@@ -2229,13 +2198,11 @@ internal fun VlcPlayerScreen(
                                             right = when {
                                                 seekable -> forwardRequester
                                                 media.nextEpisode != null -> nextRequester
-                                                else -> firstQuickActionRequester
+                                                else -> nextAction
                                             },
                                             up = if (seekable) progressRequester else backRequester
                                         ),
                                     primaryAction = true,
-                                    size = if (compactMobileControls) 50.dp else if (shortWideControls) 56.dp else 58.dp,
-                                    iconSize = if (compactMobileControls || shortWideControls) 27.dp else 30.dp,
                                     onFocused = { controlsFocused = it }
                                 )
                                 if (seekable) {
@@ -2248,14 +2215,13 @@ internal fun VlcPlayerScreen(
                                             .focusProperties {
                                                 up = progressRequester
                                                 left = playRequester
-                                                right = if (media.nextEpisode != null) nextRequester else firstQuickActionRequester
+                                                right = if (media.nextEpisode != null) nextRequester else nextAction
                                             }
                                             .playerDpadFocusRoutes(
                                                 left = playRequester,
-                                                right = if (media.nextEpisode != null) nextRequester else firstQuickActionRequester,
+                                                right = if (media.nextEpisode != null) nextRequester else nextAction,
                                                 up = progressRequester
                                             ),
-                                        size = if (compactMobileControls) 44.dp else 48.dp,
                                         onFocused = { controlsFocused = it }
                                     )
                                 }
@@ -2268,14 +2234,13 @@ internal fun VlcPlayerScreen(
                                             .focusProperties {
                                                 up = if (seekable) progressRequester else backRequester
                                                 left = if (seekable) forwardRequester else playRequester
-                                                right = firstQuickActionRequester
+                                                right = nextAction
                                             }
                                             .playerDpadFocusRoutes(
                                                 left = if (seekable) forwardRequester else playRequester,
-                                                right = firstQuickActionRequester,
+                                                right = nextAction,
                                                 up = if (seekable) progressRequester else backRequester
                                             ),
-                                        size = if (compactMobileControls) 44.dp else 48.dp,
                                         onFocused = { controlsFocused = it }
                                     )
                                 }
@@ -2285,15 +2250,14 @@ internal fun VlcPlayerScreen(
                                     icon = Icons.Default.SkipNext, contentDescription = "Skip intro", onClick = ::skipIntro,
                                     modifier = Modifier.focusRequester(skipIntroRequester).playerDpadFocusRoutes(
                                         left = lastPlaybackActionRequester, right = if (showEasyList) easyListRequester
-                                            else if (extraControlsOpen) settingsRibbon.firstOr(extraControlsRequester) else extraControlsRequester,
+                                            else shortcuts,
                                         up = if (seekable) progressRequester else backRequester),
-                                    size = if (compactMobileControls) 44.dp else 48.dp,
                                     onFocused = { controlsFocused = it })
 
                                 if (showEasyList) EasyPlayerListButton(media.catalogType,
                                     Modifier.focusRequester(easyListRequester).playerDpadFocusRoutes(
                                         left = if (introAvailable) skipIntroRequester else lastPlaybackActionRequester,
-                                        right = if (extraControlsOpen) settingsRibbon.firstOr(extraControlsRequester) else extraControlsRequester,
+                                        right = shortcuts,
                                         up = if (seekable) progressRequester else backRequester)
                                         .onFocusChanged { controlsFocused = it.isFocused },
                                     open = {
@@ -2305,42 +2269,10 @@ internal fun VlcPlayerScreen(
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        content = liveActions
+                                        content = { liveActions(shortcuts) }
                                     )
                                 }
-
-                                }
-                                if (!extraControlsOpen) Spacer(Modifier.weight(1f))
-                                PlayerSettingsRibbon(
-                                    visible = extraControlsOpen, actions = settingsActions, state = settingsRibbon,
-                                    toggle = extraControlsRequester, left = lastQuickActionRequester,
-                                    up = if (seekable) progressRequester else backRequester,
-                                    onDismiss = { extraControlsOpen = false }, onFocused = { controlsFocused = it }
-                                )
-                                }
-                                PlayerChromeIconButton(
-                                    icon = Icons.Default.Tune,
-                                    contentDescription = if (extraControlsOpen) "Hide extra controls" else "More controls",
-                                    onClick = {
-                                        if (extraControlsOpen) { runCatching { extraControlsRequester.requestFocus() }; extraControlsOpen = false }
-                                        else { runCatching { extraControlsRequester.requestFocus() }; settingsRibbon.open(settingsActions, directionalInput); extraControlsOpen = true }
-                                    },
-                                    selected = extraControlsOpen,
-                                    modifier = Modifier.focusRequester(extraControlsRequester)
-                                        .focusProperties {
-                                            left = if (extraControlsOpen) settingsRibbon.entry(settingsActions) else lastQuickActionRequester
-                                            right = FocusRequester.Cancel
-                                            up = if (seekable) progressRequester else backRequester
-                                        }
-                                        .playerDpadFocusRoutes(
-                                            left = if (extraControlsOpen) settingsRibbon.entry(settingsActions) else lastQuickActionRequester,
-                                            right = FocusRequester.Cancel,
-                                            up = if (seekable) progressRequester else backRequester
-                                        ),
-                                    onFocused = { controlsFocused = it }
-                                )
                         }
-                    }
                 }
             }
             if (moreOptionsOpen) {
@@ -2355,7 +2287,7 @@ internal fun VlcPlayerScreen(
             if (programmeGuideOpen) {
                 PlayerLiveScheduleOverlay(media.media) {
                     programmeGuideOpen = false
-                    if (directionalInput) scope.launch { delay(80L); runCatching { programmeGuideRequester.requestFocus() } }
+                    if (directionalInput) settingsRibbon.restore(programmeGuideRequester)
                 }
             }
         }
@@ -2672,7 +2604,10 @@ internal fun VlcPlayerScreen(
                 },
                 onSelect = { id ->
                     id.toIntOrNull()?.let { trackId ->
-                        if (player.setAudioTrack(trackId)) selectedAudioTrackId = trackId
+                        if (player.setAudioTrack(trackId)) {
+                            selectedAudioTrackId = trackId
+                            audioTracks.firstOrNull { it.first == trackId }?.let { audioChoice?.save(id, it.second) }
+                        }
                     }
                     audioDialogOpen = false
                 },

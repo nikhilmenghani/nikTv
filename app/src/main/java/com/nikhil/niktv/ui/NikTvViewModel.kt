@@ -223,6 +223,19 @@ data class NikTvState(
     ,val playbackQueueLoadingMore: Boolean = false
 )
 
+// The player overlays the current destination. Keep My List (or the original
+// catalogue) mounted in state so removing the player reveals the same page.
+internal fun NikTvState.playSavedGroup(saved: SavedPlaybackCombination, panes: List<PlayingMedia>) =
+    copy(nowPlaying = panes.first().copy(savedCombination = saved, companionMedia = panes.drop(1)))
+
+internal fun NikTvState.withoutPlayer() = copy(
+    nowPlaying = null,
+    playbackQueueScope = null,
+    playbackQueuePage = 1,
+    playbackQueueHasMore = false,
+    playbackQueueLoadingMore = false
+)
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class NikTvViewModel @JvmOverloads constructor(application: Application, profileStore: ProfileStore? = null,
     private val alternateOnlyProfileKey: String? = null) : AndroidViewModel(application) {
@@ -7457,14 +7470,6 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         val existingKey = "$profileKey:${playing.catalogType.name}:${playing.media.id}"
         val downloadOwner = store.captureScope()
         launchForViewer launch@ {
-            _state.value.offlineDownloads.firstOrNull { it.key == existingKey }?.let { existing ->
-                if (withContext(Dispatchers.IO) { OfflineMediaDownloads.status(getApplication(), existing.requestId, existing.downloadId) } !in
-                    setOf(OfflineDownloadStatus.FAILED, OfflineDownloadStatus.MISSING)
-                ) {
-                    removeOfflineDownload(playing.media, playing.catalogType)
-                    return@launch
-                }
-            }
             val session = _state.value.session ?: return@launch
             runCatching {
                 val key = existingKey
@@ -7707,6 +7712,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     private var autoAdvanceAfterQueueLoadJob: Job? = null
 
     private fun beginPlaybackRequest(recentKey: String? = null): Long {
+        forgetPlaybackCombination()
         catalogueInteraction.update { it + 1 }
         _state.update { it.copy(alternateEpisodeTransition = null, openingRecentKey = recentKey) }
         closePortalQuality()
@@ -8691,6 +8697,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     }
 
     private fun cancelPendingPlayback(cancelGuide: Boolean = true) {
+        forgetPlaybackCombination()
         closeAlternateSources()
         val hadPendingPlayback = latestPlaybackRequest.isRunning
         latestPlaybackRequest.cancel()
@@ -8731,20 +8738,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         cinejoyHandoffJob?.cancel(); cinejoyHandoffJob = null
         // A guide can finish into the browse cache after Back; it never starts playback.
         cancelPendingPlayback(cancelGuide = false)
-        val snapshot = _state.value
-        val session = snapshot.session
-
-        _state.update {
-            it.copy(
-                nowPlaying = null,
-                playbackQueueScope = null,
-                playbackQueuePage = 1,
-                playbackQueueHasMore = false,
-                playbackQueueLoadingMore = false
-            )
-        }
-
-
+        _state.update { it.withoutPlayer() }
     }
     fun setPlaybackIntent(attemptId: String, requested: Boolean) {
         if (!requested) _state.value.nowPlaying?.takeIf { it.playbackAttemptId == attemptId }?.userScope?.let {
@@ -8960,24 +8954,33 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
     fun reauthenticate() {
         val profile = _state.value.savedProfile ?: return
         if (_state.value.reauthenticating || manualReauthenticationJob?.isActive == true) return
+        val retry = pendingCombination?.takeIf { it.error != null && it.error == _state.value.error }
         val generation = ++manualReauthenticationGeneration
         val owns = sessionOwner(profile)
+        fun current() = owns() && generation == manualReauthenticationGeneration &&
+            (retry == null || (pendingCombination === retry && latestPlaybackRequest.isCurrent(retry.requestId) &&
+                retry.scope == store.captureScope() && _state.value.error == retry.error))
         portalRenewalJob?.cancel()
         portal.prioritizePlayback()
         manualReauthenticationJob = launchForViewer launch@ {
             _state.update { it.copy(reauthenticating = true) }
             try {
                 refreshSession(profile)
-                if (owns() && generation == manualReauthenticationGeneration)
+                if (current()) {
                     _state.update { it.copy(error = null) }
+                    if (retry != null) openPlaybackCombination(retry.favorite, afterManualRefresh = true)
+                }
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-                if (owns() && generation == manualReauthenticationGeneration)
+                if (current())
                     _state.update { it.copy(error = "Authentication did not finish within 20 seconds. You can close this message or retry.") }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (owns() && generation == manualReauthenticationGeneration)
-                    _state.update { it.copy(error = failure.message ?: "Re-authentication failed") }
+                if (current()) {
+                    val message = failure.message ?: "Re-authentication failed"
+                    if (retry != null) pendingCombination = retry.copy(error = message)
+                    _state.update { it.copy(error = message) }
+                }
             } finally {
                 if (generation == manualReauthenticationGeneration)
                     _state.update { it.copy(reauthenticating = false) }
@@ -9322,7 +9325,10 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
             refreshFavoriteEpisodeCachesIfDue(profileKey)
         }
     }
-    fun closeFavorites() = _state.update { it.copy(favoritesOpen = false) }
+    fun closeFavorites() {
+        if (pendingCombination != null) cancelPendingPlayback()
+        _state.update { it.copy(favoritesOpen = false) }
+    }
     private suspend fun rememberPortalForViewer(profile: PortalProfile) {
         store.captureScope()?.let { owner ->
             userSyncStore.rememberDestination(owner, com.nikhil.niktv.data.ViewerDestination(
@@ -10006,6 +10012,7 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         if (isPortalCooldownDiagnostic(error)) portal.cooldownDeadlineMillis() else null
 
     fun dismissError() {
+        if (pendingCombination?.error != null) pendingCombination = null
         val manual = manualReauthenticationJob?.isActive == true
         if (manual) {
             manualReauthenticationGeneration++
@@ -10145,54 +10152,89 @@ class NikTvViewModel @JvmOverloads constructor(application: Application, profile
         }
     }
 
-    private var combinationOpening = false
-    private fun openPlaybackCombination(favorite: FavoriteItem) {
-        if (combinationOpening) return
-        combinationOpening = true
+    internal var playbackPaneCapacity: () -> Int = { multiPlaybackDeviceCapacity(getApplication()) }
+    private data class PendingCombination(
+        val requestId: Long, val scope: UserScope?, val favorite: FavoriteItem, val error: String? = null
+    )
+    private var pendingCombination: PendingCombination? = null
+
+    private fun forgetPlaybackCombination() {
+        val request = pendingCombination ?: return
+        pendingCombination = null
+        // A superseded request no longer owns the busy flag when its finally block runs.
+        if (request.error == null && latestPlaybackRequest.isCurrent(request.requestId) && _state.value.reauthenticating)
+            _state.update { it.copy(reauthenticating = false) }
+    }
+
+    private fun openPlaybackCombination(favorite: FavoriteItem, afterManualRefresh: Boolean = false) {
+        val saved = favorite.combination ?: return
+        val pending = pendingCombination
+        if (pending != null && pending.error == null && pending.favorite.key == favorite.key &&
+            latestPlaybackRequest.isCurrent(pending.requestId)) return
         val requestId = beginPlaybackRequest()
-        task {
+        val scope = store.captureScope()
+        val opening = PendingCombination(requestId, scope, favorite)
+        pendingCombination = opening
+        playbackTask(requestId) {
             try {
-                val saved = favorite.combination ?: return@task
-                val session = _state.value.session ?: error("Open the saved IPTV portal first.")
-                val scope = store.captureScope()
-                check(session.profile.cacheKey() == favorite.profileKey) { "Open the IPTV portal used by this combination first." }
-                check(saved.panes.none { it.type.title in restrictedTabs(session.profile) }) { "This combination includes hidden content." }
+                val initial = _state.value.session ?: error("Open the saved IPTV portal first.")
+                check(initial.profile.cacheKey() == favorite.profileKey) { "Open the IPTV portal used by this combination first." }
+                check(saved.panes.none { it.type.title in restrictedTabs(initial.profile) }) { "This combination includes hidden content." }
                 check(saved.panes.size in 2..4) { "This saved combination is incomplete." }
-                val capacity = minOf(if (saved.panes.first().type == CatalogType.LIVE_TV) 4 else 2, multiPlaybackDeviceCapacity(getApplication()))
+                val capacity = minOf(if (saved.panes.first().type == CatalogType.LIVE_TV) 4 else 2, playbackPaneCapacity())
                 check(saved.panes.size <= capacity) { "This device supports $capacity panes; this combination needs ${saved.panes.size}. Open it on a device with sufficient decoder capacity." }
                 // Validate every category before resolving any stream. Never silently enable a category.
                 combinationCategoryIssue(saved) { type -> _state.value.categoryFilters[filterKey(favorite.profileKey, type)] }
                     ?.let { error(it) }
                 val progress = (scope?.let(store::scoped) ?: store).playbackProgress.first()
                 val recent = (scope?.let(store::scoped) ?: store).recentlyPlayed.first()
-                val resolved = saved.panes.map { pane ->
-                    if (!latestPlaybackRequest.isCurrent(requestId)) return@task
-                    val latest = if (pane.type == CatalogType.SERIES && pane.series != null)
-                        recent.filter { it.profileKey == favorite.profileKey && (it.series?.id == pane.series.id || it.media.id == pane.series.id) }
-                            .filter { it.playedAtMillis > saved.updatedAtMillis }.maxByOrNull { it.playedAtMillis }?.lastPlayed ?: pane.media else pane.media
-                    val episodes = if (pane.type == CatalogType.SERIES && pane.series != null)
-                        portal.episodeSeason(session, pane.series, _state.value.seriesStartSeason, latest.seasonNumber).episodes
-                            .sortedWith(compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: Int.MAX_VALUE }, { it.title })) else emptyList()
-                    val item = if (latest.command.isNullOrBlank() && session.profile.portalType == PortalType.STALKER)
-                        portal.refreshPlaybackItem(session, latest, pane.type, pane.series) else latest
-                    val link = portal.resolvePlayback(session, item, pane.type, 720, parentSeriesId = pane.series?.id)
-                    check(_state.value.session == session && store.captureScope() == scope) { "Profile changed. Reopen playback." }
-                    val key = progressKeyFor(session.profile, item, pane.type, pane.series)
-                    val sample = progress.firstOrNull { it.key == key }
-                    val position = combinationResumePosition(pane, saved.updatedAtMillis, item.id, sample)
-                    val index = episodes.indexOfFirst { it.id == item.id }
-                    PlayingMedia(item, link.url, pane.type, series = pane.series, episodeQueue = episodes,
-                        previousEpisode = episodes.getOrNull(index - 1), nextEpisode = episodes.getOrNull(index + 1),
-                        resumePositionMillis = position, progressKey = key, profileKey = favorite.profileKey, userScope = scope)
+                // A renewed session invalidates links already issued to earlier panes.
+                // Rebuild the whole group with one renewal budget, never one per channel.
+                val resolved = withAutomaticSessionRetry(initial, playbackRequestId = requestId,
+                    recoverAuthentication = !afterManualRefresh) { session ->
+                    fun checkOwner() {
+                        if (!latestPlaybackRequest.isCurrent(requestId) || store.captureScope() != scope ||
+                            _state.value.session?.profile?.cacheKey() != favorite.profileKey)
+                            throw kotlinx.coroutines.CancellationException("Playback selection changed")
+                        if (_state.value.session != session) throw SessionRotatedDuringPlayback()
+                    }
+                    saved.panes.map { pane ->
+                        checkOwner()
+                        val latest = if (pane.type == CatalogType.SERIES && pane.series != null)
+                            recent.filter { it.profileKey == favorite.profileKey && (it.series?.id == pane.series.id || it.media.id == pane.series.id) }
+                                .filter { it.playedAtMillis > saved.updatedAtMillis }.maxByOrNull { it.playedAtMillis }?.lastPlayed ?: pane.media else pane.media
+                        val episodes = if (pane.type == CatalogType.SERIES && pane.series != null)
+                            portal.episodeSeason(session, pane.series, _state.value.seriesStartSeason, latest.seasonNumber).episodes
+                                .sortedWith(compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: Int.MAX_VALUE }, { it.title })) else emptyList()
+                        val item = if (latest.command.isNullOrBlank() && session.profile.portalType == PortalType.STALKER)
+                            portal.refreshPlaybackItem(session, latest, pane.type, pane.series) else latest
+                        val link = portal.resolvePlayback(session, item, pane.type, 720, parentSeriesId = pane.series?.id)
+                        checkOwner()
+                        val key = progressKeyFor(session.profile, item, pane.type, pane.series)
+                        val sample = progress.firstOrNull { it.key == key }
+                        val position = combinationResumePosition(pane, saved.updatedAtMillis, item.id, sample)
+                        val index = episodes.indexOfFirst { it.id == item.id }
+                        PlayingMedia(item, link.url, pane.type, series = pane.series, episodeQueue = episodes,
+                            previousEpisode = episodes.getOrNull(index - 1), nextEpisode = episodes.getOrNull(index + 1),
+                            resumePositionMillis = position, progressKey = key, profileKey = favorite.profileKey, userScope = scope)
+                    }
                 }
                 // TODO: Ask for the usual parental PIN for sensitive panes in a saved combination.
                 // Requested interim behavior: opening a saved combination does not add another PIN gate.
-                if (!latestPlaybackRequest.isCurrent(requestId)) return@task
-                _state.update { it.copy(favoritesOpen = false, nowPlaying = resolved.first().copy(
-                    savedCombination = saved, companionMedia = resolved.drop(1))) }
+                if (!latestPlaybackRequest.isCurrent(requestId)) return@playbackTask
+                _state.update { it.playSavedGroup(saved, resolved) }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { throw PlaybackRequestException(failure) }
-            finally { combinationOpening = false }
+            catch (failure: Exception) {
+                if (failure !is SessionRecoveryRejectedException && !failure.isAuthenticationFailure() &&
+                    failure.message?.isAuthorizationFailureText() != true) throw failure
+                val message = failure.message?.takeIf { it.isAuthorizationFailureText() }
+                    ?: "Authorization failed. Re-authenticate to open this saved combination."
+                if (pendingCombination === opening && latestPlaybackRequest.isCurrent(requestId) && store.captureScope() == scope)
+                    pendingCombination = opening.copy(error = message)
+                throw IllegalStateException(message, failure)
+            } finally {
+                if (pendingCombination === opening) pendingCombination = null
+            }
         }
     }
 

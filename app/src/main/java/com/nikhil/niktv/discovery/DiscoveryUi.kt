@@ -1903,6 +1903,10 @@ internal fun DiscoveryPosterTile(title: String, artwork: String?, subtitle: Stri
 internal val LocalCollapsingDiscoveryActions = staticCompositionLocalOf { false }
 internal val LocalHeroActionSizing = staticCompositionLocalOf { false }
 
+// Shared by DiscoveryAction (including Multi-View) and the single-player controls.
+internal fun iconActionSize(shortWide: Boolean) = if (shortWide) 36.dp else 40.dp
+internal fun iconGlyphSize(shortWide: Boolean) = if (shortWide) 18.dp else 20.dp
+
 @Composable
 internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     selected: Boolean = false, iconOnly: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true,
@@ -1954,9 +1958,10 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
     }
     Box {
     DiscoveryMobileGlassContainer(focused = focused) {
-    Surface(onClick = { showHint = false; hintActivity++; onClick() }, enabled = enabled, modifier = modifier.heightIn(min = if (headerSizing) headerSize else if (mobileGlass || heroSizing) detailSize else if (shortWide) 36.dp else 40.dp)
+    val actionSize = if (headerSizing) headerSize else if (mobileGlass || heroSizing) detailSize else iconActionSize(shortWide)
+    Surface(onClick = { showHint = false; hintActivity++; onClick() }, enabled = enabled, modifier = modifier.heightIn(min = actionSize)
         .widthIn(min = if (headerSizing) headerSize else if (mobileGlass || heroSizing) detailSize else 0.dp)
-        .then(if (fixedIcon) Modifier.size(if (headerSizing) headerSize else if (mobileGlass || heroSizing) detailSize else if (shortWide) 36.dp else 40.dp) else Modifier)
+        .then(if (fixedIcon) Modifier.size(actionSize) else Modifier)
         .then(if (collapsible) Modifier.semantics { contentDescription = label } else Modifier)
         .onPreviewKeyEvent {
             if (hintEligible && it.type == KeyEventType.KeyDown) { showHint = false; hintActivity++ }
@@ -1973,7 +1978,7 @@ internal fun DiscoveryAction(label: String, icon: androidx.compose.ui.graphics.v
             .padding(start = if (fixedIcon) 0.dp else contentInset, end = if (fixedIcon) 0.dp else if (headerSizing || collapsible) contentInset else trailingPadding,
                 top = if (fixedIcon) 0.dp else if (shortWide) 6.dp else 8.dp, bottom = if (fixedIcon) 0.dp else if (shortWide) 6.dp else 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (collapsible) 0.dp else 6.dp, Alignment.CenterHorizontally)) {
-            icon?.let { Icon(it, if (iconOnly && !collapsible) label else null, Modifier.size(if (shortWide) 18.dp else 20.dp)) }
+            icon?.let { Icon(it, if (iconOnly && !collapsible) label else null, Modifier.size(iconGlyphSize(shortWide))) }
             if (collapsible && !television) AnimatedVisibility(focused,
                 enter = expandHorizontally(tween(140), expandFrom = Alignment.Start) + fadeIn(tween(100)),
                 exit = shrinkHorizontally(tween(140), shrinkTowards = Alignment.Start) + fadeOut(tween(100))) {
